@@ -489,4 +489,80 @@ public class MapInstanceTests
 			scene.Destroy();
 		}
 	}
+
+	/// <summary>
+	/// A NetworkHelper pointed at a Hammer map's info_player_start in the editor spawns the player there in play. The map
+	/// makes its entities again when the scene plays, so the saved reference is missing: joining threw "Exception when
+	/// calling INetworkListener.OnActive" and nobody spawned (issue #10858).
+	/// </summary>
+	[TestMethod]
+	public void NetworkHelperSpawnsPlayerAtHammerSpawnPoint()
+	{
+		var sceneFile = SaveSceneWithHammerSpawnPoint( "maps/dev/preview_flat.vmap" );
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		using var peers = new ClientAndHost( Game.TypeLibrary );
+		peers.BecomeHost();
+
+		try
+		{
+			var options = new SceneLoadOptions { ShowLoadingScreen = false };
+			Assert.IsTrue( options.SetScene( sceneFile ) );
+			Assert.IsTrue( scene.Load( options ) );
+
+			// The host joins its own game as the scene finishes loading, once the map is in
+			var map = scene.GetComponentInChildren<MapInstance>();
+			WaitUntilLoaded( scene, map );
+			Assert.IsTrue( map.IsLoaded );
+
+			var spawnPoints = scene.GetAllComponents<SpawnPoint>().ToArray();
+			Assert.IsTrue( spawnPoints.Length > 0, "Precondition: the map made its info_player_start in play" );
+
+			var player = scene.Children.SingleOrDefault( x => x.Name.StartsWith( "Player - " ) );
+			Assert.IsNotNull( player, "The host joined but no player spawned" );
+			Assert.IsTrue( spawnPoints.Any( x => x.WorldPosition.AlmostEqual( player.WorldPosition ) ), $"The player spawned at {player.WorldPosition}, not at the map's spawn point" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// What the editor saves for a scene with a Hammer map and a NetworkHelper using the map's info_player_start.
+	/// </summary>
+	static SceneFile SaveSceneWithHammerSpawnPoint( string mapName )
+	{
+		var scene = Scene.CreateEditorScene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			var map = scene.CreateObject().Components.Create<MapInstance>();
+			map.MapName = mapName;
+
+			using ( CallbackBatch.Batch() )
+			{
+				map.OnLoadInternal();
+			}
+
+			WaitUntilLoaded( scene, map );
+
+			var spawnPoint = scene.GetAllComponents<SpawnPoint>().FirstOrDefault();
+			Assert.IsNotNull( spawnPoint, $"Precondition: {mapName} has an info_player_start" );
+
+			// Away from the map, so spawning at the helper itself isn't mistaken for the spawn point
+			var helper = scene.CreateObject().Components.Create<NetworkHelper>();
+			helper.WorldPosition = new Vector3( 5000, 5000, 5000 );
+			helper.PlayerPrefab = scene.CreateObject();
+			helper.SpawnPoints = [spawnPoint.GameObject];
+
+			return scene.CreateSceneFile();
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 }

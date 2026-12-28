@@ -3,6 +3,7 @@ using Sandbox.UI;
 using Sandbox.UI.Construct;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Editor.Graphs;
 
@@ -57,7 +58,7 @@ public class NodeItem( string title, string icon, Color color )
 	{
 		Panel = canvas.Content.AddChild( new NodePanel( this ) );
 		Panel.Place( Position );
-		Panel.SetClass( "selected", canvas.IsSelected( this ) );
+		Panel.SetSelected( canvas.IsSelected( this ) );
 		Build( Panel );
 		if ( Reroute is { } reroute ) ShowRerouteLabel( reroute.Label );
 	}
@@ -122,10 +123,15 @@ public class NodeItem( string title, string icon, Color color )
 	.graph-node > .socket-columns > .inputs { flex-direction: column; flex-grow: 1; }
 	.graph-node > .socket-columns > .outputs { flex-direction: column; flex-shrink: 0; }
 	.graph-node > .content-row { height: 24px; align-items: center; padding: 0 8px; }
+	.graph-node .input-heading { height: 24px; align-items: center; gap: 4px; padding: 0 7px; background-color: #ffffff08; cursor: pointer; }
+	.graph-node .input-heading:hover { background-color: #ffffff16; }
+	.graph-node .input-heading > * { pointer-events: none; }
+	.graph-node .input-heading .iconpanel { font-size: 14px; color: #b6bdc9; }
+	.graph-node .input-body { flex-direction: column; }
 	.graph-node .socket-row { min-height: 24px; align-items: center; gap: 8px; margin-left: -9px; margin-right: 10px; }
-	.graph-node .socket-row:last-child { margin-bottom: -2px; }
+	.graph-node > .socket-row:last-child, .graph-node .inputs > .socket-row:last-child, .graph-node .outputs > .socket-row:last-child { margin-bottom: -2px; }
 	.graph-node .socket-row.output { margin-left: 10px; margin-right: -9px; justify-content: flex-end; }
-	.graph-node .inputs > .socket-row { margin-right: 6px; }
+	.graph-node .inputs .socket-row { margin-right: 6px; }
 	.graph-node .outputs > .socket-row { margin-left: 6px; }
 	.graph-node .socket-row > .label { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 	.graph-socket { height: 14px; width: 14px; flex-shrink: 0; border-radius: 50%; border: 2px solid #23252a; cursor: crosshair; }
@@ -133,6 +139,7 @@ public class NodeItem( string title, string icon, Color color )
 	""" )]
 public sealed class NodePanel : CanvasPanel.Handle
 {
+	private Dictionary<string, InputSection> sections;
 	private Panel inputs, outputs;
 	private Sandbox.UI.Label description;
 	public Panel Header { get; }
@@ -167,7 +174,7 @@ public sealed class NodePanel : CanvasPanel.Handle
 
 	private float extraWidth;
 
-	private sealed class GridPanel( NodePanel node, bool row = false, bool right = false ) : Panel
+	private class GridPanel( NodePanel node, bool row = false, bool right = false ) : Panel
 	{
 		public override void OnLayout( ref Rect rect )
 		{
@@ -258,6 +265,20 @@ public sealed class NodePanel : CanvasPanel.Handle
 	public T AddSocket<T>( SocketPanel socket, T content ) where T : Panel
 	{
 		var column = socket.IsOutput ? outputs : inputs;
+		if ( !socket.IsOutput && socket.Socket.InputSection is { Length: > 0 } name )
+		{
+			sections ??= new();
+			if ( !sections.TryGetValue( name, out var section ) )
+			{
+				var parent = column ?? this;
+				section = parent.AddChild( new InputSection( this, name ) );
+				parent.AddChild( section.Body );
+				sections.Add( name, section );
+			}
+			section.Sockets.Add( socket.Socket );
+			column = section.Body;
+		}
+
 		var row = (column ?? this).AddChild( new GridPanel( this, row: true, right: socket.IsOutput ) );
 		row.AddClass( "socket-row" );
 		row.SetClass( "output", socket.IsOutput );
@@ -267,11 +288,100 @@ public sealed class NodePanel : CanvasPanel.Handle
 		return content;
 	}
 
+	/// <summary>Folding affects layout only. All wires still belong to their individual sockets.</summary>
+	private sealed class InputSection : GridPanel
+	{
+		internal readonly Panel Body;
+		internal readonly List<GraphSocket> Sockets = new();
+		private readonly NodePanel node;
+		private readonly IconPanel arrow;
+		private readonly string name;
+		private bool expanded;
+		private Task pendingOpen;
+
+		internal InputSection( NodePanel node, string name ) : base( node, row: true )
+		{
+			this.node = node;
+			this.name = name;
+			Body = new GridPanel( node ) { Classes = "input-body" };
+			AddClass( "input-heading" );
+			arrow = Add.Icon( "chevron_right" );
+			Add.Label( name );
+			SetExpanded( CookieKey is { } key && ProjectCookie.Get( key, false ) );
+		}
+
+		// Save As can give the same canvas a new path while this heading is mounted.
+		private string CookieKey => node.Canvas is GraphCanvas { DocumentPath: { Length: > 0 } path } && node.Item.NodeId is { } id
+			? $"GraphCanvas.Inputs.{path}.{id}.{name}" : null;
+
+		private void SetExpanded( bool open )
+		{
+			expanded = open;
+			arrow.Text = open ? "expand_more" : "chevron_right";
+			Body.Style.Display = open ? DisplayMode.Flex : DisplayMode.None;
+			Tooltip = open ? "Collapse inputs" : "Click to expand or hold a wire here to connect an input.";
+		}
+
+		protected override async void OnMouseOver( MousePanelEvent e )
+		{
+			if ( expanded || node.Canvas is not GraphCanvas { SeekingInput: true } graph ) return;
+
+			// Pass over other headings without opening them on the way to the destination.
+			var delay = pendingOpen = GameTask.DelayRealtime( 350 );
+			await delay;
+			if ( pendingOpen == delay && graph.SeekingInput && IsValid ) SetExpanded( true );
+		}
+
+		protected override void OnMouseOut( MousePanelEvent e ) => pendingOpen = null;
+
+		protected override void OnMouseDown( MousePanelEvent e )
+		{
+			if ( e.Button == "mouseleft" ) e.StopPropagation();
+		}
+
+		protected override void OnDoubleClick( MousePanelEvent e ) => e.StopPropagation();
+
+		protected override void OnClick( MousePanelEvent e )
+		{
+			e.StopPropagation();
+			SetExpanded( !expanded );
+			if ( CookieKey is { } key ) ProjectCookie.Set( key, expanded );
+		}
+
+		public override void OnLayout( ref Rect rect )
+		{
+			base.OnLayout( ref rect );
+			if ( expanded ) return;
+			var offset = new Vector2( 0, (rect.Center.y - node.Box.Rect.Top) * ScaleFromScreen );
+			foreach ( var socket in Sockets ) socket.Offset = offset;
+		}
+	}
+
 	// Moving a card only changes the origin of its subtree. Keep its measured layout.
 	internal void Place( Vector2 position )
 	{
 		Position = position;
 		SetNeedsFinalLayout();
+	}
+
+	private Color? outline;
+
+	/// <summary>Selection takes precedence over the node's runtime outline.</summary>
+	public Color? Outline
+	{
+		get => outline;
+		set
+		{
+			if ( outline == value ) return;
+			outline = value;
+			if ( !HasClass( "selected" ) ) Style.BorderColor = value;
+		}
+	}
+
+	internal void SetSelected( bool selected )
+	{
+		SetClass( "selected", selected );
+		Style.BorderColor = selected ? null : outline;
 	}
 
 	public override void FinalLayout( Vector2 offset )
@@ -293,15 +403,32 @@ public sealed class NodePanel : CanvasPanel.Handle
 	protected override void OnDoubleClick( MousePanelEvent e )
 	{
 		if ( e.Button != "mouseleft" ) return;
+		// Navigation can hide this handle before it receives mouse-up.
+		FinishDrag( cancelled: true );
 		Item.Activate();
 		e.StopPropagation();
 	}
+}
+
+/// <summary>Shared socket and wire colors for graph value types.</summary>
+public static class GraphPortColors
+{
+	public static readonly Color Bool = Color.FromBytes( 204, 166, 214 );
+	public static readonly Color Int = Color.FromBytes( 89, 140, 92 );
+	public static readonly Color Float = Color.FromBytes( 181, 189, 201 );
+	public static readonly Color Vector2 = Color.FromBytes( 206, 103, 224 );
+	public static readonly Color Vector3 = Color.FromBytes( 113, 119, 225 );
+	public static readonly Color Vector4 = Color.FromBytes( 250, 197, 95 );
 }
 
 /// <summary>A connection endpoint. The owning tool decides which pairs are legal.</summary>
 public class GraphSocket( NodeItem node, bool output, Color tint )
 {
 	public NodeItem Node { get; } = node;
+
+	/// <summary>Inputs with the same section share a collapsible heading on the card.</summary>
+	public string InputSection { get; init; }
+
 	public bool IsOutput => output;
 	public Color Tint { get; } = tint;
 	public string Tooltip { get; set; }

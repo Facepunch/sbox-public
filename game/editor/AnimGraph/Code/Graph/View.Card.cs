@@ -46,10 +46,10 @@ public sealed partial class View
 		private static Color LinkColor( Type type )
 		{
 			if ( type == typeof( PoseLink ) ) return Color.FromBytes( 79, 195, 247 );
-			if ( type == typeof( FloatLink ) ) return Color.FromBytes( 142, 192, 124 );
-			if ( type == typeof( BoolLink ) ) return Color.FromBytes( 224, 108, 117 );
-			if ( type == typeof( IDLink ) ) return Color.FromBytes( 198, 120, 221 );
-			if ( type == typeof( VectorLink ) ) return Color.FromBytes( 224, 216, 103 );
+			if ( type == typeof( FloatLink ) ) return GraphPortColors.Float;
+			if ( type == typeof( BoolLink ) ) return GraphPortColors.Bool;
+			if ( type == typeof( IDLink ) ) return GraphColors.Yellow;
+			if ( type == typeof( VectorLink ) ) return GraphPortColors.Vector3;
 			if ( type == typeof( BoneMaskLink ) ) return Color.FromBytes( 209, 154, 102 );
 			if ( type == typeof( LayerLink ) ) return Color.FromBytes( 255, 99, 71 );
 			return Color.White;
@@ -84,7 +84,7 @@ public sealed partial class View
 		{
 			_view = view;
 			Node = node;
-			Inputs = node.Inputs.Select( input => new Port( this, input ) ).ToArray();
+			Inputs = node.Inputs.Select( input => new Port( this, input ) { InputSection = input.Info.InputSection } ).ToArray();
 			Outputs = node.Outputs.Select( output => new Port( this, output ) ).ToArray();
 			Activated += () => view._window.NavigateInto( node );
 			if ( node is CommentNode comment )
@@ -130,9 +130,11 @@ public sealed partial class View
 			panel.UseSocketColumns();
 			foreach ( var port in Inputs )
 			{
-				port.Label = panel.AddSocket( new SocketPanel( port ), port.Plug.DisplayInfo.Name );
+				var socket = new SocketPanel( port );
 				if ( Node is IReorderableInputNode reorderable && reorderable.CanReorderInput( (AnimPlugIn)port.Plug ) )
-					port.Label.Parent.AddChild( new ReorderGrip( this, port, reorderable ) );
+					panel.AddSocket( socket, new ReorderGrip( this, port, reorderable ) );
+				else
+					panel.AddSocket( socket, port.Plug.DisplayInfo.Name );
 			}
 			foreach ( var port in Outputs )
 				port.Label = panel.AddSocket( new SocketPanel( port ), port.Plug.DisplayInfo.Name );
@@ -156,7 +158,7 @@ public sealed partial class View
 		{
 			if ( Panel == null || IsBackdrop ) return;
 			var highlight = Node.HighlightOutlineColor;
-			Panel.Style.BorderColor = highlight.a > 0 ? highlight : (Color?)null;
+			Panel.Outline = highlight.a > 0 ? highlight : (Color?)null;
 			if ( Node is StateMachineLayerNode layer && _weight != null )
 				_weight.Text = layer.HasLiveLayerWeight ? layer.LiveLayerWeight.ToString( "0.00" ) : "–";
 			foreach ( var port in Outputs )
@@ -166,37 +168,79 @@ public sealed partial class View
 			}
 		}
 
-		private sealed class ReorderGrip : Panel
+		/// <summary>Preview the order in the panel tree. Only the drop edits the graph.</summary>
+		private sealed class ReorderGrip : CanvasPanel.Handle
 		{
 			private readonly Card _card;
-			private readonly Port _source;
 			private readonly IReorderableInputNode _reorderable;
-
-			public override bool WantsDrag => true;
+			private readonly SocketPanel _socket;
+			private int _index, _first, _last;
 
 			internal ReorderGrip( Card card, Port source, IReorderableInputNode reorderable )
 			{
 				_card = card;
-				_source = source;
 				_reorderable = reorderable;
-				Add.Icon( "drag_indicator" ).Style.PointerEvents = PointerEvents.None;
-				Tooltip = "Drag to reorder inputs";
+				_socket = source.Panel;
+				Positioned = false;
+				MovementAxis = Axis.Vertical;
+				Style.Position = _socket.Style.Position = PositionMode.Relative;
+				Style.AlignItems = Align.Center;
+				Style.FlexGrow = 1;
+				Style.Height = 22;
+				Style.MarginLeft = -4;
+				Style.PaddingLeft = 4;
+				Style.Set( "border-radius", "3px" );
 				Style.Cursor = "ns-resize";
-				Style.PointerEvents = PointerEvents.All;
+				Tooltip = "Drag to reorder inputs. Esc to cancel.";
+
+				var label = Add.Label( source.Plug.DisplayInfo.Name );
+				label.Style.PointerEvents = PointerEvents.None;
+				label.Style.MarginRight = 4;
+				var icon = Add.Icon( "drag_indicator" );
+				icon.Style.MarginLeft = Length.Auto;
+				icon.Style.PointerEvents = PointerEvents.None;
 			}
 
-			protected override void OnDragEnd( UI.DragEvent e )
+			private AnimPlugIn Input( int index ) => (AnimPlugIn)_card.Inputs[index].Plug;
+
+			protected override bool OnDragStart( MousePanelEvent e )
 			{
-				e.StopPropagation();
-				foreach ( var port in _card.Inputs )
+				// Fixed sockets such as Base stay outside the sortable range.
+				_first = _last = _index = Parent.SiblingIndex;
+				while ( _first > 0 && _reorderable.CanReorderInput( Input( _first - 1 ) ) ) --_first;
+				while ( _last + 1 < _card.Inputs.Length && _reorderable.CanReorderInput( Input( _last + 1 ) ) ) ++_last;
+				Parent.Style.ZIndex = 1;
+				Style.BackgroundColor = GraphColors.Blue;
+				return true;
+			}
+
+			protected override void OnDragMove( Vector2 delta )
+			{
+				const float step = GraphCanvas.GridSpacing;
+				var position = Math.Clamp( _index + delta.y / step, _first, _last );
+				var slot = (int)MathF.Round( position );
+				Parent.Parent.SetChildIndex( Parent, slot );
+
+				// Keep the label, socket and attached wire under the pointer between slots.
+				Style.Top = _socket.Style.Top = (position - slot) * step;
+			}
+
+			protected override void OnDragFinish( bool cancelled )
+			{
+				if ( !_socket.IsValid || Parent?.Parent is not {} column ) return;
+				Parent.Style.ZIndex = null;
+				Style.BackgroundColor = null;
+				Style.Top = _socket.Style.Top = null;
+				if ( cancelled || _card._view._rebuild )
 				{
-					if ( port == _source || port.Label == null || !_reorderable.CanReorderInput( (AnimPlugIn)port.Plug ) ) continue;
-					var bounds = port.Label.Parent.Box.Rect;
-					if ( e.ScreenPosition.y < bounds.Top || e.ScreenPosition.y > bounds.Bottom ) continue;
-					_reorderable.ReorderInput( (AnimPlugIn)_source.Plug, (AnimPlugIn)port.Plug );
-					_card._view.Commit( "Reorder Inputs" );
-					break;
+					column.SetChildIndex( Parent, _index );
+					return;
 				}
+
+				var target = Parent.SiblingIndex;
+				if ( target == _index ) return;
+				_reorderable.ReorderInput( Input( _index ), Input( target ) );
+				_card._view.Commit( "Reorder Inputs" );
 			}
 		}
 	}

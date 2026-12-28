@@ -1,3 +1,5 @@
+using static System.Buffers.Binary.BinaryPrimitives;
+
 namespace Sandbox.Resources;
 
 /// <summary>
@@ -18,7 +20,11 @@ internal partial class ResourceWriter
 
 	public ushort ResourceVersion { get; set; } = 0;
 
-	readonly record struct Block( uint TypeId, byte[] Data );
+	readonly record struct Block( uint TypeId, int Size, Action<Span<byte>> Write )
+	{
+		public Block( uint typeId, byte[] data ) : this( typeId, data.Length, data.CopyTo ) { }
+	}
+
 	readonly List<Block> _blocks = [];
 
 	byte[] _streamingData;
@@ -40,6 +46,16 @@ internal partial class ResourceWriter
 		return _blocks.Count - 1;
 	}
 
+	/// <summary>Write a block directly into its zeroed slice of the final file.</summary>
+	public int RegisterAdditionalBlock( uint typeId, int size, Action<Span<byte>> write )
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative( size );
+		ArgumentNullException.ThrowIfNull( write );
+
+		_blocks.Add( new Block( typeId, size, write ) );
+		return _blocks.Count - 1;
+	}
+
 	/// <summary>
 	/// Set the streaming data (e.g., texture bits)
 	/// </summary>
@@ -53,89 +69,37 @@ internal partial class ResourceWriter
 	/// </summary>
 	public byte[] ToArray()
 	{
-		var blocks = new List<Block>( _blocks.Count + 1 );
-		blocks.AddRange( _blocks );
-
+		var blocks = _blocks;
 		if ( _externalRefs.Count > 0 )
-			blocks.Add( new Block( RESOURCE_BLOCK_ID_RERL, BuildRERLBlock() ) );
-
-		int blockCount = blocks.Count;
-		int streamingSize = _streamingData?.Length ?? 0;
-
-		//
-		// Layout (with 1 DATA block):
-		// 0:  ResourceFileHeader_t (16 bytes)
-		//     0:  uint32 m_nNonStreamingSize
-		//     4:  uint16 m_nHeaderVersion
-		//     6:  uint16 m_nResourceVersion
-		//     8:  int32  m_ResourceBlocks.m_nOffset  -> points to 16
-		//     12: uint32 m_ResourceBlocks.m_nCount
-		// 16: ResourceBlockEntry_t[0] - DATA block (12 bytes)
-		//     16: uint32 m_nBlockType ('DATA')
-		//     20: int32  m_pBlockData.m_nOffset -> points to 28
-		//     24: uint32 m_nBlockSize
-		// 28: Block data (VTEX_Header_t, etc.)
-		// ??: Streaming data
-		//
+			blocks = [.. _blocks, new Block( RESOURCE_BLOCK_ID_RERL, BuildRERLBlock() )];
 
 		const int headerSize = 16;
 		const int blockEntrySize = 12;
+		int dataPos = checked(headerSize + blockEntrySize * blocks.Count);
+		int nonStreamingSize = dataPos;
+		foreach ( var block in blocks )
+			nonStreamingSize = checked(nonStreamingSize + block.Size);
 
-		int blockArrayPos = headerSize;                                    // 16
-		int dataBlockPos = blockArrayPos + (blockEntrySize * blockCount);  // 28
+		var file = new byte[checked(nonStreamingSize + (_streamingData?.Length ?? 0))];
+		var span = file.AsSpan();
+		WriteInt32LittleEndian( span, nonStreamingSize );
+		WriteUInt16LittleEndian( span[4..], RESOURCE_FILE_HEADER_VERSION );
+		WriteUInt16LittleEndian( span[6..], ResourceVersion );
+		WriteInt32LittleEndian( span[8..], blocks.Count > 0 ? headerSize - 8 : 0 );
+		WriteInt32LittleEndian( span[12..], blocks.Count );
 
-		int[] blockPositions = new int[blockCount];
-		int nonStreamingSize = dataBlockPos;
-		for ( int i = 0; i < blockCount; i++ )
+		int entry = headerSize;
+		foreach ( var block in blocks )
 		{
-			blockPositions[i] = nonStreamingSize;
-			nonStreamingSize += blocks[i].Data.Length;
+			WriteUInt32LittleEndian( span[entry..], block.TypeId );
+			WriteInt32LittleEndian( span[(entry + 4)..], dataPos - (entry + 4) );
+			WriteInt32LittleEndian( span[(entry + 8)..], block.Size );
+			block.Write( span.Slice( dataPos, block.Size ) );
+			entry += blockEntrySize;
+			dataPos += block.Size;
 		}
 
-		using var buffer = ByteStream.Create( nonStreamingSize + streamingSize );
-
-		// ===== ResourceFileHeader_t (16 bytes) =====
-		buffer.Write( (uint)nonStreamingSize );               // offset 0: m_nNonStreamingSize
-		buffer.Write( RESOURCE_FILE_HEADER_VERSION );         // offset 4: m_nHeaderVersion
-		buffer.Write( ResourceVersion );                      // offset 6: m_nResourceVersion
-
-		// CResourceArray<ResourceBlockEntry_t> m_ResourceBlocks
-		if ( blockCount > 0 )
-		{
-			// offset 8: m_nOffset - relative from position 8, pointing to position 16
-			buffer.Write( (int)(blockArrayPos - 8) );         // = 8
-			buffer.Write( (uint)blockCount );                 // offset 12: m_nCount
-		}
-		else
-		{
-			buffer.Write( (int)0 );
-			buffer.Write( (uint)0 );
-		}
-
-		for ( int i = 0; i < blockCount; i++ )
-		{
-			int entryPos = blockArrayPos + (i * blockEntrySize);
-			int pointerFieldPos = entryPos + 4;
-
-			var block = blocks[i];
-			int dataPos = blockPositions[i];
-
-			buffer.Write( block.TypeId );
-			buffer.Write( (int)(dataPos - pointerFieldPos) );
-			buffer.Write( (uint)block.Data.Length );
-		}
-
-		for ( int i = 0; i < blockCount; i++ )
-		{
-			buffer.Write( blocks[i].Data );
-		}
-
-		// ===== Streaming data =====
-		if ( _streamingData != null )
-		{
-			buffer.Write( _streamingData );
-		}
-
-		return buffer.ToArray();
+		_streamingData?.CopyTo( file, nonStreamingSize );
+		return file;
 	}
 }

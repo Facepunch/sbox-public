@@ -100,6 +100,35 @@ static class BarkMaterialUpgrader
 		}
 	}
 
+	/// <summary>
+	/// Adds the flag foliage.shader declares to foliage compiled before it did, including bark upgraded to foliage.
+	/// Without it, compiling a scene moves a static plant's vertices into world space, where the shader bends the
+	/// plant by its height on the map instead of its height above its own origin.
+	/// </summary>
+	[Editor.AssetUpgrader( ".vmat", Target = Editor.AssetUpgradeTarget.Compiled, Order = 1 )]
+	static void UpgradeCompiledFoliage( KeyValues3 material )
+	{
+		if ( NormalizeShaderName( material.GetMemberString( "m_shaderName" ) ) != "foliage.shader" )
+			return;
+
+		var attributes = material.FindMember( "m_intAttributes" );
+		if ( attributes.IsNull || !attributes.IsArray() )
+			return;
+
+		// A material that already has the flag keeps its value, even when that's off.
+		const string flag = "VertexNeedsPropOrigin";
+		for ( var i = 0; i < attributes.GetArrayLength(); i++ )
+		{
+			var existing = attributes.GetArrayElement( i );
+			if ( existing.IsTable() && string.Equals( existing.GetMemberString( "m_name" ), flag, StringComparison.OrdinalIgnoreCase ) )
+				return;
+		}
+
+		var attribute = attributes.ArrayAddToTail();
+		attribute.SetMemberString( "m_name", flag );
+		attribute.SetMemberInt( "m_nValue", 1 );
+	}
+
 	// Read the first matching value, as native does, while removing every value we replace.
 	static (float Animation, float SpecularOcclusion) RemoveBarkParameters( KeyValues3 material )
 	{

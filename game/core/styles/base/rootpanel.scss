@@ -180,8 +180,8 @@ IconPanel, i
 
 	&.below-center
 	{
+		transform-origin: 50% 0%;
 		transform: translateX( -50% );
-		transform-origin: 0% 0%;
 	}
 
 	&.above-left
@@ -191,20 +191,26 @@ IconPanel, i
 
 	&.above-center
 	{
+		transform-origin: 50% 100%;
 		transform: translateX( -50% );
-		transform-origin: 0% 100%;
 	}
 
 	&.left
 	{
 		transform-origin: 100% 50%;
-		transform: translate( 00% -50% );
+		transform: translate( 0% -50% );
 	}
 
 	&.right
 	{
 		transform-origin: 0 50%;
 		transform: translate( 0% -50% );
+	}
+
+	// Hosted and anchored popups already have their top-left corner calculated.
+	&.measured-position
+	{
+		transform: none;
 	}
 
 	&:intro

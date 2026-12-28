@@ -2,7 +2,7 @@ namespace Editor.ShaderGraph;
 
 internal static class LightingNodes
 {
-	internal const string MixedPasses = "Light Info and Shaded Color run in different passes. Use separate function outputs for Light and Composite Lighting.";
+	internal const string MixedPasses = "Light Info and Shaded Color run in different passes. Use separate function outputs for Lighting and Composite Lighting.";
 
 	internal static NodeDefinition AmbientLightColor => new( "AmbientLightColor", [], ["Color", "Blend"],
 		(compiler, _, output) =>
@@ -29,7 +29,7 @@ internal static class LightingNodes
 		}, OutputWidths: [3, 3, 1, 1, 1], Category: "Input", Title: "Light Info" )
 		{
 			Domain = NodeDomain.Surface, PixelOnly = true, LightingInput = MaterialInputs.Light, Icon = "light_mode",
-			Description = "Read the current light in the Light branch of an Advanced surface.",
+			Description = "Read the current light in the Lighting branch of an Advanced surface.",
 			OutputDescriptions = new()
 			{
 				["Direction"] = "World-space direction from the pixel toward the light.",
@@ -49,6 +49,6 @@ internal static class LightingNodes
 		}, OutputWidths: [4, 3, 1], Category: "Input", Title: "Shaded Color" )
 		{
 			Domain = NodeDomain.Surface, PixelOnly = true, LightingInput = MaterialInputs.Composite, Icon = "palette",
-			Description = "Read the lit surface, including contributions from Light, in the Composite Lighting branch of an Advanced surface."
+			Description = "Read the lit surface in Composite Lighting, including contributions from the Lighting input."
 		};
 }

@@ -177,6 +177,14 @@ internal sealed partial class GraphDocument
 		node.RenameInput( this, label );
 	}
 
+	/// <summary>Group inputs on the call node without changing their connection keys or argument order.</summary>
+	public void SetFunctionInputSection( GraphNode node, string section )
+	{
+		FunctionResult();
+		if ( node.Kind != "SubgraphInput" ) throw new ArgumentException( "Choose a function input." );
+		node.SetInputSection( this, string.IsNullOrWhiteSpace( section ) ? null : section.Trim() );
+	}
+
 	/// <summary>Append copied ports to the interface, keeping names and relative order where possible.</summary>
 	private void PreparePastedInputs( IEnumerable<JsonObject> copies )
 	{
@@ -393,7 +401,7 @@ internal sealed partial class GraphDocument
 		// Unresolved calls show the import error on the canvas and in the inspector.
 		if ( next == null || previous == null )
 			return next != previous || cached.Error != signature.Error ? SignatureChange.Ports : SignatureChange.None;
-		if ( !previous.Inputs.SequenceEqual( next.Inputs ) || !previous.Outputs.SequenceEqual( next.Outputs ) )
+		if ( previous.Title != next.Title || !previous.Inputs.SequenceEqual( next.Inputs ) || !previous.Outputs.SequenceEqual( next.Outputs ) )
 			return SignatureChange.Ports;
 		if ( !previous.InputWidths.SequenceEqual( next.InputWidths ) || !previous.OutputWidths.SequenceEqual( next.OutputWidths ) )
 			return SignatureChange.Widths;
@@ -404,15 +412,15 @@ internal sealed partial class GraphDocument
 			var a = previous.Parameters[i];
 			var b = next.Parameters[i];
 			if ( a.TextureInput?.Kind != b.TextureInput?.Kind ) return SignatureChange.Ports;
-			if ( a.Label != b.Label || a.IsRequired != b.IsRequired || a.DefaultError != b.DefaultError )
+			if ( a.Label != b.Label || a.Section != b.Section || a.IsRequired != b.IsRequired || a.DefaultError != b.DefaultError )
 				return SignatureChange.Properties;
 			defaults |= a.Default != b.Default || !GraphNumbers.SameBits( a.DefaultComponents.Span, b.DefaultComponents.Span );
 		}
 		foreach ( var key in previous.Outputs )
 			if ( previous.PortLabel( key, true ) != next.PortLabel( key, true ) ) return SignatureChange.Properties;
-		if ( !defaults ) return SignatureChange.None;
-		FunctionDefaultsRevision++;
-		return SignatureChange.Defaults;
+		if ( defaults ) FunctionDefaultsRevision++;
+		if ( previous.Description != next.Description ) return SignatureChange.Properties;
+		return defaults ? SignatureChange.Defaults : SignatureChange.None;
 	}
 
 	internal static bool IsFunctionReadError( Exception e ) =>
@@ -448,7 +456,7 @@ internal sealed partial class GraphDocument
 	public GraphNode AddFunction( FunctionReference function, Vector2 position, string group = null )
 	{
 		var node = CreateNode( "SubgraphNode", group, position );
-		node.Data["SubgraphPath"] = BindFunction( function );
+		node.Data["SubgraphPath"] = GraphNode.FunctionAsset( BindFunction( function ) );
 		InsertNode( node );
 		return node;
 	}

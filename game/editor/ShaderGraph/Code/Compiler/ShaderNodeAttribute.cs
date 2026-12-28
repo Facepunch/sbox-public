@@ -33,6 +33,8 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 		DefaultComponents = components.ToArray();
 	}
 
+	/// <summary>Group related inputs under a collapsible heading. Leave unset for primary controls.</summary>
+	public string Section { get; init; }
 	public string Label { get; init; } = Name;
 	/// <summary>Explain what to connect here, including the units or expected range.</summary>
 	public string Description { get; init; }

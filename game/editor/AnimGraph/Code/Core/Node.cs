@@ -374,6 +374,7 @@ public class AnimPlugInfo
 {
 	public string Name => _namePrefix is null ? _name : $"{_namePrefix}{Index}";
 	public Type Type { get; }
+	internal string InputSection { get; }
 	public PropertyInfo Property { get; }
 	public int Index { get; private set; }
 
@@ -396,6 +397,7 @@ public class AnimPlugInfo
 	public AnimPlugInfo( PropertyInfo property )
 	{
 		Property = property;
+		InputSection = property.GetCustomAttribute<GroupAttribute>()?.Value;
 		_name = property.Name;
 		Type = property.PropertyType;
 

@@ -17,6 +17,8 @@ public sealed partial class View : GraphCanvas
 	private (Vector2 Center, float Zoom)? _restore;
 	private static bool? _gridWires;
 
+	public override string DocumentPath => _window.GraphPath;
+
 	public static bool EnableGridAlignedWires
 	{
 		get => _gridWires ??= EditorCookie.Get( "animgraph.gridwires", false );

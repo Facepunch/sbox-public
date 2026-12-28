@@ -26,6 +26,9 @@ public partial class GraphCanvas : CanvasPanel
 	private GraphSocket hovered;
 	private (Color Tint, Color? Background)? snap;
 
+	/// <summary>Scopes view preferences to the current file. Leave null for unsaved graphs.</summary>
+	public virtual string DocumentPath => null;
+
 	public IReadOnlyCollection<NodeItem> Selection => selected;
 	/// <summary>Selected connections, identified by their input sockets.</summary>
 	public IReadOnlyCollection<GraphSocket> SelectedWires => selectedWires;
@@ -53,6 +56,24 @@ public partial class GraphCanvas : CanvasPanel
 	// middle-button drag would move focus away from the socket and cancel it.
 	protected override bool CanNavigate => origin != null || !IsEditing;
 	protected override bool IsPanButton( string button ) => origin == null && base.IsPanButton( button );
+
+	// Match the Qt graph editors. Frame All can go wider for a large graph.
+	private const float MinZoom = 0.1f;
+	private const float MaxZoom = 5f;
+
+	public override void OnMouseWheel( Vector2 value )
+	{
+		if ( !CanNavigate || IsPanning || IsBoxSelecting || !Viewport.IsInside( MousePosition ) ) return;
+
+		var scale = Viewport.Size * ScaleFromScreen / (ViewMax - ViewMin);
+		var zoom = Math.Min( scale.x, scale.y );
+		var steps = Math.Clamp( value.y != 0 ? value.y : value.x, -5, 5 );
+		var target = zoom / MathF.Pow( 1.15f, steps );
+
+		// If framing or resizing put us outside the limits, allow a smooth return without jumping.
+		target = Math.Clamp( target, Math.Min( zoom, MinZoom ), Math.Max( zoom, MaxZoom ) );
+		if ( target != zoom ) ZoomAt( MousePosition, zoom / target );
+	}
 
 	public GraphCanvas()
 	{
@@ -252,7 +273,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	private void ClearSelection()
 	{
-		foreach ( var previous in selected ) previous.Panel?.SetClass( "selected", false );
+		foreach ( var previous in selected ) previous.Panel?.SetSelected( false );
 		selected.Clear();
 	}
 
@@ -278,7 +299,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	private void SetSelected( NodeItem node, bool value )
 	{
-		if ( value ? selected.Add( node ) : selected.Remove( node ) ) node.Panel?.SetClass( "selected", value );
+		if ( value ? selected.Add( node ) : selected.Remove( node ) ) node.Panel?.SetSelected( value );
 	}
 
 	internal bool StartMove( NodeItem node, Handle handle, MousePanelEvent e )
@@ -322,6 +343,9 @@ public partial class GraphCanvas : CanvasPanel
 
 	internal void ActivateSocket( GraphSocket socket ) => SocketActivated?.Invoke( socket );
 	internal void Disconnect( GraphSocket socket ) => DisconnectRequested?.Invoke( socket );
+
+	// Moving connections targets the same end of the wire. A new wire targets the opposite end.
+	internal bool SeekingInput => origin != null && origin.IsOutput != IsMovingConnections;
 
 	internal void BeginWire( GraphSocket socket, bool move )
 	{
@@ -441,17 +465,44 @@ public partial class GraphCanvas : CanvasPanel
 
 	private const float MaxCurveOffset = 180;
 
+	private void DrawGrid( Painter painter )
+	{
+		var zero = CanvasToScreen( Vector2.Zero );
+		var step = Math.Max( 1, CanvasToScreen( new Vector2( GridSpacing ) ).x - zero.x );
+		if ( DotGrid )
+		{
+			// Fade in the subdivisions between successive powers of two.
+			var minimum = 12 * ScaleToScreen;
+			while ( step < minimum ) step *= 2;
+			while ( step >= minimum * 2 ) step *= 0.5f;
+			var fade = step / minimum - 1;
+			DrawDots( painter, zero, step * 2, 1 - fade );
+			DrawDots( painter, zero, step, fade );
+			return;
+		}
+
+		while ( step < 12 ) step *= 4;
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.035f ), 1 );
+		for ( float x = zero.x % step; x < Viewport.Width; x += step ) painter.Line( new( x, 0 ), new( x, Viewport.Height ) );
+		for ( float y = zero.y % step; y < Viewport.Height; y += step ) painter.Line( new( 0, y ), new( Viewport.Width, y ) );
+	}
+
+	private void DrawDots( Painter painter, Vector2 origin, float step, float opacity )
+	{
+		if ( opacity <= 0 ) return;
+		var diameter = 2 * ScaleToScreen;
+		painter.Stroke = Stroke.Dotted( Color.White.WithAlpha( 0.18f * opacity ), diameter, step - diameter );
+		var x = origin.x % step - step;
+		for ( float y = origin.y % step; y < Viewport.Height; y += step )
+			painter.Line( new( x, y ), new( Viewport.Width + step, y ) );
+	}
+
 	public override void OnDraw( Painter painter )
 	{
 		base.OnDraw( painter );
 		using var scope = painter.Scope();
 		painter.Clip( Viewport );
-		var zero = CanvasToScreen( Vector2.Zero );
-		var step = Math.Max( 1, CanvasToScreen( new Vector2( GridSpacing ) ).x - zero.x );
-		while ( step < 12 ) step *= 4;
-		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.035f ), 1 );
-		for ( float x = zero.x % step; x < Viewport.Width; x += step ) painter.Line( new( x, 0 ), new( x, Viewport.Height ) );
-		for ( float y = zero.y % step; y < Viewport.Height; y += step ) painter.Line( new( 0, y ), new( Viewport.Width, y ) );
+		DrawGrid( painter );
 		DrawBackdrops( painter );
 		// Painter clips after flattening curves. Reject whole wires in graph space first.
 		// Include the stroke and the furthest possible horizontal control points.

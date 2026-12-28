@@ -25,6 +25,8 @@ internal sealed partial class GraphPage
 		""" )]
 	private sealed class ShaderCanvas( GraphPage page ) : GraphCanvas
 	{
+		public override string DocumentPath => page.FilePath;
+
 		// Every tab fills the same slot. Its size is known before a new canvas has a layout.
 		protected override Rect Viewport => Box.Rect.Width > 0 || Parent == null
 			? base.Viewport : new Rect( Vector2.Zero, Parent.Box.RectInner.Size );
@@ -601,23 +603,13 @@ internal sealed partial class GraphPage
 			return;
 		}
 		// A shared pin can mention any of its child nodes in the tooltip.
-		if ( refreshPins )
+		if ( refreshPins && edit.ValueNode != null && nodes.ContainsKey( edit.ValueNode ) )
 		{
-			if ( edit.ValueNode != null && nodes.ContainsKey( edit.ValueNode ) )
+			var group = document.Boundary( level );
+			if ( group.Ports().Any( pin => pin.Node == edit.ValueNode ) )
 			{
-				var group = document.Boundary( level );
-				if ( group.Ports().Any( pin => pin.Node == edit.ValueNode ) )
-				{
-					ShowInterface( group );
-					if ( view.Selection.Count == 0 ) Inspector.Refresh();
-				}
-			}
-			else if ( edit.Port == "Title" && GroupPath( level ).Any( group => group.Id == edit.ValueNode ) )
-			{
-				if ( Inspector.Parent != null ) owner.ShowGroupPath();
-				if ( level == edit.ValueNode && view.Selection.Count == 0 )
-					Inspector.Heading?.SetTitle( document.FindGroup( level ).CustomTitle ?? "Group" );
-				return;
+				ShowInterface( group );
+				if ( view.Selection.Count == 0 ) Inspector.Refresh();
 			}
 		}
 		if ( edit.ValueNode != null && edit.Port is "Name" or "UI" )
@@ -625,32 +617,50 @@ internal sealed partial class GraphPage
 			foreach ( var use in nodes.Values )
 				if ( use.Model.ParameterSource == edit.ValueNode ) use.RefreshTitle( document );
 		}
-		if ( edit.Port == "Title" || edit is { Port: "Comment", LayoutOnly: true } )
+		if ( edit.Port is "Title" or nameof( GraphNode.GroupDescription ) || edit is { Port: "Comment", LayoutOnly: true } )
 		{
-			if ( edit.ValueNode == null || !nodes.TryGetValue( edit.ValueNode, out var renamed ) )
+			bool layoutChanged = false;
+			if ( edit.ValueNode != null && document.FindNodeOrDefault( edit.ValueNode ) is { Kind: GraphDocument.GroupType } group )
 			{
-				SyncNodes( SelectedIds() );
-				return;
-			}
+				foreach ( var peer in nodes.Values )
+				{
+					if ( !peer.Model.IsInstanceOf( group ) ) continue;
+					var size = peer.Size;
+					// Auto-sized group cards measure their new title during the next layout.
+					layoutChanged |= peer.RefreshTitle( document ) || peer.Size != size;
+				}
 
-			if ( renamed.IsBackdrop )
-			{
-				if ( !renamed.Model.Comment.Shrink ) renamed.Place( renamed.Model.Position );
-				view.InvalidateComments();
-				StatusChanged?.Invoke();
+				if ( Inspector.Parent != null )
+				{
+					Inspector.Heading?.RefreshGroup( group );
+					if ( edit.Port == "Title" && level != null && GroupPath( level ).Any( g => g.IsInstanceOf( group ) ) )
+						owner.ShowGroupPath();
+				}
 			}
-			var size = renamed.Size;
-			var changed = renamed.RefreshTitle( document );
-			if ( renamed.Reroute != null ) view.InvalidateRerouteLabels();
-			if ( size != renamed.Size )
+			else if ( edit.ValueNode != null && nodes.TryGetValue( edit.ValueNode, out var renamed ) )
+			{
+				if ( renamed.IsBackdrop )
+				{
+					if ( !renamed.Model.Comment.Shrink ) renamed.Place( renamed.Model.Position );
+					view.InvalidateComments();
+					StatusChanged?.Invoke();
+				}
+				var size = renamed.Size;
+				var changed = renamed.RefreshTitle( document );
+				layoutChanged = renamed.Size != size;
+				if ( changed && Inspector.Parent != null && view.Selection.Contains( renamed ) )
+				{
+					if ( edit.Port == "Title" ) Inspector.Heading?.SetTitle( renamed.Title );
+					else Inspector.Refresh();
+				}
+				if ( renamed.Reroute != null ) view.InvalidateRerouteLabels();
+			}
+			else SyncNodes( SelectedIds() );
+
+			if ( layoutChanged )
 			{
 				view.UpdateViews( force: true );
 				InvalidateInterface();
-			}
-			if ( changed && Inspector.Parent != null && view.Selection.Contains( renamed ) )
-			{
-				if ( edit.Port == "Title" ) Inspector.Heading?.SetTitle( renamed.Title );
-				else Inspector.Refresh();
 			}
 			return;
 		}
@@ -674,7 +684,7 @@ internal sealed partial class GraphPage
 		}
 		// Lighting switches the output sockets and can hide wires crossing a group.
 		// Blend changes only affect the shader and the bound surface settings.
-		if ( edit.ValueNode == null && edit.Port is nameof( GraphDocument.ShadingModel ) or nameof( GraphDocument.BlendMode ) )
+		if ( edit.ValueNode == null && edit.Port is nameof( GraphDocument.ShadingModel ) or nameof( GraphDocument.BlendMode ) or nameof( GraphDocument.RenderFace ) )
 		{
 			if ( edit.Port == nameof( GraphDocument.ShadingModel ) ) RefreshSockets( document.MaterialOutput );
 			return;
@@ -847,17 +857,22 @@ internal sealed partial class GraphPage
 				continue;
 			}
 			if ( model.ParameterSource is {} parameter ) item.Activated += () => FocusNode( parameter );
-			if ( model.Kind == "SubgraphNode" ) item.Activated += () => _ = owner.OpenGraph( model.FunctionPath );
+			if ( model.Kind == "SubgraphNode" )
+				item.Activated += () =>
+				{
+					if ( MissingFunctionFile( model ) ) RelocateFunctions();
+					else _ = owner.OpenGraph( model.FunctionPath );
+				};
 			if ( error != null ) item.Tooltip = error;
 			foreach ( var name in type?.Outputs ?? [] )
 				Socket( model, name, type.PortLabel( name, true ), type.PortWidth( name, true ), true, type.OutputTip( name ) );
 			foreach ( var name in type?.Inputs ?? model.SavedInputs() )
-				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ) );
+				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ), type?.Parameter( name )?.Section );
 			if ( type == null ) item.EstimateRows( item.Sockets.Count );
 
-			void Socket( GraphNode node, string port, string label, int width, bool output, string help )
+			void Socket( GraphNode node, string port, string label, int width, bool output, string help, string section = null )
 			{
-				var socket = new ShaderSocket( item, node, port, width, output ) { Label = label, Tooltip = help };
+				var socket = new ShaderSocket( item, node, port, width, output ) { Label = label, Tooltip = help, InputSection = section };
 				item.Sockets.Add( socket );
 				(output ? outputs : inputSockets)[(node.Id, port)] = socket;
 				if ( !output ) added?.Add( socket );

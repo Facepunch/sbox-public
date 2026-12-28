@@ -1,5 +1,6 @@
 using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -25,6 +26,10 @@ internal static class PanelWindowDialogs
 		ThreadSafe.AssertIsMainThread();
 		// Treat another request like cancellation; it must never receive the first dialog's selection.
 		if ( pending is not null ) return Task.FromResult<string[]>( null );
+
+		// SDL treats the last path component as a filename unless the directory ends in a separator.
+		if ( !folder && !save && !Path.EndsInDirectorySeparator( defaultPath ) && Directory.Exists( defaultPath ) )
+			defaultPath += Path.DirectorySeparatorChar;
 
 		var request = new Request( defaultPath, filters );
 		pending = request;

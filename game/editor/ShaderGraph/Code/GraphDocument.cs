@@ -94,6 +94,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 			var node = entry?.AsObject() ?? throw new InvalidDataException( "Empty node." );
 			var model = GraphNode.Read( node );
 			if ( hasOriginals && source.MoveNext() ) model.FrozenFields = source.Current;
+			if ( model.Kind == "SubgraphNode" ) model.ResolveFunction();
 			Register( model, prepareLayout );
 			nodes.Add( model );
 			if ( prepareLayout && node[ParentKey] != null ) hasParents = true;
@@ -192,6 +193,8 @@ internal sealed partial class GraphDocument : IShaderGraph
 		var asset = new JsonObject { [VersionKey] = CurrentVersion, ["nodes"] = new JsonArray() };
 		if ( function ) asset["IsSubgraph"] = true;
 		if ( domain != AssetDomain.Surface ) asset["Domain"] = domain.ToString();
+		if ( domain != AssetDomain.Sky )
+			asset["PreviewSettings"] = new JsonObject { [nameof(PreviewState.ShowGround)] = true, [nameof(PreviewState.ShowSkybox)] = true };
 		var document = new GraphDocument( asset );
 		document.AddNode( function ? "FunctionResult" : "Result" );
 		return document;
@@ -227,6 +230,10 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		title = string.IsNullOrWhiteSpace( title ) ? null : title.Trim();
 		if ( node.Kind == "CommentNode" ) History.SetComment( node, node.Comment with { Title = title ?? "Untitled" } );
+		else if ( node.Kind == GroupType )
+		{
+			foreach ( var group in GroupInstances( node ) ) group.SetTitle( this, title );
+		}
 		else node.SetTitle( this, title );
 	}
 

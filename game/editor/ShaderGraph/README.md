@@ -32,6 +32,8 @@ Open [Weathered Copper](Examples/weathered-copper.shdrgrph) and adjust **Weather
 
 Double-click the title in Properties or press **F2** to rename a node. Press **Enter** to accept or **Escape** to cancel. Saving or switching tabs also accepts the edit. The colored badge beside a custom name identifies the underlying operation. Clear the title to restore automatic naming. A title never renames a material parameter. For example, **Break up the edges** is the Lerp node that mixes the two scales of noise. MCP clients can use `shadergraph_set_title`.
 
+Local groups share their name and **Description** across all linked instances. Edit either field in Properties on any instance. Hover over a group or shader function to read its description. For a shader function, click empty space in its graph to edit **Description**. The Add Node tooltip shows it below the function name.
+
 Nodes grow and shrink with their titles, sockets and values. Hover over a shortened title to read the full name and operation. Hover over an inline value to see the full precision. Click to open the control, then drag a number or click it to type.
 
 The Edit menu and toolbar tooltips name the next **Undo** or **Redo** action in the active tab. A continuous drag creates one history step.
@@ -125,6 +127,8 @@ Read `gradient` with `shadergraph_inspect_node` and pass it to `shadergraph_set_
 
 In a function, press **Shift+A** and choose **Function Input** to add an argument. Drag from an input socket into empty space and choose **Function Input** to match the socket width and connect it. Drag from an output into empty space and choose **Function Output** to return its value. These actions are available at the top level of a function.
 
+Select a **Function Input** and set **Section** in Properties to group it on the calling node. Give related inputs the same section name. Leave it empty for inputs that should always be visible. MCP clients can use `shadergraph_set_function_input_section`.
+
 Select an input to edit its name, type and shared default in Properties. Select Function Result or clear the selection to rename, resize, map or remove outputs. Renaming preserves existing connections in callers.
 
 A function output can preview as Albedo, Roughness or another material channel. If no connected output is mapped, the preview uses the first connected output in priority order as Albedo.
@@ -186,14 +190,16 @@ Choose **File > Create Material** to save the graph and create a new `.vmat` usi
 
 Use **Boolean** for a material checkbox or constant mask. Connect it to **Select** to choose between two values. A zero condition selects False. **Blend Material Layers** instead fades multiple surface channels together using one mask. Connect only the channels you need.
 
-Choose **Advanced** under Shading Model for subsurface masking, RGB transmission, a tangent-space bent normal and a second specular lobe. Connect the channels you need. Unconnected extensions do not add lighting code.
+Choose **Advanced** under Shading Model for subsurface masking, RGB transmission, a tangent-space bent normal and a second specular lobe. Unconnected extensions do not add lighting code.
 
-- **Light** adds RGB for each light to the standard shading. For example, multiply **Light Info → Color** by **Attenuation** and **Visibility** to include falloff and shadows. Use **Direction** for a world-space lighting calculation and **Sun** to distinguish the directional light from local lights.
+Click **Subsurface**, **Lighting** or **Specular** to show or hide its inputs. Folded sections keep their connections and draw wires to the heading. Hold a wire over a heading to open it, then drop it on the input. **Blend Material Layers** uses the same controls for **Layer A** and **Layer B**.
+
+- **Per Light** adds RGB for each light to the standard shading. For example, multiply **Light Info → Color** by **Attenuation** and **Visibility** to include falloff and shadows. Use **Direction** for a world-space lighting calculation and **Sun** to distinguish the directional light from local lights.
 - **Composite Lighting** sets the final color after lighting. Start with **Shaded Color** to keep the lit result. An RGB wire preserves the shaded alpha. Connect RGBA to replace it too.
 
-Light runs once per light affecting the pixel. Sharing a node with Albedo does not cache its result across passes. A shared texture is sampled again for every light, so keep expensive work in the surface or composite branch. Light uses the surface UV gradients for 2D samples and mip zero for cubemaps. Nodes that need screen derivatives, including Bump, triplanar, volume, array and Scene Color samples, cannot feed Light.
+The **Per Light** branch runs once per light affecting the pixel. Sharing a node with Albedo does not cache its result across passes. A shared texture is sampled again for every light, so keep expensive work in the surface or composite branch. This branch uses the surface UV gradients for 2D samples and mip zero for cubemaps. Nodes that need screen derivatives, including Bump, triplanar, volume, array and Scene Color samples, cannot feed **Per Light**.
 
-Use Graph output in the Preview dock to see these branches. You can use **Light Info** and **Shaded Color** inside shader functions, including nested calls. Connect a return that reads Light Info to **Light** and one that reads Shaded Color to **Composite Lighting**. Use separate returns if a function needs both passes.
+Use Graph output in the Preview dock to see these branches. You can use **Light Info** and **Shaded Color** inside shader functions, including nested calls. Connect a return that reads Light Info to **Per Light** and one that reads Shaded Color to **Composite Lighting**. Use separate returns if a function needs both passes.
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 
@@ -222,7 +228,7 @@ For post-process effects such as lens distortion, use **Decode Normal** to unpac
 
 **Position Offset** moves vertices in world space. To animate a flag along its local axes, connect the displacement through **Transform Direction** with **Object** as the input space and **World** as the output space. The offset rotates with the model and follows skinning. Its length is in world units. Use **Tangent** to work along the mesh's UV axes and normal.
 
-Each material using the generated surface shader can enable **Render Backfaces**. Masked materials expose **Alpha Test Reference** (default 0.5), and translucent materials can enable **Additive Blend**. The viewport's **Render backfaces** toggle controls the editor preview independently.
+**Render Face** defaults to **Dynamic**, so each material can enable **Render Backfaces**. Choose **Front** or **Both** to fix the setting for every material using this shader. Masked materials expose **Alpha Test Reference** (default 0.5), and translucent materials can enable **Additive Blend**. In **Dynamic** mode the preview has its own **Backfaces** toggle.
 
 Enter a **Name** on a numeric constant or Branch to expose it. A named Branch becomes a switch. Clear its name to restore the comparison. Enable **Render attribute** to supply the value from code. Through MCP, read `material.name` and `material.attribute` with `shadergraph_inspect_node` and set both with `shadergraph_set_material_parameter`. Names must remain unique after shader prefixes are applied and spaces and punctuation are removed.
 

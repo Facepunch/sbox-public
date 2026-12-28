@@ -95,11 +95,24 @@ internal sealed partial class GraphPage
 			{
 				var functions = await owner.FunctionMenu();
 				if ( !popup.IsValid || !IsOpen || functions.Count == 0 ) return;
-				foreach ( var function in functions )
+				var firstFunction = types.Count;
+				var counts = new Dictionary<(string Category, string Title), int>();
+				foreach ( var entry in functions )
 				{
-					if ( string.Equals( GraphAssets.Resolve( function.Name ), path, StringComparison.OrdinalIgnoreCase ) ) continue;
+					var file = GraphAssets.Resolve( entry.Name );
+					if ( string.Equals( file, path, StringComparison.OrdinalIgnoreCase ) ) continue;
+					var function = ShaderGraphWindow.FindFunctionDraft( file ) is {} draft ? GraphAssets.FunctionEntry( entry.Name, draft.Options ) : entry;
 					types.Add( function );
-					choices.Add( function.Name, new( function.DisplayName, function.Icon, function.Category, function.Description,
+					var key = (function.Category, function.DisplayName);
+					counts[key] = counts.GetValueOrDefault( key ) + 1;
+				}
+
+				foreach ( var function in types.Skip( firstFunction ) )
+				{
+					var help = function.DisplayName;
+					if ( !string.IsNullOrWhiteSpace( function.Description ) ) help += $"\n{function.Description}";
+					if ( counts[(function.Category, function.DisplayName)] > 1 ) help += $"\n{function.Name}";
+					choices.Add( function.Name, new( function.DisplayName, function.Icon, function.Category, help,
 						() => _ = AddFunctionAsync( function.Name, position ) ) );
 				}
 				search.RefreshResults();

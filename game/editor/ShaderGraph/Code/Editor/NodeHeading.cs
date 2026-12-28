@@ -43,6 +43,14 @@ internal sealed class NodeHeading : Panel
 		SetTitle( title.Name );
 	}
 
+	internal void RefreshGroup( GraphNode group )
+	{
+		if ( !node.IsInstanceOf( group ) ) return;
+		var info = NodeView.Describe( node, null, page.Document );
+		badge.Tooltip = operation + "\n" + info.Description;
+		SetTitle( info.Name );
+	}
+
 	internal void SetTitle( string title )
 	{
 		if ( title != operation ) kind ??= badge.Add.Label( operation );

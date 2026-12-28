@@ -8,7 +8,7 @@ namespace Editor.ShaderGraph;
 internal sealed partial class GraphNode
 {
 	// The key belongs to callers. Changing the displayed name never rewires them.
-	internal sealed record FunctionPort( string Name, string Label, string Type, int Order, bool? Required )
+	internal sealed record FunctionPort( string Name, string Label, string Type, int Order, bool? Required, string Section = null )
 	{
 		public string DisplayName => Label ?? Name;
 	}
@@ -16,13 +16,15 @@ internal sealed partial class GraphNode
 	private FunctionPort declaration;
 	internal FunctionPort Declaration => declaration ??= new( FunctionFields.Text( data["InputName"] ),
 		FunctionFields.Text( data["InputLabel"] ), data["InputType"]?.ToString() ?? "Float",
-		FunctionFields.InputOrder( data ), data["IsRequired"] == null ? false : ReadFlag( data["IsRequired"] ) );
+		FunctionFields.InputOrder( data ), data["IsRequired"] == null ? false : ReadFlag( data["IsRequired"] ),
+		FunctionFields.Text( data["InputSection"] ) );
 
 	internal void InitializeInput( FunctionPort port, float[] defaults )
 	{
 		declaration = port;
 		data["InputName"] = port.Name;
 		if ( port.Label != null ) data["InputLabel"] = port.Label;
+		if ( port.Section != null ) data["InputSection"] = port.Section;
 		data["InputType"] = port.Type;
 		data["PortOrder"] = port.Order;
 		if ( defaults != null ) SetOverride( FunctionSockets.EditableInput( "Default" ), new( false, [.. defaults] ) );
@@ -57,6 +59,12 @@ internal sealed partial class GraphNode
 		SetDeclaration( document, new( Declaration with { Label = label == Declaration.Name ? null : label }, overrides ) );
 	}
 
+	internal void SetInputSection( GraphDocument document, string section )
+	{
+		if ( Declaration.Section == section ) return;
+		SetDeclaration( document, new( Declaration with { Section = section }, overrides ) );
+	}
+
 	internal void SetInputOrder( GraphDocument document, int order )
 	{
 		if ( Declaration.Order == order ) return;
@@ -70,7 +78,8 @@ internal sealed partial class GraphNode
 		{
 			edit = new DeclarationEdit( this, Declaration.Type );
 			fieldEdits.Add( "InputType", edit );
-			fieldEdits.Add( "InputLabel", new LabelField( this, Declaration.Label ) );
+			fieldEdits.Add( "InputLabel", new PortText( this, p => p.Label ) );
+			fieldEdits.Add( "InputSection", new PortText( this, p => p.Section ) );
 			fieldEdits.Add( "PortOrder", new OrderField( this, Declaration.Order ) );
 		}
 		document.History.SetSetting( document, this, (DeclarationEdit)edit, state );
@@ -104,12 +113,14 @@ internal sealed partial class GraphNode
 		public void Write( Utf8JsonWriter writer, string key, JsonNode imported ) => writer.WriteNumber( key, node.Declaration.Order );
 	}
 
-	private sealed class LabelField( GraphNode node, string original ) : IFieldEdit
+	private sealed class PortText( GraphNode node, Func<FunctionPort, string> read ) : IFieldEdit
 	{
-		public bool Changed => node.Declaration.Label != original;
-		public bool Removed => node.Declaration.Label == null;
-		public JsonNode Encode( JsonNode copy ) => node.Declaration.Label;
-		public void Write( Utf8JsonWriter writer, string key, JsonNode imported ) => writer.WriteString( key, node.Declaration.Label );
+		private readonly string original = read( node.Declaration );
+		private string Value => read( node.Declaration );
+		public bool Changed => Value != original;
+		public bool Removed => Value == null;
+		public JsonNode Encode( JsonNode copy ) => Value;
+		public void Write( Utf8JsonWriter writer, string key, JsonNode imported ) => writer.WriteString( key, Value );
 	}
 
 	private ShaderInput argument;
@@ -139,7 +150,7 @@ internal sealed partial class GraphNode
 		catch ( GraphCompileException e ) { error = e.Message; }
 		return new ShaderInput( name, fallback.Width, fallback.Default )
 		{
-			Label = Declaration.DisplayName, IsFunctionArgument = true, IsRequired = required,
+			Label = Declaration.DisplayName, Section = Declaration.Section, IsFunctionArgument = true, IsRequired = required,
 			DefaultComponents = components, DefaultError = error
 		};
 	}

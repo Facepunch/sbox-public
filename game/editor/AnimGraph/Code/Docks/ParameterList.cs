@@ -1,3 +1,4 @@
+using Editor.Graphs;
 using Sandbox.UI;
 using Sandbox.UI.Construct;
 using UI = Sandbox.UI;
@@ -97,11 +98,6 @@ public class ParameterList : Panel
 			row.Content.Style.PaddingRight = 8;
 			preview.Style.MinWidth = 0;
 			row.UserData = preview;
-			row.AddEventListener( "ondragend", e =>
-			{
-				if ( e is UI.DragEvent drag && row.RowIndex >= 0 && _tree.GetRowItem( row.RowIndex ) is IParameter parameter )
-					_window.GraphAt( drag.ScreenPosition )?.PlaceParameter( parameter, drag.ScreenPosition );
-			} );
 		}
 
 		if ( item is string group )
@@ -659,10 +655,10 @@ internal static class AnimParameterUI
 
 	public static Color Color( AnimParameterType type ) => type switch
 	{
-		AnimParameterType.Bool => global::Color.FromBytes( 224, 108, 117 ),
-		AnimParameterType.ID => global::Color.FromBytes( 198, 120, 221 ),
-		AnimParameterType.Float => global::Color.FromBytes( 152, 195, 121 ),
-		AnimParameterType.Vector => global::Color.FromBytes( 229, 192, 123 ),
+		AnimParameterType.Bool => GraphPortColors.Bool,
+		AnimParameterType.ID => GraphColors.Yellow,
+		AnimParameterType.Float => GraphPortColors.Float,
+		AnimParameterType.Vector => GraphPortColors.Vector3,
 		AnimParameterType.Target => global::Color.FromBytes( 86, 182, 194 ),
 		AnimParameterType.BoneMask => global::Color.FromBytes( 209, 154, 102 ),
 		_ => global::Color.White,

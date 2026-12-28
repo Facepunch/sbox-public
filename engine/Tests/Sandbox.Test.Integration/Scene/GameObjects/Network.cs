@@ -480,6 +480,220 @@ public class NetworkTest
 		WithFixedSteps( () => AssertTurretAimsSmoothly( aimInFixedUpdate: true ) );
 	}
 
+	/// <summary>
+	/// When <see cref="FixedStepPlacer"/> spawns its object on the network. NetworkSpawn sends the create message before it
+	/// returns, unless a <see cref="Scene.BatchGroup"/> holds it until the group ends.
+	/// </summary>
+	private enum PlacerSpawn
+	{
+		BeforePlacing,
+		AfterPlacing,
+		BeforePlacingInBatch
+	}
+
+	/// <summary>
+	/// Spawns a networked object in one fixed step, placing it with a single write or with its position and rotation set one
+	/// after the other, then moves it with separate writes in every step after. Keeps the pose a create message built at the
+	/// end of each step would have. Those are never sent, they show how the pose is sampled between steps.
+	/// </summary>
+	private sealed class FixedStepPlacer : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public bool PlaceWithSeparateWrites;
+		public PlacerSpawn SpawnOrder;
+		public GameObject Spawned;
+		public double SpawnTime;
+		public readonly List<Transform> Sampled = new();
+
+		public static Transform PoseAt( float step ) => new( new Vector3( 100f + step * 10f, 0f, 0f ), Rotation.FromYaw( 90f + step * 8f ) );
+
+		protected override void OnFixedUpdate()
+		{
+			var pose = PoseAt( Sampled.Count );
+
+			if ( Spawned.IsValid() )
+				SetPose( pose, separateWrites: true );
+			else
+				Spawn( pose );
+
+			Sampled.Add( Spawned._net.GetCreateMessage().Transform );
+		}
+
+		void Spawn( Transform pose )
+		{
+			using var batch = SpawnOrder == PlacerSpawn.BeforePlacingInBatch ? Scene.BatchGroup() : null;
+
+			SpawnTime = Time.NowDouble;
+			Spawned = new GameObject();
+
+			if ( SpawnOrder != PlacerSpawn.AfterPlacing )
+				Spawned.NetworkSpawn();
+
+			SetPose( pose, PlaceWithSeparateWrites );
+
+			if ( SpawnOrder == PlacerSpawn.AfterPlacing )
+				Spawned.NetworkSpawn();
+		}
+
+		void SetPose( Transform pose, bool separateWrites )
+		{
+			if ( !separateWrites )
+			{
+				Spawned.WorldTransform = pose;
+				return;
+			}
+
+			Spawned.WorldPosition = pose.Position;
+			Spawned.WorldRotation = pose.Rotation;
+		}
+	}
+
+	/// <summary>
+	/// Issue #2352 on a networked object. Its position and rotation are set one after the other in the fixed step that
+	/// spawns it. The rotation is still placing it, so it's drawn already turned, not turning from the rotation it was
+	/// created with, and a create message built from then on has it turned too. The one NetworkSpawn sent left before the
+	/// object was placed, so this says nothing about it. The two tests after this one check what the client is sent.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedWithSeparateWritesInFixedUpdateIsDrawnAndSentTurned()
+	{
+		var result = RunFixedStepPlacer( separateWrites: true, PlacerSpawn.BeforePlacing );
+
+		// Drawn and sampled come from separate state, so a failure reports both
+		var placed = FixedStepPlacer.PoseAt( 0 ).Rotation;
+		var firstDrawn = result.Drawn[0].Pose.Rotation;
+		var firstSampled = result.Sampled[0].Rotation;
+		Assert.IsTrue( firstDrawn.Distance( placed ) < 0.25f && firstSampled.Distance( placed ) < 0.25f,
+			$"placed at yaw {placed.Yaw()}, drawn at yaw {firstDrawn.Yaw()}, sampled for a create message at yaw {firstSampled.Yaw()}" );
+
+		AssertOnlyInterpolatesAfterPlacing( result );
+	}
+
+	/// <summary>
+	/// Issue #2352 on an object that's placed first and then spawned on the network. The create message that goes out to
+	/// the client has the position and rotation it was placed at, and that's where the client puts it. The message was
+	/// right without the fix too, but the host drew the object turning from the rotation it was created with.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedBeforeNetworkSpawnIsSentAndDrawnTurned()
+	{
+		var result = RunFixedStepPlacer( separateWrites: true, PlacerSpawn.AfterPlacing );
+		AssertClientGetsPlacedPose( result );
+		AssertOnlyInterpolatesAfterPlacing( result );
+	}
+
+	/// <summary>
+	/// Issue #2352 on an object that's spawned on the network and then placed, all in one batch group. The create message
+	/// waits for the group to end, so it goes out to the client with the position and rotation set after the spawn. Without
+	/// the fix it goes out at the right position but not turned.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedInNetworkSpawnBatchIsSentAndDrawnTurned()
+	{
+		var result = RunFixedStepPlacer( separateWrites: true, PlacerSpawn.BeforePlacingInBatch );
+		AssertClientGetsPlacedPose( result );
+		AssertOnlyInterpolatesAfterPlacing( result );
+	}
+
+	/// <summary>
+	/// The fixed step that places an object doesn't interpolate it. Moves in the steps after that interpolate as usual,
+	/// from the pose before each step. A control for issue #2352, placing with a single write always worked. Expected to
+	/// pass with and without the fix.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedInFixedUpdateOnlyInterpolatesLaterSteps()
+	{
+		AssertOnlyInterpolatesAfterPlacing( RunFixedStepPlacer( separateWrites: false, PlacerSpawn.BeforePlacing ) );
+	}
+
+	/// <summary>
+	/// What came of running a <see cref="FixedStepPlacer"/>.
+	/// </summary>
+	/// <param name="Drawn">The pose drawn each frame from the one that placed the object, with how many fixed steps had passed since then.</param>
+	/// <param name="Sampled">The pose a create message built at the end of each step would have.</param>
+	/// <param name="Sent">The pose in the create message the client was sent when the object spawned.</param>
+	/// <param name="Received">Where the client puts the object, going by that message alone.</param>
+	private sealed record PlacerResult( List<(float Step, Transform Pose)> Drawn, List<Transform> Sampled, Transform Sent, Transform Received );
+
+	/// <summary>
+	/// Runs a placer on the host for a few fixed steps, then has a client spawn the object from the create message it was sent.
+	/// </summary>
+	PlacerResult RunFixedStepPlacer( bool separateWrites, PlacerSpawn spawnOrder )
+	{
+		PlacerResult result = null;
+
+		WithFixedSteps( () =>
+		{
+			var scene = new Scene();
+			using var scope = scene.Push();
+			using var clientAndHost = new ClientAndHost( TypeLibrary );
+			clientAndHost.BecomeHost();
+
+			var placer = scene.CreateObject().Components.Create<FixedStepPlacer>();
+			placer.PlaceWithSeparateWrites = separateWrites;
+			placer.SpawnOrder = spawnOrder;
+
+			for ( var i = 0; i < 16 && !placer.Spawned.IsValid(); i++ )
+				scene.GameTick( 1.0 / 256.0 );
+
+			var go = placer.Spawned;
+			Assert.IsTrue( go.IsValid(), "the object should have been spawned" );
+			Assert.IsFalse( go.IsProxy );
+
+			var drawn = new List<(float Step, Transform Pose)>();
+			for ( var frame = 0; frame < 16; frame++ )
+			{
+				drawn.Add( ((float)((scene.TimeNow - placer.SpawnTime) * 64.0), go.Transform.InterpolatedLocal) );
+				scene.GameTick( 1.0 / 256.0 );
+			}
+
+			// Decoded from what went over the wire, not built for the test
+			var creates = clientAndHost.Client.Messages.Where( m => m.Payload is ObjectCreateMsg create && create.Guid == go.Id ).ToList();
+			Assert.AreEqual( 1, creates.Count, "the client should have been sent one create message" );
+
+			// The snapshots sent since would move the object on, leave the client only the create
+			clientAndHost.Client.Messages.Clear();
+			clientAndHost.Client.Messages.Add( creates[0] );
+
+			var clientScene = new Scene();
+			using var clientScope = clientScene.Push();
+			clientAndHost.BecomeClient();
+			clientAndHost.ProcessMessages();
+
+			var received = clientScene.Directory.FindByGuid( go.Id );
+			Assert.IsTrue( received.IsValid(), "the client should have the object" );
+
+			result = new PlacerResult( drawn, placer.Sampled, ((ObjectCreateMsg)creates[0].Payload).Transform, received.WorldTransform );
+		} );
+
+		return result;
+	}
+
+	static void AssertClientGetsPlacedPose( PlacerResult result )
+	{
+		var placed = FixedStepPlacer.PoseAt( 0 );
+		AssertPose( placed, result.Sent, "sent to the client" );
+		AssertPose( placed, result.Received, "received by the client" );
+	}
+
+	static void AssertOnlyInterpolatesAfterPlacing( PlacerResult result )
+	{
+		// At rest through the step that placed it, then evenly towards the pose each step sets
+		var drawn = result.Drawn;
+		for ( var frame = 0; frame < drawn.Count; frame++ )
+			AssertPose( FixedStepPlacer.PoseAt( MathF.Max( 0f, drawn[frame].Step - 1f ) ), drawn[frame].Pose, $"drawn on frame {frame}" );
+
+		var sampled = result.Sampled;
+		Assert.IsTrue( sampled.Count > 3, $"only ran {sampled.Count} steps" );
+		for ( var step = 0; step < sampled.Count; step++ )
+			AssertPose( FixedStepPlacer.PoseAt( Math.Max( 0, step - 1 ) ), sampled[step], $"sampled in step {step}" );
+	}
+
+	static void AssertPose( Transform expected, Transform actual, string context )
+	{
+		Assert.IsTrue( actual.Position.Distance( expected.Position ) < 0.1f, $"{context}: at {actual.Position}, expected {expected.Position}" );
+		Assert.IsTrue( actual.Rotation.Distance( expected.Rotation ) < 0.25f, $"{context}: turned {actual.Rotation.Angles()}, expected {expected.Rotation.Angles()}" );
+	}
+
 	void WithFixedSteps( Action run )
 	{
 		Assert.IsNotNull( TypeLibrary.GetType<ModelRenderer>(), "TypeLibrary hasn't been given the game assembly" );

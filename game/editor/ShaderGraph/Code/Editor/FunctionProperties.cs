@@ -14,6 +14,9 @@ public sealed partial class ShaderGraphWindow
 		PortFields( form, () => node.Declaration.DisplayName, () => node.FunctionSockets.ResultWidth,
 			label => page.Run( () => page.Edit( "Rename Input", () => document.RenameFunctionInput( node, label ), node.Id, "InputLabel" ) ),
 			width => page.Run( () => page.Edit( "Resize Input", () => document.SetFunctionInputWidth( node, width ), node.Id, "InputType" ) ) );
+		AddRow( form, EditorTypeLibrary.CreateProperty( "Section", () => node.Declaration.Section ?? "",
+			value => page.Run( () => page.Edit( "Change Input Section", () => document.SetFunctionInputSection( node, value ), node.Id, "InputSection" ) ),
+			[new DescriptionAttribute( "Inputs with the same section fold together on the function node. Leave empty to keep this input visible." )] ) );
 	}
 
 	// Capture only the stable key. Renames, undo and redo replace the immutable return declarations.
@@ -21,6 +24,12 @@ public sealed partial class ShaderGraphWindow
 	{
 		var document = page.Document;
 		form.AddHeader( "Shader function", "functions" );
+		AddRow( form, EditorTypeLibrary.CreateProperty( "Name", () => document.FunctionName ?? "",
+			value => page.Run( () => page.Edit( "Rename Function", () => document.FunctionName = value, layoutOnly: true ) ),
+			[new DescriptionAttribute( "Display name in Add Node and on function nodes. Leave empty to use the filename." )] ) );
+		AddDescription( form, () => document.FunctionDescription ?? "",
+			value => page.Run( () => page.Edit( "Edit Function Description", () => document.FunctionDescription = value, layoutOnly: true ) ),
+			"Shown when hovering over a function node or its entry in Add Node." );
 		AddRow( form, EditorTypeLibrary.CreateProperty( "Menu Category", () => document.MenuCategory ?? "",
 			value => page.Run( () => page.Edit( "Change Function Category", () => document.MenuCategory = value, layoutOnly: true ) ),
 			[new DescriptionAttribute( "Folder in Add Node. Leave empty to use the asset folder, or Functions for assets at the project root." )] ) );

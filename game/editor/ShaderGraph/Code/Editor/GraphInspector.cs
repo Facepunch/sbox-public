@@ -25,11 +25,19 @@ public sealed partial class ShaderGraphWindow
 		foreach ( var property in EditorTypeLibrary.GetSerializedObject( page.Preview.SceneSettings ) )
 		{
 			if ( !property.HasAttribute<PropertyAttribute>() ) continue;
-			if ( property.Name == nameof( PreviewSceneSettings.RenderBackfaces ) && !page.Document.HasSurfaceSettings ) continue;
+			if ( property.Name == nameof( PreviewSceneSettings.RenderBackfaces ) &&
+				(!page.Document.HasSurfaceSettings || page.Document.RenderFace != RenderFace.Dynamic) ) continue;
 			property.OnPreChange += _ => page.Document.History.Begin( "Change " + property.DisplayName, page.Level, layoutOnly: true );
 			property.OnChanged += _ => page.Commit();
 			AddRow( form, property );
 		}
+	}
+
+	private static void AddDescription( UI.Form form, Func<string> read, Action<string> write, string help, int height = 64 )
+	{
+		var text = (UI.TextEntry)AddRow( form, EditorTypeLibrary.CreateProperty( "Description", read, write, [new DescriptionAttribute( help )] ) );
+		text.Multiline = true;
+		text.Style.Height = height;
 	}
 
 	internal static BaseControl AddRow( UI.Form form, SerializedProperty property, bool compact = false )
@@ -265,11 +273,9 @@ public sealed partial class ShaderGraphWindow
 			AddRow( form, EditorTypeLibrary.CreateProperty( "Shrink", () => model.Comment.Shrink,
 				shrink => page.EditComment( model, model.Comment with { Shrink = shrink } ),
 				[new DescriptionAttribute( "Fit the frame to its contents. Turn off to resize manually. Select nodes and press Alt+P to detach them." )] ) );
-			var text = (UI.TextEntry)AddRow( form, EditorTypeLibrary.CreateProperty( "Description", () => model.Comment.Description,
+			AddDescription( form, () => model.Comment.Description,
 				description => page.EditComment( model, model.Comment with { Description = description } ),
-				[new DescriptionAttribute( "Shown below the title. Enter starts a new line. Click away to finish editing." )] ) );
-			text.Multiline = true;
-			text.Style.Height = 96;
+				"Shown below the title. Enter starts a new line. Click away to finish editing.", height: 96 );
 			return;
 		}
 

@@ -52,7 +52,7 @@ public static partial class GraphTools
 	{
 		var (doc, revision, unsaved, pendingEdit) = graph;
 		var settings = doc.HasSurfaceSettings
-			? new { shadingModel = doc.ShadingModel.ToString(), blendMode = doc.BlendMode.ToString() } : null;
+			? new { shadingModel = doc.ShadingModel.ToString(), blendMode = doc.BlendMode.ToString(), renderFace = doc.RenderFace.ToString() } : null;
 		return new
 		{
 			revision, unsaved, pendingEdit, settings, output = doc.MaterialOutput?.Id,
@@ -65,9 +65,9 @@ public static partial class GraphTools
 		};
 	}
 
-	/// <summary>Set surface shading (Lit, Unlit or Advanced) and blending (Opaque, Masked or Translucent). Omitted settings keep their current value.</summary>
+	/// <summary>Set surface shading (Lit, Unlit or Advanced) blending (Opaque, Masked or Translucent) and render face (Front, Both or Dynamic). Omitted settings keep their current value.</summary>
 	[McpTool( "shadergraph_set_surface" )]
-	public static Task<string> SetSurface( string path, string revision, string shadingModel = null, string blendMode = null )
+	public static Task<string> SetSurface( string path, string revision, string shadingModel = null, string blendMode = null, string renderFace = null )
 	{
 		static T Parse<T>( string name ) where T : struct, Enum =>
 			Enum.TryParse<T>( name, true, out var result ) && string.Equals( result.ToString(), name, StringComparison.OrdinalIgnoreCase ) && Enum.IsDefined( result )
@@ -75,8 +75,9 @@ public static partial class GraphTools
 
 		ShadingModel? shading = shadingModel == null ? null : Parse<ShadingModel>( shadingModel );
 		BlendMode? blend = blendMode == null ? null : Parse<BlendMode>( blendMode );
-		return EditAsync( path, revision, doc => doc.SetSurface( shading, blend ),
-			port: shading.HasValue ? nameof( ShadingModel ) : nameof( BlendMode ) );
+		RenderFace? faces = renderFace == null ? null : Parse<RenderFace>( renderFace );
+		return EditAsync( path, revision, doc => doc.SetSurface( shading, blend, faces ),
+			port: shading.HasValue ? nameof( ShadingModel ) : blend.HasValue ? nameof( BlendMode ) : nameof( RenderFace ) );
 	}
 
 	private sealed record GraphRead( GraphDocument Document, string Revision, bool Unsaved, string PendingEdit )

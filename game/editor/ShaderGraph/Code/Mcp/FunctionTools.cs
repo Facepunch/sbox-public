@@ -34,6 +34,11 @@ public static partial class GraphTools
 	public static Task<string> RenameFunctionInput( string path, string revision, string node, string name ) =>
 		EditAsync( path, revision, doc => doc.RenameFunctionInput( doc.FindNode( node ), name ), node, "InputLabel" );
 
+	/// <summary>Group a function input under a collapsible heading on callers. Pass an empty section to ungroup it.</summary>
+	[McpTool( "shadergraph_set_function_input_section" )]
+	public static Task<string> SetFunctionInputSection( string path, string revision, string node, string section ) =>
+		EditAsync( path, revision, doc => doc.SetFunctionInputSection( doc.FindNode( node ), section ), node, "InputSection" );
+
 	/// <summary>Replace the asset referenced by one or more call nodes. Used socket names must exist in the replacement. The combined change cannot create or worsen an Append Vector overflow.</summary>
 	[McpTool( "shadergraph_replace_function" )]
 	public static async Task<string> ReplaceFunction( string path, string revision, string[] nodes, string function )

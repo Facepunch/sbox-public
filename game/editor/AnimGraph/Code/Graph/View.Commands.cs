@@ -151,23 +151,25 @@ public sealed partial class View
 		}
 	}
 
-	internal void PlaceParameter( IParameter parameter, Vector2 screen )
+	protected override void OnDrop( UI.PanelEvent e )
 	{
-		if ( !Box.Rect.IsInside( screen ) || !IsVisible ) return;
-		var node = ParameterReference( parameter );
-		node.Position = SnapPosition( ScreenToCanvas( screen - Box.Rect.Position ) );
-		AddNodes( [node], "Add Parameter Reference" );
-	}
+		if ( Graph is null || e.Target is not UI.TreeRow { Tree: {} tree } row || row.RowIndex < 0 || row.RowIndex >= tree.RowCount )
+			return;
 
-	internal void PlaceClips( IReadOnlyList<string> clips, Vector2 screen )
-	{
-		if ( !Box.Rect.IsInside( screen ) || !IsVisible || Graph.IsValueGraph ) return;
-		var point = SnapPosition( ScreenToCanvas( screen - Box.Rect.Position ) );
-		AddNodes( clips.Select( (clip, i) => new AnimationClipNode
+		var point = SnapPosition( ScreenToCanvas( MousePosition ) );
+		if ( tree.Parent is ClipList clips && !Graph.IsValueGraph )
 		{
-			AnimationName = clip,
-			Position = point + new Vector2( 0, i * 112 )
-		} ).ToArray(), "Add Animation Clips" );
+			AddNodes( clips.CreateNodes( row.RowIndex, point ), "Add Animation Clips" );
+		}
+		else if ( tree is UI.TreeView { Parent: ParameterList } parameters && parameters.GetRowItem( row.RowIndex ) is IParameter parameter )
+		{
+			var node = ParameterReference( parameter );
+			node.Position = point;
+			AddNodes( [node], "Add Parameter Reference" );
+		}
+		else return;
+
+		e.StopPropagation();
 	}
 
 	private static ParameterNode ParameterReference( IParameter parameter )

@@ -776,6 +776,9 @@ public static partial class Networking
 		lobbyCts?.Cancel();
 		lobbyCts = null;
 
+		// Joining starts by leaving the last session, even when there isn't one, and a join that fails is left the same way
+		LoadingScreen.EndJoin();
+
 		if ( System is null ) return;
 
 		if ( handoffHost )

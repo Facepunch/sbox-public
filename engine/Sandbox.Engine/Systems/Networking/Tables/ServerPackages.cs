@@ -249,6 +249,8 @@ internal class ServerPackages
 	/// </summary>
 	internal async Task<bool> InstallAll( CancellationToken token = default )
 	{
+		LoadingScreen.KeepDownloadOwner();
+
 		using var session = CancellationTokenSource.CreateLinkedTokenSource( token, _cancellation.Token );
 		token = session.Token;
 
@@ -399,6 +401,7 @@ internal class ServerPackages
 	internal static async ValueTask<BaseFileSystem> DownloadAndMount( string packageIdent, CancellationToken token = default, bool reloadResources = true )
 	{
 		ThreadSafe.AssertIsMainThread();
+		LoadingScreen.KeepDownloadOwner();
 
 		var cleared = Current._cancellation.Token;
 		using var session = CancellationTokenSource.CreateLinkedTokenSource( token, cleared );

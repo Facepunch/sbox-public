@@ -10,6 +10,19 @@ namespace Editor.ShaderGraph;
 
 internal static partial class GraphAssets
 {
+	internal static NodeDefinition FunctionEntry( string path, GraphOptions metadata )
+	{
+		var category = metadata.MenuCategory;
+		if ( string.IsNullOrWhiteSpace( category ) )
+			category = path.Contains( '/' ) ? path[..path.LastIndexOf( '/' )] : "Functions";
+
+		var title = string.IsNullOrWhiteSpace( metadata.FunctionName ) ? Path.GetFileNameWithoutExtension( path ).ToTitleCase() : metadata.FunctionName;
+		return new( path, [], [], Category: category, Title: title )
+		{
+			Icon = "functions", Description = metadata.FunctionDescription, Aliases = ["Shader Function"]
+		};
+	}
+
 	internal static List<NodeDefinition> FindFunctions( string root )
 	{
 		var functions = new List<NodeDefinition>();
@@ -19,14 +32,7 @@ internal static partial class GraphAssets
 			var path = Path.GetRelativePath( root, file ).Replace( Path.DirectorySeparatorChar, '/' );
 			try
 			{
-				var category = GraphDocument.ReadMenuCategory( ReadAsset( file ) );
-				if ( string.IsNullOrWhiteSpace( category ) )
-					category = path.Contains( '/' ) ? path[..path.LastIndexOf( '/' )] : "Functions";
-
-				functions.Add( new( path, [], [], Category: category, Title: Path.GetFileNameWithoutExtension( file ).ToTitleCase() )
-				{
-					Icon = "functions", Description = path, Aliases = ["Shader Function"]
-				} );
+				functions.Add( FunctionEntry( path, GraphDocument.ReadOptions( ReadAsset( file ) ) ) );
 			}
 			catch ( Exception e ) when ( e is IOException or JsonException or UnauthorizedAccessException )
 			{
@@ -103,8 +109,8 @@ internal static partial class GraphAssets
 		foreach ( var node in nodes.EnumerateArray() )
 			if ( node.ValueKind == JsonValueKind.Object && node.TryGetProperty( "_class", out var kind ) &&
 				kind.ValueKind == JsonValueKind.String && kind.ValueEquals( "SubgraphNode" ) &&
-				node.TryGetProperty( "SubgraphPath", out var call ) && call.ValueKind == JsonValueKind.String )
-				yield return call.GetString();
+				node.TryGetProperty( "SubgraphPath", out var call ) && call.ValueKind is JsonValueKind.String or JsonValueKind.Object )
+				yield return GraphNode.ResolvePath( call.Deserialize<ResourceId>( EditorJsonOptions ) );
 	}
 
 	// Follow published functions between edited ones as well. Each file is read at most once.

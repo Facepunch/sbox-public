@@ -69,7 +69,7 @@ internal sealed partial class GraphDocument
 		var groupId = model.Id;
 		Reparent( members, groupId );
 		// Remember the initial interface even after the last external wire is removed.
-		model.SetGroupPorts( this, InitialPorts( groupId ) );
+		model.SetGroupPorts( this, InitialPorts( groupId, members.Length == 1 ) );
 		if ( History.PendingEdit is {} edit ) edit.VisibleNodes = (parent, ids, [groupId]);
 		return groupId;
 	}
@@ -170,10 +170,19 @@ internal sealed partial class GraphDocument
 		return ids;
 	}
 
+	private IEnumerable<GraphNode> GroupInstances( GraphNode group ) =>
+		History.UpdateInstances == null ? [group] : nodes.Where( n => n.IsInstanceOf( group ) );
+
+	internal void SetGroupDescription( GraphNode group, string value )
+	{
+		if ( string.IsNullOrWhiteSpace( value ) ) value = null;
+		foreach ( var peer in GroupInstances( group ) ) peer.SetGroupDescription( this, value );
+	}
+
 	public void RenameGroup( string id, string name )
 	{
 		if ( string.IsNullOrWhiteSpace( name ) ) throw new ArgumentException( "Enter a group name." );
-		FindGroup( id ).SetTitle( this, name );
+		SetTitle( FindGroup( id ), name );
 	}
 
 	/// <summary>Dissolve sibling groups together. Return their direct children for canvas selection.</summary>

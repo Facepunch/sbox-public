@@ -1,3 +1,4 @@
+using Borealis.Source2.Materials;
 using Editor;
 using NativeEngine;
 using Sandbox.Internal;
@@ -145,6 +146,74 @@ public class BarkMaterialUpgraderTests
 			var upgraded = data.Save();
 			Sandbox.Internal.CompiledAssetUpgrader.UpgradeCompiled( "materials/trees/bark.VMAT_C", data );
 			CollectionAssert.AreEqual( upgraded, data.Save() );
+		}
+		finally
+		{
+			data.DeleteThis();
+		}
+	}
+
+	/// <summary>
+	/// Compile Scene keeps a static prop's own origin only when its loaded material has VertexNeedsPropOrigin. Cloud
+	/// plants compiled before foliage.shader declared it have just the two texture size attributes, so they were baked
+	/// into world space and bent by their height on the map.
+	/// </summary>
+	[TestMethod]
+	public void OutdatedCompiledFoliageKeepsItsPropOrigin()
+	{
+		AssertPropOriginFlag( "Outdated foliage", "shaders/foliage.shader", null, 1 );
+		AssertPropOriginFlag( "Outdated bark, drawn as foliage", "shaders/bark.shader", null, 1 );
+		AssertPropOriginFlag( "Flagged foliage", "shaders/foliage.shader", 1, 1 );
+		AssertPropOriginFlag( "Foliage with the flag off", "shaders/foliage.shader", 0, 0 );
+		AssertPropOriginFlag( "Ordinary material", "shaders/complex.shader", null, null );
+	}
+
+	static void AssertPropOriginFlag( string scenario, string shader, int? compiledFlag, int? expectedFlag )
+	{
+		var source = JsonNode.Parse( """
+			{
+				"m_intAttributes": [
+					{ "m_name": "RepresentativeTextureWidth", "m_nValue": 2048 },
+					{ "m_name": "RepresentativeTextureHeight", "m_nValue": 1024 }]
+			}
+			""" ).AsObject();
+		source["m_shaderName"] = shader;
+		if ( compiledFlag is int value )
+			source["m_intAttributes"].AsArray().Add( new JsonObject { ["m_name"] = "VertexNeedsPropOrigin", ["m_nValue"] = value } );
+
+		var data = EngineGlue.JsonToKeyValues3( source.ToJsonString() );
+		try
+		{
+			int? ReadAttribute( string name )
+			{
+				var attributes = data.FindMember( "m_intAttributes" );
+				for ( var i = 0; i < attributes.GetArrayLength(); i++ )
+				{
+					var attribute = attributes.GetArrayElement( i );
+					if ( attribute.GetMemberString( "m_name" ) == name )
+						return attribute.GetMemberInt( "m_nValue", -1 );
+				}
+
+				return null;
+			}
+
+			// The standalone reader must apply the same upgrade to the original compiled data.
+			var material = MaterialFile.ReadData( data.Save() );
+			int? flag = material.IntAttributes.TryGetValue( "VertexNeedsPropOrigin", out var propOrigin ) ? propOrigin : null;
+			Assert.AreEqual( expectedFlag, flag, scenario );
+
+			var original = data.FindMember( "m_intAttributes" ).Save();
+			CompiledAssetUpgrader.UpgradeCompiled( "materials/plant.vmat_c", data );
+
+			Assert.AreEqual( expectedFlag, ReadAttribute( "VertexNeedsPropOrigin" ), scenario );
+			Assert.AreEqual<int?>( 2048, ReadAttribute( "RepresentativeTextureWidth" ), scenario );
+			Assert.AreEqual<int?>( 1024, ReadAttribute( "RepresentativeTextureHeight" ), scenario );
+			if ( compiledFlag == expectedFlag )
+				CollectionAssert.AreEqual( original, data.FindMember( "m_intAttributes" ).Save(), scenario );
+
+			var upgraded = data.Save();
+			CompiledAssetUpgrader.UpgradeCompiled( "materials/plant.vmat_c", data );
+			CollectionAssert.AreEqual( upgraded, data.Save(), scenario );
 		}
 		finally
 		{

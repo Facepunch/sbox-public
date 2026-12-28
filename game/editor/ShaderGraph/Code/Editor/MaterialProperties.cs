@@ -32,6 +32,13 @@ internal sealed class SurfaceProperties( GraphPage page )
 		set => Change( nameof( BlendMode ), () => page.Document.SetSurface( blend: value ) );
 	}
 
+	[Property, WideMode, Title( "Render Face" ), Description( "Choose which sides to draw, or leave the choice to each material." )]
+	public RenderFace RenderFace
+	{
+		get => page.Document.RenderFace;
+		set => Change( nameof( RenderFace ), () => page.Document.SetSurface( faces: value ) );
+	}
+
 	private void Change( string port, Action apply ) =>
 		page.Run( () => page.Edit( "Change " + port.ToTitleCase(), apply, port: port ) );
 }

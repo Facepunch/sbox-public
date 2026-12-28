@@ -145,7 +145,7 @@ public sealed class AnimGraphWindow : AnimationWindow
 			RememberDirectory( asset.GetSourceFile( true ) );
 			LoadGraph( asset );
 		};
-		picker.Show();
+		picker.ShowFor( this );
 		picker.AssetBrowser.NavigateTo( LastDirectory() );
 	}
 

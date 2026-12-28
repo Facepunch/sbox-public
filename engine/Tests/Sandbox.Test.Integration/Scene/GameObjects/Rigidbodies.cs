@@ -118,6 +118,84 @@ public class RigidbodyTest
 	}
 
 	/// <summary>
+	/// Spawns a moving body in fixed update, placing it with a single write.
+	/// </summary>
+	sealed class FixedStepBodySpawner : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public Vector3 Position;
+		public Rotation Rotation;
+		public Vector3 Velocity;
+		public GameObject Spawned;
+		public double SpawnTime;
+
+		protected override void OnFixedUpdate()
+		{
+			if ( Spawned.IsValid() ) return;
+
+			SpawnTime = Time.NowDouble;
+			Spawned = Scene.CreateObject();
+
+			var rb = Spawned.Components.Create<Rigidbody>();
+			rb.Gravity = false;
+			Spawned.Components.Create<BoxCollider>().Scale = new Vector3( 10 );
+
+			Spawned.WorldTransform = new Transform( Position, Rotation );
+			rb.Velocity = Velocity;
+		}
+	}
+
+	/// <summary>
+	/// The fixed step that spawns a body also simulates it. It's drawn from the pose it was placed at, already turned,
+	/// and moves on evenly from there through that step and the ones after it. A control for issue #2352, placing an
+	/// object mustn't swallow the movement physics gives it in the same step. Expected to pass with and without the fix.
+	/// </summary>
+	[TestMethod]
+	public void BodyPlacedInFixedUpdateInterpolatesFromPlacedPose()
+	{
+		var useFixedUpdate = ProjectSettings.Physics.UseFixedUpdate;
+		var frequency = ProjectSettings.Physics.FixedUpdateFrequency;
+
+		// Binary exact steps, four render frames per fixed step
+		ProjectSettings.Physics.UseFixedUpdate = true;
+		ProjectSettings.Physics.FixedUpdateFrequency = 64f;
+
+		try
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			// Ten units a step
+			var spawner = scene.CreateObject().Components.Create<FixedStepBodySpawner>();
+			spawner.Position = new Vector3( 100, 200, 300 );
+			spawner.Rotation = Rotation.FromYaw( 90 );
+			spawner.Velocity = new Vector3( 640, 0, 0 );
+
+			for ( int i = 0; i < 16 && !spawner.Spawned.IsValid(); i++ )
+				scene.GameTick( 1.0 / 256.0 );
+
+			var go = spawner.Spawned;
+			Assert.IsTrue( go.IsValid(), "the body should have been spawned" );
+			Assert.AreEqual( 110f, go.Transform.TargetLocal.Position.x, 0.5f, "the step that placed the body should have simulated it" );
+
+			for ( int frame = 0; frame < 16; frame++ )
+			{
+				var drawn = go.Transform.InterpolatedLocal;
+				var expected = spawner.Position + spawner.Velocity * (float)(scene.TimeNow - spawner.SpawnTime);
+
+				Assert.IsTrue( drawn.Rotation.Distance( spawner.Rotation ) < 0.25f, $"frame {frame}: drawn turned {drawn.Rotation.Angles()}, placed {spawner.Rotation.Angles()}" );
+				Assert.IsTrue( drawn.Position.Distance( expected ) < 0.5f, $"frame {frame}: drawn at {drawn.Position}, expected {expected}" );
+
+				scene.GameTick( 1.0 / 256.0 );
+			}
+		}
+		finally
+		{
+			ProjectSettings.Physics.UseFixedUpdate = useFixedUpdate;
+			ProjectSettings.Physics.FixedUpdateFrequency = frequency;
+		}
+	}
+
+	/// <summary>
 	/// MotionEnabled false disables dynamics - gravity no longer pulls the body -
 	/// but an explicitly set velocity still carries it kinematically.
 	/// </summary>
