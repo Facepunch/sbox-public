@@ -194,6 +194,7 @@ partial class EdgeTool
 					CreateButton( "Bridge", "meshtools/face_tool/bridge_1.png", "mesh.bridge-tool", OpenBridgeTool, CanBridgeEdges(), row.Layout );
 					var btn = CreateButton( "Extrude Along Path", "meshtools/texture_tool_buttons/justify_bottom.png", "mesh.path-extrude", PathExtrude, CanPathExtrude(), row.Layout );
 					btn.ToolTip += "<br/> <br/>Extrude the selected profile edges along a path defined by the selected path edges. Select the profile edges first, then the path edges.";
+					this.AddProjectMeshButton( tool, _edges.Length > 0, row.Layout );
 					row.Layout.AddStretchCell();
 
 					group.Add( row );

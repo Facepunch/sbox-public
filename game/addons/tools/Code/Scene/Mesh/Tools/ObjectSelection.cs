@@ -12,6 +12,18 @@ namespace Editor.MeshEditor;
 [Group( "5" )]
 public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( tool )
 {
+	internal override IEnumerable<MeshVertex> GetProjectionVertices()
+	{
+		foreach ( var go in Selection.OfType<GameObject>() )
+		{
+			var component = go.GetComponent<MeshComponent>();
+			if ( component?.Mesh is not { } mesh ) continue;
+
+			foreach ( var vertex in mesh.VertexHandles )
+				yield return new MeshVertex( component, vertex );
+		}
+	}
+
 	readonly Dictionary<GameObject, Transform> _startPoints = [];
 	MeshResize[] _resize;
 

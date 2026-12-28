@@ -91,6 +91,7 @@ partial class ObjectSelection
 				CreateButton( "Clipping Tool", "meshtools/face_tool/clipping_tool.png", "mesh.open-clipping-tool", OpenClippingTool, _meshes.Length > 0, grid );
 				CreateButton( "Mirror Tool", "meshtools/object_selection_buttons/mirror_tool.png", "mesh.mirror-tool", OpenMirrorTool, _gos.Length > 0, grid );
 				CreateButton( "Boolean Tool", "meshtools/object_selection_buttons/boolean_tool.png", "mesh.boolean-tool", OpenBooleanTool, _meshes.Length == 2, grid );
+				this.AddProjectMeshButton( tool, _meshes.Length > 0, grid );
 
 				grid.AddStretchCell();
 

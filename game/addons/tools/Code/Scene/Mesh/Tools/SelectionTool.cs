@@ -18,6 +18,8 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 {
 	public MeshTool Tool { get; } = tool;
 
+	internal virtual IEnumerable<MeshVertex> GetProjectionVertices() => [];
+
 	internal virtual bool MovesVertex( MeshVertex vertex ) => false;
 
 	/// <summary>
@@ -305,6 +307,9 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 {
+	[Shortcut( "mesh.project-mesh", "", typeof( SceneViewWidget ) )]
+	void ProjectMesh() => ProjectMeshTool.Open( tool );
+
 	[Shortcut( "mesh.repeat-move", "Ctrl+R", typeof( SceneViewWidget ) )]
 	void RepeatMove()
 	{
@@ -1281,6 +1286,12 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		if ( !DragStarted && _undoScope is not null ) OnEndDrag();
 	}
 
+	internal override IEnumerable<MeshVertex> GetProjectionVertices()
+	{
+		CalculateSelectionVertices();
+		return _vertexSelection;
+	}
+
 	public void CalculateSelectionVertices()
 	{
 		_vertexSelection.Clear();
@@ -1988,6 +1999,11 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 public static class SelectionToolSidebarExtensions
 {
+	internal static void AddProjectMeshButton( this ToolSidebarWidget sidebar, SelectionTool tool, bool enabled, Layout row )
+	{
+		sidebar.CreateButton( "Project Mesh", "vertical_align_bottom", "mesh.project-mesh", () => ProjectMeshTool.Open( tool ), enabled, row );
+	}
+
 	/// <summary>
 	/// Add a "Transform" group for moving the selection relative to its pivot.
 	/// </summary>

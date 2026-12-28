@@ -116,6 +116,7 @@ partial class VertexTool
 					CreateButton( "Snap To Vertex", "meshtools/vertex_tools/snap_to_vertex.png", "mesh.snap_to_vertex", SnapToVertex, _vertices.Length > 1, row.Layout );
 					CreateButton( "Weld UVs", "meshtools/vertex_tools/weld_uvs.png", "mesh.vertex-weld-uvs", WeldUVs, _vertices.Length > 0, row.Layout );
 					CreateButton( "Edge Cut Tool", "meshtools/vertex_tools/edge_cut_tool.png", "mesh.edge-cut-tool", OpenEdgeCutTool, true, row.Layout );
+					this.AddProjectMeshButton( tool, _vertices.Length > 0, row.Layout );
 					row.Layout.AddStretchCell();
 
 					group.Add( row );
