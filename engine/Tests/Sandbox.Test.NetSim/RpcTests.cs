@@ -44,6 +44,21 @@ public sealed class RpcProbe : Component
 
 	[Rpc.Broadcast]
 	public void Throws( int x ) => throw new InvalidOperationException( $"throws {x}" );
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	public void OwnerOnly() => Record( "OwnerOnly" );
+
+	[Rpc.Host]
+	public void Nested()
+	{
+		Record( "Start" );
+		None();
+		Record( "After instance" );
+		Static( 1, "nested" );
+		Record( "After static" );
+		OwnerOnly();
+		Record( "After denied" );
+	}
 }
 
 [TestClass]
@@ -176,6 +191,40 @@ public class RpcTests
 
 		Call( sim, a, id, p => p.ToOwner( 3 ) );
 		AssertCalled( sim, "ToOwner 3", a, a );
+	}
+
+	[TestMethod]
+	public void NestedRpcsKeepTheOuterCaller()
+	{
+		var (sim, a, b, id) = Start( false );
+		using var _ = sim;
+		var all = sim.Peers.ToArray();
+
+		Call( sim, b, id, p => p.Nested() );
+
+		AssertCalled( sim, "Start", b, sim.Host );
+		AssertCalled( sim, "None", sim.Host, all );
+		AssertCalled( sim, "After instance", b, sim.Host );
+		AssertCalled( sim, "Static 1 nested", sim.Host, all );
+		AssertCalled( sim, "After static", b, sim.Host );
+		AssertCalled( sim, "OwnerOnly", sim.Host );
+		AssertCalled( sim, "After denied", b, sim.Host );
+	}
+
+	[TestMethod]
+	public void CallerIsTheCurrentLocalConnectionAfterALocalRpc()
+	{
+		var (sim, a, b, id) = Start( false );
+		using var _ = sim;
+
+		foreach ( var peer in new[] { a, b } )
+		{
+			sim.As( peer, () =>
+			{
+				Probe( sim, peer, id ).None();
+				Assert.AreEqual( peer.Local.Id, Rpc.CallerId );
+			} );
+		}
 	}
 
 	[TestMethod]
