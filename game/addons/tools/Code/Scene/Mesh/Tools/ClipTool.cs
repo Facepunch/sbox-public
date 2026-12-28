@@ -127,8 +127,14 @@ public partial class ClipTool : EditorTool
 		_targets.Clear();
 	}
 
-	static Vector3 SnapToPlaneGrid( Vector3 point, Vector3 planeNormal )
+	Vector3 SnapToPlaneGrid( Vector3 point, Vector3 planeNormal )
 	{
+		if ( Manager.CurrentTool is MeshTool { VertexSnappingEnabled: true } )
+		{
+			var vertex = MeshTrace.GetClosestVertex( 8 );
+			if ( vertex.IsValid() ) return new Plane( point, planeNormal ).SnapToPlane( vertex.PositionWorld );
+		}
+
 		var frame = WorkPlane.Current;
 		point = frame.PointToLocal( point );
 		planeNormal = frame.NormalToLocal( planeNormal );

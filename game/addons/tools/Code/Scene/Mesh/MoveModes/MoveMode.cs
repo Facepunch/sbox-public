@@ -10,7 +10,8 @@ public abstract class MoveMode
 	/// If false, the standard Gizmo.Select() (scene object selection) will be skipped
 	/// while this mode is active.
 	/// </summary>
-	public virtual bool AllowSceneSelection => true;
+	protected virtual bool PickingPivot => Application.IsKeyDown( KeyCode.Tab );
+	public bool AllowSceneSelection => !PickingPivot;
 
 	bool _dirty = true;
 	bool _globalSpace;
@@ -43,6 +44,13 @@ public abstract class MoveMode
 			OnBegin( tool );
 
 			_dirty = false;
+		}
+
+		if ( PickingPivot && !tool.DragStarted )
+		{
+			if ( Gizmo.HasMouseFocus ) PivotMode.Pick( tool );
+			_dirty = true;
+			return;
 		}
 
 		UpdateGizmoFromCursor();

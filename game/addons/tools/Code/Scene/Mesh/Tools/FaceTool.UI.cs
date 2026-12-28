@@ -12,7 +12,7 @@ partial class FaceTool
 	/// Faces reference vertices by index to preserve shared vertices between connected faces.
 	/// </summary>
 	private record struct ClipboardFaceData( int[] VertexIndices, string Material, Vector4 AxisU, Vector4 AxisV, Vector2 Scale );
-	private record struct ClipboardMeshData( Vector3[] Vertices, ClipboardFaceData[] Faces );
+	private record struct ClipboardMeshData( Vector3[] Vertices, ClipboardFaceData[] Faces, Guid Source );
 
 	public override Widget CreateToolSidebar()
 	{
@@ -401,20 +401,23 @@ partial class FaceTool
 		}
 
 		[Shortcut( "editor.delete", "DEL", typeof( SceneViewWidget ) )]
-		private void DeleteSelection()
+		private void DeleteSelection() => RemoveFaces( "Delete Faces" );
+
+		[Shortcut( "editor.cut", "CTRL+X", typeof( SceneViewWidget ) )]
+		private void CutSelection()
 		{
-			var groups = _faces.GroupBy( face => face.Component );
+			if ( _faces.Length == 0 || _faces.Any( face => !face.IsValid ) ) return;
+			CopySelection();
+			RemoveFaces( "Cut Faces" );
+		}
 
-			if ( !groups.Any() )
-				return;
+		private void RemoveFaces( string title )
+		{
+			if ( _faceGroups.Count == 0 ) return;
 
-			var components = groups.Select( x => x.Key ).ToArray();
-
-			using ( SceneEditorSession.Active.UndoScope( "Delete Faces" ).WithComponentChanges( components ).Push() )
-			{
-				foreach ( var group in groups )
-					group.Key.Mesh.RemoveFaces( group.Select( x => x.Handle ) );
-			}
+			using var undo = SceneEditorSession.Active.UndoScope( title ).WithComponentChanges( _components ).Push();
+			foreach ( var group in _faceGroups )
+				group.Key.Mesh.RemoveFaces( group.Select( x => x.Handle ) );
 		}
 
 		[Shortcut( "editor.copy", "CTRL+C", typeof( SceneViewWidget ) )]
@@ -424,7 +427,7 @@ partial class FaceTool
 				return;
 
 			var vertexList = new List<Vector3>();
-			var vertexIndexMap = new Dictionary<Vector3, int>();
+			var vertexIndexMap = new Dictionary<MeshVertex, int>();
 			var faceDataList = new List<ClipboardFaceData>();
 
 			foreach ( var group in _faceGroups )
@@ -440,13 +443,16 @@ partial class FaceTool
 
 					foreach ( var vertexHandle in mesh.GetFaceVertices( face.Handle ) )
 					{
-						var position = mesh.GetVertexPosition( vertexHandle );
-
-						if ( !vertexIndexMap.TryGetValue( position, out var index ) )
+						var vertex = new MeshVertex( group.Key, vertexHandle );
+						if ( !vertexIndexMap.TryGetValue( vertex, out var index ) )
 						{
 							index = vertexList.Count;
+							var position = mesh.GetVertexPosition( vertexHandle );
+							if ( group.Key != _components[0] )
+								position = _components[0].WorldTransform.PointToLocal( face.Transform.PointToWorld( position ) );
+
 							vertexList.Add( position );
-							vertexIndexMap[position] = index;
+							vertexIndexMap.Add( vertex, index );
 						}
 
 						faceVertexIndices.Add( index );
@@ -464,7 +470,7 @@ partial class FaceTool
 				}
 			}
 
-			var meshData = new ClipboardMeshData( vertexList.ToArray(), faceDataList.ToArray() );
+			var meshData = new ClipboardMeshData( vertexList.ToArray(), faceDataList.ToArray(), _components[0].Id );
 
 			var json = new JsonObject
 			{
@@ -502,20 +508,19 @@ partial class FaceTool
 			if ( meshData.Vertices == null || meshData.Vertices.Length == 0 )
 				return;
 
-			if ( _components.Count == 0 )
-				return;
+			var targetComponent = _components.FirstOrDefault()
+				?? SceneEditorSession.Active.Scene.Directory.FindComponentByGuid( meshData.Source ) as MeshComponent;
+			if ( !targetComponent.IsValid() ) return;
 
 			using var scope = SceneEditorSession.Scope();
 
 			using ( SceneEditorSession.Active.UndoScope( "Paste Faces" )
-				.WithComponentChanges( _components )
+				.WithComponentChanges( targetComponent )
 				.Push() )
 			{
 				var selection = SceneEditorSession.Active.Selection;
 				selection.Clear();
 
-				// Paste into the first selected component
-				var targetComponent = _components.First();
 				var mesh = targetComponent.Mesh;
 				var newVertices = mesh.AddVertices( meshData.Vertices );
 

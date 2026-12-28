@@ -491,22 +491,6 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		return connectingFaces;
 	}
 
-	public override Rotation CalculateSelectionBasis()
-	{
-		if ( GlobalSpace ) return WorkPlane.Current.Rotation;
-
-		var face = Selection.OfType<MeshFace>().FirstOrDefault();
-		if ( face.IsValid() )
-		{
-			face.Component.Mesh.ComputeFaceNormal( face.Handle, out var normal );
-			var vAxis = ComputeTextureVAxis( normal );
-			var basis = Rotation.LookAt( normal, vAxis * -1.0f );
-			return face.Transform.RotationToWorld( basis );
-		}
-
-		return Rotation.Identity;
-	}
-
 	protected override IEnumerable<MeshFace> GetConnectedSelectionElements()
 	{
 		var unique = new HashSet<MeshFace>();

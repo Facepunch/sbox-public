@@ -125,6 +125,8 @@ public sealed class SelectionPivot( SelectionTool tool )
 		SceneEditorSession.Active.AddUndo( title, move.Undo, move.Redo );
 	}
 
+	internal void Place( Vector3 position ) => SetCommand( position, 0, "Place Pivot" );
+
 	public void Previous() => Step( -1, "Cycle Pivot Previous" );
 
 	public void Next() => Step( 1, "Cycle Pivot Next" );

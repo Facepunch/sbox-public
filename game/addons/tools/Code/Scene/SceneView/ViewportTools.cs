@@ -88,10 +88,15 @@ public partial class ViewportTools : Widget
 		Layout.AddStretchCell();
 	}
 
+	[Shortcut( "scene.toggle-fullscreen", "Shift+Z", typeof( SceneViewportWidget ) )]
+	void MaximizeViewport() => ToggleFullscreen();
+
 	[Shortcut( "editor.toggle-fullscreen", "F3", ShortcutType.Window )]
 	internal static void ToggleFullscreen()
 	{
-		EditorWindow.SetFullscreen( SceneViewWidget.Current );
+		var view = SceneViewWidget.Current;
+		EditorWindow.SetFullscreen( view );
+		view?.LastSelectedViewportWidget?.Focus();
 	}
 
 	[EditorEvent.Frame]

@@ -384,7 +384,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			.ToArray();
 
 		var connectedObjects = Selection.OfType<IMeshElement>()
-			.Select( x => x.Component.GameObject )
+			.Select( x => InstanceOrObject( x.Component.GameObject ) ).Distinct()
 			.ToArray();
 
 		Selection.Clear();
@@ -540,6 +540,15 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		);
 	}
 
+	GameObject InstanceOrObject( GameObject go )
+	{
+		var result = go;
+		for ( var parent = go.Parent; parent.IsValid() && parent != Scene; parent = parent.Parent )
+			if ( Manager.CurrentSession.IsInstance( parent ) ) result = parent;
+
+		return result;
+	}
+
 	void UpdateHovered()
 	{
 		if ( IsBoxSelecting ) return;
@@ -551,14 +560,15 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		if ( !tr.Hit ) return;
 		if ( tr.Component is not MeshComponent component ) return;
 
-		using ( Gizmo.ObjectScope( tr.GameObject, tr.GameObject.WorldTransform ) )
+		var target = InstanceOrObject( tr.GameObject );
+		using ( Gizmo.ObjectScope( target, tr.GameObject.WorldTransform ) )
 		{
 			Gizmo.Hitbox.DepthBias = 1;
 			Gizmo.Hitbox.TrySetHovered( tr.Distance );
 
 			if ( !Gizmo.IsHovered ) return;
 
-			if ( component.IsValid() && component.Model.IsValid() && !Selection.Contains( tr.GameObject ) )
+			if ( component.IsValid() && component.Model.IsValid() && !Selection.Contains( target ) )
 			{
 				Gizmo.Draw.Color = Gizmo.Colors.Active.WithAlpha( MathF.Sin( RealTime.Now * 20.0f ).Remap( -1, 1, 0.3f, 0.8f ) );
 				Gizmo.Draw.LineBBox( component.Model.Bounds );

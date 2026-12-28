@@ -66,6 +66,13 @@ public abstract class PrimitiveEditor : IDisposable
 		return true;
 	}
 
+	protected Vector3? SnapVertex()
+	{
+		if ( !Tool.MeshTool.VertexSnappingEnabled ) return null;
+		var vertex = Tool.MeshTrace.GetClosestVertex( 8 );
+		return vertex.IsValid() ? ConstructionFrame.PointToLocal( vertex.PositionWorld ) : null;
+	}
+
 	protected float GetPointSize( Vector3 point, float size )
 	{
 		return SceneEditorExtensions.GetGizmoSize( ConstructionFrame.PointToWorld( point ), size );

@@ -50,7 +50,7 @@ public sealed class ResizeMode : MoveMode
 		}
 	}
 
-	static void ApplyVertexSnap( ref BBox box, Vector3 axis, Vector3 target )
+	internal static void ApplyVertexSnap( ref BBox box, Vector3 axis, Vector3 target )
 	{
 		var i = FaceAxis( axis );
 

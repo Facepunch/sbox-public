@@ -132,6 +132,9 @@ partial class PrimitiveTool
 		[Shortcut( "mesh.primitive-tool-create", "enter", typeof( SceneViewWidget ) )]
 		void Create() => _tool.Create();
 
+		[Shortcut( "mesh.confirm", "Space", typeof( SceneViewWidget ) )]
+		void Confirm() => Create();
+
 		[Shortcut( "mesh.primitive-tool-cancel", "ESC", typeof( SceneViewWidget ) )]
 		void Cancel() => _tool.Cancel();
 

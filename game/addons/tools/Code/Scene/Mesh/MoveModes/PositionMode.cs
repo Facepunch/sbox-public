@@ -1,4 +1,6 @@
-﻿namespace Editor.MeshEditor;
+﻿using Sandbox.Helpers;
+
+namespace Editor.MeshEditor;
 
 /// <summary>
 /// Move selected Mesh Elements.<br/> <br/> 
@@ -12,6 +14,9 @@
 public sealed class PositionMode : MoveMode
 {
 	private Vector3 _moveDelta;
+	private Vector3 _lastMove;
+	private UndoSystem.Entry _lastEdit;
+	private SelectionTool _lastTool;
 	private Vector3 _origin;
 	private Rotation _basis;
 
@@ -42,6 +47,7 @@ public sealed class PositionMode : MoveMode
 				if ( tool.DragStarted || moveDelta != Vector3.Zero )
 				{
 					tool.StartDrag();
+					_lastMove = moveDelta;
 					tool.Translate( moveDelta );
 					tool.UpdateDrag();
 				}
@@ -54,6 +60,32 @@ public sealed class PositionMode : MoveMode
 		{
 			DrawMovementLine( _origin, tool.Pivot.Position, _basis );
 		}
+	}
+
+	internal void RememberMove( SelectionTool tool )
+	{
+		_lastTool = tool;
+		tool.Manager.CurrentSession.UndoSystem.Back.TryPeek( out _lastEdit );
+	}
+
+	internal bool CanAdjust( SelectionTool tool ) => tool == _lastTool && !tool.DragStarted && !_lastMove.IsNearZeroLength
+		&& tool.Manager.CurrentSession.UndoSystem.Back.TryPeek( out var entry ) && entry == _lastEdit;
+
+	internal void Repeat( SelectionTool tool, float? distance = null )
+	{
+		if ( !CanAdjust( tool ) || tool.Manager.CurrentViewport?.GizmoInstance is not { } gizmo ) return;
+		var delta = distance.HasValue ? _lastMove.Normal * (distance.Value - _lastMove.Length) : _lastMove;
+		if ( delta.IsNearZeroLength ) return;
+
+		using var scope = SceneEditorSession.Scope();
+		using var draw = gizmo.Push();
+		if ( Gizmo.Pressed.Any || Gizmo.IsShiftPressed ) return;
+		tool.StartDrag();
+		tool.Translate( delta );
+		tool.UpdateDrag();
+		tool.EndDrag();
+		if ( distance.HasValue ) _lastMove += delta;
+		OnBegin( tool );
 	}
 
 	private void DrawMovementLine( Vector3 start, Vector3 end, Rotation basis )

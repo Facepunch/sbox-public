@@ -49,6 +49,9 @@ partial class MirrorTool
 		[Shortcut( "mesh.mirror-apply", "enter", typeof( SceneViewWidget ) )]
 		void Apply() => _tool.Apply();
 
+		[Shortcut( "mesh.confirm", "Space", typeof( SceneViewWidget ) )]
+		void Confirm() => Apply();
+
 		[Shortcut( "mesh.mirror-cancel", "ESC", typeof( SceneViewWidget ) )]
 		void Cancel() => _tool.Cancel();
 

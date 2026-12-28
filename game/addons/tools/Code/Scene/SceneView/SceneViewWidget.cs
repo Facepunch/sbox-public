@@ -170,6 +170,7 @@ public partial class SceneViewWidget : Widget
 		Layout.Clear( true );
 
 		_viewportTools = Layout.Add( new ViewportTools( this ) );
+		BuildPrefabBar();
 
 		var sideLayout = Layout.AddRow( 1 );
 		_sidePanel = sideLayout.Add( new ViewportToolBar( this ) );

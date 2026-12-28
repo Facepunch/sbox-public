@@ -217,6 +217,13 @@ partial class ObjectSelection
 		{
 			using var scope = SceneEditorSession.Scope();
 
+			var session = SceneEditorSession.Active;
+			if ( _gos.Length == 1 && session.IsInstance( _gos[0] ) )
+			{
+				session.SetInstanceOrigin( _gos[0], _tool.Pivot.Position );
+				return;
+			}
+
 			var boundsObjects = _gos
 				.Where( x => x.IsValid() && x.GetComponent<MeshComponent>() is null )
 				.ToArray();

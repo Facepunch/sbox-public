@@ -57,6 +57,16 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 		DrawBounds();
 	}
 
+	protected override IEnumerable<MeshVertex> GetBoundaryElements()
+	{
+		foreach ( var edge in BoundaryEdges() )
+		{
+			edge.Component.Mesh.GetEdgeVertices( edge.Handle, out var a, out var b );
+			yield return new MeshVertex( edge.Component, a );
+			yield return new MeshVertex( edge.Component, b );
+		}
+	}
+
 	protected override IEnumerable<MeshVertex> ConvertSelectionToCurrentType()
 	{
 		foreach ( var face in Selection.OfType<MeshFace>() )

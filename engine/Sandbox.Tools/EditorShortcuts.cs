@@ -373,7 +373,19 @@ public static class EditorShortcuts
 			if ( TargetKey == TypeKey )
 				return gate;
 
-			var candidates = InstancesOf( TypeKey ).ToList();
+			// A sibling may own the action, but never search through another view of the same type.
+			bool BelongsToView( Widget candidate )
+			{
+				for ( var parent = candidate; parent.IsValid(); parent = parent.Parent )
+				{
+					if ( parent == gate ) return true;
+					if ( TargetKey.IsInstanceOfType( parent ) ) return false;
+				}
+
+				return true;
+			}
+
+			var candidates = InstancesOf( TypeKey ).Where( BelongsToView ).ToList();
 
 			for ( var scope = gate; scope.IsValid(); scope = scope.Parent )
 			{

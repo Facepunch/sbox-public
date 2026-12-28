@@ -95,6 +95,8 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 	public bool DragStarted { get; private set; }
 
+	internal virtual void BeginMoveToFurthest() { }
+
 	public bool GlobalSpace { get; set; }
 
 	public virtual Vector3 CalculateSelectionOrigin()
@@ -160,6 +162,7 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 		// After OnEndDrag, so the transform's undo entry exists for the pivot move to fold into.
 		Pivot.EndDrag();
+		if ( Tool.MoveMode is PositionMode position ) position.RememberMove( this );
 	}
 
 	protected virtual void OnStartDrag()
@@ -302,6 +305,15 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 {
+	[Shortcut( "mesh.repeat-move", "Ctrl+R", typeof( SceneViewWidget ) )]
+	void RepeatMove()
+	{
+		if ( tool.Tool.MoveMode is PositionMode position ) position.Repeat( tool );
+	}
+
+	[Shortcut( "mesh.move-to-furthest", "Alt+W", typeof( SceneViewWidget ) )]
+	public void MoveToFurthest() => tool.BeginMoveToFurthest();
+
 	[Shortcut( "mesh.select-all", "CTRL+A", typeof( SceneViewWidget ) )]
 	public void SelectAll() => tool.SelectAll();
 
@@ -353,13 +365,13 @@ file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 	public void ToggleSelectionBounds() => tool.ShowSelectionBounds = !tool.ShowSelectionBounds;
 }
 
-public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) where T : IMeshElement
+public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) where T : IMeshElement
 {
 	protected override Type PreviousSelectionKey => typeof( T );
 	internal override bool MovesVertex( MeshVertex vertex ) => _vertexSelection.Contains( vertex );
 
 	readonly HashSet<MeshVertex> _vertexSelection = [];
-	readonly Dictionary<MeshVertex, Vector3> _transformVertices = [];
+	protected readonly Dictionary<MeshVertex, Vector3> _transformVertices = [];
 	readonly List<(MeshEdge Edge, float Length)> _dragEdges = [];
 	readonly Dictionary<MeshComponent, MeshDrag> _drags = [];
 	readonly List<(MeshFace Side, FaceHandle Cap)> _sides = [];
@@ -586,8 +598,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	public override BBox CalculateLocalBounds()
 	{
-		return BBox.FromPoints( _vertexSelection
-			.Select( x => CalculateSelectionBasis().Inverse * x.PositionWorld ) );
+		var inverse = CalculateSelectionBasis().Inverse;
+		return BBox.FromPoints( _vertexSelection.Select( x => inverse * x.PositionWorld ) );
 	}
 
 	public override void OnEnabled()
@@ -595,7 +607,6 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		Selection.OnItemAdded += OnMeshSelectionChanged;
 		Selection.OnItemRemoved += OnMeshSelectionChanged;
 
-		RestorePreviousSelection<T>();
 		SelectElements();
 		CalculateSelectionVertices();
 		Pivot.Reset();
@@ -605,6 +616,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	public override void OnDisabled()
 	{
+		_furthestCenter = null;
 		Selection.OnItemAdded -= OnMeshSelectionChanged;
 		Selection.OnItemRemoved -= OnMeshSelectionChanged;
 
@@ -771,6 +783,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			_invertSelection = false;
 		}
 
+		if ( _furthestCenter.HasValue ) UpdateMoveToFurthest();
 		HandleGlobalMaterialOperations();
 	}
 
@@ -906,25 +919,35 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	void SelectElements()
 	{
-		var elements = Selection.OfType<T>().ToArray();
-
-		bool isConverting = Application.KeyboardModifiers.Contains( KeyboardModifiers.Alt );
-		var convertedElements = isConverting ?
-			ConvertSelectionToCurrentType().ToArray() : [];
-
-		var connectedElements = Application.KeyboardModifiers.Contains( KeyboardModifiers.Shift ) ?
-			GetConnectedSelectionElements().ToArray() : [];
-
-		Selection.Clear();
-
-		if ( !isConverting )
+		var modifiers = Application.KeyboardModifiers;
+		IEnumerable<T> elements;
+		if ( modifiers.Contains( KeyboardModifiers.Alt ) )
+			elements = ConvertSelectionToCurrentType();
+		else if ( modifiers.Contains( KeyboardModifiers.Shift ) )
+			elements = GetConnectedSelectionElements();
+		else if ( modifiers.Contains( KeyboardModifiers.Ctrl ) && typeof( T ) != typeof( MeshFace ) && Selection.OfType<MeshFace>().Any() )
+			elements = GetBoundaryElements();
+		else
 		{
-			foreach ( var element in elements.Where( element => IsSelectableElement( element ) ) ) Selection.Add( element );
+			RestorePreviousSelection<T>();
+			elements = Selection.OfType<T>();
 		}
 
-		foreach ( var element in convertedElements.Where( element => IsSelectableElement( element ) ) ) Selection.Add( element );
-		foreach ( var element in connectedElements.Where( element => IsSelectableElement( element ) ) ) Selection.Add( element );
+		var selected = elements.Where( element => IsSelectableElement( element ) ).ToArray();
+		Selection.Clear();
+		foreach ( var element in selected ) Selection.Add( element );
 	}
+
+	protected IEnumerable<MeshEdge> BoundaryEdges()
+	{
+		foreach ( var group in Selection.OfType<MeshFace>().Where( f => f.IsValid ).GroupBy( f => f.Component ) )
+		{
+			group.Key.Mesh.FindBoundaryEdgesConnectedToFaces( group.Select( f => f.Handle ).ToArray(), out var edges );
+			foreach ( var edge in edges ) yield return new MeshEdge( group.Key, edge );
+		}
+	}
+
+	protected virtual IEnumerable<T> GetBoundaryElements() => [];
 
 	protected virtual IEnumerable<T> ConvertSelectionToCurrentType() => [];
 
@@ -1054,40 +1077,6 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 	public virtual List<MeshFace> ExtrudeSelection( Vector3 delta = default )
 	{
 		return [];
-	}
-
-	internal void MoveToFurthest( Vector2 direction )
-	{
-		var viewport = SceneViewWidget.Current?.LastSelectedViewportWidget;
-		if ( !viewport.IsValid() || viewport.GizmoInstance is not { } gizmo ) return;
-
-		using var gizmoScope = gizmo.Push();
-		if ( Gizmo.Pressed.Any ) return;
-
-		AlignVertices( -Gizmo.Nudge( CalculateSelectionBasis(), direction ).Normal );
-	}
-
-	void AlignVertices( Vector3 axis )
-	{
-		if ( _meshSelectionDirty ) CalculateSelectionVertices();
-		if ( _vertexSelection.Count < 2 ) return;
-
-		var furthest = _vertexSelection.Max( v => v.PositionWorld.Dot( axis ) );
-		using var scope = SceneEditorSession.Scope();
-		using var undo = SceneEditorSession.Active.UndoScope( "Move to Furthest" )
-			.WithComponentChanges( _vertexSelection.Select( v => v.Component ).Distinct() ).Push();
-
-		foreach ( var vertex in _vertexSelection )
-		{
-			var position = vertex.PositionWorld;
-			var delta = furthest - position.Dot( axis );
-			if ( delta.AlmostEqual( 0 ) ) continue;
-
-			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, vertex.Transform.PointToLocal( position + axis * delta ) );
-		}
-
-		UpdateSelectionTextures();
-		Tool?.MoveMode?.OnBegin( this );
 	}
 
 	public override void Nudge( Vector2 direction )
@@ -1273,43 +1262,9 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		Tool?.MoveMode?.OnBegin( this );
 	}
 
-	(MeshVertex Vertex, Vector3 Start, Vector3 End)[] _sphere;
-
-	internal void BeginToSphere()
-	{
-		if ( _meshSelectionDirty ) CalculateSelectionVertices();
-		if ( _vertexSelection.Count < 3 ) return;
-
-		var center = CalculateSelectionOrigin();
-		var radius = _vertexSelection.Average( v => v.PositionWorld.Distance( center ) );
-		_sphere = _vertexSelection.Select( vertex =>
-		{
-			var start = vertex.PositionWorld;
-			return (vertex, start, center + (start - center).Normal * radius);
-		} ).ToArray();
-	}
-
-	internal void UpdateToSphere( float amount )
-	{
-		if ( _sphere is null ) return;
-
-		using var scope = SceneEditorSession.Scope();
-		BeginVertexDrag( "To Sphere" );
-
-		foreach ( var (vertex, start, end) in _sphere )
-		{
-			var position = Vector3.Lerp( start, end, amount );
-			SetDragPosition( vertex, vertex.Transform.PointToLocal( position ) );
-		}
-
-		OnUpdateDrag();
-		Tool?.MoveMode?.OnBegin( this );
-	}
-
 	public void EndMoveSelection()
 	{
 		EditingPosition = false;
-		_sphere = null;
 		if ( !DragStarted && _undoScope is not null ) OnEndDrag();
 	}
 
@@ -2021,27 +1976,6 @@ public static class SelectionToolSidebarExtensions
 		var space = ControlWidget.Create( so.GetProperty( nameof( SelectionTool.PivotSpace ) ) );
 		space.Enabled = hasSelection;
 		group.Add( space );
-
-		var row = group.AddRow();
-		row.Spacing = 8;
-		row.Add( new Label( "Move to Furthest" ) );
-		row.AddStretchCell();
-		sidebar.CreateButton( "Left", "arrow_back", null, () => tool.MoveToFurthest( Vector2.Left ), hasSelection, row );
-		sidebar.CreateButton( "Right", "arrow_forward", null, () => tool.MoveToFurthest( Vector2.Right ), hasSelection, row );
-		sidebar.CreateButton( "Up", "arrow_upward", null, () => tool.MoveToFurthest( Vector2.Up ), hasSelection, row );
-		sidebar.CreateButton( "Down", "arrow_downward", null, () => tool.MoveToFurthest( Vector2.Down ), hasSelection, row );
-
-		row = group.AddRow();
-		row.Spacing = 8;
-		row.Add( new Label( "To Sphere" ) );
-		var slider = row.Add( new FloatSlider( sidebar ) { Maximum = 1, Value = 0, Enabled = hasSelection }, 1 );
-		slider.EditingStarted = tool.BeginToSphere;
-		slider.OnValueEdited = () => tool.UpdateToSphere( slider.Value );
-		slider.EditingFinished = () =>
-		{
-			tool.EndMoveSelection();
-			slider.Value = 0;
-		};
 	}
 
 	/// <summary>

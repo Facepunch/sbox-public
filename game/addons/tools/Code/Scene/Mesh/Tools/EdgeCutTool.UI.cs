@@ -42,7 +42,7 @@ partial class EdgeCutTool
 			Layout.AddStretchCell();
 
 			AddShortcuts(
-				("Apply Cut", "Enter"),
+				("Apply Cut", "Enter / Space"),
 				("Cancel Cut", "Esc"),
 				("Toggle Loop Mode", "V")
 			);
@@ -50,6 +50,9 @@ partial class EdgeCutTool
 
 		[Shortcut( "mesh.edge-cut-apply", "enter", typeof( SceneViewWidget ) )]
 		void Apply() => _tool.Apply();
+
+		[Shortcut( "mesh.confirm", "Space", typeof( SceneViewWidget ) )]
+		void Confirm() => Apply();
 
 		[Shortcut( "mesh.edge-cut-cancel", "ESC", typeof( SceneViewWidget ) )]
 		void Cancel() => _tool.Cancel();

@@ -658,6 +658,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 					var prefabAsset = AssetSystem.FindByPath( prefabPath );
 					if ( prefabAsset is not null )
 					{
+						if ( selectedGos.Count() == 1 ) SceneViewWidget.AddPrefabContextOption( prefabMenu, gameObject );
 						prefabMenu.AddOption( "Open in Editor", "edit", () =>
 						{
 							if ( prefabAsset.TryLoadResource<PrefabFile>( out var prefab ) && prefab.IsValid )

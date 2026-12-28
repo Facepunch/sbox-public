@@ -531,7 +531,13 @@ public partial class SceneViewportWidget : Widget
 			menu.AddOption( "Paste", "content_paste", PasteAtCursor, "editor.paste" );
 			menu.AddOption( "Paste Special", "content_paste_go", EditorScene.PasteSpecial, "editor.paste-special" );
 			menu.AddOption( "Create Group", "file_copy", SceneEditorMenus.Group, "editor.group" ).Enabled = CanGroup;
+			if ( Session.Selection.Count == 1 && Session.Selection.FirstOrDefault() is GameObject go )
+				SceneViewWidget.AddPrefabContextOption( menu, go );
+
 			menu.AddOption( "Create Instance", "view_in_ar", SceneEditorMenus.CreateInstance ).Enabled = CanGroup && !Session.IsPrefabSession && !Session.IsPlaying;
+			if ( !Session.IsPrefabSession && !Session.IsPlaying && Session.Selection.OfType<GameObject>().Skip( 1 ).Any() )
+				menu.AddOption( "Replace Objects With Instances", "view_in_ar", Session.ReplaceObjectsWithInstances )
+					.ToolTip = "Replace the other selected objects with linked copies of the first at their current transforms.";
 			menu.AddSeparator();
 			menu.AddOption( "Duplicate", "file_copy", SceneEditorMenus.Duplicate, "editor.duplicate" ).Enabled = HasSelection;
 			menu.AddOption( "Delete", "delete", SceneEditorMenus.Delete, "editor.delete" ).Enabled = HasSelection;
@@ -735,6 +741,7 @@ public partial class SceneViewportWidget : Widget
 			UpdateHovered();
 		}
 
+		SceneView.DrawPrefabContext();
 		var editingWorkPlane = Tools.Frame( _activeCamera, Session, GizmoInstance.Input.IsHovered, this );
 
 		if ( State.ShowGrid )

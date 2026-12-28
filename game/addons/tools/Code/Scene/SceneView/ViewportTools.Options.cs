@@ -30,7 +30,7 @@ partial class ViewportTools
 
 			group.Layout.Add( new ViewportButton( "speed", OpenQualityMenu ) { ToolTip = "Graphics Quality" } );
 			group.Layout.Add( new ViewportButton( "grid_view", OpenSceneViewModeMenu ) { ToolTip = "Layout" } );
-			group.Layout.Add( new ViewportButton( "crop_free", ToggleFullscreen ) { ToolTip = "Toggle Fullscreen" } );
+			group.Layout.Add( new ViewportButton( "crop_free", ToggleFullscreen ) { ToolTip = $"Toggle Fullscreen [{EditorShortcuts.GetDisplayKeys( "scene.toggle-fullscreen" )}]" } );
 
 			layout.Add( group );
 		}

@@ -30,6 +30,13 @@ partial class MeshTool
 			return true;
 		};
 
+		group.Layout.Add( new EditorToolButton
+		{
+			GetIcon = () => "add_box",
+			ToolTip = "Create Object",
+			Action = ShowCreateMenu
+		} );
+
 		vertexSnapButton = new EditorToolButton();
 		vertexSnapButton.GetIcon = () => "trip_origin";
 		vertexSnapButton.ToolTip = "Toggle Vertex Snapping";
@@ -54,6 +61,17 @@ partial class MeshTool
 		group.Layout.Add( textureLockButton );
 
 		return group;
+	}
+
+	static void ShowCreateMenu()
+	{
+		var menu = new Menu();
+		GameObjectNode.CreateObjectMenu( menu, parent: null, go =>
+		{
+			EditorScene.Selection.Clear();
+			EditorScene.Selection.Add( go );
+		} );
+		menu.OpenAtCursor();
 	}
 
 	private void ShowSelectionOptionsMenu()

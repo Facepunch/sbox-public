@@ -100,6 +100,8 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		base.OnDisabled();
 	}
 
+	protected override IEnumerable<MeshEdge> GetBoundaryElements() => BoundaryEdges();
+
 	protected override IEnumerable<MeshEdge> ConvertSelectionToCurrentType()
 	{
 		var selectedFaces = Selection.OfType<MeshFace>().ToHashSet();

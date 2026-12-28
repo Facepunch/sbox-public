@@ -83,7 +83,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	void StartStage( SceneTrace trace )
 	{
 		if ( !TryGetPlacement( trace, out var point, out var normal ) ) return;
-		point = SnapToSurface( point, normal );
+		point = SnapVertex() ?? SnapToSurface( point, normal );
 		var frame = ConstructionFrame;
 
 		if ( Gizmo.WasLeftMousePressed )
@@ -123,7 +123,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	{
 		var plane = new Plane( _dragStartPos, Vector3.Up );
 		if ( !plane.TryTrace( LocalRay, out var point, true ) ) return;
-		point = GridSnap( point, Vector3.Up );
+		point = SnapVertex() is { } vertex ? plane.SnapToPlane( vertex ) : GridSnap( point, Vector3.Up );
 
 		if ( !Gizmo.IsLeftMouseDown )
 		{
@@ -254,7 +254,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 				_startBox = box;
 			}
 
-			if ( Gizmo.Control.UpdateBoundingBox( "Resize", box, out var outBox, out var resizePressed, out _ ) )
+			if ( Gizmo.Control.UpdateBoundingBox( "Resize", box, out var outBox, out var resizePressed, out var axis ) )
 			{
 				if ( !_resizeDragging )
 				{
@@ -263,6 +263,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 				}
 
 				box = outBox;
+				if ( SnapVertex() is { } vertex ) ResizeMode.ApplyVertexSnap( ref box, axis, vertex );
 
 				if ( _primitive.Is2D )
 				{

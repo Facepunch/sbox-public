@@ -177,7 +177,7 @@ public sealed class PolygonEditor( PrimitiveTool tool ) : PrimitiveEditor( tool 
 
 					if ( _plane.TryTrace( LocalRay, out var newPoint, true ) )
 					{
-						newPoint = GridSnap( newPoint, _plane.Normal );
+						newPoint = SnapVertex() is { } vertex ? _plane.SnapToPlane( vertex ) : GridSnap( newPoint, _plane.Normal );
 
 						if ( !_points[_dragIndex].AlmostEqual( newPoint ) )
 						{
@@ -241,7 +241,7 @@ public sealed class PolygonEditor( PrimitiveTool tool ) : PrimitiveEditor( tool 
 	{
 		if ( !_plane.TryTrace( LocalRay, out var point, true ) ) return;
 
-		point = GridSnap( point, _plane.Normal );
+		point = SnapVertex() is { } vertex ? _plane.SnapToPlane( vertex ) : GridSnap( point, _plane.Normal );
 
 		if ( Gizmo.WasLeftMousePressed )
 			AddPoint( point );
@@ -260,7 +260,7 @@ public sealed class PolygonEditor( PrimitiveTool tool ) : PrimitiveEditor( tool 
 		_previewModel = null;
 
 		if ( !TryGetPlacement( trace, out var point, out var normal ) ) return;
-		point = GridSnap( point, normal );
+		point = SnapVertex() ?? GridSnap( point, normal );
 
 		if ( Gizmo.WasLeftMousePressed )
 		{
