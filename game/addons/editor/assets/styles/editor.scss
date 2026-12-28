@@ -995,6 +995,7 @@ EnumControl > .buttongroup
 {
 	flex-direction: column;
 	align-items: flex-start;
+	white-space: pre-line;
 	max-width: 360px;
 	padding: 7px 10px;
 	border-radius: 0;
