@@ -66,6 +66,36 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
+	/// Script components can use ShowIf and HideIf, and the inspector follows the property they name.
+	/// </summary>
+	[TestMethod]
+	public void ScriptPropertiesUseConditionalVisibilityAttributes()
+	{
+		var loaded = Game.Scripting.LoadFile( "conditional-visibility.csx", """
+			public class ConditionalVisibilityProbe : Component
+			{
+				[Property] public bool Detailed { get; set; }
+				[Property, ShowIf( "Detailed", true )] public int Detail { get; set; }
+				[Property, HideIf( "Detailed", true )] public int Summary { get; set; }
+			}
+			""" );
+		Assert.IsTrue( loaded.Success, string.Join( "\n", loaded.Diagnostics ) );
+
+		scene = new Scene();
+		using var scope = scene.Push();
+		var component = scene.CreateObject().Components.Create( Game.TypeLibrary.GetType( "ConditionalVisibilityProbe" ) );
+		var inspector = TypeLibrary.Editor.GetSerializedObject( component );
+		var detail = inspector.GetProperty( "Detail" );
+		var summary = inspector.GetProperty( "Summary" );
+		Assert.IsFalse( detail.ShouldShow() );
+		Assert.IsTrue( summary.ShouldShow() );
+
+		inspector.GetProperty( "Detailed" ).SetValue( true );
+		Assert.IsTrue( detail.ShouldShow() );
+		Assert.IsFalse( summary.ShouldShow() );
+	}
+
+	/// <summary>
 	/// Script declarations accept enum constants and named arguments in attributes, and script enums
 	/// carry display attributes on the enum and its members.
 	/// </summary>
