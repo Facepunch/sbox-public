@@ -73,7 +73,7 @@ public static partial class Rpc
 		if ( attribute.Mode == RpcMode.Owner && !isOwner ) return;
 		if ( attribute.Mode == RpcMode.Host && !Networking.IsHost ) return;
 
-		PreCall();
+		using var scope = PreCallScope();
 
 		if ( !HasHostInstancePermission( Caller ?? Connection.Local, attribute.Flags ) ) return;
 
@@ -112,7 +112,7 @@ public static partial class Rpc
 		if ( attribute.Mode == RpcMode.Owner && !isOwner ) return;
 		if ( attribute.Mode == RpcMode.Host && !Networking.IsHost ) return;
 
-		PreCall();
+		using var scope = PreCallScope();
 
 		// Can they even call this shit
 		if ( !HasInstancePermission( Caller ?? Connection.Local, go, attribute.Flags ) ) return;

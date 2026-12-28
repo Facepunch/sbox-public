@@ -1,4 +1,5 @@
-﻿using Sandbox.Utility;
+﻿using Sandbox.Network;
+using Sandbox.Utility;
 using System.Reflection;
 
 namespace Sandbox;
@@ -207,6 +208,23 @@ public static partial class Rpc
 
 		Caller = Connection.Local;
 	}
+
+	static DisposeAction<Connection> PreCallScope()
+	{
+		var oldCaller = Caller;
+		PreCall();
+
+		// A local caller can be left over from before we joined a server
+		if ( oldCaller is null or LocalConnection )
+			return default;
+
+		unsafe
+		{
+			return new DisposeAction<Connection>( &RestoreCaller, oldCaller );
+		}
+	}
+
+	static void RestoreCaller( Connection oldCaller ) => Caller = oldCaller;
 
 	/// <summary>
 	/// Filter the recipients of any Rpc called in this scope to only include the specified <see cref="Connection"/> set.

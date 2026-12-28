@@ -64,7 +64,7 @@ public static partial class Rpc
 		if ( attribute.Mode == RpcMode.Owner && !Networking.IsHost ) return;
 		if ( attribute.Mode == RpcMode.Host && !Networking.IsHost ) return;
 
-		PreCall();
+		using var scope = PreCallScope();
 
 		// Can they even call this shit
 		if ( !HasStaticPermission( Caller ?? Connection.Local, attribute.Flags ) ) return;
