@@ -885,8 +885,8 @@ internal sealed partial class GraphPage
 
 	private void RefreshInlineValue( string id, string port )
 	{
-		if ( port is null or "Control" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
-		else if ( inputSockets.TryGetValue( (id, port), out var socket ) ) socket.Value?.Refresh();
+		if ( port != null && inputSockets.TryGetValue( (id, port), out var socket ) ) socket.Value?.Refresh();
+		else if ( port is null or "Control" or "Step" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
 		else nodes.GetValueOrDefault( id )?.RefreshChoice( port );
 	}
 

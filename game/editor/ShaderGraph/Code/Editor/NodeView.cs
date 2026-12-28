@@ -101,7 +101,7 @@ internal sealed class NodeView : NodeItem
 		{
 			foreach ( var choice in definition.Choices )
 				if ( choice.ShowOnNode )
-					panel.AddRow().AddChild( new NodeChoice( page, Model, choice, definition.Choices.Length > 1 ) );
+					panel.AddRow().AddChild( new NodeChoice( page, Model, choice ) );
 		}
 		if ( columns ) panel.UseSocketColumns();
 		if ( Model.Kind == "Reroute" )
@@ -142,12 +142,13 @@ internal sealed class NodeView : NodeItem
 				continue;
 			}
 
-			if ( socket.Value != null )
+			if ( socket.Value is { NeedsRebuild: false } )
 			{
 				socket.Value.Refresh();
 				continue;
 			}
 
+			socket.Value?.Delete( true );
 			field ??= new GraphNumericField( page.Document, Model, constant.ConstantWidth, null );
 			var row = socket.Panel.Parent;
 			int component = (constant.PreviewChannel( socket.Port ) ?? 0) - 1;

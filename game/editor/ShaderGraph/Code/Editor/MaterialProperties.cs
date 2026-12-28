@@ -129,7 +129,7 @@ internal sealed class MaterialProperties( GraphPage page, GraphNode node, NodeDe
 	}
 
 	[Property, ShowIf( nameof( HasStep ), true ), MinMax( 0, float.MaxValue )]
-	[Description( "Increment when dragging a number or slider. Zero uses the default precision. Type a value for exact control." )]
+	[Description( "Increment for dragging and the arrows on the node. Zero hides the arrows and uses the default precision. Type a value for exact control." )]
 	public float Step
 	{
 		get => node.ParameterStep;
