@@ -15,6 +15,10 @@ namespace Editor.ShaderGraph;
 		background-color: #1c1e22; cursor: ew-resize; pointer-events: all; text-align: center;
 		align-items: center; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
 	.shadergraph-input > .value:hover { outline: 1px solid #82baff; }
+	.shadergraph-input > .checkbox { margin-left: auto; height: 100%; pointer-events: all; }
+	.shadergraph-input > .checkbox .checkmark { width: 16px; height: 16px; margin: 0; padding: 0; }
+	.shadergraph-input > .checkbox:hover .checkmark { border-color: #82baff; }
+	.shadergraph-input > .checkbox.mixed .checkmark { color: #bfc7c9; }
 	.shadergraph-input > .swatch { min-width: 52px; cursor: pointer; }
 	.shadergraph-input > .textentry { min-width: 0; min-height: 0; height: 100%; padding: 0 4px;
 		border-radius: 3px; background-color: #171a1b; border: 1px solid #82baff; font-size: 11px; }
@@ -26,6 +30,7 @@ internal sealed class InputValue : Panel
 	private readonly GraphNumericField field;
 	private readonly string valueName;
 	private readonly NumberDrag[] parts;
+	private readonly UI.Checkbox checkbox;
 
 	internal InputValue( GraphPage page, GraphNumericField field, int component = -1, string label = null )
 	{
@@ -33,6 +38,14 @@ internal sealed class InputValue : Panel
 		this.field = field;
 		valueName = component < 0 ? field.Label : label;
 		AddClass( "shadergraph-input" );
+
+		if ( field.IsBoolean )
+		{
+			checkbox = AddChild<UI.Checkbox>();
+			checkbox.ValueChanged = value => page.EditValue( null, field.Node, field.Input.Name, () => field.Set( [value ? 1 : 0] ) );
+			Refresh();
+			return;
+		}
 
 		// Vector constants already have a row per channel. A vector input shares a single row.
 		parts = new NumberDrag[component >= 0 || field.IsColor ? 1 : field.Width];
@@ -58,6 +71,12 @@ internal sealed class InputValue : Panel
 			if ( field.Missing ) { ShowMessage( "Required" ); return; }
 			Span<float> values = stackalloc float[field.Width];
 			field.ReadValues( values );
+			if ( checkbox != null )
+			{
+				checkbox.Tooltip = field.Input.Description;
+				checkbox.SetCheckStateWithoutNotify( values[0] != 0 );
+				return;
+			}
 			if ( field.IsColor )
 			{
 				parts[0].AddClass( "swatch" );
@@ -75,6 +94,12 @@ internal sealed class InputValue : Panel
 
 	private void ShowMessage( string message )
 	{
+		if ( checkbox != null )
+		{
+			checkbox.Tooltip = message;
+			checkbox.SetCheckStateWithoutNotify( null );
+			return;
+		}
 		parts[0].ShowMessage( message );
 		parts[0].Style.BackgroundColor = null;
 		for ( int i = 1; i < parts.Length; i++ ) parts[i].ShowMessage( "-" );

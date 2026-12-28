@@ -55,7 +55,7 @@ internal sealed class SelectionForm : UI.Form
 
 			var field = new GraphNumericField( page.Document, node, input?.Width ?? type.ConstantWidth, input );
 			first ??= field;
-			if ( field.Width != first.Width || field.IsColor != first.IsColor || field.Label != first.Label ) return;
+			if ( field.Width != first.Width || field.IsBoolean != first.IsBoolean || field.IsColor != first.IsColor || field.Label != first.Label ) return;
 			targets[i] = field;
 		}
 
@@ -91,6 +91,7 @@ internal sealed class SelectionForm : UI.Form
 
 		void ShowMixed( int mask )
 		{
+			if ( editors[0] is UI.SwitchControl toggle ) toggle.Label = mask != 0 ? "Mixed" : null;
 			for ( int i = 0; i < editors.Length; i++ )
 				editors[i].SetClass( "mixed", editors.Length == 1 ? mask != 0 : (mask & (1 << i)) != 0 );
 		}

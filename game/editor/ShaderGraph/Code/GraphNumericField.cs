@@ -3,7 +3,7 @@ using System;
 
 namespace Editor.ShaderGraph;
 
-/// <summary>A numeric constant or unplugged input as seen by scalar, vector and color controls.</summary>
+/// <summary>A numeric constant or unplugged input as seen by the editor controls.</summary>
 internal sealed class GraphNumericField( GraphDocument document, GraphNode model, int width, ShaderInput input )
 {
 	public GraphNode Node => model;
@@ -11,6 +11,7 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 	public int Width => width;
 	public float DragStep => Input?.DragStep ?? model.ParameterStep;
 	public string Label => input?.Label ?? "Value";
+	public readonly bool IsBoolean = width == 1 && input != null && document.Describe( model )?.IsBoolean( input.Name, false ) == true;
 	public bool IsSlider => input == null && model.ControlType == NumericControl.Slider;
 	public bool IsColor => input == null ? Width >= 3 && model.ControlType == NumericControl.Color
 		: Width == 3 && input.IsRgb;
@@ -35,6 +36,8 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 	{
 		if ( input == null ) model.Constant( Width ).CopyTo( values );
 		else model.ReadValues( Input, values );
+		// Compare masks by truth value for multi-selection, keeping the original number until edited.
+		if ( IsBoolean && values[0] != 0 ) values[0] = 1;
 	}
 
 	/// <summary>Bind the same native control to an individual value or a selection.</summary>
@@ -44,6 +47,7 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 			EditorTypeLibrary.CreateProperty( Label, Getter( read ), write, attributes );
 		return Width switch
 		{
+			1 when IsBoolean => Bind<bool>( a => a[0] != 0, v => set( [v ? 1 : 0] ) ),
 			1 => Bind<float>( a => a[0], v => set( [v] ) ),
 			2 => Bind<Vector2>( a => new( a[0], a[1] ), v => set( [v.x, v.y] ) ),
 			3 when IsColor => Bind<Color>( a => new( a[0], a[1], a[2] ), v => set( [v.r, v.g, v.b] ), [new ColorUsageAttribute( hasAlpha: false )] ),
