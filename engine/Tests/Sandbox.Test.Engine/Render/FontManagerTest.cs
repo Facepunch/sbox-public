@@ -115,6 +115,58 @@ public class FontManagerTest
 	}
 
 	/// <summary>
+	/// Superscript and subscript in an installed family are drawn 100 heavier, unless RichTextKit asks to ignore the
+	/// variant like it does for an ellipsis. Either way the face is the family's normal width, not its narrowest.
+	/// </summary>
+	[TestMethod]
+	public void InstalledFontScriptsAreHeavierAtNormalWidth()
+	{
+		const int normalWidth = (int)SKFontStyleWidth.Normal;
+
+		// Both weights need a face of their own at normal width, or the extra weight wouldn't show
+		static bool HasBothWeights( string family, int weight )
+		{
+			using var styles = SKFontManager.Default.GetFontStyles( family );
+			var upright = styles.Where( s => s.Slant == SKFontStyleSlant.Upright ).Select( s => (s.Weight, s.Width) ).ToArray();
+			return upright.Contains( (weight, normalWidth) )
+				&& upright.Contains( (weight + 100, normalWidth) )
+				&& upright.Any( s => s.Weight == weight + 100 && s.Width < normalWidth );
+		}
+
+		// Bahnschrift comes with Windows and has narrow and normal faces in several weights
+		var (family, weight) = new[] { "Bahnschrift" }.Concat( SKFontManager.Default.FontFamilies )
+			.SelectMany( f => new[] { 600, 300, 400, 500 }.Select( w => (Family: f, Weight: w) ) )
+			.FirstOrDefault( x => HasBothWeights( x.Family, x.Weight ) );
+		if ( family is null ) Assert.Inconclusive( "No installed font family has normal and narrow faces in neighbouring weights" );
+
+		var lookups = new (FontVariant Variant, bool Ignore, int Weight)[]
+		{
+			(FontVariant.Normal, false, weight),
+			(FontVariant.SuperScript, true, weight),
+			(FontVariant.SubScript, true, weight),
+			(FontVariant.SuperScript, false, weight + 100),
+			(FontVariant.SubScript, false, weight + 100),
+		};
+
+		// Lookups on one manager share its cache, so try it with the normal weight cached first and the script weight first
+		foreach ( var order in new[] { lookups, Enumerable.Reverse( lookups ).ToArray() } )
+		{
+			var fonts = new FontManager();
+
+			foreach ( var (variant, ignore, expectedWeight) in order )
+			{
+				var style = new Style { FontFamily = family, FontWeight = weight, FontVariant = variant };
+				var face = fonts.TypefaceFromStyle( style, ignore );
+				var lookup = $"{family} {weight} {variant} (ignore variants: {ignore}, {order[0].Variant} first)";
+
+				Assert.AreEqual( family, face.FamilyName, $"{lookup} got a face from another family" );
+				Assert.AreEqual( normalWidth, face.FontWidth, $"{lookup} got a face of the wrong width" );
+				Assert.AreEqual( expectedWeight, face.FontWeight, $"{lookup} got a face of the wrong weight" );
+			}
+		}
+	}
+
+	/// <summary>
 	/// The 'head' table carries the whole-file checksum, so it identifies the file a face came from.
 	/// </summary>
 	static void AssertIsFile( string expectedFile, SKTypeface face )
