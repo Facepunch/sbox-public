@@ -701,7 +701,20 @@ internal sealed partial class GraphPage
 		}
 		if ( edit.ValueNode is {} id && nodes.TryGetValue( id, out var item ) )
 		{
-			if ( edit.Port is "Slang" or "FunctionOutputs" or "InputType" or "OutputLabel" or "OutputType" ||
+			if ( edit.Port == "Channels" && item.Model.Kind == "ComponentMask" )
+			{
+				outputs[(id, "Result")].RefreshWidth( document.Describe( item.Model ) );
+				item.Panel?.Descendants.OfType<ComponentMaskControl>().FirstOrDefault()?.Refresh( item.Model );
+				if ( IsInspected( item ) ) Inspector.Descendants.OfType<ComponentMaskControl>().FirstOrDefault()?.Refresh( item.Model );
+				RefreshReroutes();
+				if ( groupOutput?.Panel is { } panel )
+				{
+					foreach ( var handle in panel.Descendants.OfType<SocketPanel>() )
+						if ( handle.Socket is InterfaceSocket { Child: { } child } pin )
+							pin.SetType( (child.TypeName, child.Tint) );
+				}
+			}
+			else if ( edit.Port is "Slang" or "FunctionOutputs" or "InputType" or "OutputLabel" or "OutputType" ||
 				(edit.Port == "Name" && item.Model.Kind is "SubgraphInput" or "Branch") )
 				RefreshSockets( item.Model );
 			else if ( RefreshField( id, edit.Port, edit.RepairsValue ) ) Inspector.Refresh();

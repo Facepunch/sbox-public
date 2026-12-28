@@ -288,6 +288,7 @@ internal static class NodeCatalog
 		ChannelNodes.Combine,
 		ChannelNodes.Append,
 		ChannelNodes.Swizzle,
+		ChannelNodes.ComponentMask,
 		new( "OneMinus", ["In"], ["Out"], (c, n, _) =>
 		{
 			var input = c.Input( n, "In" );

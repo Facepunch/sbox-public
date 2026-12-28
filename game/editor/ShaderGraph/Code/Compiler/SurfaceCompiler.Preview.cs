@@ -307,16 +307,26 @@ internal sealed partial class SurfaceCompiler
 						return Emit( key, width, [Read( "In" )] );
 					case "Reroute":
 						return Read( "Input" );
+					case "ComponentMask":
+						var input = compiler.Input( node, "Input" );
+						var channels = ChannelNodes.ReadMask( node );
+						Span<int> parts = stackalloc int[4];
+						for ( int i = 0; i < width; i++ )
+							parts[i] = Component( input, "XYZW".IndexOf( channels[i] ) );
+						return width == 1 ? parts[0] : Emit( "CombineVector", width, parts[..width] );
 					case "SplitVector":
-						var source = compiler.Input( node, "Input" );
-						int lane = Array.IndexOf( type.Outputs, output );
-						if ( lane >= source.Width ) return 0;
-						return source.Width == 1 ? program.Register( source ) : Emit( "Component", 1, [program.Register( source ), 0, 0, lane] );
+						return Component( compiler.Input( node, "Input" ), Array.IndexOf( type.Outputs, output ) );
 					case "TextureTriplanar" or "NormapMapTriplanar" or "TextureSampler" or "TextureSamplerReference" or "TextureCube" or "TextureCubeReference":
 						return Sample( width );
 					default:
 						return type.Inputs.Length == 0 ? Emit( key, width ) : -1;
 				}
+			}
+
+			private int Component( Value source, int lane )
+			{
+				if ( lane >= source.Width ) return 0;
+				return source.Width == 1 ? program.Register( source ) : Emit( "Component", 1, [program.Register( source ), 0, 0, lane] );
 			}
 
 			private int Call( int width )

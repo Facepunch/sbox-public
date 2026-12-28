@@ -395,11 +395,18 @@ internal sealed partial class GraphDocument : IShaderGraph
 
 	public void SetChoice( GraphNode model, string name, string value )
 	{
-		var choice = Describe( model )?.FindChoice( name ) ?? throw new ArgumentException( $"This node has no choice named '{name}'." );
+		var definition = Describe( model );
+		var choice = definition?.FindChoice( name ) ?? throw new ArgumentException( $"This node has no choice named '{name}'." );
 		var index = choice.Index( value );
 		if ( index != choice.DefaultIndex && !CanEditChoice( model, choice ) )
 			throw GraphCompileException.At( model.Id, name, choice == SurfaceCompiler.SourceChoice
 				? "Choose a named texture in a function graph." : "Choose a named surface switch and disable Render attribute." );
+		if ( choice == ChannelNodes.Mask && index >= 0 && appends is { Count: > 0 } )
+		{
+			var current = definition.ResultWidth;
+			var width = choice.Options[index].Length;
+			if ( width > current ) Widths.CheckResize( model.Id, current, width );
+		}
 		model.SetChoice( this, choice, index );
 	}
 

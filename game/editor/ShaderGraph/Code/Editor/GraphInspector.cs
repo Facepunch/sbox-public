@@ -315,7 +315,8 @@ public sealed partial class ShaderGraphWindow
 		foreach ( var choice in definition.Choices )
 		{
 			if ( !document.CanEditChoice( model, choice ) ) continue;
-			AddRow( form, choice.Property( model, index => page.SetChoice( model, choice, index ) ), compact: true );
+			if ( choice == ChannelNodes.Mask ) form.AddRow( choice.Label, new ComponentMaskControl( page, model ) );
+			else AddRow( form, choice.Property( model, index => page.SetChoice( model, choice, index ) ), compact: true );
 		}
 		if ( definition.Toggle is {} toggle )
 			Field( toggle.Name, () => model.Selected( toggle ) ?? false, value => document.SetToggle( model, toggle.Name, value ) );

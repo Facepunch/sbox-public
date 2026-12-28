@@ -32,7 +32,14 @@ internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port,
 	internal string NodeId => Model.Id;
 	public override float? GetBendOffset( WireBend segment ) => Model.HandleOffset( Port, segment );
 	internal readonly string Port = port;
-	internal readonly int Width = width;
+	internal int Width = width;
+
+	internal void RefreshWidth( NodeDefinition definition )
+	{
+		Width = definition.PortWidth( Port, IsOutput );
+		SetType( PortType( definition, Port, Width, IsOutput ) );
+	}
+
 	internal string Label { get; init; }
 	internal string Highlight { get; set; }
 	internal InputValue Value { get; set; }
@@ -100,8 +107,11 @@ internal sealed class NodeView : NodeItem
 		if ( definition != null )
 		{
 			foreach ( var choice in definition.Choices )
-				if ( choice.ShowOnNode )
-					panel.AddRow().AddChild( new NodeChoice( page, Model, choice ) );
+			{
+				if ( !choice.ShowOnNode ) continue;
+				if ( choice == ChannelNodes.Mask ) panel.AddRow().AddChild( new ComponentMaskControl( page, Model ) );
+				else panel.AddRow().AddChild( new NodeChoice( page, Model, choice ) );
+			}
 		}
 		if ( columns ) panel.UseSocketColumns();
 		if ( Model.Kind == "Reroute" )
