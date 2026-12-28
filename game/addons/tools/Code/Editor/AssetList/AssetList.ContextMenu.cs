@@ -426,7 +426,7 @@ public partial class AssetList
 
 		using var sceneScope = session.Scene.Push();
 		using var undo = session.UndoScope( "Create Scene Mesh" ).WithGameObjectCreations().Push();
-		var go = new GameObject( true, Path.GetFileNameWithoutExtension( asset.Name ) );
+		var go = new GameObject( true, Path.GetFileNameWithoutExtension( asset.Name ) ) { IsStatic = true };
 		var component = go.Components.Create<MeshComponent>();
 		component.SmoothingAngle = 45;
 		component.Mesh = mesh;
