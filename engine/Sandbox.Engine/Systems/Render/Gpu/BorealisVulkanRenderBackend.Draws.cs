@@ -18,13 +18,13 @@ internal sealed partial class BorealisVulkanRenderBackend
 	// Vertex layouts
 	//
 
-	static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, VertexStreamLayout> vertexLayouts = new();
+	static readonly ConditionalWeakTable<Type, VertexStreamLayout> vertexLayouts = new();
 
 	/// <summary>
 	/// The stream layout of a vertex type, as <see cref="VertexLayout"/> describes it to native: its fields in declaration
 	/// order, each by its layout attribute's semantic and index, packed one after another; the type's marshalled size apart.
 	/// </summary>
-	internal static VertexStreamLayout LayoutOf( Type type ) => type == typeof( Vertex ) ? VertexStreamLayout.EngineVertex : vertexLayouts.GetOrAdd( type, MakeLayout );
+	internal static VertexStreamLayout LayoutOf( Type type ) => type == typeof( Vertex ) ? VertexStreamLayout.EngineVertex : vertexLayouts.GetValue( type, MakeLayout );
 
 	/// <summary>Forget the layouts made from vertex types: a hotload can change a type's fields and keep the type.</summary>
 	internal static void ForgetVertexLayouts() => vertexLayouts.Clear();
