@@ -168,6 +168,8 @@ internal sealed class PreviewKernel
 
 		// The common result write broadcasts scalars and clears unused vector lanes.
 		Add( "Cast", "a" );
+		Add( "CastBool", "float4( a.x != 0.0 ? 1.0 : 0.0 )" );
+		Add( "CastInt", "trunc( a )" );
 
 		var common = $$"""
 			{{header}}{{includes}}

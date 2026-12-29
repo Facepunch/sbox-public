@@ -14,14 +14,22 @@ internal static class FunctionGraph
 	private static readonly Dictionary<string, NodeDefinition> inputTypes = new (string Name, int Width)[]
 	{
 		("float", 1), ("Float", 1), ("Single", 1), ("Float2", 2), ("Vector2", 2),
-		("Float3", 3), ("Vector3", 3), ("Vector4", 4), ("Color", 4)
+		("Float3", 3), ("Vector3", 3), ("Vector4", 4), ("Color", 4),
+		("Bool", 1), ("Int", 1), ("Int2", 2), ("Int3", 3)
 	}.ToDictionary( t => t.Name, t => DefineInput( t.Name, t.Width ) );
 	// An unsupported type is unresolved. Its preview wire must not decide the function signature.
 	private static readonly NodeDefinition unresolvedInput = DefineInput( "", 0 ) with { OutputWidths = [0] };
 
+	internal static NumberKind Kind( string type ) => type switch
+	{
+		"Bool" => NumberKind.Bool,
+		"Int" or "Int2" or "Int3" => NumberKind.Int,
+		_ => NumberKind.Float
+	};
+
 	private static NodeDefinition DefineInput( string type, int width )
 	{
-		var fallback = new ShaderInput( "Default", width, type == "Color" ? "1" : "0", "Default" + type );
+		var fallback = new ShaderInput( "Default", width, type == "Color" ? "1" : "0", "Default" + type ) { Kind = Kind( type ) };
 		return new( "SubgraphInput", ["PreviewInput"], ["Result"], (compiler, input, _) => compiler.FunctionInput( input, fallback ),
 			InputWidth: width, ResultWidth: width, Parameters: width > 0 ? [fallback] : [] )
 		{ Description = "Receive a value from the calling graph. Connect Preview Input to test it inside this function." };
@@ -36,9 +44,9 @@ internal static class FunctionGraph
 		if ( graph.MaterialOutput is not { Kind: "FunctionResult" } result )
 			throw new InvalidDataException( "The shader function needs a Function Result node." );
 		var parameters = ValidateInterface( graph, result, allowEmptyOutputs: false );
-		var (names, widths, labels) = ReturnSockets( result.Returns, output: true );
+		var (names, widths, labels, kinds) = ReturnSockets( result.Returns, output: true );
 		return new( "SubgraphNode", parameters.Select( p => p.Name ).ToArray(), names, Parameters: parameters, Title: graph.FunctionInfo.Name,
-			InputWidths: parameters.Select( p => p.Width ).ToArray(), OutputWidths: widths ) { PortLabels = labels, Description = graph.FunctionInfo.Description };
+			InputWidths: parameters.Select( p => p.Width ).ToArray(), OutputWidths: widths ) { PortLabels = labels, ReturnKinds = kinds, Description = graph.FunctionInfo.Description };
 	}
 
 	// The key survives texture renames. Each call can pass a different image to the same sampler.
@@ -76,10 +84,11 @@ internal static class FunctionGraph
 	}
 
 	// Returns are inputs on the result node and outputs on every call to the function.
-	private static (string[], int[], Dictionary<(string, bool), string>) ReturnSockets( FunctionReturns ports, bool output )
+	private static (string[], int[], Dictionary<(string, bool), string>, NumberKind[]) ReturnSockets( FunctionReturns ports, bool output )
 	{
 		var names = new string[ports.NamedCount];
 		var widths = new int[ports.NamedCount];
+		var kinds = new NumberKind[ports.NamedCount];
 		Dictionary<(string, bool), string> labels = null;
 		int socket = 0;
 		for ( int i = 0; i < ports.Count; i++ )
@@ -87,10 +96,11 @@ internal static class FunctionGraph
 			ref readonly var port = ref ports[i];
 			if ( port.Name == null ) continue; // Keep readable ports visible during import repairs.
 			names[socket] = port.Name;
+			kinds[socket] = port.Kind;
 			widths[socket++] = port.Width;
 			if ( port.Label != null ) (labels ??= new())[(port.Name, output)] = port.Label;
 		}
-		return (names, widths, labels);
+		return (names, widths, labels, kinds);
 	}
 
 	public static NodeDefinition Describe( GraphNode node, string kind )
@@ -107,7 +117,7 @@ internal static class FunctionGraph
 		if ( node.Kind == "SubgraphInput" )
 			return InputSockets( node.Declaration.Type );
 
-		var (names, widths, labels) = ReturnSockets( node.Returns, output: false );
-		return new( node.Kind, names, [], InputWidths: widths ) { PortLabels = labels };
+		var (names, widths, labels, kinds) = ReturnSockets( node.Returns, output: false );
+		return new( node.Kind, names, [], InputWidths: widths ) { PortLabels = labels, ReturnKinds = kinds };
 	}
 }

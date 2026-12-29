@@ -1,3 +1,5 @@
+using System;
+
 namespace Editor.ShaderGraph;
 
 public enum WavePattern { Bands, Rings }
@@ -36,9 +38,9 @@ public static class PatternNodes
 	[ShaderNode( IsPure = true ), Category( "Texture" ), Alias( "Sprite Sheet", "Atlas", "Flip Book" )]
 	public static ShaderFunction Flipbook() => new( 2,
 		[ShaderInput.Uv( "UV" ),
-		 new( "Columns", 1, "4" ) { DragStep = 1, Description = "Frames across the sheet. Fractions round down, with a minimum of one." },
-		 new( "Rows", 1, "4" ) { DragStep = 1, Description = "Frames down the sheet. Fractions round down, with a minimum of one." },
-		 new( "Frame", 1 ) { DragStep = 1, Description = "Zero-based frame, starting at the top left. Wraps in either direction." }],
+		 new( "Columns", 1, "4" ) { IsIndex = true, IntegerDisplay = MathF.Floor, Description = "Frames across the sheet. Fractions round down, with a minimum of one." },
+		 new( "Rows", 1, "4" ) { IsIndex = true, IntegerDisplay = MathF.Floor, Description = "Frames down the sheet. Fractions round down, with a minimum of one." },
+		 new( "Frame", 1 ) { IntegerDisplay = MathF.Floor, Description = "Zero-based frame, starting at the top left. Wraps in either direction." }],
 		"""
 		float2 grid = max( floor( float2( Columns, Rows ) ), 1.0 );
 		float count = grid.x * grid.y;

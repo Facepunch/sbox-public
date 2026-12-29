@@ -556,6 +556,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 	private void RefreshBinding( SurfacePreview preview, GraphNode model, string port )
 	{
 		if ( port == "Comment" && model.Kind == "Reroute" ) return;
+		if ( port == "Step" && model.Kind == "SubgraphInput" ) return;
 		if ( port is "MaterialGroup" or "FileSuffix" or "Control" or "Step" or "Range" && model.SupportsMaterialSettings ) return;
 		var id = model.Id;
 		var definition = document.Describe( model );

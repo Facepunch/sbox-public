@@ -15,14 +15,15 @@ internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port,
 
 	internal static (string, Color) PortType( NodeDefinition type, string port, int width, bool output )
 	{
-		if ( type?.IsBoolean( port, output ) == true ) return ("bool", GraphPortColors.Bool);
+		var kind = type?.PortKind( port, output ) ?? NumberKind.Float;
+		if ( kind == NumberKind.Bool ) return ("bool", GraphPortColors.Bool);
 		var texture = output ? type?.TextureOutput( port ) : type?.Parameter( port )?.TextureKind;
 		if ( texture != null ) return (texture == "TextureSampler" ? "Texture2D" : texture, GenericColor);
 		return width switch
 		{
-			1 => ("float", GraphPortColors.Float),
-			2 => ("float2", GraphPortColors.Vector2),
-			3 => ("float3", GraphPortColors.Vector3),
+			1 => (kind.SlangType( width ), GraphPortColors.Float),
+			2 => (kind.SlangType( width ), GraphPortColors.Vector2),
+			3 => (kind.SlangType( width ), GraphPortColors.Vector3),
 			4 => ("float4", GraphPortColors.Vector4),
 			_ => ("Scalar or vector", GenericColor)
 		};
@@ -111,6 +112,12 @@ internal sealed class NodeView : NodeItem
 				else panel.AddRow().AddChild( new NodeChoice( page, Model, choice ) );
 			}
 		}
+		if ( definition?.InlineSetting is {} setting )
+		{
+			var row = panel.AddRow();
+			row.Add.Label( setting.Label );
+			row.AddChild( new InputValue( page, new( page.Document, Model, setting.Width, setting ) ) );
+		}
 		if ( columns ) panel.UseSocketColumns();
 		if ( Model.Kind == "Reroute" )
 		{
@@ -133,9 +140,12 @@ internal sealed class NodeView : NodeItem
 		RefreshConstant();
 	}
 
-	internal void RefreshChoice( string port )
+	internal void RefreshSetting( string port )
 	{
-		if ( Panel == null || definition?.FindChoice( port )?.ShowOnNode != true ) return;
+		if ( Panel == null ) return;
+		if ( definition?.InlineSetting?.Name == port )
+			Panel.Descendants.OfType<InputValue>().FirstOrDefault()?.Refresh();
+		if ( definition?.FindChoice( port )?.ShowOnNode != true ) return;
 		foreach ( var field in Panel.Descendants.OfType<NodeChoice>() ) field.Refresh();
 	}
 

@@ -11,9 +11,13 @@ public sealed partial class ShaderGraphWindow
 	private static void FunctionInput( UI.Form form, GraphPage page, GraphNode node )
 	{
 		var document = page.Document;
-		PortFields( form, () => node.Declaration.DisplayName, () => node.FunctionSockets.ResultWidth,
+		PortFields( form, () => node.Declaration.DisplayName, () => node.Declaration.Type,
 			label => page.Run( () => page.Edit( "Rename Input", () => document.RenameFunctionInput( node, label ), node.Id, "InputLabel" ) ),
-			width => page.Run( () => page.Edit( "Resize Input", () => document.SetFunctionInputWidth( node, width ), node.Id, "InputType" ) ) );
+			(width, kind) => page.Run( () => page.Edit( "Change Input Type", () => document.SetFunctionInputWidth( node, width, kind ), node.Id, "InputType" ) ) );
+		if ( FunctionGraph.Kind( node.Declaration.Type ) == NumberKind.Float )
+			AddRow( form, EditorTypeLibrary.CreateProperty( "Step", () => node.ParameterStep,
+				value => page.Run( () => page.Edit( "Change Input Step", () => document.SetParameterStep( node, value ), node.Id, "Step" ) ),
+				[new MinMaxAttribute( 0, float.MaxValue ), new DescriptionAttribute( "Increment when dragging the default or a caller's value. Zero allows continuous adjustment." )] ) );
 		AddRow( form, EditorTypeLibrary.CreateProperty( "Section", () => node.Declaration.Section ?? "",
 			value => page.Run( () => page.Edit( "Change Input Section", () => document.SetFunctionInputSection( node, value ), node.Id, "InputSection" ) ),
 			[new DescriptionAttribute( "Inputs with the same section fold together on the function node. Leave empty to keep this input visible." )] ) );
@@ -62,9 +66,9 @@ public sealed partial class ShaderGraphWindow
 				remove.Tooltip = $"Remove {Port().DisplayName} and its wire from this function.";
 			}
 
-			PortFields( form, () => Port().DisplayName, () => Port().Width,
+			PortFields( form, () => Port().DisplayName, () => Port().Type,
 				label => Edit( "Rename Output", "OutputLabel", () => document.RenameFunctionOutput( key, label ) ),
-				width => Edit( "Resize Output", "OutputType", () => document.SetFunctionOutputWidth( key, width ) ) );
+				(width, kind) => Edit( "Change Output Type", "OutputType", () => document.SetFunctionOutputWidth( key, width, kind ) ) );
 
 			var channel = new UI.DropDown();
 			channel.Options.Add( new( "Unassigned", null, "" ) );
@@ -78,13 +82,25 @@ public sealed partial class ShaderGraphWindow
 		}
 	}
 
-	private enum Components { Float = 1, Float2, Float3, Float4 }
+	private enum Components { Float = 1, Float2, Float3, Float4, Bool, Int, Int2, Int3 }
 
-	private static void PortFields( UI.Form form, Func<string> name, Func<int> width, Action<string> rename, Action<int> resize )
+	private static void PortFields( UI.Form form, Func<string> name, Func<string> type, Action<string> rename, Action<int, NumberKind> resize )
 	{
 		AddRow( form, EditorTypeLibrary.CreateProperty( "Name", name, rename,
 			[new DescriptionAttribute( "Rename this socket without breaking existing connections." )] ) );
-		AddRow( form, EditorTypeLibrary.CreateProperty( "Type", () => (Components)width(), value => resize( (int)value ),
-			[new DescriptionAttribute( "Number of components passed between this function and its callers." )] ), compact: true );
+		Components Read() => FunctionGraph.Kind( type() ) switch
+		{
+			NumberKind.Bool => Components.Bool,
+			NumberKind.Int => Components.Int + (FunctionGraph.PortWidth( type() ) - 1),
+			_ => (Components)FunctionGraph.PortWidth( type() )
+		};
+		void Write( Components value )
+		{
+			if ( value == Components.Bool ) resize( 1, NumberKind.Bool );
+			else if ( value >= Components.Int ) resize( value - Components.Int + 1, NumberKind.Int );
+			else resize( (int)value, NumberKind.Float );
+		}
+		AddRow( form, EditorTypeLibrary.CreateProperty( "Type", Read, Write,
+			[new DescriptionAttribute( "Type passed between this function and its callers." )] ), compact: true );
 	}
 }

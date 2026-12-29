@@ -21,7 +21,7 @@ public static partial class GraphTools
 
 	/// <summary>Inspect a node and its sockets, including socket descriptions when available. Width is the declared component count (zero follows the wire).
 	/// Outputs include resolvedWidth for the current wiring (zero if unresolved). RGB parameters accept red, green and blue in component order, including HDR values.
-	/// Parameters marked IsIndex require a non-negative integer for their unwired value.
+	/// Parameters marked IsIndex require non-negative integers. Signed integer sockets accept whole numbers.
 	/// Numeric constants include their width, components, control and step. Sliders report per-axis ranges and shared minimum and maximum limits when available. If a stored value is invalid, diagnostic explains the error and shadergraph_set_value can repair it.
 	/// Color Ramp nodes include the effective gradient, including the default on a new node.
 	/// Material parameters report the editable name and render attribute mode alongside the material group and priority.
@@ -83,7 +83,7 @@ public static partial class GraphTools
 			{
 				name, label = definition?.PortLabel( name, false ) ?? name, description = definition?.PortDescription( name, false ),
 				textureKind = definition?.Parameter( name )?.TextureKind,
-				boolean = definition?.IsBoolean( name, false ) == true, width = definition?.PortWidth( name, false ) ?? 0, source = connected ? data[name] : null,
+				boolean = definition?.IsBoolean( name, false ) == true, integer = definition?.PortKind( name, false ) == NumberKind.Int, width = definition?.PortWidth( name, false ) ?? 0, source = connected ? data[name] : null,
 				wireBends = connected && hasBends ? new
 				{
 					Middle = model.HandleOffset( name, WireBend.Middle ),
@@ -100,7 +100,7 @@ public static partial class GraphTools
 		{
 			var width = definition?.PortWidth( name, true ) ?? 0;
 			return new { name, label = definition?.PortLabel( name, true ) ?? name, description = definition?.PortDescription( name, true ), width,
-				textureKind = definition?.TextureOutput( name ), boolean = definition?.IsBoolean( name, true ) == true, resolvedWidth = definition == null ? 0 : graph.Document.ConnectionWidth( node, name, width ),
+				textureKind = definition?.TextureOutput( name ), boolean = definition?.IsBoolean( name, true ) == true, integer = definition?.PortKind( name, true ) == NumberKind.Int, resolvedWidth = definition == null ? 0 : graph.Document.ConnectionWidth( node, name, width ),
 				consumers = consumers[name].Select( wire => new { node = wire.Target, input = wire.Input } ).ToArray() };
 		} ).ToArray();
 		if ( definition == null )
@@ -122,7 +122,7 @@ public static partial class GraphTools
 				}
 				catch ( GraphCompileException e ) { value = null; diagnostic = e.Message; }
 			}
-			return new { p.Name, p.Label, p.Width, p.IsRgb, p.IsIndex, value, editable = overrideError == null && !model.Source( p.Name ).HasValue,
+			return new { p.Name, p.Label, p.Width, p.IsRgb, p.IsIndex, p.IsInteger, p.DragStep, value, editable = overrideError == null && !model.Source( p.Name ).HasValue,
 				hasOverride, required = p.IsRequired, diagnostic };
 		} ).ToArray();
 		var choices = definition.Choices.Where( option => doc.CanEditChoice( model, option ) ).Select( choice =>

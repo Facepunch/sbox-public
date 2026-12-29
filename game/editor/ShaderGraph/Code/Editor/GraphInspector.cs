@@ -352,6 +352,7 @@ public sealed partial class ShaderGraphWindow
 			else if ( choice.Property( model, index => page.SetChoice( model, choice, index ) ) is { } property )
 				AddRow( form, property, compact: true );
 		}
+		if ( definition.InlineSetting is {} setting ) Numeric( setting );
 		if ( definition.Toggle is {} toggle )
 			Field( toggle.Name, () => model.Selected( toggle ) ?? false, value => document.SetToggle( model, toggle.Name, value ) );
 		foreach ( var key in definition.Inputs )
@@ -372,7 +373,7 @@ public sealed partial class ShaderGraphWindow
 		}
 
 		void Field<T>( string key, Func<T> read, Action<T> set ) =>
-			AddRow( form, EditorTypeLibrary.CreateProperty( key, read, value => Change( key, () => set( value ) ) ) );
+			AddRow( form, EditorTypeLibrary.CreateProperty( key.ToTitleCase(), read, value => Change( key, () => set( value ) ) ) );
 
 		void Change( string key, Action change )
 		{

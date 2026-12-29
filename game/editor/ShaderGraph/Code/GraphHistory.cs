@@ -29,7 +29,7 @@ internal sealed partial class GraphHistory
 		public HashSet<(string Node, string Port)> DeletedWires { get; set; }
 		public bool AffectsShader { get; set; }
 		// Grouping can replace an entire canvas selection while leaving every shader wire intact.
-		public bool CanReuseShader => !AffectsShader && (LayoutOnly || VisibleNodes.HasValue);
+		public bool CanReuseShader => !AffectsShader && (LayoutOnly || VisibleNodes.HasValue || Port == "Step");
 		public bool InstancesChanged { get; set; }
 		public bool IsParameterRename { get; set; }
 		public bool RepairsValue { get; set; }

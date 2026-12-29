@@ -112,7 +112,7 @@ internal sealed class InputValue : Panel
 	{
 		base.OnLayout( ref rect );
 		// Input rows stretch to the snapped edge after flex layout. Header and output values keep their own alignment.
-		if ( field.Input != null ) rect.Position = rect.Position.WithX( Parent.Box.Rect.Right - rect.Width );
+		if ( field.Input != null ) rect.Position = rect.Position.WithX( Parent.Box.RectInner.Right - rect.Width );
 	}
 
 	internal void Refresh()

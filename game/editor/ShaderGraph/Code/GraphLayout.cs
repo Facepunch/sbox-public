@@ -156,7 +156,7 @@ internal static class GraphLayout
 		var first = type.Outputs[0];
 		bool primary = first is "Result" or "Out" or "Output" && type.PortLabel( first, true ) == first;
 		if ( primary ) outputs--;
-		return (primary ? first : null, inputs > 0 && outputs > 0, Math.Max( inputs, outputs ) + type.Choices.Count( choice => choice.ShowOnNode ));
+		return (primary ? first : null, inputs > 0 && outputs > 0, Math.Max( inputs, outputs ) + type.Choices.Count( choice => choice.ShowOnNode ) + (type.InlineSetting == null ? 0 : 1));
 	}
 
 	// The header and each socket row occupy one grid cell.

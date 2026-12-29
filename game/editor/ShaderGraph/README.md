@@ -130,6 +130,10 @@ Read `gradient` with `shadergraph_inspect_node` and pass it to `shadergraph_set_
 
 In a function, press **Shift+A** and choose **Function Input** to add an argument. Drag from an input socket into empty space and choose **Function Input** to match the socket width and connect it. Drag from an output into empty space and choose **Function Output** to return its value. These actions are available at the top level of a function.
 
+Choose **Float** through **Float4**, **Bool**, **Int**, **Int2** or **Int3** on function inputs and outputs. Integer ports truncate fractions toward zero. Boolean ports treat any nonzero value as true. Arithmetic uses floating-point values between nodes.
+
+Set **Step** on a floating-point function input to control the increment for its default and each caller. Zero uses the default precision.
+
 Select a **Function Input** and set **Section** in Properties to group it on the calling node. Give related inputs the same section name. Leave it empty for inputs that should always be visible. MCP clients can use `shadergraph_set_function_input_section`.
 
 Select an input to edit its name, type and shared default in Properties. Select Function Result or clear the selection to rename, resize, map or remove outputs. Renaming preserves existing connections in callers.
@@ -138,7 +142,7 @@ A function output can preview as Albedo, Roughness or another material channel. 
 
 MCP clients can use `shadergraph_set_function_preview_channel` with the stable output key and a channel from `availablePreviewChannels`. Omit the channel to clear the assignment.
 
-To resize a socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both take a width from 1 through 4.
+To resize a socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both keep the existing port type unless you pass `kind`. Use `Float` with width 1-4, `Int` with width 1-3 or `Bool` with width 1. For example, `kind: "Int", width: 2` gives Int2. Creation and add-input tools default to Float. Added outputs inherit the source type.
 
 Editing a reusable function updates open caller previews before you save, including nested calls. Changing a texture's **Default color** updates previews without regenerating the shader. An assigned image still takes priority. Changing a public default updates calls that inherit it. Wires and explicit overrides keep their values.
 
@@ -206,7 +210,7 @@ Use Graph output in the Preview dock to see these branches. You can use **Light 
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 
-Return `float`, `float2`, `float3` or `float4` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
+Return `float` through `float4` or `int` through `int3` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
 
 ```hlsl
 void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask )
@@ -325,7 +329,7 @@ public static ShaderFunction MixColor() => new( 3,
 
 Use `ShaderInput.Uv()` for a coordinate input that defaults to the primary UVs. Use `ShaderInput.Description` to explain an input's units or expected range. Outputs use the node summary by default. For a node with several outputs, use `OutputDescriptions = new() { ["X"] = "Radius from the center.", ["Y"] = "Angle in turns." }` to describe each one. The canvas, group pins and MCP share these descriptions. See **Polar Coordinates** in [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
 
-Each socket declares its component count and unplugged default. A numeric default supplies the inspector control and its live preview value. Set `DragStep = 1` for whole steps when dragging a frame index or count. Typed values and wired expressions retain full precision. Use `new ShaderInput( "Axis", [0, 0, 1] )` to declare a three-component socket pointing along Z. A function socket can also use a Slang expression such as `i.Uv` for an unplugged coordinate input. The compiler emits one helper per reachable function type, even when several nodes use it. See [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
+Each socket declares its component count and unplugged default. A numeric default supplies the inspector control and its live preview value. Set `IsIndex = true` for non-negative whole numbers such as a frame index or cell count. Set `DragStep` for a drag increment that still permits fractional typed values. Both keep wired expressions at full precision. Use `new ShaderInput( "Axis", [0, 0, 1] )` to declare a three-component socket pointing along Z. A function socket can also use a Slang expression such as `i.Uv` for an unplugged coordinate input. The compiler emits one helper per reachable function type, even when several nodes use it. See [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
 
 Use `ShaderInput.Rgb( "Tint", "1" )` for a white RGB input with an HDR color picker. For a colored default, use `new ShaderInput( "Tint", [1, 0.5f, 0] ) { IsRgb = true }`. Both forms expose the color semantics to MCP.
 
