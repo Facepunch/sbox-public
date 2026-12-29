@@ -13,12 +13,25 @@ namespace Sandbox.UI;
 [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers( System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicProperties )]
 public partial class Panel : IPanel, IValid, IComponent
 {
+	string _elementName;
+
 	/// <summary>
 	/// The element name used by stylesheet selectors. Set from the tag name when created from razor,
 	/// otherwise the lowercased class name (ie panel, button).
 	/// </summary>
 	[Property]
-	public string ElementName { get; set; }
+	public string ElementName
+	{
+		get => _elementName;
+		set
+		{
+			if ( _elementName == value ) return;
+			_elementName = value;
+			_selfBloomDirty = true;
+		}
+	}
+
+	string _id;
 
 	/// <summary>
 	/// Works the same as the html id="" attribute. If you set Id to "poop", it'll match any styles
@@ -26,8 +39,13 @@ public partial class Panel : IPanel, IValid, IComponent
 	/// </summary>
 	public string Id
 	{
-		get;
-		set;
+		get => _id;
+		set
+		{
+			if ( _id == value ) return;
+			_id = value;
+			_selfBloomDirty = true;
+		}
 	}
 
 	/// <summary>

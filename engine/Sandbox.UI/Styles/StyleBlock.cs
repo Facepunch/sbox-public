@@ -12,6 +12,7 @@ public sealed class StyleBlock : IStyleBlock
 	// per-block pseudo-element probe for the (vast majority of) blocks that don't use them.
 	internal bool HasBefore;
 	internal bool HasAfter;
+	internal bool HasAncestorSelector;
 
 	/// <summary>
 	/// A list of appropriate selectors for this block (ie ".button")
@@ -87,7 +88,7 @@ public sealed class StyleBlock : IStyleBlock
 		return Test( target, forceFlag, 0 );
 	}
 
-	internal StyleSelector Test( IStyleTarget target, PseudoClass forceFlag, ulong bloomGen )
+	internal StyleSelector Test( IStyleTarget target, PseudoClass forceFlag, uint bloomGen )
 	{
 		if ( Selectors == null ) return null;
 
@@ -150,6 +151,7 @@ public sealed class StyleBlock : IStyleBlock
 
 			if ( (s.Flags & PseudoClass.Before) != 0 ) HasBefore = true;
 			if ( (s.Flags & PseudoClass.After) != 0 ) HasAfter = true;
+			if ( s._requiredAncestorMask != 0 ) HasAncestorSelector = true;
 		}
 
 		return true;

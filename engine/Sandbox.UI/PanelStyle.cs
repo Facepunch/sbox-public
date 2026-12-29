@@ -75,6 +75,9 @@ public sealed class PanelStyle : Styles
 
 	bool _hasBeforeElement;
 	bool _hasAfterElement;
+	bool _hasAncestorRules;
+
+	internal bool NeedsAncestorBloom => _styleBlocks == null || _hasAncestorRules;
 
 	/// <summary>
 	/// This style has a ::before element available. This is signalling to the panel system that if we 
@@ -117,6 +120,7 @@ public sealed class PanelStyle : Styles
 	{
 		_styleBlocks ??= new();
 		_styleBlocks.Clear();
+		_hasAncestorRules = false;
 
 		// Gather only the rules indexed for our classes (plus the unindexed element/id/* rules) rather
 		// than scanning every rule. ::before/::after broadphase against their parent's classes.
@@ -140,6 +144,15 @@ public sealed class PanelStyle : Styles
 		{
 			seen.Clear();
 		}
+
+		for ( int i = 0; i < _styleBlocks.Count; i++ )
+		{
+			if ( _styleBlocks[i].HasAncestorSelector )
+			{
+				_hasAncestorRules = true;
+				break;
+			}
+		}
 	}
 
 
@@ -148,7 +161,7 @@ public sealed class PanelStyle : Styles
 	/// Called from the root panel in a thread. We replace activeRules with all of the rules that
 	/// we want applied and return true if the rules changed.
 	/// </summary>
-	internal bool BuildRulesInThread( ulong bloomGen = 0 )
+	internal bool BuildRulesInThread( uint bloomGen = 0 )
 	{
 		activeRules?.Clear();
 

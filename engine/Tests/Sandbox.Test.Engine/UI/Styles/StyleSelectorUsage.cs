@@ -939,6 +939,18 @@ public class StyleSelectorUsageTest
 		leaf.Parent = wrap;
 		r.Layout();
 		Assert.AreEqual( new Color( 1, 0, 0, 1 ), leaf.ComputedStyle.BackgroundColor.Value );
+
+		// Panel starting with zero ancestor-constrained rules (NeedsAncestorBloom == false)
+		// must still match accurately on the first frame it acquires a descendant-rule class.
+		var plain = new Panel { Parent = wrap };
+		r.Layout();
+		Assert.IsFalse( plain.Style.NeedsAncestorBloom );
+		Assert.IsTrue( plain.ComputedStyle.IsDefault( "background-color" ) );
+
+		plain.AddClass( "leaf" );
+		r.Layout();
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), plain.ComputedStyle.BackgroundColor.Value );
+		Assert.IsTrue( plain.Style.NeedsAncestorBloom );
 	}
 
 	[TestMethod]

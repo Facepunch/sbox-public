@@ -68,11 +68,12 @@ public partial class Panel
 
 	// Per-pass ancestor Bloom filter, populated on the main thread before BuildStyleRules
 	// dispatches worker threads and read-only during selector evaluation.
-	internal ulong _bloomGen;
+	internal uint _bloomGen;
+	internal bool _selfBloomDirty = true;
 	internal ulong _selfBloomMask;
 	internal ulong _ancestorBloomMask;
 
-	internal void EnsureAncestorBloom( ulong gen )
+	internal void EnsureAncestorBloom( uint gen )
 	{
 		if ( _bloomGen == gen )
 			return;
@@ -80,23 +81,28 @@ public partial class Panel
 		// Mark before recursing so a malformed StyleParent cycle cannot overflow the stack.
 		_bloomGen = gen;
 
-		ulong self = 0;
-		if ( ElementName != null )
-			self |= StyleBloom.ElementBit( ElementName );
-
-		if ( Id != null )
-			self |= StyleBloom.IdBit( Id );
-
-		if ( _class != null )
+		if ( _selfBloomDirty )
 		{
-			foreach ( var c in _class )
-			{
-				if ( c != null )
-					self |= StyleBloom.ClassBit( c );
-			}
-		}
+			_selfBloomDirty = false;
 
-		_selfBloomMask = self;
+			ulong self = 0;
+			if ( _elementName != null )
+				self |= StyleBloom.ElementBit( _elementName );
+
+			if ( _id != null )
+				self |= StyleBloom.IdBit( _id );
+
+			if ( _class != null )
+			{
+				foreach ( var c in _class )
+				{
+					if ( c != null )
+						self |= StyleBloom.ClassBit( c );
+				}
+			}
+
+			_selfBloomMask = self;
+		}
 
 		var parent = StyleParent;
 		if ( parent != null )

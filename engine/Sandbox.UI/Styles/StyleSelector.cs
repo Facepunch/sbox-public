@@ -295,7 +295,7 @@ public sealed class StyleSelector
 		return Test( target, forceFlag, 0 );
 	}
 
-	internal bool Test( IStyleTarget target, PseudoClass forceFlag, ulong bloomGen )
+	internal bool Test( IStyleTarget target, PseudoClass forceFlag, uint bloomGen )
 	{
 		var pseudo = (target.PseudoClass & ~DerivedFlags) | forceFlag;
 
@@ -432,7 +432,7 @@ public sealed class StyleSelector
 		return TestParent( target, recusive, 0 );
 	}
 
-	internal bool TestParent( IStyleTarget target, bool recusive, ulong bloomGen )
+	internal bool TestParent( IStyleTarget target, bool recusive, uint bloomGen )
 	{
 		if ( target == null )
 			return false;
