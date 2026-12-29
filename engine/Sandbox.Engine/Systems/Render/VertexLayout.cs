@@ -1,7 +1,7 @@
 using NativeEngine;
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Sandbox;
@@ -12,7 +12,7 @@ namespace Sandbox;
 [Expose]
 public static class VertexLayout
 {
-	static readonly ConcurrentDictionary<Type, Borealis.Source2.Models.VertexField[]> fields = new();
+	static readonly ConditionalWeakTable<Type, Borealis.Source2.Models.VertexField[]> fields = new();
 
 	/// <summary>
 	/// A vertex struct's fields as its layout names them (semantic, index, format, offset), without Source 2's render
@@ -20,7 +20,7 @@ public static class VertexLayout
 	/// </summary>
 	internal static Borealis.Source2.Models.VertexField[] FieldsOf( Type t )
 	{
-		return fields.GetOrAdd( t, Describe );
+		return fields.GetValue( t, Describe );
 	}
 
 	private static Borealis.Source2.Models.VertexField[] Describe( Type t )

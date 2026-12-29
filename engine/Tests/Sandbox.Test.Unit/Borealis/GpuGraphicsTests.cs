@@ -4,6 +4,9 @@ using Borealis.Vulkan;
 using Borealis.Shaders;
 using Sandbox.Rendering;
 using System;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 
 namespace BorealisTests;
 
@@ -64,6 +67,33 @@ public class GpuGraphicsTests
 
 		Assert.AreSame( line, BorealisVulkanRenderBackend.LayoutOf( typeof( LineVertex ) ), "one layout object per type, which pipelines are cached by" );
 		Assert.AreSame( VertexStreamLayout.EngineVertex, BorealisVulkanRenderBackend.LayoutOf( typeof( Vertex ) ) );
+	}
+
+	[TestMethod]
+	public void VertexTypesUnload()
+	{
+		var type = LayOutCollectibleType();
+		for ( int i = 0; type.IsAlive && i < 12; i++ )
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.IsFalse( type.IsAlive );
+	}
+
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	static WeakReference LayOutCollectibleType()
+	{
+		var assembly = AssemblyBuilder.DefineDynamicAssembly( new AssemblyName( "VertexGame" ), AssemblyBuilderAccess.RunAndCollect );
+		var builder = assembly.DefineDynamicModule( "Game" ).DefineType( "GameVertex", TypeAttributes.Sealed | TypeAttributes.SequentialLayout, typeof( ValueType ) );
+		builder.DefineField( "Position", typeof( Vector3 ), FieldAttributes.Public )
+			.SetCustomAttribute( new CustomAttributeBuilder( typeof( VertexLayout.Position ).GetConstructor( Type.EmptyTypes ), [] ) );
+
+		var type = builder.CreateType();
+		VertexLayout.FieldsOf( type );
+		BorealisVulkanRenderBackend.LayoutOf( type );
+		return new WeakReference( type );
 	}
 
 	/// <summary>An instance's transform entry matches <see cref="GpuInstanceTransform.From"/>, which goes through matrices.</summary>
