@@ -229,6 +229,26 @@ internal sealed unsafe class BindlessTable : IDisposable
 		lock ( writeLock ) vk.vkUpdateDescriptorSets( vk.Device, 1, &write, 0, null );
 	}
 
+	void WriteTexturePair( int slot, ulong linear, ulong srgb )
+	{
+		var infos = stackalloc VkDescriptorImageInfo[2];
+		infos[0] = new VkDescriptorImageInfo { imageView = linear, imageLayout = VkImageLayout.ReadOnlyOptimal };
+		infos[1] = new VkDescriptorImageInfo { imageView = srgb, imageLayout = VkImageLayout.ReadOnlyOptimal };
+
+		var write = new VkWriteDescriptorSet
+		{
+			sType = VkStructureType.WriteDescriptorSet,
+			dstSet = Set,
+			dstBinding = ShaderAbi.BindlessTextures,
+			dstArrayElement = (uint)slot,
+			descriptorCount = 2,
+			descriptorType = VkDescriptorType.SampledImage,
+			pImageInfo = infos,
+		};
+
+		lock ( writeLock ) vk.vkUpdateDescriptorSets( vk.Device, 1, &write, 0, null );
+	}
+
 	/// <summary>
 	/// Add a texture's linear and sRGB views (the same view for formats without sRGB) and return the linear one's slot.
 	/// </summary>
@@ -247,13 +267,7 @@ internal sealed unsafe class BindlessTable : IDisposable
 	}
 
 	/// <summary>Writes the linear and sRGB views for a slot pair. For relocation, wait for pending work using the table.</summary>
-	public void SetTexture( int slot, ulong linear, ulong srgb )
-	{
-		var info = new VkDescriptorImageInfo { imageView = linear, imageLayout = VkImageLayout.ReadOnlyOptimal };
-		Write( ShaderAbi.BindlessTextures, (uint)slot, VkDescriptorType.SampledImage, &info, null );
-		info.imageView = srgb;
-		Write( ShaderAbi.BindlessTextures, (uint)slot + 1, VkDescriptorType.SampledImage, &info, null );
-	}
+	public void SetTexture( int slot, ulong linear, ulong srgb ) => WriteTexturePair( slot, linear, srgb );
 
 	public void RemoveTexture( int slot )
 	{
@@ -265,9 +279,7 @@ internal sealed unsafe class BindlessTable : IDisposable
 	void WriteDefaultTexture( int slot )
 	{
 		if ( defaultTexture == 0 ) return;
-		var info = new VkDescriptorImageInfo { imageView = defaultTexture, imageLayout = VkImageLayout.ReadOnlyOptimal };
-		Write( ShaderAbi.BindlessTextures, (uint)slot, VkDescriptorType.SampledImage, &info, null );
-		Write( ShaderAbi.BindlessTextures, (uint)slot + 1, VkDescriptorType.SampledImage, &info, null );
+		WriteTexturePair( slot, defaultTexture, defaultTexture );
 	}
 
 	public int AddStorage( ulong view )
