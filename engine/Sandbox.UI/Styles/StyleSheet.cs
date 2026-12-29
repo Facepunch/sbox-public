@@ -403,9 +403,9 @@ public class StyleSheet
 	/// </summary>
 	internal void BuildIndex()
 	{
-		_byId = new Dictionary<string, List<StyleBlock>>( StringComparer.OrdinalIgnoreCase );
+		_byId = null;
 		_byClass = new Dictionary<string, List<StyleBlock>>( StringComparer.OrdinalIgnoreCase );
-		_byElement = new Dictionary<string, List<StyleBlock>>( StringComparer.Ordinal );
+		_byElement = null;
 		_other = new List<StyleBlock>();
 
 		foreach ( var block in Nodes )
@@ -420,15 +420,15 @@ public class StyleSheet
 				// universal or bare pseudo-class rules fall into _other.
 				if ( sel.Id != null )
 				{
-					AddToBucket( _byId, sel.Id, block );
+					AddToBucket( ref _byId, sel.Id, block, StringComparer.OrdinalIgnoreCase );
 				}
 				else if ( sel.Classes != null && sel.Classes.Length > 0 )
 				{
-					AddToBucket( _byClass, sel.Classes[0], block );
+					AddToBucket( ref _byClass, sel.Classes[0], block, StringComparer.OrdinalIgnoreCase );
 				}
 				else if ( sel.Element != null )
 				{
-					AddToBucket( _byElement, sel.Element, block );
+					AddToBucket( ref _byElement, sel.Element, block, StringComparer.Ordinal );
 				}
 				else
 				{
@@ -439,8 +439,10 @@ public class StyleSheet
 		}
 	}
 
-	static void AddToBucket( Dictionary<string, List<StyleBlock>> map, string key, StyleBlock block )
+	static void AddToBucket( ref Dictionary<string, List<StyleBlock>> map, string key, StyleBlock block, StringComparer comparer )
 	{
+		map ??= new Dictionary<string, List<StyleBlock>>( comparer );
+
 		if ( !map.TryGetValue( key, out var list ) )
 			map[key] = list = new List<StyleBlock>();
 
@@ -462,10 +464,10 @@ public class StyleSheet
 
 		Take( _other, target, seen, output );
 
-		if ( _byId.Count > 0 && selectorTarget.Id is { } id && _byId.TryGetValue( id, out var idList ) )
+		if ( _byId != null && selectorTarget.Id is { } id && _byId.TryGetValue( id, out var idList ) )
 			Take( idList, target, seen, output );
 
-		if ( _byElement.Count > 0 && selectorTarget.ElementName is { } element && _byElement.TryGetValue( element, out var elementList ) )
+		if ( _byElement != null && selectorTarget.ElementName is { } element && _byElement.TryGetValue( element, out var elementList ) )
 			Take( elementList, target, seen, output );
 
 		var classes = selectorTarget._class;
