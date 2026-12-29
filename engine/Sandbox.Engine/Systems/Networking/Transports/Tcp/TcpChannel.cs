@@ -44,13 +44,14 @@ internal class TcpChannel : Connection
 			_ = Task.Run( async () => await SendThread( token ), token );
 			_ = Task.Run( async () => await FakeLagProcess( token ), token );
 
+			var header = new byte[sizeof( int )];
+
 			while ( !token.IsCancellationRequested )
 			{
-				var header = new byte[sizeof( int )];
 				await stream.ReadExactlyAsync( header.AsMemory( 0, header.Length ), token );
 
 				var messageLength = BitConverter.ToInt32( header );
-				if ( messageLength <= 0 )
+				if ( messageLength <= 0 || messageLength > 1 + MaxDecompressedByteSize )
 				{
 					Log.Warning( $"TcpChannel: Invalid message length {messageLength} from {Address}" );
 					break;
