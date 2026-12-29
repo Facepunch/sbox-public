@@ -117,6 +117,8 @@ partial class EdgeTool
 				CreateButton( "Collapse", "meshtools/edge_tool_button/collapse.png", "mesh.collapse", Collapse, CanCollapse(), row.Layout );
 				CreateButton( "Connect", "meshtools/edge_tool_button/connect_1.png", "mesh.connect", Connect, CanConnect(), row.Layout );
 				CreateButton( "Extend", "meshtools/edge_tool_button/extend.png", "mesh.extend", Extend, CanExtend(), row.Layout );
+				CreateButton( "Snap Edge to Edge", "meshtools/edge_tool_button/snap_edge_to_edge.png", "mesh.snap-edge-to-edge", SnapEdgeToEdge, _edges.Length == 2, row.Layout );
+				CreateButton( "Snap Edges to Corner", "square_foot", "mesh.snap-edges-to-corner", SnapEdgesToCorner, CanSnapCorner, row.Layout );
 
 				row.Layout.AddStretchCell();
 
@@ -132,7 +134,6 @@ partial class EdgeTool
 				CreateButton( "Merge", "meshtools/edge_tool_button/merge_1.png", "mesh.merge", Merge, CanMerge( _edges ), row.Layout );
 				CreateButton( "Merge to Last Edge", "last_page", "mesh.merge-to-last", MergeToLast, _edges.Length == 2 && CanMerge( _edges ), row.Layout );
 				CreateButton( "Split", "meshtools/edge_tool_button/split.png", "mesh.split", Split, CanSplit(), row.Layout );
-				CreateButton( "Snap Edge to Edge", "meshtools/edge_tool_button/snap_edge_to_edge.png", "mesh.snap-edge-to-edge", SnapEdgeToEdge, _edges.Length == 2, row.Layout );
 				CreateButton( "Fill Hole", "meshtools/edge_tool_button/fill_hole.png", "mesh.fill-hole", FillHole, CanFillHole(), row.Layout );
 				CreateButton( "Bridge", "meshtools/edge_tool_button/bridge.png", "mesh.bridge-edges", BridgeEdges, CanBridgeEdges(), row.Layout );
 				row.Layout.AddStretchCell();
@@ -920,6 +921,19 @@ partial class EdgeTool
 				foreach ( var edge in path )
 					selection.Add( edge );
 			}
+		}
+
+		bool CanSnapCorner => _edges is [var a, var b] && a.IsOpen && b.IsOpen &&
+			BoundarySide( a ).Face.IsValid && BoundarySide( b ).Face.IsValid &&
+			BoundarySide( a ).Face != BoundarySide( b ).Face;
+
+		[Shortcut( "mesh.snap-edges-to-corner", "Alt+L", typeof( SceneViewWidget ) )]
+		void SnapEdgesToCorner()
+		{
+			if ( !CanSnapCorner ) return;
+
+			using var scope = SceneEditorSession.Scope();
+			SnapCorner( _edges[0], _edges[1] );
 		}
 
 		[Shortcut( "mesh.snap-edge-to-edge", "I", typeof( SceneViewWidget ) )]
