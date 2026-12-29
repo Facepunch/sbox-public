@@ -100,7 +100,7 @@ partial class FaceTool
 
 					var apply = new Button( "Apply Material (Ctrl + RMB)", "format_color_fill" );
 					apply.ToolTip = ShortcutTip( apply.Text, "mesh.apply-material" );
-					apply.Clicked = () => ApplyMaterial();
+					apply.Clicked = _meshTool.ApplyMaterial;
 					row.Add( apply );
 				}
 			}
@@ -195,25 +195,6 @@ partial class FaceTool
 			AddAction( hotspot, "apply_by_hotspot_(per_face)", ApplyMaterialByHotspotPerFace, "Apply Hotspot (Per Face)", "mesh.apply-hotspot-per-face" );
 			AddSettings( hotspot, "Hotspot Settings", nameof( HotspotUseActiveMaterial ), nameof( HotspotTiling ),
 				nameof( HotspotConforming ), nameof( HotspotAllowMirrorHorizontal ), nameof( HotspotAllowMirrorVertical ) );
-		}
-
-		[Shortcut( "mesh.apply-material", "SHIFT+T", typeof( SceneViewWidget ) )]
-		void ApplyMaterial()
-		{
-			var material = _meshTool.ActiveMaterial;
-			if ( !material.IsValid() ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Apply Material" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				foreach ( var group in _faces.GroupBy( x => x.Component.Mesh ) )
-				{
-					group.Key.AssignMaterialToFaces( group.Select( x => x.Handle ), material );
-				}
-			}
 		}
 
 		static Vector2 CalculateTextureSize( Material material )
