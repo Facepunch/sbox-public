@@ -66,14 +66,15 @@ public sealed partial class ShaderGraphWindow
 				label => Edit( "Rename Output", "OutputLabel", () => document.RenameFunctionOutput( key, label ) ),
 				width => Edit( "Resize Output", "OutputType", () => document.SetFunctionOutputWidth( key, width ) ) );
 
-			var channel = new UI.DropDown { Tooltip = "Preview this output on a material channel. Each channel can use one output." };
+			var channel = new UI.DropDown();
 			channel.Options.Add( new( "Unassigned", null, "" ) );
 			foreach ( var name in document.PreviewMaterial.Inputs )
 				channel.Options.Add( new( document.PreviewMaterial.PortLabel( name, false ), null, name ) );
 			channel.Value = Port().Channel ?? "";
 			channel.ValueChanged = value => Edit( "Map Preview Channel", "PreviewChannel",
 				() => document.SetFunctionPreviewChannel( key, string.IsNullOrEmpty( value ) ? null : value ) );
-			form.AddRow( "Preview", channel );
+			AddField( form, "Preview", channel, panel => GraphTooltip.Show( panel, "Preview",
+				"Preview this output on a material channel. Each channel can use one output.", "Channel", "Unassigned" ) );
 		}
 	}
 

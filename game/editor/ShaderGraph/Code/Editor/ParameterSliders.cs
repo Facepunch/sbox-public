@@ -88,9 +88,8 @@ internal sealed class ParameterSliders : Panel
 					// Ignore crossed handles and incomplete numbers while typing. Keep the last valid range.
 					if ( value.x >= value.y || !float.IsFinite( value.y - value.x ) ) return;
 					page.EditValue( form, node, "Range", () => page.Document.SetParameterControl( node, NumericControl.Slider, value.x, value.y, axis ) );
-				} );
+				}, [new DescriptionAttribute( "Minimum and maximum for the slider. The minimum must be less than the maximum." )] );
 			var row = ShaderGraphWindow.AddRow( form, limits );
-			row.Tooltip = "Minimum and maximum for the slider. The minimum must be less than the maximum.";
 			foreach ( var entry in row.Children.OfType<UI.NumberEntry>() )
 			{
 				if ( entry.Property == null ) continue;

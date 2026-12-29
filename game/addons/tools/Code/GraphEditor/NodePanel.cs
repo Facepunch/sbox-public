@@ -513,6 +513,7 @@ public sealed class SocketPanel : CanvasPanel.Handle
 	internal void RefreshType()
 	{
 		Style.BackgroundColor = Socket.Tint;
+		if ( OnTooltip != null ) return;
 		Tooltip = string.IsNullOrWhiteSpace( Socket.TypeName ) ? Socket.Tooltip
 			: string.IsNullOrWhiteSpace( Socket.Tooltip ) ? Socket.TypeName : $"{Socket.TypeName}\n{Socket.Tooltip}";
 	}
