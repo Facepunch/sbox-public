@@ -1,4 +1,3 @@
-using Sandbox.UI.Construct;
 using Sandbox.UI;
 using UI = Sandbox.UI;
 
@@ -73,7 +72,7 @@ public abstract class AnimationPanel : Panel
 public abstract class AnimationWindow : AnimationPanel
 {
 	private readonly string _key;
-	private UI.Popup _confirmation;
+	private AssetDialog _confirmation;
 	private readonly Dictionary<string, DockItem> slots = new();
 	protected DockHost Docks { get; private set; }
 	private PanelDockWindows desktop;
@@ -172,43 +171,11 @@ public abstract class AnimationWindow : AnimationPanel
 		}
 	}
 
-	private sealed class SavePrompt( AnimationWindow window, Panel owner ) : AnimationPopup( owner, 350, PositionMode.BelowLeft )
-	{
-		public override void OnLayout( ref Rect rect )
-		{
-			base.OnLayout( ref rect );
-			AnchorRect = new Rect( window.Box.Rect.Center - rect.Size * 0.5f, Vector2.Zero );
-			PopupSourceOffset = 0;
-		}
-	}
-
 	protected bool AskSave( Panel owner, string name, Func<Task<bool>> save, Action finish )
 	{
-		if ( _confirmation is { IsValid: true, IsDeleting: false } ) return false;
-		var popup = _confirmation = new SavePrompt( this, owner );
-		popup.Style.Padding = 14;
-		popup.Add.Label( $"Save changes to {name}?" );
-		var actions = popup.Add.Panel();
-		actions.Style.MarginTop = 12;
-		actions.Style.ColumnGap = 6;
-		actions.AddChild( new UI.Button( "Discard", null, "flatbutton", Finish ) );
-		actions.Add.Panel().Style.FlexGrow = 1;
-		actions.AddChild( new UI.Button( "Cancel", null, "flatbutton", () => popup.Delete() ) );
-		actions.AddChild( new UI.Button( "Save", "save", "primarybutton", async () =>
-		{
-			popup.Delete();
-			_confirmation = null;
-			if ( await save() && IsValid ) finish();
-		} ) );
+		if ( !_confirmation.IsValid() )
+			_confirmation = AssetDialog.ConfirmSave( owner, name, save, finish );
 		return false;
-
-		void Finish()
-		{
-			if ( !IsValid || !popup.IsValid ) return;
-			popup.Delete();
-			_confirmation = null;
-			finish();
-		}
 	}
 
 	public override void OnDeleted()

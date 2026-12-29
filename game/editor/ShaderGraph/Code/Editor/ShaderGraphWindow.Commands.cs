@@ -801,42 +801,19 @@ public sealed partial class ShaderGraphWindow
 		if ( !documents.TryGetValue( tab, out var page ) ) return true;
 		page.Inspector.PendingText?.Commit();
 		if ( !page.Dirty ) return true;
-		if ( confirmation is { IsValid: true, IsDeleting: false } ) return false;
-
-		var popup = new GraphPopup( tab, 340 );
-		confirmation = popup;
-		popup.Style.Padding = 14;
-		popup.Add.Label( $"Save changes to {page.Title}?" );
-		var actions = popup.Add.Panel();
-		actions.Style.MarginTop = 12;
-		actions.Style.ColumnGap = 6;
-		var discard = actions.AddChild( new UI.Button( "Discard", null, "flatbutton", Finish ) );
-		actions.Add.Panel().Style.FlexGrow = 1;
-		actions.AddChild( new UI.Button( "Cancel", null, "flatbutton", () => popup.Delete() ) );
-		UI.Button save = null;
-		save = actions.AddChild( new UI.Button( page.IsRecovered ? "Save As..." : "Save", "save", "primarybutton", SaveAndClose ) );
+		if ( !confirmation.IsValid() )
+			confirmation = AssetDialog.ConfirmSave( this, page.Title, Save, Finish, page.IsRecovered ? "Save As..." : "Save" );
 		return false;
 
-		async void SaveAndClose()
+		async Task<bool> Save()
 		{
-			if ( save.Disabled ) return;
-			save.Disabled = discard.Disabled = true;
-			try
-			{
-				if ( await SavePage( page ) != null && !page.Dirty ) Finish();
-			}
-			catch ( Exception e ) { Report( e ); }
-			finally
-			{
-				if ( popup.IsValid && !popup.IsDeleting ) save.Disabled = discard.Disabled = false;
-			}
+			try { return await SavePage( page ) != null && !page.Dirty; }
+			catch ( Exception e ) { Report( e ); return false; }
 		}
 
 		void Finish()
 		{
-			if ( !popup.IsValid || popup.IsDeleting || !page.IsOpen ) return;
-			popup.Delete();
-			confirmation = null;
+			if ( !page.IsOpen ) return;
 			tabs.RemoveTab( tab );
 			if ( closeWindow && !closing ) window.RequestClose();
 		}
