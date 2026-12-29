@@ -1,8 +1,11 @@
 # ShaderGraph
 
-Double-click a graph or function in the Asset Browser, or choose **Tools > ShaderGraph**. The start screen offers blank graphs, reusable functions and four editable templates. Recent files show project-relative paths so you can distinguish graphs with the same name. You can also drop one or more `.shdrgrph` or `.shdrfunc` files onto the canvas. Each file opens in its own tab. Dropping an open file selects its existing tab and preserves unsaved edits.
+Double-click a graph or function in the Asset Browser, or choose **Tools > ShaderGraph**. The start screen offers blank graphs, reusable functions and six editable templates. Recent files show project-relative paths so you can distinguish graphs with the same name. You can also drop one or more `.shdrgrph` or `.shdrfunc` files onto the canvas. Each file opens in its own tab. Dropping an open file selects its existing tab and preserves unsaved edits.
 
-**File > New From Template** creates an editable Textured Surface, Rim Light, Weathered Metal or Screen Tint graph. MCP clients can pass the same names to `shadergraph_create_from_template`.
+**File > New From Template** creates an editable Textured Surface, Rim Light, Weathered Metal, Line, Sprite or Screen Tint graph. MCP clients can pass the same names to `shadergraph_create_from_template`.
+
+- **Line** uses the Line Renderer's color and alpha gradient. Set **Line Texture** on the material and assign it under **Texturing** on the Line Renderer. Use **Texturing > Scroll** to move the texture along the line.
+- **Sprite** draws a texture on a quad using the model tint and texture alpha. For a sprite sheet, set **Columns** and **Rows** on Flipbook and choose a zero-based **Frame** on the material. The Sprite Renderer component uses its own shader.
 
 Right-click empty space to open the node picker. With nodes selected, right-click empty space to see actions for the selection. **Shift+A** opens the picker either way.
 
