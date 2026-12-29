@@ -23,6 +23,7 @@ public partial class Scene
 
 			try
 			{
+				Directory.Remove( sys );
 				RemoveObjectFromDirectory( sys );
 				sys.Dispose();
 			}
