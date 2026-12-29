@@ -22,6 +22,8 @@ sealed class HitboxSystem : GameObjectSystem<HitboxSystem>, GameObjectSystem.ITr
 
 	public override void Dispose()
 	{
+		base.Dispose();
+
 		_physicsWorld?.Delete();
 		_physicsWorld = null;
 	}
