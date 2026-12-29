@@ -60,6 +60,20 @@ public class GameObjectSystemCoverageTest
 	}
 
 	[TestMethod]
+	public void ReloadRemovesOldSystemIds()
+	{
+		WithTestSystems( scene =>
+		{
+			var oldId = scene.GetSystem<StageRecorderSystem>().Id;
+			scene.ReloadSystems();
+
+			var current = scene.GetSystem<StageRecorderSystem>();
+			Assert.IsNull( scene.Directory.FindSystemByGuid( oldId ) );
+			Assert.AreSame( current, scene.Directory.FindSystemByGuid( current.Id ) );
+		} );
+	}
+
+	[TestMethod]
 	public void PreviewScenesOnlyRunEngineSystems()
 	{
 		WithTestSystems( scene =>
