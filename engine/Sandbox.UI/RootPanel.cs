@@ -405,11 +405,21 @@ public partial class RootPanel : Panel
 		int count = styleRuleUpdates.Count;
 		_styleRuleChanges = 0;
 
+		// Populate ancestor Bloom filters on the main thread before worker threads read them.
+		var bloomGen = ++_bloomGeneration;
+		if ( bloomGen == 0 ) bloomGen = ++_bloomGeneration;
+
+		foreach ( var panel in styleRuleUpdates )
+		{
+			if ( panel.IsValid() )
+				panel.EnsureAncestorBloom( bloomGen );
+		}
+
 		// A handful of panels is quicker inline than through the parallel machinery
 		if ( count < 32 )
 		{
 			foreach ( var panel in styleRuleUpdates )
-				BuildStyleRule( panel );
+				BuildStyleRule( panel, bloomGen );
 		}
 		else
 		{
@@ -418,7 +428,7 @@ public partial class RootPanel : Panel
 
 			try
 			{
-				JobDispatcher.For( _styleRuleList.Count, this, static ( root, i ) => root.BuildStyleRule( root._styleRuleList[i] ) );
+				JobDispatcher.For( _styleRuleList.Count, this, static ( root, i ) => root.BuildStyleRule( root._styleRuleList[i], root._bloomGeneration ) );
 			}
 			finally
 			{
@@ -444,19 +454,20 @@ public partial class RootPanel : Panel
 
 	readonly object _styleRuleLock = new();
 	int _styleRuleChanges;
+	ulong _bloomGeneration;
 	readonly List<Panel> _styleRuleList = new();
 
 	/// <summary>
 	/// Re-evaluate one panel's rules. Safe to run from a worker thread.
 	/// </summary>
-	void BuildStyleRule( Panel panel )
+	void BuildStyleRule( Panel panel, ulong bloomGen )
 	{
 		try
 		{
 			if ( !panel.IsValid() || panel.Style is null )
 				return;
 
-			if ( panel.Style.BuildRulesInThread() )
+			if ( panel.Style.BuildRulesInThread( bloomGen ) )
 			{
 				lock ( _styleRuleLock )
 				{

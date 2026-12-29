@@ -66,6 +66,75 @@ public partial class Panel
 	RootPanel _pendingRebuildRoot_Ancestors;
 	RootPanel _pendingRebuildRoot_Children;
 
+	// Per-pass ancestor Bloom filter, populated on the main thread before BuildStyleRules
+	// dispatches worker threads and read-only during selector evaluation.
+	internal ulong _bloomGen;
+	internal ulong _selfBloomMask;
+	internal ulong _ancestorBloomMask;
+
+	internal void EnsureAncestorBloom( ulong gen )
+	{
+		if ( _bloomGen == gen )
+			return;
+
+		// Mark before recursing so a malformed StyleParent cycle cannot overflow the stack.
+		_bloomGen = gen;
+
+		ulong self = 0;
+		if ( ElementName != null )
+			self |= StyleBloom.ElementBit( ElementName );
+
+		if ( Id != null )
+			self |= StyleBloom.IdBit( Id );
+
+		if ( _class != null )
+		{
+			foreach ( var c in _class )
+			{
+				if ( c != null )
+					self |= StyleBloom.ClassBit( c );
+			}
+		}
+
+		_selfBloomMask = self;
+
+		var parent = StyleParent;
+		if ( parent != null )
+		{
+			parent.EnsureAncestorBloom( gen );
+			_ancestorBloomMask = parent._ancestorBloomMask | parent._selfBloomMask;
+		}
+		else
+		{
+			_ancestorBloomMask = 0;
+		}
+	}
+
+	bool HasLocalHasSelector()
+	{
+		var sheets = StyleSheet.List;
+		if ( sheets == null ) return false;
+
+		for ( int i = 0; i < sheets.Count; i++ )
+		{
+			if ( sheets[i].HasHasSelectors )
+				return true;
+		}
+
+		return false;
+	}
+
+	static bool HasHasSelectorInStyleChain( Panel panel )
+	{
+		for ( var p = panel; p != null; p = p.StyleParent )
+		{
+			if ( p.HasLocalHasSelector() )
+				return true;
+		}
+
+		return false;
+	}
+
 	/// <summary>
 	/// Should be called when something happens that means that this panel's stylesheets need to be
 	/// re-evaluated. Like becoming hovered or classes changed. You don't call this when changing styles
@@ -83,7 +152,31 @@ public partial class Panel
 		if ( ancestors && _pendingRebuildRoot_Ancestors != root )
 		{
 			_pendingRebuildRoot_Ancestors = root;
-			Parent?.StyleSelectorsChanged( true, false, root );
+
+			// Only dirty ancestors that have a :has() selector in scope.
+			Panel highestHas = null;
+			for ( var p = Parent; p != null; p = p.Parent )
+			{
+				if ( p.HasLocalHasSelector() || (p.StyleParent != p.Parent && HasHasSelectorInStyleChain( p.StyleParent )) )
+					highestHas = p;
+			}
+
+			if ( highestHas != null )
+			{
+				for ( var p = Parent; p != null; p = p.Parent )
+				{
+					if ( p._pendingRebuildRoot != root )
+					{
+						p._pendingRebuildRoot = root;
+						root.AddToBuildStyleRulesList( p );
+					}
+
+					if ( p == highestHas || p._pendingRebuildRoot_Ancestors == root )
+						break;
+
+					p._pendingRebuildRoot_Ancestors = root;
+				}
+			}
 		}
 
 		if ( descendants && _pendingRebuildRoot_Children != root && HasChildren )

@@ -84,6 +84,11 @@ public sealed class StyleBlock : IStyleBlock
 	/// </summary>
 	public StyleSelector Test( IStyleTarget target, PseudoClass forceFlag = PseudoClass.None )
 	{
+		return Test( target, forceFlag, 0 );
+	}
+
+	internal StyleSelector Test( IStyleTarget target, PseudoClass forceFlag, ulong bloomGen )
+	{
 		if ( Selectors == null ) return null;
 
 		// If this is a before or after then use the parent class with the added pseudo class
@@ -93,13 +98,14 @@ public sealed class StyleBlock : IStyleBlock
 			if ( target.PseudoClass.Contains( PseudoClass.After ) ) forceFlag = PseudoClass.After;
 
 			target = target.Parent;
+			if ( target == null ) return null;
 		}
 
 		for ( int i = 0; i < Selectors.Length; i++ )
 		{
 			var item = Selectors[i];
 
-			if ( item.Test( target, forceFlag ) )
+			if ( item.Test( target, forceFlag, bloomGen ) )
 				return item;
 		}
 

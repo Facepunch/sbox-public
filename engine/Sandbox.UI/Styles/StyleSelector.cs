@@ -1,4 +1,43 @@
+using System.Runtime.CompilerServices;
+
 namespace Sandbox.UI;
+
+/// <summary>
+/// 64-bit Bloom mask helpers for fast ancestor rejection during CSS selector matching.
+/// </summary>
+internal static class StyleBloom
+{
+	const ulong ElementSalt = 0x9E3779B97F4A7C15UL;
+	const ulong IdSalt = 0xBF58476D1CE4E5B9UL;
+	const ulong ClassSalt = 0x94D049BB133111EBUL;
+
+	[MethodImpl( MethodImplOptions.AggressiveInlining )]
+	static ulong MixBits( int hash, ulong salt )
+	{
+		ulong h = (uint)hash ^ salt;
+		h ^= h >> 30;
+		h *= 0xBF58476D1CE4E5B9UL;
+		h ^= h >> 27;
+		h *= 0x94D049BB133111EBUL;
+		h ^= h >> 31;
+
+		int b1 = (int)(h & 63UL);
+		int b2 = (int)((h >> 6) & 63UL);
+		return (1UL << b1) | (1UL << b2);
+	}
+
+	[MethodImpl( MethodImplOptions.AggressiveInlining )]
+	public static ulong ElementBit( string element )
+		=> MixBits( string.GetHashCode( element, StringComparison.Ordinal ), ElementSalt );
+
+	[MethodImpl( MethodImplOptions.AggressiveInlining )]
+	public static ulong IdBit( string id )
+		=> MixBits( string.GetHashCode( id, StringComparison.OrdinalIgnoreCase ), IdSalt );
+
+	[MethodImpl( MethodImplOptions.AggressiveInlining )]
+	public static ulong ClassBit( string cls )
+		=> MixBits( string.GetHashCode( cls, StringComparison.OrdinalIgnoreCase ), ClassSalt );
+}
 
 /// <summary>
 /// A CSS selector like "Panel.button.red:hover .text"
@@ -76,6 +115,10 @@ public sealed class StyleSelector
 		}
 	}
 
+	bool _bloomComputed;
+	ulong _selfBloomMask;
+	internal ulong _requiredAncestorMask;
+
 	// publuc ParentType [ Ascendant, Parent, Adjacent Sibling, General Sibling ]
 
 	internal void SetClasses( string[] classes )
@@ -88,6 +131,77 @@ public sealed class StyleSelector
 		Block = block;
 
 		UpdateScore();
+		EnsureBloomMasks();
+	}
+
+	internal void EnsureBloomMasks()
+	{
+		if ( _bloomComputed )
+			return;
+
+		_bloomComputed = true;
+
+		ulong self = 0;
+		if ( Element != null )
+			self |= StyleBloom.ElementBit( Element );
+
+		if ( Id != null )
+			self |= StyleBloom.IdBit( Id );
+
+		if ( Classes != null )
+		{
+			for ( int i = 0; i < Classes.Length; i++ )
+			{
+				if ( Classes[i] != null )
+					self |= StyleBloom.ClassBit( Classes[i] );
+			}
+		}
+
+		ulong ancestor = 0;
+
+		if ( Parent != null && !AdjacentSibling && !GeneralSibling )
+		{
+			Parent.EnsureBloomMasks();
+			ancestor |= Parent._selfBloomMask | Parent._requiredAncestorMask;
+		}
+
+		if ( DecendantOf != null && DecendantOf.Length > 0 )
+		{
+			ulong common = ~0UL;
+			for ( int i = 0; i < DecendantOf.Length; i++ )
+			{
+				var p = DecendantOf[i];
+				p.EnsureBloomMasks();
+				common &= p._selfBloomMask | p._requiredAncestorMask;
+			}
+
+			ancestor |= common;
+		}
+
+		if ( AnyOf != null && AnyOf.Length > 0 )
+		{
+			ulong commonSelf = ~0UL;
+			ulong commonAnc = ~0UL;
+			for ( int i = 0; i < AnyOf.Length; i++ )
+			{
+				var p = AnyOf[i];
+				p.EnsureBloomMasks();
+				commonSelf &= p._selfBloomMask;
+				commonAnc &= p._requiredAncestorMask;
+			}
+
+			self |= commonSelf;
+			ancestor |= commonAnc;
+		}
+
+		if ( Not != null )
+		{
+			for ( int i = 0; i < Not.Count; i++ )
+				Not[i]?.EnsureBloomMasks();
+		}
+
+		_selfBloomMask = self;
+		_requiredAncestorMask = ancestor;
 	}
 
 	int UpdateScore()
@@ -178,6 +292,11 @@ public sealed class StyleSelector
 	/// </summary>
 	public bool Test( IStyleTarget target, PseudoClass forceFlag = PseudoClass.None )
 	{
+		return Test( target, forceFlag, 0 );
+	}
+
+	internal bool Test( IStyleTarget target, PseudoClass forceFlag, ulong bloomGen )
+	{
 		var pseudo = (target.PseudoClass & ~DerivedFlags) | forceFlag;
 
 		if ( (Flags & PseudoClass.Root) != 0 && target.Parent == null )
@@ -216,13 +335,19 @@ public sealed class StyleSelector
 		if ( !TestBroadphase( target ) )
 			return false;
 
+		if ( _requiredAncestorMask != 0 && bloomGen != 0 && target is Panel panel && panel._bloomGen == bloomGen )
+		{
+			if ( (panel._ancestorBloomMask & _requiredAncestorMask) != _requiredAncestorMask )
+				return false;
+		}
+
 		if ( Parent != null )
 		{
 			if ( AdjacentSibling )
 			{
 				// A + B: B's immediately-preceding sibling must match A
 				var prev = GetPreviousSibling( target );
-				if ( prev == null || !Parent.Test( prev ) )
+				if ( prev == null || !Parent.Test( prev, PseudoClass.None, bloomGen ) )
 					return false;
 			}
 			else if ( GeneralSibling )
@@ -233,7 +358,7 @@ public sealed class StyleSelector
 
 				while ( prev != null )
 				{
-					if ( Parent.Test( prev ) )
+					if ( Parent.Test( prev, PseudoClass.None, bloomGen ) )
 					{
 						matched = true;
 						break;
@@ -245,7 +370,7 @@ public sealed class StyleSelector
 				if ( !matched )
 					return false;
 			}
-			else if ( !Parent.TestParent( target.Parent, !ImmediateParent ) )
+			else if ( !Parent.TestParent( target.Parent, !ImmediateParent, bloomGen ) )
 			{
 				return false;
 			}
@@ -262,7 +387,7 @@ public sealed class StyleSelector
 			bool passed = false;
 			foreach ( var p in DecendantOf )
 			{
-				if ( !p.TestParent( target.Parent, !ImmediateParent ) )
+				if ( !p.TestParent( target.Parent, !ImmediateParent, bloomGen ) )
 					continue;
 
 				passed = true;
@@ -277,7 +402,7 @@ public sealed class StyleSelector
 			bool passed = false;
 			foreach ( var p in AnyOf )
 			{
-				if ( !p.Test( target ) )
+				if ( !p.Test( target, PseudoClass.None, bloomGen ) )
 					continue;
 
 				passed = true;
@@ -291,7 +416,7 @@ public sealed class StyleSelector
 		{
 			foreach ( var not in Not )
 			{
-				if ( not.Test( target ) )
+				if ( not.Test( target, PseudoClass.None, bloomGen ) )
 					return false;
 			}
 		}
@@ -304,16 +429,21 @@ public sealed class StyleSelector
 
 	public bool TestParent( IStyleTarget target, bool recusive = true )
 	{
+		return TestParent( target, recusive, 0 );
+	}
+
+	internal bool TestParent( IStyleTarget target, bool recusive, ulong bloomGen )
+	{
 		if ( target == null )
 			return false;
 
-		if ( Test( target ) )
+		if ( Test( target, PseudoClass.None, bloomGen ) )
 			return true;
 
 		if ( !recusive )
 			return false;
 
-		return TestParent( target.Parent );
+		return TestParent( target.Parent, true, bloomGen );
 	}
 
 	private bool TestHas( IStyleTarget target )
