@@ -1061,7 +1061,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	// the first game load, without compiling every gameplay method at menu startup.
 	void PreJitEngine()
 	{
-		if ( preJitStarted ) return;
+		if ( preJitStarted || Application.IsUnitTest ) return;
 		preJitStarted = true;
 
 		_ = Sandbox.ReflectionUtility.PreJITAsync( typeof( GameInstanceDll ).Assembly );

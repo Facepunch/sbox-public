@@ -414,7 +414,7 @@ internal static class Bootstrap
 				Sandbox.Engine.Shaders.ShaderHotload.Watch( EngineFileSystem.CoreContent );
 			}
 
-			if ( !Application.IsHeadless && !Application.IsStandalone )
+			if ( !Application.IsHeadless && !Application.IsStandalone && !Application.IsUnitTest )
 			{
 				using var stage = ProfileScope.Open( "Inventory.WaitForSteamInventoryItems" );
 				using var timeout = new CancellationTokenSource( 5000 );
