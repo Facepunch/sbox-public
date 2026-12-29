@@ -372,7 +372,7 @@ public partial class GameObject
 		get
 		{
 			if ( IsNetworkRoot || IsOutermostPrefabInstanceRoot ) return true;
-			if ( Scene.InstanceState.Instances.ContainsKey( Id ) && Scene.GetInstanceRoot( Parent ) is null ) return true;
+			if ( Scene.InstanceState.Instances.ContainsKey( Id ) && Scene.GetInstanceRoot( Parent ) == Scene.Editor?.EditingInstance ) return true;
 			for ( var i = 0; i < Components.Count; ++i )
 			{
 				var type = GlobalContext.Current.TypeLibrary.GetType( Components[i]?.GetType() );
@@ -384,11 +384,12 @@ public partial class GameObject
 		}
 	}
 
-	GameObject FindSelectionBase()
+	GameObject FindSelectionBase( GameObject root )
 	{
+		if ( this == root ) return null;
 		if ( IsSelectionBase ) return this;
 
-		if ( Parent.IsValid() ) return Parent.FindSelectionBase();
+		if ( Parent.IsValid() ) return Parent.FindSelectionBase( root );
 
 		return null;
 	}
@@ -399,7 +400,9 @@ public partial class GameObject
 			return;
 
 		// Find the best candidate to select
-		var selectionBase = FindSelectionBase();
+		var root = Scene.Editor?.EditingInstance;
+		if ( root is not null && (this == root || !IsAncestor( root )) ) return;
+		var selectionBase = FindSelectionBase( root );
 
 		if ( selectionBase != null && selectionBase != this )
 		{

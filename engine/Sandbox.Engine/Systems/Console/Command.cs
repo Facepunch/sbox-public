@@ -373,19 +373,28 @@ partial class ManagedCommand : Command
 		}
 	}
 
+	/// <summary>
+	/// Saved variables the editor keeps its own copy of. The standalone game and the editor share the engine's saved
+	/// variables, but only the game offers a master volume - so a volume of 0 set there silenced the editor, with nothing
+	/// in the editor to turn it back up.
+	/// </summary>
+	static readonly HashSet<string> EditorOwnedVariables = new( StringComparer.OrdinalIgnoreCase ) { "volume" };
+
+	string CookieKey => Application.IsEditor && EditorOwnedVariables.Contains( Name ) ? $"editor.convar.{Name}" : $"convar.{Name}";
+
 	public override bool TryLoad( out string loaded )
 	{
 		loaded = default;
 		if ( !IsSaved ) return false;
 		if ( cookies == null ) return false;
 
-		return cookies.TryGetString( $"convar.{Name}", out loaded );
+		return cookies.TryGetString( CookieKey, out loaded );
 	}
 
 	public override void Save()
 	{
 		if ( !IsSaved ) return;
 		if ( cookies == null ) return;
-		cookies.SetString( $"convar.{Name}", Value );
+		cookies.SetString( CookieKey, Value );
 	}
 }

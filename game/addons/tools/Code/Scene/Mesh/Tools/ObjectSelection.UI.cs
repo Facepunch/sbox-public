@@ -108,6 +108,13 @@ partial class ObjectSelection
 			}
 		}
 
+		[Shortcut( "mesh.exit-instance", "CTRL+Backspace", typeof( SceneViewWidget ) )]
+		void ExitInstance()
+		{
+			if ( SceneViewWidget.Current?.ExitEditInPlace() != true )
+				EditorShortcuts.PassShortcut = true;
+		}
+
 		[Shortcut( "mesh.separate-components", "ALT+N", typeof( SceneViewWidget ) )]
 		void SeparateComponents()
 		{

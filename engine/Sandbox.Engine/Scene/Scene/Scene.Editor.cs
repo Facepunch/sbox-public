@@ -35,6 +35,9 @@
 			/// </summary>
 			SelectionSystem Selection { get; }
 
+			/// <summary>Limit viewport selection to the contents of this instance.</summary>
+			internal GameObject EditingInstance => null;
+
 			/// <summary>
 			/// If we have any gameobjects selected, return the first one
 			/// </summary>
