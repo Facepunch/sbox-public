@@ -44,7 +44,7 @@ public static class ChangeCallback
 			x.IsStatic == isStatic &&
 			x.Parameters.Length == 0 );
 
-		var oldValue = BindToInstance( property.PropertyInfo, p.Object ).GetValue( p.Object );
+		var oldValue = p.Getter();
 		var isTheSame = Equals( p.Value, oldValue );
 
 		p.Setter( p.Value );
