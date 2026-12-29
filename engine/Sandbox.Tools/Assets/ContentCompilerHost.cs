@@ -208,7 +208,7 @@ internal static class ContentCompilerHost
 			EnsureTypeLibrariesInitialized();
 			if ( mountStaging )
 			{
-				IResourceCompilerSystem.MountBuildJobStaging( staging, true );
+				if ( mountedStagings.Add( staging ) ) IResourceCompilerSystem.MountBuildJobStaging( staging, true );
 				compilersInitialized = true;
 			}
 			else if ( !compilersInitialized )
@@ -255,8 +255,9 @@ internal static class ContentCompilerHost
 			jobs.TryRemove( staging, out _ );
 			RunOnMainThread( null, () =>
 			{
-				if ( mountStaging ) IResourceCompilerSystem.MountBuildJobStaging( staging, false );
-				if ( --running == 0 && unloadWhenIdle ) IResourceCompilerSystem.UnloadBuildJobs();
+				if ( --running > 0 || !unloadWhenIdle ) return;
+				UnmountStagings();
+				IResourceCompilerSystem.UnloadBuildJobs();
 			} );
 		}
 		return result ? JobOutcome.Succeeded : JobOutcome.Failed;
@@ -602,6 +603,14 @@ internal static class ContentCompilerHost
 	/// Jobs in this process with their staging mounted. Main thread only.
 	/// </summary>
 	static int running;
+
+	static readonly HashSet<string> mountedStagings = [];
+
+	internal static void UnmountStagings()
+	{
+		foreach ( var staging in mountedStagings ) IResourceCompilerSystem.MountBuildJobStaging( staging, false );
+		mountedStagings.Clear();
+	}
 
 	/// <summary>
 	/// Native compilers have been initialized on the main thread (via MountBuildJobStaging). Main thread only.

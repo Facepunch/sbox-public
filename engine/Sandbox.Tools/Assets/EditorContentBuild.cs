@@ -287,6 +287,7 @@ internal static class EditorContentBuild
 			cancellation.Dispose();
 			cancellation = null;
 			IAssetSystem.SuspendOnDemandCompiles( false );
+			ContentCompilerHost.UnmountStagings();
 			building = false;
 		}
 	}
