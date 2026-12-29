@@ -243,6 +243,9 @@ public static class ContentBuilder
 
 	sealed class Node
 	{
+		readonly HashSet<Node> prerequisites = [];
+		readonly List<Node> dependents = [];
+
 		public RootState Root;
 		public string Source, Output, Name;
 		/// <summary>
@@ -250,18 +253,49 @@ public static class ContentBuilder
 		/// </summary>
 		public string RelocatingOutput;
 		public AssetKind Kind;
-		public AssetRecord Record;
-		public HashSet<Node> Prerequisites = [];
-		public List<Node> Dependents = [];
-		public int UnsettledPrerequisites;
+		public AssetRecord Record { get; private set; }
+		public IReadOnlySet<Node> Prerequisites => prerequisites;
+		public IReadOnlyList<Node> Dependents => dependents;
+		public int UnsettledPrerequisites { get; private set; }
 		public bool InReadyCandidates;
 		public bool Planned;
-		public State State;
+		public State State { get; private set; }
 		public long Started, Committed;
 		public DateTime Launched;
 		public int Misses;
 		public (AssetRecord Record, int Settled, string Reason, List<(int Index, long Size, long Time)> InputRestamp)? Own;
 		public bool Final => State is State.Clean or State.Committed or State.Failed or State.Blocked;
+
+		public bool AddPrerequisite( Node prerequisite )
+		{
+			if ( !prerequisites.Add( prerequisite ) ) return false;
+			prerequisite.dependents.Add( this );
+			if ( !prerequisite.Final ) UnsettledPrerequisites++;
+			return true;
+		}
+
+		public State TransitionState( State state )
+		{
+			var previous = State;
+			State = state;
+			return previous;
+		}
+
+		public int DecrementUnsettled() => --UnsettledPrerequisites;
+
+		public void AssignRecord( AssetRecord record ) => Record = record;
+
+		public void ResetForRetry()
+		{
+			State = State.Waiting;
+			Planned = false;
+			Own = null;
+			prerequisites.Clear();
+			dependents.Clear();
+			UnsettledPrerequisites = 0;
+			InReadyCandidates = false;
+			Misses = 0;
+		}
 	}
 
 	/// <summary>
@@ -585,14 +619,7 @@ public static class ContentBuilder
 					{
 						if ( node.State == State.Failed ) report.Failed.Remove( node.Name );
 						if ( node.State == State.Blocked ) report.Blocked.Remove( node.Name );
-						node.State = State.Waiting;
-						node.Planned = false;
-						node.Own = null;
-						node.Prerequisites.Clear();
-						node.Dependents.Clear();
-						node.UnsettledPrerequisites = 0;
-						node.InReadyCandidates = false;
-						node.Misses = 0;
+						node.ResetForRetry();
 						unplanned.Add( node );
 						if ( node.Record is null ) waitingUnrecorded++;
 					}
@@ -792,18 +819,25 @@ public static class ContentBuilder
 			if ( nodes.TryGetValue( (root, source), out var node ) ) return node;
 
 			var (output, kind) = root.Inventory[source];
-			node = new Node { Root = root, Source = source, Output = output, Name = Name( root, source ), Kind = kind, Record = root.Store.All.GetValueOrDefault( source ) };
+			node = new Node { Root = root, Source = source, Output = output, Name = Name( root, source ), Kind = kind };
+			node.AssignRecord( root.Store.All.GetValueOrDefault( source ) );
 			nodes[(root, source)] = node;
 			unplanned.Add( node );
 			if ( node.Record is null ) waitingUnrecorded++;
 			return node;
 		}
 
-		void AddPrerequisite( Node node, Node prerequisite )
+		static void AddPrerequisite( Node node, Node prerequisite ) => node.AddPrerequisite( prerequisite );
+
+		void SetRecord( Node node, AssetRecord record )
 		{
-			if ( !node.Prerequisites.Add( prerequisite ) ) return;
-			prerequisite.Dependents.Add( node );
-			if ( !prerequisite.Final ) node.UnsettledPrerequisites++;
+			if ( node.State == State.Waiting )
+			{
+				if ( node.Record is null && record is not null ) waitingUnrecorded--;
+				else if ( node.Record is not null && record is null ) waitingUnrecorded++;
+			}
+
+			node.AssignRecord( record );
 		}
 
 		void EnqueueReady( Node node )
@@ -825,7 +859,7 @@ public static class ContentBuilder
 			}
 
 			var wasFinal = node.Final;
-			node.State = state;
+			node.TransitionState( state );
 
 			if ( state == State.Waiting && node.UnsettledPrerequisites == 0 )
 				EnqueueReady( node );
@@ -834,7 +868,7 @@ public static class ContentBuilder
 			{
 				foreach ( var dependent in node.Dependents )
 				{
-					if ( --dependent.UnsettledPrerequisites == 0 && dependent.State == State.Waiting )
+					if ( dependent.DecrementUnsettled() == 0 && dependent.State == State.Waiting )
 						EnqueueReady( dependent );
 				}
 			}
@@ -1068,8 +1102,7 @@ public static class ContentBuilder
 
 				try { root.Store.Publish( node.Source, record.Job, record, new Dictionary<string, string>(), [] ); }
 				catch ( PublishFailedException ) { continue; }
-				if ( node.Record is null && node.State == State.Waiting ) waitingUnrecorded--;
-				node.Record = record;
+				SetRecord( node, record );
 				adopted.Add( node );
 				report.Adopted.Add( node.Name );
 				Changed( outputs.Select( root.Locate ) );
@@ -1308,6 +1341,7 @@ public static class ContentBuilder
 		async Task ScheduleUntilDone( Dictionary<Task<CompileResult>, (Node Node, CompileJob Job)> running )
 		{
 			var queue = new PriorityQueue<Node, (bool IsShader, double Estimate, long Sequence)>( QueuePriorityComparer.Instance );
+			var newlyQueued = new List<Node>();
 			long queueSequence = 0;
 			void ReportProgress( Node starting = null, Node compiled = null )
 			{
@@ -1334,6 +1368,7 @@ public static class ContentBuilder
 
 				// Everything whose prerequisites are settled is current, blocked or queued; settling one can
 				// make others ready, so repeat until nothing changes
+				newlyQueued.Clear();
 				for ( var ready = Ready(); ready.Count > 0; ready = Ready() )
 				{
 					static Node Blocker( Node node ) => node.Prerequisites.FirstOrDefault( p => p.State is State.Failed or State.Blocked );
@@ -1356,10 +1391,13 @@ public static class ContentBuilder
 
 						report.Log.AppendLine( $"{node.Name}: {reason}" );
 						SetState( node, State.Queued );
-						// What should take longest starts first, so it doesn't end the build alone; ties stay in name order
-						queue.Enqueue( node, (node.Kind == AssetKind.Shader, Estimate( node ), queueSequence++) );
+						newlyQueued.Add( node );
 					}
 				}
+
+				// What should take longest starts first, so it doesn't end the build alone; ties stay in name order
+				foreach ( var node in newlyQueued )
+					queue.Enqueue( node, (node.Kind == AssetKind.Shader, Estimate( node ), queueSequence++) );
 
 				while ( running.Count < Math.Max( 1, request.MaxJobs ) && queue.Count > 0 && !token.IsCancellationRequested )
 				{
@@ -1550,7 +1588,7 @@ public static class ContentBuilder
 			try { Changed( root.Store.Publish( node.Source, record.Job, record, staged, obsolete, request.BeforeCommit ) ); }
 			catch ( PublishFailedException e ) { Fail( node, e.Message, "" ); return; }
 
-			node.Record = record;
+			SetRecord( node, record );
 			node.Committed = ++clock;
 			SetState( node, State.Committed );
 		}
