@@ -164,8 +164,8 @@ public class HashSetExTest
 	/// </summary>
 	[TestMethod]
 	[DataRow( 1_000, 1_000 )]
-	//[DataRow( 10_000, 1_000 )]
-	//[DataRow( 100_000, 1_000 )]
+	[DataRow( 10_000, 1_000 )]
+	[DataRow( 100_000, 100 )]
 	public void WorstCaseIteration( int itemCount, int iterations )
 	{
 		var hashSet = new HashSetEx<int>();
@@ -358,5 +358,73 @@ public class HashSetExTest
 
 		Assert.AreEqual( 0, secondPassCount );
 		Assert.AreEqual( 0, hashSet.Count );
+	}
+
+	[TestMethod]
+	public void DeferredRemoveReaddAndMultipleRemovalsDuringEnumeration()
+	{
+		var set = new HashSetEx<int>();
+		for ( int i = 0; i < 64; i++ )
+			set.Add( i );
+
+		var seen = new List<int>();
+		foreach ( var item in set.EnumerateLocked() )
+		{
+			seen.Add( item );
+			if ( item == 0 )
+			{
+				// Remove multiple indices in arbitrary order, re-add one removed item, and add+remove a transient item.
+				Assert.IsTrue( set.Remove( 5 ) );
+				Assert.IsTrue( set.Remove( 63 ) );
+				Assert.IsTrue( set.Remove( 10 ) );
+				Assert.IsTrue( set.Add( 5 ) );
+				Assert.IsTrue( set.Add( 999 ) );
+				Assert.IsTrue( set.Remove( 999 ) );
+				Assert.IsTrue( set.Add( 1000 ) );
+			}
+		}
+
+		Assert.AreEqual( 64, seen.Count );
+		Assert.AreEqual( 63, set.Count );
+		Assert.AreEqual( 63, set.List.Count );
+		Assert.IsTrue( set.Contains( 5 ) );
+		Assert.IsTrue( set.Contains( 1000 ) );
+		Assert.IsFalse( set.Contains( 10 ) );
+		Assert.IsFalse( set.Contains( 63 ) );
+		Assert.IsFalse( set.Contains( 999 ) );
+		Assert.AreEqual( 63, new HashSet<int>( set.List ).Count );
+
+		// Subsequent direct removals must still match exact indices.
+		Assert.IsTrue( set.Remove( 1000 ) );
+		Assert.IsTrue( set.Remove( 5 ) );
+		Assert.AreEqual( 61, set.Count );
+		Assert.AreEqual( 61, set.List.Count );
+		Assert.IsFalse( set.Contains( 5 ) );
+		Assert.IsFalse( set.Contains( 1000 ) );
+	}
+
+	[TestMethod]
+	public void NullItemAddRemoveAndDeferredMutation()
+	{
+		var set = new HashSetEx<string>();
+		Assert.IsTrue( set.Add( null ) );
+		Assert.IsFalse( set.Add( null ) );
+		Assert.IsTrue( set.Add( "a" ) );
+		Assert.IsTrue( set.Contains( null ) );
+		Assert.AreEqual( 2, set.Count );
+		Assert.AreEqual( 2, set.List.Count );
+
+		foreach ( var _ in set.EnumerateLocked() )
+		{
+			set.Remove( null );
+			set.Add( null );
+			break;
+		}
+
+		Assert.IsTrue( set.Contains( null ) );
+		Assert.AreEqual( 2, set.List.Count );
+		Assert.IsTrue( set.Remove( null ) );
+		Assert.IsFalse( set.Contains( null ) );
+		Assert.AreEqual( 1, set.List.Count );
 	}
 }
