@@ -395,8 +395,7 @@ internal sealed class PreviewKernel
 		Shader = new( source, LivePass );
 	}
 
-	// A standalone pass keeps depth, culling and blending in the material state. The
-	// same vertex and pixel programs serve every blend mode, including socket previews.
+	// The renderer needs a static combo to draw translucent previews after the sky.
 	private static readonly GraphPass LivePass = new( """
 		#include "sbox/pass.slangh"
 		import graph;
@@ -404,6 +403,7 @@ internal sealed class PreviewKernel
 		Mode( Forward );
 		Mode( Depth );
 		Feature( F_TRANSLUCENT, 0..1 );
+		StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 		Feature( F_ALPHA_TEST, 0..1 );
 		Feature( F_RENDER_BACKFACES, 0..1 );
 		[Material][Stream( Stream.SecondaryUv )] public struct GraphPreview {}
