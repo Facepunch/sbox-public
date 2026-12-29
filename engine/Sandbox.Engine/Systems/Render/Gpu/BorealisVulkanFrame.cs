@@ -265,7 +265,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 	/// <summary>
 	/// Set the frame's view constants on the block being recorded for drawing over its output: the viewport and target sizes
 	/// become <paramref name="viewport"/> in a target of <paramref name="targetSize"/>. The stages after post processing and the
-	/// UI draw there, as native's draw with the view's constants.
+	/// UI draw there, as native's draw with the view's constants and its depth chain.
 	/// </summary>
 	public void SetOutputConstants( Rect viewport, Vector2 targetSize )
 	{
@@ -282,6 +282,13 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		if ( outputConstants.Length != constants.Length ) outputConstants = new byte[constants.Length];
 		System.Runtime.InteropServices.MemoryMarshal.Write( outputConstants, in c );
 		Graphics.Attributes.SetDataShared( ViewConstantsName, outputConstants );
+
+		if ( DepthChain is not { } chain ) return;
+
+		// Built on first use, which the frame's own block may not have had
+		if ( ReferenceEquals( chain, builtChain ) ) backend.DeferDepthChain( Depth, chain );
+		Graphics.Attributes.Set( DepthChainName, chain );
+		Graphics.Attributes.Set( DepthChainPrevFrameName, chain );
 	}
 
 	// Keep an engine texture for each alternating frame target so its backing can be reused.

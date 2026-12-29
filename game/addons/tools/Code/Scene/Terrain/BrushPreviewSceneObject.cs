@@ -36,8 +36,6 @@ public class BrushPreviewSceneObject : SceneCustomObject
 		attributes.Set( "TerrainForward", TerrainForward );
 		attributes.Set( "BrushRotation", BrushRotation.DegreeToRadian() );
 
-		Graphics.GrabDepthTexture( "DepthBuffer", attributes );
-
 		buffer.Draw( material, attributes );
 	}
 }
