@@ -299,7 +299,9 @@ internal class PageKeybinds : Widget
 			}
 			protected override string GetKeyName( KeyEvent e )
 			{
-				return e.Name.ToUpperInvariant();
+				// Record the physical key position, matching how shortcuts are matched on
+				// non-QWERTY layouts (and how the game captures binds).
+				return e.PhysicalName.ToUpperInvariant();
 			}
 		}
 

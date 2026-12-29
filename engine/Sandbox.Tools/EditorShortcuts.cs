@@ -112,10 +112,16 @@ public static class EditorShortcuts
 		return anyFunctionKeys;
 	}
 
+	/// <summary>
+	/// Whether a text field has keyboard focus, so typing, selection and clipboard shortcuts
+	/// belong to it rather than the editor's shortcut system.
+	/// </summary>
+	internal static bool HasTextFocus => Application.FocusWidget is LineEdit or TextEdit or PanelSurfaceWidget { Surface.Focus: Sandbox.UI.TextEntry };
+
 	internal static bool Invoke( string keys, bool force = false )
 	{
 		// Leave typing, selection and clipboard shortcuts to the focused text field.
-		if ( Application.FocusWidget is LineEdit or TextEdit or PanelSurfaceWidget { Surface.Focus: Sandbox.UI.TextEntry } )
+		if ( HasTextFocus )
 		{
 			if ( keys is "CTRL+A" or "CTRL+C" or "CTRL+V" or "CTRL+X" || !keys.Split( '+' ).Any( x => x is "CTRL" or "ALT" ) )
 				return false;
@@ -131,10 +137,10 @@ public static class EditorShortcuts
 			bool justInvoked = false;
 			foreach ( var entry in group )
 			{
-				if ( GetKeys( entry.Identifier ) != keys ) continue;
+				if ( entry.Keys != keys ) continue;
 
-				entry.IsDown = true;
-
+				// IsDown is tracked by Press/Release from key events, not here: menu and
+				// wheel invokes of a shortcut must not leave it stuck down.
 				if ( hasInvoked ) continue;
 
 				// Always allow Fn keys, even when first-person controlling the scene view camera
@@ -153,7 +159,7 @@ public static class EditorShortcuts
 	{
 		foreach ( var entry in Entries )
 		{
-			if ( GetKeys( entry.Identifier ).Split( "+" ).LastOrDefault() == key )
+			if ( entry.Keys.Split( "+" ).LastOrDefault() == key )
 			{
 				entry.IsDown = true;
 			}
@@ -164,7 +170,7 @@ public static class EditorShortcuts
 	{
 		foreach ( var entry in Entries )
 		{
-			if ( GetKeys( entry.Identifier ).Split( "+" ).LastOrDefault() == key )
+			if ( entry.Keys.Split( "+" ).LastOrDefault() == key )
 			{
 				entry.IsDown = false;
 			}
