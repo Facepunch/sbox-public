@@ -407,7 +407,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		foreach ( var go in connectedObjects ) Selection.Add( go );
 
 		// Only restore previous selection if we don't have any selected objects ready to go.
-		if ( !Selection.OfType<GameObject>().Any() )
+		if ( Manager.CurrentSession.EditingInstance is null && !Selection.OfType<GameObject>().Any() )
 		{
 			RestorePreviousSelection<GameObject>();
 		}
@@ -436,6 +436,9 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 	}
 
 	protected override void OnAfterUndoRedo() => RebuildSelectionCache();
+
+	public override bool CancelOperation() => base.CancelOperation()
+		|| (Selection.Count == 0 && Manager.CurrentViewport?.SceneView.ExitEditInPlace() == true);
 
 	public override void OnUpdate()
 	{
@@ -523,9 +526,10 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			.UndoScope( "Select Similar Objects" )
 			.Push();
 
-		foreach ( var go in Scene.GetAllObjects( true ) )
+		var root = Manager.CurrentSession.EditingInstance ?? Scene;
+		foreach ( var go in root.GetAllObjects( true ) )
 		{
-			if ( go == Scene || go.Tags.Has( "hidden" ) )
+			if ( go == root || go.Tags.Has( "hidden" ) )
 				continue;
 
 			bool matchingMesh = go.GetComponent<MeshComponent>() is { } meshComponent
@@ -557,7 +561,8 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 	GameObject InstanceOrObject( GameObject go )
 	{
 		var result = go;
-		for ( var parent = go.Parent; parent.IsValid() && parent != Scene; parent = parent.Parent )
+		var root = Manager.CurrentSession.EditingInstance;
+		for ( var parent = go.Parent; parent.IsValid() && parent != Scene && parent != root; parent = parent.Parent )
 			if ( Manager.CurrentSession.IsInstance( parent ) ) result = parent;
 
 		return result;
@@ -573,6 +578,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 		if ( !tr.Hit ) return;
 		if ( tr.Component is not MeshComponent component ) return;
+		if ( Manager.CurrentSession.EditingInstance is { } root && tr.GameObject.Parent?.IsAncestor( root ) != true ) return;
 
 		var target = InstanceOrObject( tr.GameObject );
 		using ( Gizmo.ObjectScope( target, tr.GameObject.WorldTransform ) )
@@ -593,6 +599,20 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 	protected override void OnBoxSelect( Frustum frustum, Rect screenRect, bool isFinal )
 	{
 		SelectObjectsInBox( frustum, isFinal );
+	}
+
+	public override void SelectAll()
+	{
+		if ( Manager.CurrentSession.EditingInstance is not { } root )
+		{
+			base.SelectAll();
+			return;
+		}
+
+		using var undo = Manager.CurrentSession.UndoScope( "Select All" ).Push();
+		Selection.Clear();
+		foreach ( var child in root.Children )
+			if ( child.Active && !child.Tags.Has( "hidden" ) ) Selection.Add( child );
 	}
 
 	public override bool HasBoxSelectionMode() => true;

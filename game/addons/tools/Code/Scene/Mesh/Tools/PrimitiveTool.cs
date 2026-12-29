@@ -73,7 +73,7 @@ public partial class PrimitiveTool( MeshTool tool ) : EditorTool
 			.WithGameObjectCreations()
 			.Push() )
 		{
-			var go = new GameObject( true, name );
+			var go = new GameObject( Manager.CurrentSession.EditingInstance ?? Scene, true, name );
 			go.WorldTransform = mesh.Transform;
 			go.IsStatic = true;
 			var c = go.Components.Create<MeshComponent>( false );
