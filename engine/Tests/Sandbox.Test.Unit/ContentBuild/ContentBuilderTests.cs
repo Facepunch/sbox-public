@@ -3242,4 +3242,28 @@ public class ContentBuilderTests
 		Assert.IsTrue( report.Success, report.Log.ToString() );
 		Assert.IsTrue( File.Exists( record + ".invalid" ) );
 	}
+
+	[TestMethod]
+	public void SchedulerPreservesPriorityTieBreakOrderAndProgressCounts()
+	{
+		using var fx = new Fixture();
+		fx.Write( "b.vtex", "b" );
+		fx.Write( "a.vtex", "a" );
+		fx.Write( "c.vmat", "reads a.vtex" );
+		fx.Write( "d.vmat", "reads b.vtex" );
+
+		var totals = new List<int>();
+		var report = ContentBuilder.Build( new BuildRequest
+		{
+			Roots = [new ContentRoot( "unit", fx.Root, fx.State )],
+			MaxJobs = 1,
+			CompileProgress = p => totals.Add( p.Total ),
+		}, fx.Compiler );
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		// Equal estimates within a wave run in alphabetical name order; dependents unblock as soon as their producer settles.
+		// Because .vmat has a higher TypicalSeconds estimate (3.9s) than .vtex (1.4s), c.vmat runs immediately after a.vtex settles.
+		CollectionAssert.AreEqual( new[] { "a.vtex", "c.vmat", "b.vtex", "d.vmat" }, report.Jobs );
+		Assert.IsTrue( totals.Count > 0 && totals.All( t => t == 4 ), $"Expected total=4 on every progress update, got [{string.Join( ", ", totals )}]" );
+	}
 }

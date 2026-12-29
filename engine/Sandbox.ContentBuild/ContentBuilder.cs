@@ -252,6 +252,9 @@ public static class ContentBuilder
 		public AssetKind Kind;
 		public AssetRecord Record;
 		public HashSet<Node> Prerequisites = [];
+		public List<Node> Dependents = [];
+		public int UnsettledPrerequisites;
+		public bool InReadyCandidates;
 		public bool Planned;
 		public State State;
 		public long Started, Committed;
@@ -421,6 +424,9 @@ public static class ContentBuilder
 		public void Dispose() => abort.Dispose();
 		readonly List<RootState> roots = request.Roots.Select( x => new RootState( x, request.OutputRoots, request.OutputFallbacks ) ).ToList();
 		readonly Dictionary<(RootState, string), Node> nodes = new( new NodeKey() );
+		readonly List<Node> unplanned = [];
+		readonly List<Node> readyCandidates = [];
+		int waitingUnrecorded;
 		readonly Dictionary<SpecialDependency, uint?> fingerprints = [];
 		readonly IReadOnlyList<(string Mod, string Path)> mounts = request.Mounts;
 		readonly Dictionary<string, string> arguments = ParseArguments( request.CompilerArgs );
@@ -572,6 +578,9 @@ public static class ContentBuilder
 					if ( !RemoveDeferredOutputs() ) break;
 
 					// Readers may have settled against an output while its last owner was still unknown.
+					readyCandidates.Clear();
+					unplanned.Clear();
+					waitingUnrecorded = 0;
 					foreach ( var node in nodes.Values )
 					{
 						if ( node.State == State.Failed ) report.Failed.Remove( node.Name );
@@ -580,7 +589,12 @@ public static class ContentBuilder
 						node.Planned = false;
 						node.Own = null;
 						node.Prerequisites.Clear();
+						node.Dependents.Clear();
+						node.UnsettledPrerequisites = 0;
+						node.InReadyCandidates = false;
 						node.Misses = 0;
+						unplanned.Add( node );
+						if ( node.Record is null ) waitingUnrecorded++;
 					}
 				}
 
@@ -780,7 +794,50 @@ public static class ContentBuilder
 			var (output, kind) = root.Inventory[source];
 			node = new Node { Root = root, Source = source, Output = output, Name = Name( root, source ), Kind = kind, Record = root.Store.All.GetValueOrDefault( source ) };
 			nodes[(root, source)] = node;
+			unplanned.Add( node );
+			if ( node.Record is null ) waitingUnrecorded++;
 			return node;
+		}
+
+		void AddPrerequisite( Node node, Node prerequisite )
+		{
+			if ( !node.Prerequisites.Add( prerequisite ) ) return;
+			prerequisite.Dependents.Add( node );
+			if ( !prerequisite.Final ) node.UnsettledPrerequisites++;
+		}
+
+		void EnqueueReady( Node node )
+		{
+			if ( node.InReadyCandidates ) return;
+			node.InReadyCandidates = true;
+			readyCandidates.Add( node );
+		}
+
+		void SetState( Node node, State state )
+		{
+			var previous = node.State;
+			if ( previous == state ) return;
+
+			if ( node.Record is null )
+			{
+				if ( previous == State.Waiting ) waitingUnrecorded--;
+				else if ( state == State.Waiting ) waitingUnrecorded++;
+			}
+
+			var wasFinal = node.Final;
+			node.State = state;
+
+			if ( state == State.Waiting && node.UnsettledPrerequisites == 0 )
+				EnqueueReady( node );
+
+			if ( !wasFinal && node.Final )
+			{
+				foreach ( var dependent in node.Dependents )
+				{
+					if ( --dependent.UnsettledPrerequisites == 0 && dependent.State == State.Waiting )
+						EnqueueReady( dependent );
+				}
+			}
 		}
 
 		/// <summary>
@@ -881,10 +938,10 @@ public static class ContentBuilder
 		{
 			TimeSpan fpTime = default, ownTime = default, descTime = default, adoptTime = default;
 			var sw = new Stopwatch();
-			while ( true )
+			while ( unplanned.Count > 0 )
 			{
-				var pending = nodes.Values.Where( x => !x.Planned ).ToList();
-				if ( pending.Count == 0 ) return (fpTime, ownTime, descTime, adoptTime);
+				var pending = unplanned.ToList();
+				unplanned.Clear();
 
 				sw.Restart();
 				foreach ( var node in pending )
@@ -924,31 +981,36 @@ public static class ContentBuilder
 						foreach ( var read in reads )
 						{
 							var producer = Producer( read.Source );
-							if ( producer is not null && producer != node ) node.Prerequisites.Add( producer );
+							if ( producer is not null && producer != node ) AddPrerequisite( node, producer );
 						}
-						continue;
 					}
-
-					// A recorded read is the compiled file that was read, so it finds its producer in any root of
-					// this build, including one that wasn't part of the build that recorded it
-					foreach ( var prerequisite in node.Record?.Prerequisites ?? [] )
+					else
 					{
-						var producer = ProducerOfOutput( prerequisite.File );
-						if ( producer is not null && producer != node ) node.Prerequisites.Add( producer );
-					}
-
-					// Editor builds and older records only have the material fingerprint. Recover its order
-					// edge without invalidating the material or requiring an archive in editor builds.
-					if ( shaders.Count > 0 && node.Record is { } record )
-					{
-						foreach ( var dependency in record.Special )
+						// A recorded read is the compiled file that was read, so it finds its producer in any root of
+						// this build, including one that wasn't part of the build that recorded it
+						foreach ( var prerequisite in node.Record?.Prerequisites ?? [] )
 						{
-							if ( dependency.ShaderSource() is { } source && shaders.Contains( source ) && Producer( source ) is { } shader && shader != node )
-								node.Prerequisites.Add( shader );
+							var producer = ProducerOfOutput( prerequisite.File );
+							if ( producer is not null && producer != node ) AddPrerequisite( node, producer );
+						}
+
+						// Editor builds and older records only have the material fingerprint. Recover its order
+						// edge without invalidating the material or requiring an archive in editor builds.
+						if ( shaders.Count > 0 && node.Record is { } record )
+						{
+							foreach ( var dependency in record.Special )
+							{
+								if ( dependency.ShaderSource() is { } source && shaders.Contains( source ) && Producer( source ) is { } shader && shader != node )
+									AddPrerequisite( node, shader );
+							}
 						}
 					}
+
+					if ( node.State == State.Waiting && node.UnsettledPrerequisites == 0 )
+						EnqueueReady( node );
 				}
 			}
+			return (fpTime, ownTime, descTime, adoptTime);
 		}
 
 		/// <summary>
@@ -999,13 +1061,14 @@ public static class ContentBuilder
 
 				// Whatever else the output says it read (more than its description lists) is a read too, built first
 				reads.AddRange( checkedReads.Where( x => !reads.Any( r => string.Equals( r.File, x, StringComparison.OrdinalIgnoreCase ) ) && !outputs.Contains( AdoptedKey( root, x ), StringComparer.OrdinalIgnoreCase ) ).Select( x => (ProducerOfOutput( x ), x, false) ) );
-				foreach ( var producer in reads.Select( x => x.Producer ).Where( x => x is not null && x != node ) ) node.Prerequisites.Add( producer );
+				foreach ( var producer in reads.Select( x => x.Producer ).Where( x => x is not null && x != node ) ) AddPrerequisite( node, producer );
 
 				var prerequisites = reads.Select( x => new RecordedPrerequisite( x.File, File.Exists( x.File ) ? Hashing.File( x.File ) : "0", ReadOutput( x.Producer, x.File ), x.OrderOnly ) ).ToList();
 				var record = NewRecord( node, result, outputs.ToDictionary( x => x, x => Hashing.Stamp( root.Locate( x ) ), StringComparer.OrdinalIgnoreCase ), prerequisites );
 
 				try { root.Store.Publish( node.Source, record.Job, record, new Dictionary<string, string>(), [] ); }
 				catch ( PublishFailedException ) { continue; }
+				if ( node.Record is null && node.State == State.Waiting ) waitingUnrecorded--;
 				node.Record = record;
 				adopted.Add( node );
 				report.Adopted.Add( node.Name );
@@ -1228,9 +1291,24 @@ public static class ContentBuilder
 			}
 		}
 
+		sealed class QueuePriorityComparer : IComparer<(bool IsShader, double Estimate, long Sequence)>
+		{
+			public static readonly QueuePriorityComparer Instance = new();
+
+			public int Compare( (bool IsShader, double Estimate, long Sequence) x, (bool IsShader, double Estimate, long Sequence) y )
+			{
+				var shader = y.IsShader.CompareTo( x.IsShader );
+				if ( shader != 0 ) return shader;
+				var estimate = y.Estimate.CompareTo( x.Estimate );
+				if ( estimate != 0 ) return estimate;
+				return x.Sequence.CompareTo( y.Sequence );
+			}
+		}
+
 		async Task ScheduleUntilDone( Dictionary<Task<CompileResult>, (Node Node, CompileJob Job)> running )
 		{
-			var queue = new List<Node>();
+			var queue = new PriorityQueue<Node, (bool IsShader, double Estimate, long Sequence)>( QueuePriorityComparer.Instance );
+			long queueSequence = 0;
 			void ReportProgress( Node starting = null, Node compiled = null )
 			{
 				if ( request.CompileProgress is null ) return;
@@ -1243,7 +1321,7 @@ public static class ContentBuilder
 
 				// A source still waiting on what it reads compiles once that settles if it has no record, one with a record only if that changed
 				var started = report.Jobs.Count + (starting is null ? 0 : 1);
-				var total = started + queue.Count + nodes.Values.Count( x => x.State == State.Waiting && x.Record is null );
+				var total = started + queue.Count + waitingUnrecorded;
 				var names = active.Select( x => x.Root.Def.Mod ).Distinct( StringComparer.OrdinalIgnoreCase ).Order( StringComparer.OrdinalIgnoreCase );
 				var error = compiled?.State is State.Failed or State.Blocked ? report.Errors.GetValueOrDefault( compiled.Name, "" ) : null;
 				request.CompileProgress( new BuildProgress( report.Jobs.Count - running.Count, total, [.. names], compiled?.Name, [.. active.Select( x => x.Name )], error ) );
@@ -1252,7 +1330,7 @@ public static class ContentBuilder
 			while ( true )
 			{
 				// Producers a compile turned out to read are planned like the rest before they run
-				if ( nodes.Values.Any( x => !x.Planned ) ) await Plan();
+				if ( unplanned.Count > 0 ) await Plan();
 
 				// Everything whose prerequisites are settled is current, blocked or queued; settling one can
 				// make others ready, so repeat until nothing changes
@@ -1271,27 +1349,24 @@ public static class ContentBuilder
 						var (reason, outputRestamp, inputRestamp) = dirty[node];
 						if ( reason is null )
 						{
-							node.State = State.Clean;
+							SetState( node, State.Clean );
 							if ( outputRestamp is not null || inputRestamp is not null ) Restamp( node, outputRestamp, inputRestamp );
 							continue;
 						}
 
 						report.Log.AppendLine( $"{node.Name}: {reason}" );
-						node.State = State.Queued;
-						queue.Add( node );
+						SetState( node, State.Queued );
+						// What should take longest starts first, so it doesn't end the build alone; ties stay in name order
+						queue.Enqueue( node, (node.Kind == AssetKind.Shader, Estimate( node ), queueSequence++) );
 					}
 				}
-
-				// What should take longest starts first, so it doesn't end the build alone; ties stay in name order
-				queue = [.. queue.OrderByDescending( x => x.Kind == AssetKind.Shader ).ThenByDescending( Estimate )];
 
 				while ( running.Count < Math.Max( 1, request.MaxJobs ) && queue.Count > 0 && !token.IsCancellationRequested )
 				{
 					if ( running.Count > 0 && request.CanStartJob?.Invoke() == false ) break;
 
-					var node = queue[0];
-					queue.RemoveAt( 0 );
-					node.State = State.Running;
+					var node = queue.Dequeue();
+					SetState( node, State.Running );
 					node.Started = ++clock;
 					node.Launched = DateTime.UtcNow;
 					ReportProgress( starting: node );
@@ -1363,10 +1438,22 @@ public static class ContentBuilder
 			return recordedSeconds.TryGetValue( type, out var seconds ) ? seconds : TypicalSeconds.GetValueOrDefault( type, 1 );
 		}
 
-		List<Node> Ready() => nodes.Values
-			.Where( x => x.State == State.Waiting && x.Prerequisites.All( p => p.Final ) )
-			.OrderBy( x => x.Name, StringComparer.OrdinalIgnoreCase )
-			.ToList();
+		List<Node> Ready()
+		{
+			if ( readyCandidates.Count == 0 ) return [];
+
+			var ready = new List<Node>( readyCandidates.Count );
+			foreach ( var node in readyCandidates )
+			{
+				node.InReadyCandidates = false;
+				if ( node.State == State.Waiting && node.UnsettledPrerequisites == 0 )
+					ready.Add( node );
+			}
+
+			readyCandidates.Clear();
+			ready.Sort( static ( a, b ) => StringComparer.OrdinalIgnoreCase.Compare( a.Name, b.Name ) );
+			return ready;
+		}
 
 		CompileJob Job( Node node, JobMode mode )
 		{
@@ -1423,7 +1510,7 @@ public static class ContentBuilder
 		{
 			if ( token.IsCancellationRequested )
 			{
-				node.State = State.Failed;
+				SetState( node, State.Failed );
 				report.Cancelled = true;
 				return;
 			}
@@ -1440,8 +1527,8 @@ public static class ContentBuilder
 				report.Log.AppendLine( $"{node.Name}: read {string.Join( ", ", late.Select( x => x.Name ) )}, which its description didn't list" );
 				if ( node.Misses++ > 0 ) { Fail( node, "described wrongly twice", result.Log ); return; }
 
-				node.Prerequisites.UnionWith( late );
-				node.State = State.Waiting;
+				foreach ( var prerequisite in late ) AddPrerequisite( node, prerequisite );
+				SetState( node, State.Waiting );
 				report.DescribeMisses++;
 				return;
 			}
@@ -1464,13 +1551,13 @@ public static class ContentBuilder
 			catch ( PublishFailedException e ) { Fail( node, e.Message, "" ); return; }
 
 			node.Record = record;
-			node.State = State.Committed;
 			node.Committed = ++clock;
+			SetState( node, State.Committed );
 		}
 
 		void Fail( Node node, string error, string log )
 		{
-			node.State = State.Failed;
+			SetState( node, State.Failed );
 			report.Failed.Add( node.Name );
 			report.Errors[node.Name] = $"{error}\n{log}".TrimEnd();
 			report.Log.AppendLine( $"{node.Name}: {error}\n{log}" );
@@ -1478,7 +1565,7 @@ public static class ContentBuilder
 
 		void Block( Node node, string error )
 		{
-			node.State = State.Blocked;
+			SetState( node, State.Blocked );
 			report.Blocked.Add( node.Name );
 			report.Errors[node.Name] = error;
 			report.Log.AppendLine( $"{node.Name}: {error}" );
