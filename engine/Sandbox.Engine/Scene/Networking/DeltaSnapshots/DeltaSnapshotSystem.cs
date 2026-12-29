@@ -1638,17 +1638,22 @@ internal class DeltaSnapshotSystem
 		public int Length;
 		public NetPacket Encoded;
 		public List<Connection> RelayTargets;
+		public int NextSameHash;
 	}
 
 	private readonly List<SharedMessage> _shared = new();
+	private readonly Dictionary<ulong, int> _sharedByHash = new();
 	private readonly Stack<List<Connection>> _targetLists = new();
 
 	int FindSharedMessage( ReadOnlySpan<byte> message, ulong hash )
 	{
+		if ( !_sharedByHash.TryGetValue( hash, out var i ) )
+			return -1;
+
 		var shared = CollectionsMarshal.AsSpan( _shared );
-		for ( var i = 0; i < shared.Length; i++ )
+		for ( ; i >= 0; i = shared[i].NextSameHash )
 		{
-			if ( shared[i].Hash == hash && message.SequenceEqual( shared[i].Bytes.AsSpan( 0, shared[i].Length ) ) )
+			if ( message.SequenceEqual( shared[i].Bytes.AsSpan( 0, shared[i].Length ) ) )
 				return i;
 		}
 		return -1;
@@ -1663,9 +1668,12 @@ internal class DeltaSnapshotSystem
 
 		var copy = global::System.Buffers.ArrayPool<byte>.Shared.Rent( message.Length );
 		message.CopyTo( copy );
-		_shared.Add( new SharedMessage { Hash = hash, Bytes = copy, Length = message.Length } );
+		var index = _shared.Count;
+		var next = _sharedByHash.TryGetValue( hash, out var head ) ? head : -1;
+		_shared.Add( new SharedMessage { Hash = hash, Bytes = copy, Length = message.Length, NextSameHash = next } );
+		_sharedByHash[hash] = index;
 
-		return ref CollectionsMarshal.AsSpan( _shared )[^1];
+		return ref CollectionsMarshal.AsSpan( _shared )[index];
 	}
 
 	/// <summary>
@@ -1688,6 +1696,7 @@ internal class DeltaSnapshotSystem
 		}
 
 		_shared.Clear();
+		_sharedByHash.Clear();
 	}
 
 	/// <summary>
@@ -1875,6 +1884,7 @@ internal class DeltaSnapshotSystem
 		public ushort Version;
 		public (int Slot, long Change)[] Entries;
 		public NetPacket Encoded;
+		public int NextSameHash;
 
 		// Its chunks, made once for every connection it goes to
 		public byte[][] Packets;
@@ -1883,6 +1893,22 @@ internal class DeltaSnapshotSystem
 	}
 
 	readonly List<ReliableMessage> _reliableShared = new();
+	readonly Dictionary<int, int> _reliableSharedByHash = new();
+
+	static int HashReliableKey( LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		var hc = new HashCode();
+		hc.Add( local );
+		hc.Add( local.SnapshotId );
+		hc.Add( local.Version );
+		hc.Add( entries.Count );
+		for ( var i = 0; i < entries.Count; i++ )
+		{
+			hc.Add( entries[i].Slot );
+			hc.Add( entries[i].Change );
+		}
+		return hc.ToHashCode();
+	}
 
 	/// <summary>
 	/// The encoded message for these entries. Its bytes follow from the object, its snapshot and which value of each
@@ -1890,17 +1916,22 @@ internal class DeltaSnapshotSystem
 	/// </summary>
 	ReliableMessage ShareReliable( LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
 	{
-		foreach ( var shared in _reliableShared )
+		var hash = HashReliableKey( local, entries );
+		if ( _reliableSharedByHash.TryGetValue( hash, out var i ) )
 		{
-			if ( shared.Local != local || shared.SnapshotId != local.SnapshotId || shared.Version != local.Version || shared.Entries.Length != entries.Count )
-				continue;
+			for ( ; i >= 0; i = _reliableShared[i].NextSameHash )
+			{
+				var shared = _reliableShared[i];
+				if ( shared.Local != local || shared.SnapshotId != local.SnapshotId || shared.Version != local.Version || shared.Entries.Length != entries.Count )
+					continue;
 
-			var same = true;
-			for ( var i = 0; i < entries.Count && same; i++ )
-				same = shared.Entries[i] == (entries[i].Slot, entries[i].Change);
+				var same = true;
+				for ( var j = 0; j < entries.Count && same; j++ )
+					same = shared.Entries[j] == (entries[j].Slot, entries[j].Change);
 
-			if ( same )
-				return shared;
+				if ( same )
+					return shared;
+			}
 		}
 
 		using var snapshot = WriteSnapshot( local, entries );
@@ -1912,6 +1943,8 @@ internal class DeltaSnapshotSystem
 			message.Write( snapshot.Length );
 			message.Write( snapshot.ToSpan() );
 
+			var index = _reliableShared.Count;
+			var next = _reliableSharedByHash.TryGetValue( hash, out var head ) ? head : -1;
 			var made = new ReliableMessage
 			{
 				Local = local,
@@ -1919,9 +1952,11 @@ internal class DeltaSnapshotSystem
 				Version = local.Version,
 				Entries = entries.Select( x => (x.Slot, x.Change) ).ToArray(),
 				Encoded = Connection.EncodePacket( message.ToSpan() ),
+				NextSameHash = next,
 			};
 
 			_reliableShared.Add( made );
+			_reliableSharedByHash[hash] = index;
 			return made;
 		}
 		finally
@@ -1944,6 +1979,7 @@ internal class DeltaSnapshotSystem
 		}
 
 		_reliableShared.Clear();
+		_reliableSharedByHash.Clear();
 	}
 
 	readonly List<Connection> _singleSendConnections = new();
