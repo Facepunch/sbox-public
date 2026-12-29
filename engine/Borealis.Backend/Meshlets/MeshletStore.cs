@@ -684,6 +684,15 @@ internal sealed class MeshletStore : IDisposable
 	}
 
 	/// <summary>Stop publishing runs for retired draw records, without changing the runs in-flight frames can read.</summary>
+	internal void ForgetDraw( uint draw, in Range range )
+	{
+		lock ( gate )
+		{
+			if ( entries.TryGetValue( range, out var entry ) ) entry.Draws.Remove( draw );
+			else if ( waitingDraws.TryGetValue( range, out var waiting ) ) waiting.Remove( draw );
+		}
+	}
+
 	internal void ForgetDraws( HashSet<uint> draws )
 	{
 		lock ( gate )

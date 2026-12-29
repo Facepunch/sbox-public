@@ -90,6 +90,9 @@ public abstract class GpuMaterial : IDisposable
 	internal volatile bool LetGo;
 	volatile bool drawnSinceTaken;
 
+	/// <summary>Changes when the renderer retires draw records that reference this material, even if its values haven't changed.</summary>
+	internal int RecordVersion;
+
 	/// <summary>Record a draw that still references a released material.</summary>
 	internal void Drawn()
 	{
