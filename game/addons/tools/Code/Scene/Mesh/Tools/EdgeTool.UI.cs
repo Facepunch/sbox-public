@@ -171,10 +171,12 @@ partial class EdgeTool
 				var row = new Widget { Layout = Layout.Row() };
 				row.Layout.Spacing = 4;
 
-				CreateButton( "Select Loop", "meshtools/edge_tool_button/select_loop.png", "mesh.select-loop", SelectLoop, CanSelectLoop(), row.Layout );
+				var loop = CreateButton( "Select Loop", "meshtools/edge_tool_button/select_loop.png", "mesh.select-loop", SelectLoop, CanSelectLoop(), row.Layout );
+				loop.ToolTip += "<br/><br/>Shift + double-click a non-adjacent edge on the same loop to select the shorter span. Shift + double-click another loop to add it.";
 				CreateButton( "Select Ring", "meshtools/edge_tool_button/select_ring.png", "mesh.select-ring", SelectRing, CanSelectRing(), row.Layout );
 				CreateButton( "Select Ribs", "meshtools/edge_tool_button/select_ribs.png", "mesh.select-ribs", SelectRibs, CanSelectRibs(), row.Layout );
-				CreateButton( "Select Path", "meshtools/edge_tool_button/select_path.png", "mesh.select-path", SelectPath, CanSelectPath(), row.Layout );
+				var path = CreateButton( "Select Path", "meshtools/edge_tool_button/select_path.png", "mesh.select-path", SelectPath, CanSelectPath(), row.Layout );
+				path.ToolTip += "<br/><br/>Select two edges on the same mesh to find the shortest path between them, even across different loops.";
 
 				row.Layout.AddStretchCell();
 
@@ -224,8 +226,9 @@ partial class EdgeTool
 			}
 
 			AddShortcuts(
-				("Loop Select", "Double Click"),
-				("Path Select", "Shift + Double Click"),
+				("Select Loop", "Double Click"),
+				("Add Loop or Span", "Shift + Double Click"),
+				("Select Path", EditorShortcuts.GetDisplayKeys( "mesh.select-path" )),
 				("Lasso Select", "Alt+Shift+Drag"),
 				("Lasso Deselect", "Alt+Ctrl+Drag"),
 				("Grow Selection", "Numpad +"),
