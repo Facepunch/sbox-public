@@ -48,12 +48,12 @@ partial class ClipTool
 
 				_applyButton = new Button( "Apply", "done" );
 				_applyButton.Clicked = Apply;
-				_applyButton.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.clip-apply" ) + "]";
+				_applyButton.ToolTip = ShortcutTip( "Apply", "mesh.clip-apply" );
 				row.Add( _applyButton );
 
 				_cancelButton = new Button( "Cancel", "close" );
 				_cancelButton.Clicked = Cancel;
-				_cancelButton.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.clip-cancel" ) + "]";
+				_cancelButton.ToolTip = ShortcutTip( "Cancel", "mesh.clip-cancel" );
 				row.Add( _cancelButton );
 			}
 

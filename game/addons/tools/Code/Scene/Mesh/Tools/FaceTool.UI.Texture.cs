@@ -99,7 +99,7 @@ partial class FaceTool
 					row.Spacing = 4;
 
 					var apply = new Button( "Apply Material (Ctrl + RMB)", "format_color_fill" );
-					apply.ToolTip = $"{apply.Text} [{EditorShortcuts.GetKeys( "mesh.apply-material" )}]";
+					apply.ToolTip = ShortcutTip( apply.Text, "mesh.apply-material" );
 					apply.Clicked = () => ApplyMaterial();
 					row.Add( apply );
 				}
@@ -121,13 +121,12 @@ partial class FaceTool
 
 			void AddAction( Layout row, string icon, Action action, string tooltip, string shortcut )
 			{
-				var keys = EditorShortcuts.GetDisplayKeys( shortcut );
 				row.Add( new IconButton( $"meshtools/texture_tool_buttons/{icon}.png", action )
 				{
 					Enabled = enabled,
 					IconSize = 20,
 					FixedSize = 24,
-					ToolTip = string.IsNullOrEmpty( keys ) ? tooltip : $"{tooltip} [{keys}]",
+					ToolTip = ShortcutTip( tooltip, shortcut ),
 				} );
 			}
 
