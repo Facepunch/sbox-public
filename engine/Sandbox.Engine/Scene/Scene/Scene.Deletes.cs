@@ -3,6 +3,8 @@
 public partial class Scene : GameObject
 {
 	HashSet<GameObject> deleteList = new();
+	readonly List<GameObject> _deleteBatch = new();
+	bool _processingDeletes;
 
 	/// <summary>
 	/// Adds a GameObject to delete later
@@ -19,10 +21,34 @@ public partial class Scene : GameObject
 	{
 		if ( deleteList.Count > 0 )
 		{
-			foreach ( var o in deleteList.ToArray() )
+			if ( _processingDeletes )
 			{
-				o.DestroyImmediate();
-				deleteList.Remove( o );
+				foreach ( var o in deleteList.ToArray() )
+				{
+					o.DestroyImmediate();
+					deleteList.Remove( o );
+				}
+			}
+			else
+			{
+				_processingDeletes = true;
+
+				try
+				{
+					foreach ( var o in deleteList )
+						_deleteBatch.Add( o );
+
+					foreach ( var o in _deleteBatch )
+					{
+						o.DestroyImmediate();
+						deleteList.Remove( o );
+					}
+				}
+				finally
+				{
+					_deleteBatch.Clear();
+					_processingDeletes = false;
+				}
 			}
 		}
 

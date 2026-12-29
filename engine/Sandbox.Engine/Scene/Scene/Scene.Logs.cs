@@ -6,6 +6,8 @@ public partial class Scene
 {
 	private readonly object logSync = new();
 	private readonly Queue<LogEvent> pendingLogs = new();
+	private readonly List<LogEvent> _logBatch = new();
+	private readonly List<Component.ILogListener> _logListeners = new();
 	private static readonly AsyncLocal<bool> deliveringLogs = new();
 
 	internal static void CaptureLogEvent( LogEvent entry )
@@ -41,7 +43,8 @@ public partial class Scene
 
 	internal void DispatchLogEvents()
 	{
-		LogEvent[] batch;
+		var useShared = !deliveringLogs.Value;
+		List<LogEvent> batch;
 		lock ( logSync )
 		{
 			if ( pendingLogs.Count == 0 )
@@ -49,14 +52,26 @@ public partial class Scene
 				return;
 			}
 
-			batch = pendingLogs.ToArray();
-			pendingLogs.Clear();
+			if ( GetIndexSet( typeof( Component.ILogListener ) ) is null )
+			{
+				pendingLogs.Clear();
+				return;
+			}
+
+			batch = useShared ? _logBatch : new List<LogEvent>( pendingLogs.Count );
+			while ( pendingLogs.TryDequeue( out var e ) )
+			{
+				batch.Add( e );
+			}
 		}
 
-		var listeners = Query<Component.ILogListener>().ToArray();
+		var listeners = useShared ? _logListeners : new List<Component.ILogListener>();
+		var prevDelivering = deliveringLogs.Value;
 		deliveringLogs.Value = true;
 		try
 		{
+			GetAll( listeners );
+
 			foreach ( var entry in batch )
 			{
 				foreach ( var listener in listeners )
@@ -79,7 +94,13 @@ public partial class Scene
 		}
 		finally
 		{
-			deliveringLogs.Value = false;
+			if ( useShared )
+			{
+				_logBatch.Clear();
+				_logListeners.Clear();
+			}
+
+			deliveringLogs.Value = prevDelivering;
 		}
 	}
 }
