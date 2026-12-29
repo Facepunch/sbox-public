@@ -95,7 +95,10 @@ internal class Listener : IValid, IDisposable
 		if ( _destroyed )
 			return;
 
-		_removed.Add( this );
+		// MixingThread.BuildSnapshot drains _removed; dedicated servers skip audio mixing,
+		// so appending here would leak every disposed listener.
+		if ( !Application.IsDedicatedServer )
+			_removed.Add( this );
 		_active.Remove( this );
 
 		_destroyed = true;

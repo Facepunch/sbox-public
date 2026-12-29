@@ -8,18 +8,19 @@ sealed class SceneSoundscapeSystem : GameObjectSystem<SceneSoundscapeSystem>
 {
 	public SceneSoundscapeSystem( Scene scene ) : base( scene )
 	{
-		Listen( Stage.UpdateBones, 0, Update, "TickSoundScapes" );
+		if ( !Application.IsDedicatedServer )
+			Listen( Stage.UpdateBones, 0, Update, "TickSoundScapes" );
 	}
 
 	SoundscapeTrigger active;
 	RealTimeSince timeSinceUpdate;
 
-	void Update()
+	internal void Update()
 	{
-		using var _ = PerformanceStats.Timings.Audio.Scope();
-
-		if ( Scene.IsEditor )
+		if ( Application.IsDedicatedServer || Scene.IsEditor )
 			return;
+
+		using var _ = PerformanceStats.Timings.Audio.Scope();
 
 		if ( timeSinceUpdate < 0.2f )
 			return;
