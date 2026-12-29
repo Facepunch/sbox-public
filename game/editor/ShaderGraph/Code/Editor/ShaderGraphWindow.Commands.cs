@@ -515,22 +515,47 @@ public sealed partial class ShaderGraphWindow
 	}
 
 	// Scan before this window writes its own checkpoints. Opening the menu never touches disk.
-	private readonly Task<FileInfo[]> recoveryFiles = GraphRecovery.FindCopies();
+	private Task<FileInfo[]> recoveryFiles = GraphRecovery.FindCopies();
 
 	private void RecoveryMenu( UI.Menu menu )
 	{
 		menu.Clear();
-		if ( recoveryFiles.IsCompletedSuccessfully )
+		if ( !recoveryFiles.IsCompletedSuccessfully || recoveryFiles.Result.Length == 0 )
 		{
-			foreach ( var file in recoveryFiles.Result )
-			{
-				var title = $"{GraphRecovery.Name( file.Name )}  ({file.LastWriteTime:g})";
-				menu.AddOption( title, () => _ = OpenGraph( file.FullName ) ).Tooltip = "Open a local copy. Use Save As to keep it in Assets.";
-			}
-		}
-		if ( !menu.HasOptions )
 			menu.AddOption( recoveryFiles.IsFaulted ? "Could not read recovery files" :
 				recoveryFiles.IsCompleted ? "No unsaved graphs" : "Looking for recovery files..." ).Enabled = false;
+			return;
+		}
+
+		var copies = recoveryFiles.Result;
+		foreach ( var file in copies )
+		{
+			var title = $"{GraphRecovery.Name( file.Name )}  ({file.LastWriteTime:g})";
+			menu.AddOption( title, () => _ = OpenGraph( file.FullName ) ).Tooltip = "Open a local copy. Use Save As to keep it in Assets.";
+		}
+
+		menu.AddSeparator();
+		menu.AddOption( "Clear Unsaved Graphs...", "delete_sweep", () => ConfirmClearRecovery( copies ) );
+	}
+
+	private void ConfirmClearRecovery( FileInfo[] copies )
+	{
+		var popup = new GraphPopup( menu, 340 );
+		popup.Style.Padding = 14;
+		popup.Add.Label( copies.Length == 1 ? "Permanently delete this recovery copy?" : $"Permanently delete all {copies.Length} recovery copies?" );
+		var actions = popup.Add.Panel();
+		actions.Style.MarginTop = 12;
+		actions.Style.ColumnGap = 6;
+		actions.Style.JustifyContent = Justify.FlexEnd;
+		actions.AddChild( new UI.Button( "Cancel", null, "flatbutton", () => popup.Delete() ) );
+		actions.AddChild( new UI.Button( "Clear", "delete", "primarybutton", async () =>
+		{
+			popup.Delete();
+			recoveryFiles = GraphRecovery.ClearCopies( copies );
+			var remaining = await recoveryFiles;
+			if ( remaining.Length > 0 && IsValid && !closing )
+				status.ShowMessage( "Some recovery copies could not be deleted. See the console for details.", 8 );
+		} ) );
 	}
 
 	private async void PickFunction()
