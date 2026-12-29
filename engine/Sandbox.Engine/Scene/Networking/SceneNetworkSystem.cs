@@ -1007,6 +1007,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		foreach ( var listener in scene.GetAll<Component.INetworkListener>().ToArray() )
 		{
+			if ( left.IsCancellationRequested ) return;
+			if ( listener is IValid { IsValid: false } ) continue;
+
 			try
 			{
 				await listener.OnConnecting( channel, left );

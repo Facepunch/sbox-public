@@ -25,7 +25,7 @@ public class JoinWaitTests
 			var turn = new TaskCompletionSource();
 			var entry = (channel, turn);
 			Waiting.Add( entry );
-			channel.SetJoinStatus( $"You are number {Waiting.Count} in line" );
+			channel.SetJoinStatus( $"You are number {Waiting.Count} in line", "About 6 minutes" );
 
 			using var _ = left.Register( () => turn.TrySetCanceled() );
 
@@ -67,6 +67,9 @@ public class JoinWaitTests
 
 		Assert.AreEqual( 1, queue.Waiting.Count );
 		Assert.AreEqual( "You are number 1 in line", LoadingScreen.Title );
+		Assert.AreEqual( "About 6 minutes", LoadingScreen.Subtitle );
+		Assert.IsTrue( joiner.System.IsHeldByHost );
+		Assert.IsTrue( LoadingScreen.IsWaiting );
 		Assert.IsFalse( joiner.IsConnected );
 		Assert.IsFalse( sim.As( sim.Host, () => Connection.All.Contains( queue.Waiting[0].Channel ) ), "Not a player yet" );
 
@@ -84,6 +87,9 @@ public class JoinWaitTests
 		LetIn( sim, queue );
 		sim.RunSeconds( 2 );
 		Assert.IsTrue( joiner.IsConnected, $"{joiner.Local.State}" );
+		Assert.IsFalse( joiner.System.IsHeldByHost );
+		Assert.IsFalse( LoadingScreen.IsWaiting );
+		Assert.AreEqual( "", LoadingScreen.Subtitle );
 	}
 
 	[TestMethod]
@@ -211,5 +217,64 @@ public class JoinWaitTests
 		LetIn( sim, queue );
 		sim.RunSeconds( 2 );
 		Assert.IsTrue( joiner.IsConnected );
+	}
+
+	sealed class DestroyOtherOnConnecting : Component, Component.INetworkListener
+	{
+		public DestroyOtherOnConnecting Other;
+		public int Calls;
+
+		public Task OnConnecting( Connection channel, CancellationToken left )
+		{
+			Calls++;
+			Other.Destroy();
+			return Task.CompletedTask;
+		}
+	}
+
+	/// <summary>
+	/// A listener destroyed by an earlier OnConnecting listener is not called afterwards.
+	/// </summary>
+	[TestMethod]
+	public void ListenerDestroyedByEarlierOnConnectingIsNotCalled()
+	{
+		using var sim = new NetSimulation();
+		var (a, b) = sim.As( sim.Host, () =>
+		{
+			var first = new GameObject( true, "a" ).Components.Create<DestroyOtherOnConnecting>();
+			var second = new GameObject( true, "b" ).Components.Create<DestroyOtherOnConnecting>();
+			first.Other = second;
+			second.Other = first;
+			return (first, second);
+		} );
+
+		var joiner = sim.Join();
+		Assert.IsTrue( joiner.IsConnected );
+		Assert.AreEqual( 1, a.Calls + b.Calls );
+		Assert.IsTrue( a.IsValid() != b.IsValid() );
+	}
+
+	/// <summary>
+	/// Leaving a join while waiting clears the held and loading-screen waiting state even if the screen stays up.
+	/// </summary>
+	[TestMethod]
+	public void DisconnectingWhileWaitingClearsWaitingState()
+	{
+		using var sim = new NetSimulation();
+		var queue = AddQueue( sim );
+		var joiner = sim.AddClient();
+		sim.RunSeconds( 1 );
+
+		Assert.IsTrue( joiner.System.IsHeldByHost );
+		Assert.IsTrue( LoadingScreen.IsWaiting );
+
+		sim.As( joiner, () => joiner.System.Disconnect() );
+		Assert.IsFalse( joiner.System.IsHeldByHost );
+		Assert.IsFalse( LoadingScreen.IsWaiting );
+		Assert.AreEqual( "", LoadingScreen.Subtitle );
+
+		LoadingScreen.IsWaiting = true;
+		LoadingScreen.EndJoin();
+		Assert.IsFalse( LoadingScreen.IsWaiting );
 	}
 }

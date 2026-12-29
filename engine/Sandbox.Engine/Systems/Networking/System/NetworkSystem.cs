@@ -352,6 +352,7 @@ internal partial class NetworkSystem
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Ended: left", Connection.Local, ends: true );
 
 		log.Trace( "Disconnect" );
+		OnLetIn();
 		ClientHandshakeEnded?.Invoke();
 
 		GameSystem?.Dispose();
@@ -364,6 +365,7 @@ internal partial class NetworkSystem
 
 		foreach ( var c in _connections.ToArray() )
 		{
+			c.EndJoinWait();
 			c.Close( 0, "Disconnect" );
 		}
 
