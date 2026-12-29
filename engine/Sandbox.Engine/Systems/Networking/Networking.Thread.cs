@@ -66,6 +66,8 @@ public static partial class Networking
 					continue;
 				}
 
+				_sendsQueued.Reset();
+
 				if ( system is not null )
 				{
 					lock ( NetworkThreadLock )
@@ -87,7 +89,6 @@ public static partial class Networking
 			}
 
 			_sendsQueued.Wait( 1 );
-			_sendsQueued.Reset();
 		}
 
 		try

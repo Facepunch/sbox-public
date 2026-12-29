@@ -119,6 +119,7 @@ internal struct OutgoingSteamMessage
 
 		const int batchSize = 256;
 		var batch = stackalloc nint[batchSize];
+		var connections = stackalloc HSteamNetConnection[batchSize];
 		var results = stackalloc long[batchSize];
 		var sizes = stackalloc int[batchSize];
 		int count = 0;
@@ -135,30 +136,26 @@ internal struct OutgoingSteamMessage
 
 			// Steam can't tell a reliable message from another once it's refused, so the sign carries it
 			sizes[count] = message.Flags.HasFlag( NetFlags.Reliable ) ? size : -size;
+			connections[count] = message.Connection;
 			batch[count++] = native;
 			sent++;
 			if ( count == batchSize )
 			{
-				SendBatch( batch, results, sizes, count, refused );
+				SendBatch( batch, connections, results, sizes, count, refused );
 				count = 0;
 			}
 		} while ( (limit <= 0 || sent < limit) && reader.TryRead( out message ) );
 
 		if ( count > 0 )
-			SendBatch( batch, results, sizes, count, refused );
+			SendBatch( batch, connections, results, sizes, count, refused );
 
 		return sent;
 	}
 
-	static unsafe void SendBatch( nint* batch, long* results, int* sizes, int count, ConcurrentQueue<Refused> refused )
+	static unsafe void SendBatch( nint* batch, HSteamNetConnection* connections, long* results, int* sizes, int count, ConcurrentQueue<Refused> refused )
 	{
-		// Sending frees the messages, so note who they were for first
-		var connections = stackalloc HSteamNetConnection[count];
 		for ( int i = 0; i < count; i++ )
-		{
-			SteamNative.NetworkingMessages.GetMessageData( batch[i], out _, out connections[i], out _ );
 			results[i] = 0;
-		}
 
 		SteamNative.NetworkingSockets.SendMessages( (nint)batch, count, (nint)results );
 
