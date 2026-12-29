@@ -110,7 +110,7 @@ internal static class ScriptNetworkWrappers
 		{
 			name = property.Name;
 			typeName = property.DeclaringType.FullName;
-			identity = $"{typeName}.{name}".FastHash();
+			identity = ReflectionQueryCache.GetSyncIdentity( property );
 			attributes = [attribute];
 			// Only Component checks the current value before writing a network property.
 			if ( typeof( TOwner ).IsAssignableTo( typeof( Component ) ) )
