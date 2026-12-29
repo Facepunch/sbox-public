@@ -237,9 +237,10 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 
 	void PruneRemovedEntries()
 	{
-		foreach ( var entry in Table.Where( entry => !Keys.Contains( entry.Key ) ) )
+		foreach ( var key in Table.Keys )
 		{
-			KeysToRemove.Add( entry.Key );
+			if ( !Keys.Contains( key ) )
+				KeysToRemove.Add( key );
 		}
 
 		if ( KeysToRemove.Count == 0 )

@@ -46,7 +46,7 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
 	protected void __rpc_Wrapper<T>( in WrappedMethod m, T[] argument )
 	{
-		Rpc.OnCallInstanceRpc( this, m, [argument] );
+		Rpc.OnCallInstanceRpc( this, m, new RpcArgs<T[]>( argument ) );
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]

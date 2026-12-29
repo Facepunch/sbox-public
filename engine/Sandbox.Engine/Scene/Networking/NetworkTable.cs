@@ -161,7 +161,19 @@ internal class NetworkTable : IDisposable
 	/// <summary>
 	/// Do we have any pending changes for entries we control?
 	/// </summary>
-	public bool HasAnyChanges => _entries.Values.Any( entry => entry.HasControl() && entry.IsDirty );
+	public bool HasAnyChanges
+	{
+		get
+		{
+			foreach ( var (_, entry) in _entries )
+			{
+				if ( entry.IsDirty && entry.HasControl() )
+					return true;
+			}
+
+			return false;
+		}
+	}
 
 	/// <summary>
 	/// Do we have any pending reliable changes for entries we control?

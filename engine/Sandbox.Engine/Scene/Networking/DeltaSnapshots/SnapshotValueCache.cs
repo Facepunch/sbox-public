@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Sandbox.Engine;
 
@@ -8,6 +9,10 @@ internal class SnapshotValueCache
 	private struct Cached
 	{
 		public int Hash;
+		public UInt128 InlineValue;
+		public byte InlineSize;
+		public byte[] RawValue;
+		public object BoxedValue;
 		public byte[] Bytes;
 		public byte[] Spare;
 	}
@@ -31,17 +36,78 @@ internal class SnapshotValueCache
 	/// </summary>
 	public byte[] GetCached<T>( int slot, in T value, out bool isEqual )
 	{
-		var hash = value?.GetHashCode() ?? 0;
 		ref var cached = ref Get( slot );
 
-		if ( cached.Bytes is not null && cached.Hash == hash )
+		if ( !RuntimeHelpers.IsReferenceOrContainsReferences<T>() )
+		{
+			var size = Unsafe.SizeOf<T>();
+			var raw = MemoryMarshal.CreateReadOnlySpan( ref Unsafe.As<T, byte>( ref Unsafe.AsRef( in value ) ), size );
+
+			if ( size <= 16 )
+			{
+				if ( cached.Bytes is not null
+					&& cached.InlineSize == size
+					&& raw.SequenceEqual( MemoryMarshal.AsBytes( MemoryMarshal.CreateReadOnlySpan( in cached.InlineValue, 1 ) )[..size] ) )
+				{
+					isEqual = true;
+					return cached.Bytes;
+				}
+
+				isEqual = false;
+				SerializeIntoCache( ref cached, value );
+
+				cached.InlineValue = default;
+				raw.CopyTo( MemoryMarshal.AsBytes( MemoryMarshal.CreateSpan( ref cached.InlineValue, 1 ) ) );
+				cached.InlineSize = (byte)size;
+				cached.RawValue = null;
+				cached.BoxedValue = null;
+				return cached.Bytes;
+			}
+
+			if ( cached.Bytes is not null
+				&& cached.RawValue is not null
+				&& raw.SequenceEqual( cached.RawValue ) )
+			{
+				isEqual = true;
+				return cached.Bytes;
+			}
+
+			isEqual = false;
+			SerializeIntoCache( ref cached, value );
+
+			if ( cached.RawValue is null || cached.RawValue.Length != size )
+				cached.RawValue = raw.ToArray();
+			else
+				raw.CopyTo( cached.RawValue );
+
+			cached.InlineSize = 0;
+			cached.BoxedValue = null;
+			return cached.Bytes;
+		}
+
+		var hash = value?.GetHashCode() ?? 0;
+
+		if ( cached.Bytes is not null
+			&& cached.InlineSize == byte.MaxValue
+			&& cached.Hash == hash
+			&& (value is null ? cached.BoxedValue is null : cached.BoxedValue is T prev && EqualityComparer<T>.Default.Equals( prev, value )) )
 		{
 			isEqual = true;
 			return cached.Bytes;
 		}
 
 		isEqual = false;
+		SerializeIntoCache( ref cached, value );
 
+		cached.Hash = hash;
+		cached.BoxedValue = value;
+		cached.InlineSize = byte.MaxValue;
+		cached.RawValue = null;
+		return cached.Bytes;
+	}
+
+	private static void SerializeIntoCache<T>( ref Cached cached, in T value )
+	{
 		var bs = ByteStream.Create( 64 );
 
 		try
@@ -55,9 +121,6 @@ internal class SnapshotValueCache
 				span.CopyTo( cached.Bytes );
 			else
 				cached.Bytes = span.ToArray();
-
-			cached.Hash = hash;
-			return cached.Bytes;
 		}
 		finally
 		{
@@ -86,6 +149,9 @@ internal class SnapshotValueCache
 
 		bytes.CopyTo( cached.Bytes );
 		cached.Hash = 0;
+		cached.InlineSize = 0;
+		cached.RawValue = null;
+		cached.BoxedValue = null;
 		return cached.Bytes;
 	}
 

@@ -312,10 +312,10 @@ internal partial class NetworkSystem
 
 		var totalBytesIn = 0f;
 		var totalBytesOut = 0f;
-		var connections = Connection.All.Where( c => c != Connection.Local ).ToArray();
-
-		foreach ( var c in connections )
+		foreach ( var c in _connections )
 		{
+			if ( c == Connection.Local ) continue;
+
 			var s = c.Stats;
 			totalBytesIn += s.InBytesPerSecond;
 			totalBytesOut += s.OutBytesPerSecond;
