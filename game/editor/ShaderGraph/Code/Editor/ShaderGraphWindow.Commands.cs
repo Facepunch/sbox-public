@@ -730,7 +730,7 @@ public sealed partial class ShaderGraphWindow
 		if ( Current is not { IsFunction: false } page ) return;
 		try
 		{
-			if ( await SavePage( page ) is {} path ) CodeEditor.OpenFile( Path.ChangeExtension( path, ".shader" ) );
+			if ( await SavePage( page ) is {} path ) EditorUtility.OpenFile( Path.ChangeExtension( path, ".shader" ) );
 		}
 		catch ( Exception e ) { Report( e ); }
 	}

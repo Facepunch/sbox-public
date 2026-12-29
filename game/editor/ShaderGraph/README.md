@@ -46,7 +46,7 @@ Drop one or more image assets onto the canvas to create texture samplers in a si
 
 Early shader functions used named constants as inputs. ShaderGraph restores these inputs and keeps their defaults and connections. If a graph uses individual channels of an input, they share a **Split Vector** node.
 
-**File > Save and Open Shader** saves the graph and opens the sibling shader in your configured code editor. This uses the saved versions of referenced functions. Use **File > Copy Shader Source** to inspect the generated code with unsaved function edits, without changing any files. Both actions are available for surface and post-process graphs.
+**File > Save and Open Shader** saves the graph and opens the sibling shader in the default application for `.shader` files. This uses the saved versions of referenced functions. Use **File > Copy Shader Source** to inspect the generated code with unsaved function edits, without changing any files. Both actions are available for surface and post-process graphs.
 
 **Ctrl+Tab** and **Ctrl+Shift+Tab** cycle through open documents. **Ctrl+W** closes the active tab. **Ctrl+G** groups the selection. Double-click a group or press **Alt+Down** to enter it. **Alt+Up** returns to its parent. **Ctrl+Shift+G** ungroups the selection. **Edit > Extract Selection to Function** creates a reusable `.shdrfunc` and connects a call in the original graph. To replace an existing function, select its file and confirm replacement. Save or discard any unsaved edits to that function first. Extraction keeps the group's pin names, order and shared inputs. An unplugged input can become a function argument when all its destinations have the same numeric default. Connect it first if they need different defaults or implicit coordinates.
 
