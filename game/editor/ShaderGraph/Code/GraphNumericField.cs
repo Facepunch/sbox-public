@@ -9,6 +9,7 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 	public GraphNode Node => model;
 	public bool Missing => input is { IsRequired: true } && !model.HasOverride( input );
 	public int Width => width;
+	public bool IsIndex => input is { IsIndex: true };
 	public float DragStep => Input?.DragStep ?? model.ParameterStep;
 	public string Label => input?.Label ?? "Value";
 	public readonly bool IsBoolean = width == 1 && input != null && document.Describe( model )?.IsBoolean( input.Name, false ) == true;
@@ -38,6 +39,8 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 		else model.ReadValues( Input, values );
 		// Compare masks by truth value for multi-selection, keeping the original number until edited.
 		if ( IsBoolean && values[0] != 0 ) values[0] = 1;
+		// Show the nearest layer for older fractional defaults without rewriting the graph.
+		if ( IsIndex ) values[0] = MathF.Max( 0, MathF.Round( values[0] ) );
 	}
 
 	/// <summary>Bind the same native control to an individual value or a selection.</summary>
@@ -48,6 +51,7 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 		return Width switch
 		{
 			1 when IsBoolean => Bind<bool>( a => a[0] != 0, v => set( [v ? 1 : 0] ) ),
+			1 when IsIndex => Bind<int>( a => int.CreateSaturating( a[0] ), v => set( [Math.Max( 0, v )] ), [new MinMaxAttribute( 0, int.MaxValue )] ),
 			1 => Bind<float>( a => a[0], v => set( [v] ) ),
 			2 => Bind<Vector2>( a => new( a[0], a[1] ), v => set( [v.x, v.y] ) ),
 			3 when IsColor => Bind<Color>( a => new( a[0], a[1], a[2] ), v => set( [v.r, v.g, v.b] ), [new ColorUsageAttribute( hasAlpha: false )] ),

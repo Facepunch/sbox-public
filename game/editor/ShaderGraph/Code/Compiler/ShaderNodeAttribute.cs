@@ -40,8 +40,10 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 	public string Description { get; init; }
 	/// <summary>Present a three-component shader input as an RGB color in the editor.</summary>
 	public bool IsRgb { get; init; }
-	/// <summary>Increment when scrubbing an unplugged value. Zero uses continuous adjustment. Typing stays unrestricted.</summary>
-	public float DragStep { get; init; }
+	/// <summary>Edit an unplugged scalar as a zero-based integer index. Connected values remain shader scalars.</summary>
+	public bool IsIndex { get; init; }
+	/// <summary>Increment when scrubbing an unplugged value. Zero uses continuous adjustment. Indices always step by one.</summary>
+	public float DragStep { get => IsIndex ? 1 : field; init; }
 
 	internal const string UvDescription = "2D coordinates. Leave empty to use the primary UVs.";
 	/// <summary>Declare a coordinate input that defaults to the primary UVs.</summary>
@@ -56,6 +58,7 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 	// Resolve scalar defaults once, including a vector splat for a wider socket.
 	private readonly (float? Value, string Code) fallback = ParseDefault( Default, Width );
 	internal float? NumericDefault => fallback.Value;
+	internal static bool IsValidIndex( float value ) => value >= 0 && value < int.MaxValue && float.IsInteger( value );
 	internal string DefaultCode => fallback.Code;
 
 	private static (float?, string) ParseDefault( string text, int width )
@@ -156,6 +159,8 @@ public abstract record ShaderOperation
 				throw new ArgumentException( $"Input '{input?.Name}' needs one to four components." );
 			if ( input.IsRgb && input.Width != 3 )
 				throw new ArgumentException( $"RGB input '{input.Name}' needs three components." );
+			if ( input.IsIndex && (input.Width != 1 || input.NumericDefault is not float index || !ShaderInput.IsValidIndex( index )) )
+				throw new ArgumentException( $"Index input '{input.Name}' needs a non-negative integer default." );
 			AddKey( input.Name );
 			AddKey( input.StorageKey );
 		}

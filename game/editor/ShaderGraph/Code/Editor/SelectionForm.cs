@@ -55,7 +55,8 @@ internal sealed class SelectionForm : UI.Form
 
 			var field = new GraphNumericField( page.Document, node, input?.Width ?? type.ConstantWidth, input );
 			first ??= field;
-			if ( field.Width != first.Width || field.IsBoolean != first.IsBoolean || field.IsColor != first.IsColor || field.Label != first.Label ) return;
+			if ( field.Width != first.Width || field.IsBoolean != first.IsBoolean || field.IsIndex != first.IsIndex ||
+				field.IsColor != first.IsColor || field.Label != first.Label ) return;
 			targets[i] = field;
 		}
 

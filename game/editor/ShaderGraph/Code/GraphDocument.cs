@@ -369,6 +369,8 @@ internal sealed partial class GraphDocument : IShaderGraph
 		if ( model.Source( port ).HasValue ) throw new ArgumentException( $"Disconnect {port} before changing its default." );
 		if ( values.Length != input.Width || !GraphNumbers.AreFinite( values ) )
 			throw new ArgumentException( $"Supply {input.Width} finite components for {port}." );
+		if ( input.IsIndex && !ShaderInput.IsValidIndex( values[0] ) )
+			throw new ArgumentException( $"Supply a non-negative integer for {port}." );
 		History.SetInput( this, model, input, values );
 	}
 

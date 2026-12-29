@@ -21,6 +21,7 @@ public static partial class GraphTools
 
 	/// <summary>Inspect a node and its sockets, including socket descriptions when available. Width is the declared component count (zero follows the wire).
 	/// Outputs include resolvedWidth for the current wiring (zero if unresolved). RGB parameters accept red, green and blue in component order, including HDR values.
+	/// Parameters marked IsIndex require a non-negative integer for their unwired value.
 	/// Numeric constants include their width, components, control and step. Sliders report per-axis ranges and shared minimum and maximum limits when available. If a stored value is invalid, diagnostic explains the error and shadergraph_set_value can repair it.
 	/// Color Ramp nodes include the effective gradient, including the default on a new node.
 	/// Material parameters report the editable name and render attribute mode alongside the material group and priority.
@@ -121,7 +122,7 @@ public static partial class GraphTools
 				}
 				catch ( GraphCompileException e ) { value = null; diagnostic = e.Message; }
 			}
-			return new { p.Name, p.Label, p.Width, p.IsRgb, value, editable = overrideError == null && !model.Source( p.Name ).HasValue,
+			return new { p.Name, p.Label, p.Width, p.IsRgb, p.IsIndex, value, editable = overrideError == null && !model.Source( p.Name ).HasValue,
 				hasOverride, required = p.IsRequired, diagnostic };
 		} ).ToArray();
 		var choices = definition.Choices.Where( option => doc.CanEditChoice( model, option ) ).Select( choice =>
