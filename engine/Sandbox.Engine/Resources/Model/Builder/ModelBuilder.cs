@@ -111,6 +111,11 @@ public sealed partial class ModelBuilder
 			{
 				model.BuilderMeshes = appliedMeshes;
 				model.BuilderGroupMaterials = [.. _materialGroups.SelectMany( g => g.Materials )];
+
+				// Native lists the model's materials in handles that don't keep them alive. Read the list now, while the meshes
+				// still hold each one, and keep it: a mesh given another material later may free the one listed, and the next
+				// resource made in code take its binding.
+				_ = model.Materials;
 				model.SetTraceMesh( traceVertices, traceIndices );
 				foreach ( var mesh in meshes.Where( m => m.IsValid() ).Distinct() )
 					mesh.BuiltModel( model );
