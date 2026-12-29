@@ -659,6 +659,11 @@ internal sealed partial class GraphPage
 			}
 			return;
 		}
+		if ( edit.LayoutOnly && edit.Port == GraphNode.SwitchOrderField )
+		{
+			SyncNodes( SelectedIds(), node => node.Id == edit.ValueNode );
+			return;
+		}
 		if ( edit.Port == GraphNode.GroupPortsField )
 		{
 			SyncNodes( SelectedIds() );
@@ -888,7 +893,9 @@ internal sealed partial class GraphPage
 			if ( error != null ) item.Tooltip = error;
 			foreach ( var name in type?.Outputs ?? [] )
 				Socket( model, name, type.PortLabel( name, true ), type.PortWidth( name, true ), true, type.OutputTip( name ) );
-			foreach ( var name in type?.Inputs ?? model.SavedInputs() )
+			var inputs = model.IsMultiSwitch && type != null
+				? model.SwitchRows( type.Inputs ) : type?.Inputs ?? model.SavedInputs();
+			foreach ( var name in inputs )
 				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ), type?.Parameter( name )?.Section );
 			if ( type == null ) item.EstimateRows( item.Sockets.Count );
 

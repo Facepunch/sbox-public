@@ -133,7 +133,15 @@ public class NodeItem( string title, string icon, Color color )
 	.graph-node .socket-row.output { margin-left: 10px; margin-right: -9px; justify-content: flex-end; }
 	.graph-node .inputs .socket-row { margin-right: 6px; }
 	.graph-node .outputs > .socket-row { margin-left: 6px; }
-	.graph-node .socket-row > .label { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+	.graph-node .socket-row > .label, .graph-node .socket-reorder .label { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+	.graph-node .socket-row.reordering { z-index: 1; }
+	.graph-node .socket-row.reordering > * { position: relative; }
+	.graph-node .socket-reorder { align-items: center; flex-grow: 1; height: 22px; gap: 4px;
+		margin-left: -4px; padding-left: 4px; border-radius: 3px; cursor: ns-resize; }
+	.graph-node .socket-reorder > * { pointer-events: none; }
+	.graph-node .socket-reorder .iconpanel { flex-shrink: 0; font-size: 14px; opacity: 0.65; }
+	.graph-node .socket-reorder:hover .iconpanel { opacity: 1; }
+	.graph-node .output > .socket-reorder { margin: 0 -4px 0 0; padding-left: 0; }
 	.graph-socket { height: 14px; width: 14px; flex-shrink: 0; border-radius: 50%; border: 2px solid #23252a; cursor: crosshair; }
 	.graph-socket:hover { border-color: white; }
 	""" )]
@@ -260,6 +268,16 @@ public sealed class NodePanel : CanvasPanel.Handle
 	public Panel AddRow() => AddChild( new GridPanel( this, row: true ) { Classes = "content-row" } );
 
 	public Sandbox.UI.Label AddSocket( SocketPanel socket, string text ) => AddSocket( socket, new Sandbox.UI.Label( text ) );
+
+	public Panel AddSocket( SocketPanel socket, string text, Action<GraphSocket, GraphSocket> reorder )
+	{
+		var label = new Sandbox.UI.Label( text );
+		if ( reorder == null ) return AddSocket( socket, label );
+		var grip = AddSocket( socket, new SocketReorder( socket, label, reorder ) );
+		// Reserve the grip column beside inline values on single-column cards.
+		if ( !socket.IsOutput && grip.Parent.Parent == this ) grip.Parent.Style.MarginRight = GraphCanvas.GridSpacing;
+		return grip;
+	}
 
 	/// <summary>Keep the socket on the node edge beside a label or an inline editor.</summary>
 	public T AddSocket<T>( SocketPanel socket, T content ) where T : Panel

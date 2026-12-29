@@ -1,5 +1,6 @@
 using Sandbox;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
@@ -49,6 +50,31 @@ internal sealed partial class GraphNode
 		return null;
 	}
 
+	// Row order belongs to the card. Material values, defaults and wires keep their slot IDs.
+	internal const string SwitchOrderField = "SwitchInputOrder";
+	internal bool IsMultiSwitch => Kind is "MultiSwitch" or "MultiSwitchReference";
+
+	internal string[] SwitchRows( string[] slots )
+	{
+		if ( ReadText( SwitchOrderField ) is not {} order ) return slots;
+		return order.Split( '|' ).Intersect( slots ).Union( slots ).ToArray();
+	}
+
+	internal void MoveSwitchRow( GraphDocument document, string from, string to )
+	{
+		var slots = document.Describe( this ).Inputs;
+		var rows = SwitchRows( slots ).ToList();
+		var target = rows.IndexOf( to );
+		if ( target < 0 || !rows.Remove( from ) ) return;
+		rows.Insert( target, from );
+		SetSwitchRows( document, slots, rows );
+	}
+
+	private void SetSwitchRows( GraphDocument document, string[] slots, IEnumerable<string> rows )
+	{
+		SetText( document, SwitchOrderField, rows.SequenceEqual( slots ) ? null : string.Join( "|", rows ) );
+	}
+
 	internal void SetSwitchInputs( GraphDocument document, string[] names )
 	{
 		if ( ValidateNames( names ) is { } error ) throw new ArgumentException( error );
@@ -56,6 +82,7 @@ internal sealed partial class GraphNode
 		{
 			if ( SelectedIndex( MultiSwitch.Choices[0] ) >= names.Length )
 				throw new ArgumentException( "Select another default before removing this input." );
+			var slots = MultiSwitch.Inputs[..names.Length];
 			foreach ( var node in document.NodeModels )
 			{
 				if ( node != this && node.ParameterSource != Id ) continue;
@@ -67,6 +94,8 @@ internal sealed partial class GraphNode
 						if ( document.FindGroup( parent ).DeclaredPorts.Any( p => p.Matches( node.Id, port ) ) )
 							throw new ArgumentException( "Remove the exposed group input first." );
 				}
+				if ( node.ReadText( SwitchOrderField ) != null )
+					node.SetSwitchRows( document, slots, node.SwitchRows( slots ) );
 			}
 		}
 		SetText( document, "InputNames", string.Join( "|", names ) );

@@ -126,7 +126,12 @@ internal sealed class NodeView : NodeItem
 			return;
 		}
 		if ( page.ShowsPreview( Model ) ) page.AddThumbnail( panel, Model, page.Document.Describe( Model ) );
-		foreach ( var socket in Sockets ) BuildSocket( panel, socket );
+		var group = Model.Kind == GraphDocument.GroupType;
+		var inputs = group ? Sockets.Count( s => !s.IsOutput ) : 0;
+		var moveInputs = inputs > 1 || Model.IsMultiSwitch;
+		var moveOutputs = group && Sockets.Count - inputs > 1;
+		foreach ( var socket in Sockets )
+			BuildSocket( panel, socket, socket.IsOutput ? moveOutputs : moveInputs );
 		RefreshConstant();
 	}
 
@@ -248,7 +253,7 @@ internal sealed class NodeView : NodeItem
 		}
 	};
 
-	private void BuildSocket( NodePanel panel, ShaderSocket socket )
+	private void BuildSocket( NodePanel panel, ShaderSocket socket, bool movable )
 	{
 		var handle = new SocketPanel( socket );
 		if ( socket.Highlight != null ) handle.AddClass( socket.Highlight );
@@ -267,9 +272,12 @@ internal sealed class NodeView : NodeItem
 		}
 		else
 		{
-			var caption = panel.AddSocket( handle, socket.Label );
-			if ( Model.Kind is GraphDocument.GroupType or "SubgraphNode" or "FunctionResult" )
-				caption.Tooltip = string.IsNullOrWhiteSpace( socket.Tooltip ) ? socket.Label : $"{socket.Label}\n{socket.Tooltip}";
+			var caption = panel.AddSocket( handle, socket.Label, movable ? page.MovePort : null );
+			if ( movable || Model.Kind is GraphDocument.GroupType or "SubgraphNode" or "FunctionResult" )
+			{
+				var help = movable ? handle.Tooltip : socket.Tooltip;
+				caption.Tooltip = string.IsNullOrWhiteSpace( help ) ? socket.Label : $"{socket.Label}\n{help}";
+			}
 			if ( !socket.IsOutput ) page.UpdateValue( socket );
 		}
 	}

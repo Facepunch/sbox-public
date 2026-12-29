@@ -35,7 +35,9 @@ internal sealed partial class GraphPage
 		groupInput = PanelFor( "Group Input", "input" );
 		groupOutput = PanelFor( "Group Output", "output" );
 
-		foreach ( var pin in group.InputPins )
+		var inputs = group.InputPins.ToArray();
+		var results = group.OutputPins.ToArray();
+		foreach ( var pin in inputs )
 		{
 			if ( !inputSockets.TryGetValue( (pin.Node, pin.Port), out var child ) ) continue;
 			var socket = Socket( groupInput, true, pin.Label, pin.Description, child );
@@ -45,7 +47,7 @@ internal sealed partial class GraphPage
 				if ( inputSockets.TryGetValue( (target.Node, target.Port), out var branch ) )
 					view.SetConnection( branch, socket );
 		}
-		foreach ( var pin in group.OutputPins )
+		foreach ( var pin in results )
 			if ( outputs.TryGetValue( (pin.Node, pin.Port), out var child ) )
 				view.SetConnection( Socket( groupOutput, false, pin.Label, pin.Description, child ), child );
 
@@ -64,12 +66,13 @@ internal sealed partial class GraphPage
 			return item;
 		}
 
-		static InterfaceSocket Socket( NodeItem item, bool output, string title, string help, ShaderSocket child = null )
+		InterfaceSocket Socket( NodeItem item, bool output, string title, string help, ShaderSocket child = null )
 		{
 			var socket = new InterfaceSocket( item, output, child ) { Tooltip = help };
 			var handle = new SocketPanel( socket );
-			var label = item.Panel.AddSocket( handle, title );
-			label.Tooltip = $"{title}\n{help}";
+			var movable = child != null && (output ? inputs.Length : results.Length) > 1;
+			var label = item.Panel.AddSocket( handle, title, movable ? MovePort : null );
+			label.Tooltip = $"{title}\n{handle.Tooltip}";
 			if ( child == null )
 			{
 				handle.Style.BackgroundColor = Color.Transparent;
@@ -145,6 +148,23 @@ internal sealed partial class GraphPage
 			return;
 		}
 		EditPin( level, pin );
+	}
+
+	internal void MovePort( GraphSocket source, GraphSocket target )
+	{
+		static ShaderSocket Socket( GraphSocket socket ) => socket is InterfaceSocket pin ? pin.Child : (ShaderSocket)socket;
+		var from = Socket( source );
+		var to = Socket( target );
+		if ( source.Node is NodeView { Model.IsMultiSwitch: true } )
+		{
+			Run( () => Edit( "Reorder Switch Inputs", () => from.Model.MoveSwitchRow( document, from.Port, to.Port ),
+				from.NodeId, GraphNode.SwitchOrderField, layoutOnly: true ) );
+			return;
+		}
+
+		var group = source is InterfaceSocket ? level : source.Node.NodeId;
+		Run( () => Edit( "Reorder Group Pins", () => document.MoveGroupPort( group, from.IsOutput,
+			(from.NodeId, from.Port), (to.NodeId, to.Port) ), group, GraphNode.GroupPortsField, layoutOnly: true ) );
 	}
 
 	internal void ChangePin( string group, string node, string port, GraphNode.GroupPort replacement ) =>
