@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using static Sandbox.Component;
 using static Sandbox.ModelRenderer;
@@ -31,6 +32,23 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			field = value;
 
 			RebuildMesh();
+		}
+	}
+
+	/// <summary>Authoring settings follow the component through saves, duplication and undo.</summary>
+	[Expose, Property, Hide]
+	internal EditorData MeshEditorData;
+
+	internal struct EditorData : IJsonPopulator
+	{
+		internal JsonObject Value;
+
+		readonly JsonNode IJsonPopulator.Serialize() => Value?.DeepClone();
+
+		void IJsonPopulator.Deserialize( JsonNode node )
+		{
+			if ( Application.IsEditor && !Json.IsScriptDeserializationDisabled && Game.ActiveScene is { IsEditor: true } or PrefabCacheScene )
+				Value = node?.DeepClone() as JsonObject;
 		}
 	}
 
