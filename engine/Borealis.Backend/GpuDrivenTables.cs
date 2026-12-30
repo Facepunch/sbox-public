@@ -1,6 +1,7 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Shaders;
+using Borealis.Source2.Models;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -11,12 +12,37 @@ namespace Borealis.Backend;
 
 /// <summary>
 /// Geometry records use byte offsets. <see cref="FirstIndex"/> is in indices, and a zero <see cref="PositionsRecord"/>
-/// means no positions-only copy.
+/// means no positions-only copy. Draws that share vertices (<see cref="SharedVertices"/>) have a record each in
+/// <see cref="Shared"/>, the first of them <see cref="GeometryRecord"/>.
 /// </summary>
-internal readonly record struct PooledGeometry( uint GeometryRecord, BufferHandle IndexPage, int IndexPageSlot, uint FirstIndex, IndexFormat IndexFormat, uint PositionsRecord = 0, int VertexCount = 0, int PositionPage = -1, long PositionOffset = 0 )
+internal readonly record struct PooledGeometry( uint GeometryRecord, BufferHandle IndexPage, int IndexPageSlot, uint FirstIndex, IndexFormat IndexFormat, uint PositionsRecord = 0, int VertexCount = 0, int PositionPage = -1, long PositionOffset = 0, SharedGeometry Shared = null )
 {
 	/// <summary>A range of its indices (<paramref name="firstIndex"/> from its first) over its vertices, as the meshlet and LOD stores key it.</summary>
-	public Meshlets.MeshletStore.Range Range( uint firstIndex, uint indexCount, int baseVertex ) => new( IndexPageSlot, FirstIndex + firstIndex, indexCount, baseVertex, PositionPage, PositionOffset );
+	public Meshlets.MeshletStore.Range Range( uint firstIndex, uint indexCount, int baseVertex )
+	{
+		var (first, offset) = Shared?.Positions( baseVertex ) ?? (0, PositionOffset);
+		return new( IndexPageSlot, FirstIndex + firstIndex, indexCount, baseVertex - first, PositionPage, offset );
+	}
+
+	/// <summary>The geometry record of a draw at a base vertex.</summary>
+	public uint RecordAt( int baseVertex ) => Shared is null ? GeometryRecord : Shared.Record( baseVertex );
+}
+
+/// <summary>
+/// Draws that share vertices in the pages (<see cref="SharedVertices"/>), numbered apart: each copy's geometry record, whose
+/// streams start its first vertex's bytes before the copy's own, and where the positions it shares are.
+/// </summary>
+internal sealed class SharedGeometry( SharedVertices vertices, uint[] records, long[] positions )
+{
+	/// <summary>The geometry record of the copy a draw at <paramref name="baseVertex"/> draws.</summary>
+	public uint Record( int baseVertex ) => records[vertices.CopyOf( baseVertex )];
+
+	/// <summary>The first vertex of the copy a draw at <paramref name="baseVertex"/> draws, and the byte its page has that vertex's position at: the same for every copy of a prop.</summary>
+	public (int First, long Offset) Positions( int baseVertex )
+	{
+		var copy = vertices.CopyOf( baseVertex );
+		return (vertices.Copies[copy].First, positions[copy]);
+	}
 }
 
 /// <summary>
@@ -542,6 +568,12 @@ internal sealed class GpuDrivenTables : IDisposable
 						positionStreams.TryRemove( geometryRecords[key], out _ );
 						geometryRecords.Remove( key );
 					}
+
+					if ( sharedRecords.Remove( slot, out var copies ) )
+					{
+						foreach ( var (record, _) in copies ) positionStreams.TryRemove( record, out _ );
+						goneShared.Enqueue( (copies, gpu.FrameNumber) );
+					}
 				}
 				lock ( cacheGeometryRecords )
 				{
@@ -655,15 +687,91 @@ internal sealed class GpuDrivenTables : IDisposable
 		}
 	}
 
-	// Each geometry record's position stream: what the meshlet and LOD stores key a range's vertices by
-	readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int Page, long Offset)> positionStreams = new();
+	// Records of draws that share vertices, by the vertex page they go with; those whose page has gone, with the frame it went
+	// in, until the frames that may have read them are done; and those free for new ones to take, by their bytes
+	readonly Dictionary<int, List<(uint Record, int Bytes)>> sharedRecords = new();
+	readonly Queue<(List<(uint Record, int Bytes)> Records, ulong Frame)> goneShared = new();
+	readonly Dictionary<int, Stack<uint>> freeShared = new();
+
+	/// <summary>
+	/// A geometry record per copy of <paramref name="vertices"/>, its shared buffers in pages (<paramref name="streams"/>, laid
+	/// out as <paramref name="layouts"/>). A copy's vertices are numbered on from the ones before, so its streams start that
+	/// many vertices early: the shader's 32-bit sum of the two comes back to the shared bytes.
+	/// </summary>
+	public SharedGeometry Shared( SharedVertices vertices, (int Slot, long Offset)[] streams, VertexLayout[] layouts )
+	{
+		var fields = new List<(int Semantic, int Stream, VertexLayout.Field Field)>();
+		for ( int s = 0; s < layouts.Length; s++ )
+		{
+			foreach ( var field in layouts[s].Fields )
+			{
+				var semantic = Semantic( field );
+				if ( semantic is >= 0 and < 256 && Encode( field.Format ) != 0 && !fields.Exists( x => x.Semantic == semantic ) ) fields.Add( (semantic, s, field) );
+			}
+		}
+
+		fields.Sort( static ( a, b ) => a.Semantic.CompareTo( b.Semantic ) );
+		var position = layouts[0].Find( VertexSemantic.Position, 0 );
+		var bytes = new byte[MaskBytes + fields.Count * GeometryStream.Size];
+		var semantics = MemoryMarshal.AsRef<GeometryRecord>( bytes.AsSpan( 0, MaskBytes ) ).Semantics;
+		foreach ( var (semantic, _, _) in fields ) semantics[semantic / 32] |= 1u << (semantic % 32);
+		var attributes = MemoryMarshal.Cast<byte, GeometryStream>( bytes.AsSpan( MaskBytes ) );
+
+		var records = new uint[vertices.Copies.Length];
+		var positions = new long[records.Length];
+		lock ( geometryRecords )
+		{
+			var frame = gpu.FrameNumber;
+			while ( goneShared.TryPeek( out var gone ) && frame - gone.Frame >= (ulong)gpu.FramesInFlight + 2 )
+			{
+				goneShared.Dequeue();
+				foreach ( var (record, size) in gone.Records )
+				{
+					if ( !freeShared.TryGetValue( size, out var stack ) ) freeShared[size] = stack = new();
+					stack.Push( record );
+				}
+			}
+
+			ref var kept = ref CollectionsMarshal.GetValueRefOrAddDefault( sharedRecords, streams[0].Slot, out _ );
+			kept ??= new();
+			var free = freeShared.GetValueOrDefault( bytes.Length );
+			for ( int i = 0; i < records.Length; i++ )
+			{
+				var copy = vertices.Copies[i];
+				for ( int f = 0; f < fields.Count; f++ )
+				{
+					var (_, s, field) = fields[f];
+					var stride = layouts[s].Stride;
+					attributes[f] = new GeometryStream
+					{
+						Page = (uint)streams[s].Slot + 1,
+						Offset = unchecked((uint)(streams[s].Offset + copy.Offsets[s] + field.Offset - (long)copy.First * stride)),
+						Format = Encode( field.Format ) | (uint)stride << 16,
+						Count = (uint)(copy.First + copy.Count) << 1,
+					};
+				}
+
+				records[i] = geometry.Append( bytes, free );
+				kept.Add( (records[i], bytes.Length) );
+				if ( position is not { } p ) continue;
+				positions[i] = streams[0].Offset + copy.Offsets[0] + p.Offset;
+				positionStreams[records[i]] = (streams[0].Slot, positions[i], copy.First);
+			}
+		}
+
+		return new SharedGeometry( vertices, records, positions );
+	}
+
+	// Each geometry record's position stream: what the meshlet and LOD stores key a range's vertices by. First is the vertex
+	// at the offset, 0 but for a copy of shared vertices
+	readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int Page, long Offset, int First)> positionStreams = new();
 
 	void KeepPositionStream( uint record, int slot, long offset, VertexLayout layout )
 	{
 		foreach ( var field in layout.Fields )
 		{
 			if ( field.Semantic != VertexSemantic.Position || field.Index != 0 ) continue;
-			positionStreams[record] = (slot, offset + field.Offset);
+			positionStreams[record] = (slot, offset + field.Offset, 0);
 			return;
 		}
 	}
@@ -672,7 +780,7 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// Where a geometry record's positions are (vertex page and byte offset of element 0), (-1, 0) for none: the meshlet and
 	/// LOD stores' ranges are keyed by it (<see cref="Meshlets.MeshletStore.Range"/>).
 	/// </summary>
-	public (int Page, long Offset) PositionStream( uint geometryRecord ) => positionStreams.TryGetValue( geometryRecord, out var stream ) ? stream : (-1, 0);
+	public (int Page, long Offset) PositionStream( uint geometryRecord ) => positionStreams.TryGetValue( geometryRecord, out var stream ) ? (stream.Page, stream.Offset) : (-1, 0);
 
 	/// <summary>Geometry records with a position stream kept (tests: they go with their pages).</summary>
 	internal int PositionStreamCount => positionStreams.Count;
@@ -757,7 +865,7 @@ internal sealed class GpuDrivenTables : IDisposable
 
 			// Its positions are the skinned ones in the cache, not the bind pose its layout names: keyed by its cache vertex stream
 			var made = cacheGeometryRecords[key] = geometry.Append( record );
-			positionStreams[made] = (ids.Slot, ids.Offset + firstCacheVertex * 4L);
+			positionStreams[made] = (ids.Slot, ids.Offset + firstCacheVertex * 4L, 0);
 			return made;
 		}
 	}
@@ -812,8 +920,8 @@ internal sealed class GpuDrivenTables : IDisposable
 
 		// Registered by the thread that made it, outside its shard's lock: a level's record made while registering may take
 		// the same shard's
-		var (positionPage, positionOffset) = PositionStream( geometryRecord );
-		var range = new Borealis.Backend.Meshlets.MeshletStore.Range( indexPage, firstIndex, indexCount, baseVertex, positionPage, positionOffset );
+		var (positionPage, positionOffset, firstVertex) = positionStreams.TryGetValue( geometryRecord, out var stream ) ? stream : (-1, 0, 0);
+		var range = new Borealis.Backend.Meshlets.MeshletStore.Range( indexPage, firstIndex, indexCount, baseVertex - firstVertex, positionPage, positionOffset );
 		Meshlets?.RegisterDraw( index, range );
 		Lods?.RegisterDraw( index, range );
 		return index;

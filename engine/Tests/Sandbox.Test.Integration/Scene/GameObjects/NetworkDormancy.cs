@@ -583,6 +583,67 @@ public class NetworkDormancyTest
 	}
 
 	[TestMethod]
+	public void SyncChangesReplicateWhileGameIsPaused()
+	{
+		var go = new GameObject();
+		var containers = go.Components.Create<DormancyTestComponent>();
+		var counter = go.Components.Create<UpdateCounter>();
+		containers.SyncDictionary = new NetDictionary<int, int>();
+		go.NetworkSpawn();
+
+		Settle();
+
+		// What a client holds for this object's dictionary, fed only by what the host sends
+		var slot = NetworkObject.GetPropertySlot( $"{typeof( DormancyTestComponent ).FullName}.{nameof( DormancyTestComponent.SyncDictionary )}".FastHash(), containers.Id );
+		Assert.IsTrue( go._net.dataTable.IsRegistered( slot ), "Precondition: the dictionary is in the network table" );
+
+		using var replica = new NetDictionary<int, int>();
+		using var receiver = new NetworkTable();
+		receiver.Register( slot, new NetworkTable.Entry
+		{
+			TargetType = replica.GetType(),
+			GetValue = () => replica
+		} );
+
+		try
+		{
+			Game.IsPaused = true;
+
+			// A change made from an RPC, UI or console while the simulation is paused
+			containers.SyncDictionary[1] = 42;
+			_peers.Client.Messages.Clear();
+
+			// Keep the scene clock on the timeline the earlier updates were sent on
+			_scene.UpdateTimeFromHost( Time.NowDouble );
+
+			// Run paused frames on the normal real-time network schedule, across several send intervals
+			var start = RealTime.NowDouble;
+			var frame = _scene.NetworkRate / 2.0;
+			for ( var i = 1; i <= 6; i++ )
+			{
+				RealTime.SimulatedNow = start + i * frame;
+				_scene.GameTick( frame );
+			}
+
+			foreach ( var message in _peers.Client.Messages.Select( x => x.Payload ).OfType<ObjectNetworkTableMsg>().Where( x => x.Guid == go.Id ) )
+			{
+				var reader = ByteStream.CreateReader( message.TableData );
+				receiver.Read( ref reader );
+				reader.Dispose();
+			}
+
+			Assert.IsTrue( replica.TryGetValue( 1, out var value ), "[Sync] changes must replicate while the game is paused" );
+			Assert.AreEqual( 42, value );
+			Assert.AreEqual( 0, counter.Updates, "Scene updates must stay suspended while paused" );
+			Assert.AreEqual( 0, counter.FixedUpdates, "Fixed updates must stay suspended while paused" );
+		}
+		finally
+		{
+			Game.IsPaused = false;
+		}
+	}
+
+	[TestMethod]
 	public void SleepingObjectBecomesVisibleOnTheNextTick()
 	{
 		var (go, visibility) = CreateDormantHiddenObject();
@@ -1201,6 +1262,15 @@ public class NetworkDormancyTest
 	private class HostPolledTestComponent : Component
 	{
 		[Sync( SyncFlags.FromHost )] public List<int> Plain { get; set; } = new();
+	}
+
+	private class UpdateCounter : Component
+	{
+		public int Updates;
+		public int FixedUpdates;
+
+		protected override void OnUpdate() => Updates++;
+		protected override void OnFixedUpdate() => FixedUpdates++;
 	}
 
 	private class DormancyTestComponent : Component

@@ -18,11 +18,6 @@ internal enum AggregateFragmentFlags
 	RenderToCubemaps = 1,
 
 	/// <summary>
-	/// Skip this fragment entirely on low quality settings.
-	/// </summary>
-	DisabledInLowQuality = 2,
-
-	/// <summary>
 	/// Don't cast shadows from this fragment, even if the aggregate does.
 	/// </summary>
 	DoNotCastShadows = 4

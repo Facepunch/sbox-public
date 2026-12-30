@@ -9,6 +9,7 @@ public partial class ClipTool : EditorTool
 	Plane? _plane;
 	Vector3 _point1;
 	Vector3 _point2;
+	int _quarterTurns;
 	bool _faceSelection;
 	bool _applying;
 
@@ -64,6 +65,7 @@ public partial class ClipTool : EditorTool
 		_hitPlane = default;
 		_point1 = default;
 		_point2 = default;
+		_quarterTurns = 0;
 
 		_newEdges.Clear();
 	}
@@ -197,8 +199,7 @@ public partial class ClipTool : EditorTool
 
 	public override void OnUpdate()
 	{
-		var tr = TracePlane();
-		UpdatePoints( tr );
+		UpdatePoints();
 
 		foreach ( var (component, data) in _targets )
 			DrawMesh( component, data.Mesh );
@@ -272,6 +273,14 @@ public partial class ClipTool : EditorTool
 		}
 	}
 
+	void RotatePlane( int turns )
+	{
+		if ( !CanApply ) return;
+
+		_quarterTurns = (_quarterTurns + turns + 4) % 4;
+		UpdateClipPlane();
+	}
+
 	void UpdateClipPlane()
 	{
 		if ( !_hitPlane.HasValue )
@@ -281,19 +290,30 @@ public partial class ClipTool : EditorTool
 		var right = _point2 - _point1;
 
 		if ( right.LengthSquared.AlmostEqual( 0.0f ) )
+		{
+			RestorePreviews();
+			_plane = null;
+			_newEdges.Clear();
 			return;
+		}
 
+		// Rotate about the drawn line, keeping its handles on the original surface.
 		var forward = up.Cross( right ).Normal;
+		var normal = _quarterTurns switch
+		{
+			1 => up,
+			2 => -forward,
+			3 => -up,
+			_ => forward
+		};
 
-		_plane = new Plane( forward, _point1.Dot( forward ) );
+		_plane = new Plane( _point1, normal );
 
 		ApplyClipPreview();
 	}
 
 	SceneTraceResult TracePlane()
 	{
-		if ( Gizmo.Pressed.Any ) return default;
-
 		static Vector3 SnapNormalToAxis( Vector3 n )
 		{
 			var abs = n.Abs();
@@ -341,18 +361,25 @@ public partial class ClipTool : EditorTool
 		return PlaneTrace( new Plane( Gizmo.CurrentRay.Project( 512f ), normal ) );
 	}
 
-	void UpdatePoints( SceneTraceResult tr )
+	void UpdatePoints()
 	{
+		if ( !Gizmo.HasMouseFocus || Gizmo.HasHovered || Gizmo.Pressed.Any ) return;
+
+		// The mouse button is global. Only follow a drag that started in this viewport.
+		var pressed = Gizmo.WasLeftMousePressed || Gizmo.IsLeftMouseDown;
+		if ( pressed && Gizmo.Pressed.Ray == default ) return;
+
+		var cursor = pressed ? Gizmo.Pressed.CursorPosition : Gizmo.CursorPosition;
+		if ( !Manager.CurrentViewport.Renderer.LocalRect.IsInside( cursor ) ) return;
+
+		var tr = TracePlane();
 		if ( !tr.Hit ) return;
 
 		var point = SnapToPlaneGrid( tr.HitPosition, tr.Normal );
 
-		if ( !Gizmo.HasHovered )
-		{
-			Gizmo.Draw.IgnoreDepth = true;
-			Gizmo.Draw.Color = Color.White;
-			Gizmo.Draw.Sprite( point, 10, null, false );
-		}
+		Gizmo.Draw.IgnoreDepth = true;
+		Gizmo.Draw.Color = Color.White;
+		Gizmo.Draw.Sprite( point, 10, null, false );
 
 		if ( Gizmo.WasLeftMousePressed )
 		{
@@ -361,17 +388,10 @@ public partial class ClipTool : EditorTool
 			_point1 = point;
 			_point2 = point;
 		}
-		else if ( Gizmo.IsLeftMouseDown && !point.AlmostEqual( _point1 ) )
+		else if ( Gizmo.IsLeftMouseDown && _hitPlane.HasValue && !point.AlmostEqual( _point2 ) )
 		{
 			_point2 = point;
-
-			var up = tr.Normal;
-			var right = _point2 - _point1;
-			var forward = up.Cross( right ).Normal;
-
-			_plane = new Plane( forward, _point1.Dot( forward ) );
-
-			ApplyClipPreview();
+			UpdateClipPlane();
 		}
 	}
 
@@ -557,7 +577,9 @@ public partial class ClipTool : EditorTool
 			plane = new Plane( -plane.Normal, -plane.Distance );
 
 		var transform = mesh.WorldTransform;
-		plane = new Plane( transform.Rotation.Inverse * plane.Normal, plane.Distance - Vector3.Dot( plane.Normal, transform.Position ) );
+		// Include scale so the cut stays on the drawn line even on a non-uniformly scaled mesh.
+		var normal = (transform.NormalToLocal( plane.Normal ) * transform.Scale).Normal;
+		plane = new Plane( transform.PointToLocal( plane.Position ), normal );
 
 		var faceSet = faces ?? mesh.Mesh.FaceHandles;
 		var newEdges = new List<HalfEdgeMesh.HalfEdgeHandle>();

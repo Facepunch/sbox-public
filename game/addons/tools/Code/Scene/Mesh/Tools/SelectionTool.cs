@@ -18,6 +18,8 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 {
 	public MeshTool Tool { get; } = tool;
 
+	internal virtual IEnumerable<MeshVertex> GetProjectionVertices() => [];
+
 	internal virtual bool MovesVertex( MeshVertex vertex ) => false;
 
 	/// <summary>
@@ -305,6 +307,9 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 {
+	[Shortcut( "mesh.project-mesh", "", typeof( SceneViewWidget ) )]
+	void ProjectMesh() => ProjectMeshTool.Open( tool );
+
 	[Shortcut( "mesh.repeat-move", "Ctrl+R", typeof( SceneViewWidget ) )]
 	void RepeatMove()
 	{
@@ -982,6 +987,9 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 			element.Component.GameObject.Tags.Has( "hidden" ) )
 			return false;
 
+		if ( Manager.CurrentSession.EditingInstance is { } root && element.Component.GameObject.Parent?.IsAncestor( root ) != true )
+			return false;
+
 		var mesh = element.Component.Mesh;
 		return element switch
 		{
@@ -1281,6 +1289,12 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		if ( !DragStarted && _undoScope is not null ) OnEndDrag();
 	}
 
+	internal override IEnumerable<MeshVertex> GetProjectionVertices()
+	{
+		CalculateSelectionVertices();
+		return _vertexSelection;
+	}
+
 	public void CalculateSelectionVertices()
 	{
 		_vertexSelection.Clear();
@@ -1355,6 +1369,9 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 	protected bool CanSelectHoveredElement( T element, bool canHover = true )
 	{
 		var canSelect = canHover && IsAllowedToSelect && !IsLassoSelecting;
+		if ( canSelect && Manager.CurrentSession.EditingInstance is { } root )
+			canSelect = element.IsValid && element.Component.GameObject.Parent?.IsAncestor( root ) == true;
+
 		if ( !Gizmo.Pressed.IsChild )
 			return canSelect && Gizmo.IsHovered;
 
@@ -1680,7 +1697,9 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		// reach don't need their topology walked at all
 		var selectedElements = Selection.OfType<T>().ToLookup( x => x.Component );
 
-		foreach ( var component in Scene.GetAllComponents<MeshComponent>() )
+		var root = Manager.CurrentSession.EditingInstance;
+		var components = root is null ? Scene.GetAllComponents<MeshComponent>() : root.GetComponentsInChildren<MeshComponent>( includeSelf: false );
+		foreach ( var component in components )
 		{
 			var mesh = component.Mesh;
 			if ( mesh == null ) continue;
@@ -1988,6 +2007,11 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 public static class SelectionToolSidebarExtensions
 {
+	internal static void AddProjectMeshButton( this ToolSidebarWidget sidebar, SelectionTool tool, bool enabled, Layout row )
+	{
+		sidebar.CreateButton( "Project Mesh", "vertical_align_bottom", "mesh.project-mesh", () => ProjectMeshTool.Open( tool ), enabled, row );
+	}
+
 	/// <summary>
 	/// Add a "Transform" group for moving the selection relative to its pivot.
 	/// </summary>

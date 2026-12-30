@@ -880,8 +880,9 @@ public partial class Physgun : Local.IPlayerEvents
 		return state;
 	}
 
+	// Most NPCs place their own bodies. Physics-driven NPCs can opt in to freezing.
 	static bool CanFreeze( Rigidbody body ) =>
-		!body.Tags.Has( "physgun_unfreezable" ) && !body.Tags.Has( "npc" );
+		!body.Tags.Has( "physgun_unfreezable" ) && (!body.Tags.Has( "npc" ) || body.Tags.Has( "physgun_freezable" ));
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	void Freeze( Rigidbody body )

@@ -312,9 +312,9 @@ internal sealed partial class SurfaceCompiler
 		if ( !preview )
 		{
 			if ( settings.Faces == RenderFace.Dynamic )
-				fields.AppendLine( "    [Group( \"Rendering\" ), Feature, TwoSided] bool RenderBackfaces;" );
+				WriteSurfaceFeature( "RenderBackfaces", "Rendering", "TwoSided" );
 			if ( blendMode == BlendMode.Translucent )
-				fields.AppendLine( "    [Group( \"Blending\" ), Feature, Blend( BlendMode.Additive )] bool AdditiveBlend;" );
+				WriteSurfaceFeature( "AdditiveBlend", "Blending", "Blend( BlendMode.Additive )" );
 		}
 
 		header.AppendLine();
@@ -335,6 +335,14 @@ internal sealed partial class SurfaceCompiler
 		header.AppendLine( $"public struct {surfaceName} : ISurface" ).AppendLine( "{" );
 		header.AppendLine( $"    typealias Varyings = {varyings};" );
 		return Finish();
+	}
+
+	private void WriteSurfaceFeature( string name, string group, string state )
+	{
+		if ( parameters != null && parameters.TryGetValue( FeatureKey( name ), out var node ) )
+			throw GraphCompileException.At( node.Id, "Name", $"The surface already uses '{name}'." );
+
+		fields.AppendLine( $"    [Group( \"{group}\" ), Feature, {state}] bool {name};" );
 	}
 
 	private bool HasLightHook => settings.Shading == ShadingModel.Advanced && previewSocket == null &&
@@ -712,23 +720,23 @@ internal sealed partial class SurfaceCompiler
 				continue;
 			}
 			var value = Operand( node, input ).As( input.Width );
-			AppendArgument( input.IsBoolean ? $"({value} != 0.0)" : value );
+			AppendArgument( input.Kind.Argument( value, input.Width ) );
 		}
 		if ( toggle != null ) AppendArgument( toggle );
 		if ( choice != null ) AppendArgument( choice );
 		if ( function.OutParameters != null )
 		{
-			foreach ( var (port, width) in function.OutParameters )
+			foreach ( var (port, width, kind) in function.OutParameters )
 			{
 				var local = NewLocal( width );
-				body.AppendLine( $"        {FloatType( width )} {local.Code};" );
-				Work.Values[new( node.Id, port )] = new( local );
+				body.AppendLine( $"        {kind.SlangType( width )} {local.Code};" );
+				Work.Values[new( node.Id, port )] = new( new Value( kind.AsFloat( local.Code, width ), width ) );
 				AppendArgument( local.Code );
 			}
 			body.Append( "        " ).Append( expression ).AppendLine( " );" );
 			return default;
 		}
-		return new( expression.Append( " )" ).ToString(), function.Width );
+		return new( function.ResultKind.AsFloat( expression.Append( " )" ).ToString(), function.Width ), function.Width );
 
 		void AppendArgument( string code )
 		{
@@ -922,10 +930,11 @@ internal sealed partial class SurfaceCompiler
 		}
 	}
 
-	private Value Cast( Value source, int width )
+	private Value Cast( Value source, int width, NumberKind kind = NumberKind.Float )
 	{
-		var result = new Value( source.As( width ), width );
-		Program?.Cast( source, result );
+		var value = kind.Argument( source.As( width ), width );
+		var result = new Value( kind.AsFloat( value, width ), width );
+		Program?.Cast( source, result, kind );
 		return result;
 	}
 
@@ -936,14 +945,14 @@ internal sealed partial class SurfaceCompiler
 		if ( arguments != null )
 		{
 			var input = node.FunctionArgument();
-			var parameter = new Value( $"arg{arguments.Count}", width );
+			var parameter = new Value( input.Kind.AsFloat( $"arg{arguments.Count}", width ), width );
 			if ( !arguments.TryAdd( input.Name, input ) )
 				throw GraphCompileException.At( node.Id, input.Name, $"Duplicate function input {input.Name}." );
 			Program?.Parameter( parameter, input );
 			return parameter;
 		}
-		if ( Link( node, "PreviewInput" ) is {} socket ) return Cast( Read( socket ), width );
-		return UnwiredOperand( node, fallback );
+		var value = Link( node, "PreviewInput" ) is {} socket ? Read( socket ) : UnwiredOperand( node, fallback );
+		return Cast( value, width, fallback.Kind );
 	}
 
 	internal Value Constant( GraphNode node, int width )

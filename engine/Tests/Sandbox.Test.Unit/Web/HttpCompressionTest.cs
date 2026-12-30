@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.IO.Pipelines;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 
@@ -325,5 +326,48 @@ public class HttpCompressionTest
 		using var client = Client( redirect );
 		await Assert.ThrowsExceptionAsync<InvalidOperationException>( () => client.GetAsync( Url ).WaitAsync( Timeout ) );
 		StringAssert.Contains( redirect.Request, "Accept-Encoding: br, gzip\r\n" );
+	}
+}
+
+[TestClass]
+public class WebSocketTest
+{
+	// Not inlined, so nothing on the test's stack keeps the refused sockets alive.
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	private static WeakReference CreateRefusedSockets()
+	{
+		foreach ( var size in new[] { 5 * 1024 * 1024, 0, -1 } )
+		{
+			var e = Assert.ThrowsException<ArgumentOutOfRangeException>( () => { using var socket = new WebSocket( size ); } );
+			Assert.AreEqual( "maxMessageSize", e.ParamName );
+		}
+
+		return new WeakReference( new object() );
+	}
+
+	[TestMethod]
+	public void RefusedMaxMessageSizeSurvivesGarbageCollection()
+	{
+		// An exception in a finalizer ends the test host, so first make the finalizer's call here, where it can be caught.
+		// The constructor refuses a size before it sets anything, which leaves the same blank object as this.
+		var blank = (WebSocket)RuntimeHelpers.GetUninitializedObject( typeof( WebSocket ) );
+		GC.SuppressFinalize( blank );
+
+		Exception thrown = null;
+		try { blank.Dispose(); }
+		catch ( Exception e ) { thrown = e; }
+		Assert.IsNull( thrown, $"finalizing a refused WebSocket would throw: {thrown}" );
+
+		// Now the real thing. The test host has to survive it.
+		var collected = CreateRefusedSockets();
+
+		// A few times at least, so every refused socket is finalized before the test ends.
+		for ( var i = 0; i < 3 || (collected.IsAlive && i < 20); i++ )
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.IsFalse( collected.IsAlive, "nothing was collected" );
 	}
 }

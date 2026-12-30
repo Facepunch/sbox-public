@@ -241,8 +241,25 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		if ( !targetEdge.IsValid() )
 			return false;
 
-		targetEdge.Component.Mesh.FindEdgeLoopForEdges( [targetEdge.Handle], out var loopEdges );
-		ApplyElementSelection( loopEdges.Select( edge => (IMeshElement)new MeshEdge( targetEdge.Component, edge ) ),
+		var mesh = targetEdge.Component.Mesh;
+		mesh.FindEdgeLoopForEdges( [targetEdge.Handle], out var loop );
+		IEnumerable<HalfEdgeHandle> edges = loop;
+
+		if ( Gizmo.IsShiftPressed && !Gizmo.IsCtrlPressed )
+		{
+			// Use the selection to find the span, then limit it to the clicked loop.
+			var selected = Selection.OfType<MeshEdge>()
+				.Where( edge => edge.Component == targetEdge.Component && !edge.Equals( targetEdge ) && IsSelectableElement( edge ) )
+				.Select( edge => edge.Handle ).Append( targetEdge.Handle ).ToArray();
+
+			if ( selected.Length > 1 )
+			{
+				mesh.FindEdgeLoopForEdges( selected, out var loops );
+				edges = loops.Intersect( loop );
+			}
+		}
+
+		ApplyElementSelection( edges.Select( edge => (IMeshElement)new MeshEdge( targetEdge.Component, edge ) ),
 			Gizmo.KeyboardModifiers, "Select Edge Loop" );
 		return true;
 	}

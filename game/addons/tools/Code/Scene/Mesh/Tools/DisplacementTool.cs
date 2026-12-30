@@ -456,7 +456,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 
 			if ( !PaintBackfacing )
 			{
-				var vertNormal = ComputeVertexNormal( mesh, vertex );
+				var vertNormal = MeshVertex.ComputeNormal( mesh, vertex );
 				if ( hitLocalNormal.Dot( vertNormal ) < 0f ) continue;
 			}
 
@@ -513,30 +513,9 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		var sum = Vector3.Zero;
 		mesh.GetVerticesInSphere( new Sphere( hitWorldPos, GetWorldRadius( hitWorldPos ) ), _brushVertices );
 		foreach ( var vertex in _brushVertices )
-			sum += ComputeVertexNormal( mesh, vertex );
+			sum += MeshVertex.ComputeNormal( mesh, vertex );
 
 		return sum.LengthSquared > 0.001f ? sum.Normal : Vector3.Up;
-	}
-
-	Vector3 ComputeVertexNormal( PolygonMesh mesh, VertexHandle vertex )
-	{
-		var first = vertex.Edge;
-		if ( !first.IsValid ) return Vector3.Up;
-
-		var sum = Vector3.Zero;
-		var edge = first;
-		do
-		{
-			if ( edge.Face.IsValid )
-			{
-				mesh.ComputeFaceNormal( edge.Face, out var normal );
-				sum += normal;
-			}
-			edge = edge.OppositeEdge.NextEdge;
-		}
-		while ( edge != first );
-
-		return sum.LengthSquared > 0 ? sum.Normal : Vector3.Up;
 	}
 
 	static Vector3 ComputeSmoothTarget( PolygonMesh mesh, VertexHandle vertex )

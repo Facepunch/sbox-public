@@ -287,7 +287,7 @@ public sealed unsafe partial class Device
 		}
 	}
 
-	/// <summary>Out of upload memory: free every page no list or GPU work holds, small and big, in the driver for a retry; whether there were any.</summary>
+	/// <summary>Out of memory: free every upload page no list or GPU work holds, small and big, in the driver for a retry; whether there were any. Any thread.</summary>
 	internal bool ReleaseFreePages()
 	{
 		var any = false;
@@ -566,7 +566,12 @@ public sealed unsafe partial class Device
 		carried.Clear();
 
 		// Measure spares before the retiring frame returns its resources.
-		for ( int q = 0; q < freeLists.Length; q++ ) freeListsLow[q] = Math.Min( freeListsLow[q], freeLists[q].Count );
+		for ( int q = 0; q < freeLists.Length; q++ )
+		{
+			freeListsLow[q] = Math.Min( freeListsLow[q], freeLists[q].Count );
+			burstListsLow[q] = Math.Min( burstListsLow[q], freeLists[q].Count );
+		}
+
 		freeDescriptorPoolsLow = Math.Min( freeDescriptorPoolsLow, freeDescriptorPools.Count );
 
 		foreach ( var list in recycle )
@@ -746,7 +751,9 @@ public sealed unsafe partial class Device
 	/// </summary>
 	void TrimSpares()
 	{
-		for ( int i = 0; i < ListsFreedPerFrame && listsToFree.TryDequeue( out var spare ); i++ ) spare.Destroy();
+		// A load leaves hundreds: more go each frame while many wait
+		var destroy = Math.Max( ListsFreedPerFrame, listsToFree.Count / 64 );
+		for ( int i = 0; i < destroy && listsToFree.TryDequeue( out var spare ); i++ ) spare.Destroy();
 		TrimBigPages();
 		// Subtract pages taken since the frame began to measure spares outside the frame's own demand.
 		for ( int c = 0; c < FreePages.Length; c++ )
@@ -763,6 +770,8 @@ public sealed unsafe partial class Device
 			TrimSpareLists();
 			TrimSpareDescriptorPools();
 		}
+		else TrimBurstLists();
+
 		if ( FrameNumber - trimFrom < UploadPageIdleFrames || !Allocator.KeptLongEnough( trimFromTicks ) ) return;
 
 		for ( int c = 0; c < FreePages.Length; c++ )
@@ -880,8 +889,49 @@ public sealed unsafe partial class Device
 	/// </summary>
 	internal double CommandListSpareSeconds { get; set; } = 30;
 
+	/// <summary>Seconds more than <see cref="BurstSpareLists"/> lists may go unused, in place of <see cref="CommandListSpareSeconds"/>.</summary>
+	internal double BurstSpareSeconds { get; set; } = 2;
+
+	/// <summary>Unused lists of a queue that only a load records, far past what frames' demand varies by.</summary>
+	internal const int BurstSpareLists = 128;
+
+	internal const ulong BurstSpareFrames = 60;
+
 	ulong listTrimFrom;
 	long listTrimFromTicks;
+
+	// The fewest spare lists in a shorter window of its own, so what a load leaves is seen soon after it
+	readonly int[] burstListsLow = [int.MaxValue, int.MaxValue];
+	ulong burstTrimFrom;
+	long burstTrimFromTicks;
+
+	/// <summary>
+	/// Free the lists a load recorded soon after it. Each keeps megabytes in some drivers, which a card with little video
+	/// memory needs for what the load made.
+	/// </summary>
+	void TrimBurstLists()
+	{
+		if ( Allocator.SpareSeconds <= 0 || FrameNumber - burstTrimFrom < BurstSpareFrames ) return;
+		if ( System.Diagnostics.Stopwatch.GetElapsedTime( burstTrimFromTicks ).TotalSeconds < BurstSpareSeconds ) return;
+
+		var burst = false;
+		for ( int q = 0; q < burstListsLow.Length; q++ ) burst |= burstListsLow[q] != int.MaxValue && burstListsLow[q] > BurstSpareLists;
+		if ( burst )
+		{
+			burstListsLow.CopyTo( freeListsLow, 0 );
+			TrimSpareLists();
+			return;
+		}
+
+		StartBurstWindow();
+	}
+
+	void StartBurstWindow()
+	{
+		Array.Fill( burstListsLow, int.MaxValue );
+		burstTrimFrom = FrameNumber;
+		burstTrimFromTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+	}
 
 	// Spread driver destruction across frames.
 	readonly Queue<CommandList> listsToFree = new();
@@ -924,6 +974,7 @@ public sealed unsafe partial class Device
 
 		listTrimFrom = FrameNumber;
 		listTrimFromTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+		StartBurstWindow();
 	}
 
 	void TrimSpareDescriptorPools()

@@ -1615,9 +1615,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			ahead.File ??= streamed ? TextureStreamer.ReadMips( Content, path, TextureFile.Tail ) : null;
 			if ( ahead.File is null || (ahead.File.TopMip > 0 && !TextureStreamer.Streams( ahead.File )) )
 			{
-				ahead.File?.Release();
+				var tail = ahead.File;
 				ahead.File = null;
-				ahead.File = TextureStreamer.ReadWhole( Content, path );
+				ahead.File = TextureStreamer.ReadUnstreamed( Content, path, tail, TextureMaxSide );
 			}
 
 			var made = Make( path, streamed ? Content : null, ahead.File, ahead.Image, ahead.Staged );

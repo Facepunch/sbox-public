@@ -183,7 +183,7 @@ internal static class Avatar
 			//
 			// Download animated image into placeholder
 			//
-			await placeholder.ReplacementAsync( ImageUrl.LoadFromUrl( item, ct ) );
+			await placeholder.ReplacementAsync( ImageUrl.LoadFromUrl( item, ct: ct ) );
 		}
 		catch ( Exception error )
 		{

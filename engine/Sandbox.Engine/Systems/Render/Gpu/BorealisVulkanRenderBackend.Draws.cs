@@ -310,7 +310,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		foreach ( var draw in mesh.DrawsForLod( lod ) )
 		{
 			if ( draw.IndexCount < MinimumIndices( (Graphics.PrimitiveType)draw.PrimitiveType ) || draw.Mesh >= meshes.Length || draw.DrawCall >= meshes[draw.Mesh].DrawCalls.Length ) continue;
-			var geometry = ((IBackendGeometry)file).For( draw.Mesh, draw.DrawCall );
+			var geometry = ((IBackendGeometry)file).Bound( draw.Mesh, draw.DrawCall );
 
 			// A skinned mesh, one skinned into the vertex cache too, draws its own streams here: its bind pose, as native's does
 

@@ -118,6 +118,7 @@ public sealed partial class ShaderGraphWindow
 			else
 				foreach ( var kind in new[] { "Float", "Float2", "Float3", "Float4", "Color", "Boolean", "Branch" } )
 					Option( kind );
+			if ( Page.Document.HasSurfaceSettings ) Option( "MultiSwitch" );
 			Option( "TextureSampler" );
 			Option( "TextureCube" );
 			Option( "Texture3D" );

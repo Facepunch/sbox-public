@@ -55,20 +55,23 @@ public class ToolSidebarWidget : Widget
 		return group;
 	}
 
+	protected static string ShortcutTip( string label, string shortcut )
+	{
+		if ( string.IsNullOrEmpty( shortcut ) ) return label;
+
+		var keys = EditorShortcuts.GetDisplayKeys( shortcut );
+		return string.IsNullOrEmpty( keys ) ? label : $"{label} [{keys}]";
+	}
+
 	public IconButton CreateButton( string text, string icon, string keybind, Action clicked, bool enabled, Layout addToLayout = null, bool active = false )
 	{
 		var btn = new IconButton( icon, clicked, this )
 		{
 			Enabled = enabled,
-			ToolTip = text,
+			ToolTip = ShortcutTip( text, keybind ),
 			IconSize = 24,
 			FixedSize = 32,
 		};
-
-		if ( !string.IsNullOrEmpty( keybind ) )
-		{
-			btn.ToolTip = text + " [" + EditorShortcuts.GetKeys( keybind ) + "]";
-		}
 
 		if ( active )
 		{
@@ -86,14 +89,9 @@ public class ToolSidebarWidget : Widget
 		var btn = new IconButton( icon, clicked, this )
 		{
 			Enabled = enabled,
-			ToolTip = text,
+			ToolTip = ShortcutTip( text, keybind ),
 			FixedSize = Theme.RowHeight,
 		};
-
-		if ( !string.IsNullOrEmpty( keybind ) )
-		{
-			btn.ToolTip = text + " [" + EditorShortcuts.GetKeys( keybind ) + "]";
-		}
 
 		addToLayout?.Add( btn );
 

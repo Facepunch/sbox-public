@@ -38,6 +38,11 @@ internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
 	/// </summary>
 	public PhysicsWorld3d( bool useThreadPool = true )
 	{
+		// Loading interop binds the native call, but only an engine boot connects the physics system it reads. Without one
+		// the call reads a null system and ends the process
+		if ( !Application.IsInitialized )
+			throw new InvalidOperationException( "Can't create a 3D physics world, the engine isn't running" );
+
 		IsTransient = true;
 
 		using ( var h = IHandle.MakeNextHandle( this ) )

@@ -377,6 +377,86 @@ public class SceneModelAnimationInstanceTests
 	}
 
 	/// <summary>
+	/// An event handler can delete its own model and run its world's deletes, as loading a scene from one does. Native is
+	/// still dispatching from the instance then, so it's destroyed when the dispatch is done and not under it.
+	/// </summary>
+	[TestMethod]
+	public void InstanceOutlivesTheEventHandlerThatDeletesItsModel()
+	{
+		using var skeleton = Sandbox.Animation.Skeleton.Builder.AddBone( "root", Transform.Zero ).Create();
+		var clipBuilder = Sandbox.Animation.Clip.Builder;
+		clipBuilder.Skeleton = skeleton;
+		clipBuilder.AddFrame( [Transform.Zero], Transform.Zero );
+		clipBuilder.AddFrame( [Transform.Zero], Transform.Zero );
+		using var clip = clipBuilder.Create();
+
+		// The clip raises its tag from the first update
+		var builder = Sandbox.Animation.Graph.Builder.WithSkeleton( skeleton );
+		using var graph = builder.Create( builder.Clip( clip, new GraphBuilder.ClipSettings { GraphEvents = ["despawn"] } ) );
+
+		var world = new SceneWorld();
+		try
+		{
+			var rig = Model.Builder.AddBone( "root", Vector3.Zero, Rotation.Identity ).Create();
+			var model = new SceneModel( world, rig, Transform.Zero ) { UseAnimGraph = true };
+			model.Animation.Graph = graph;
+
+			int raised = 0;
+			bool inWorld = true;
+			bool hadInstance = false;
+			model.OnAnimTagEvent = _ =>
+			{
+				raised++;
+				model.Delete();
+				world.DeletePendingObjects();
+				inWorld = world.InternalSceneObjects.Contains( model );
+				hadInstance = model.animNative.HasInstance;
+			};
+
+			model.Update( 1f / 60 );
+			model.DispatchTagEvents();
+
+			Assert.AreEqual( 1, raised, "the clip's tag reaches the handler" );
+			Assert.IsFalse( inWorld, "the handler's deletes take the model out of its world" );
+			Assert.IsTrue( hadInstance, "the instance is kept while native dispatches from it" );
+			Assert.IsFalse( model.animNative.HasInstance, "the instance is destroyed once the dispatch is done" );
+
+			// A sequence's events are read from the instance between handlers, and cleared on it after the last. This comes
+			// second: native doesn't touch the instance after a tag handler, so one destroyed too early fails an assert above
+			// and isn't read here once freed.
+			var jumper = new SceneModel( world, Human, Transform.Zero );
+			PlaySequence( jumper );
+			for ( int i = 0; i < 60 && jumper.animNative.PendingAnimationEvents() < 2; i++ ) jumper.Update( 1f / 30 );
+
+			var pending = jumper.animNative.PendingAnimationEvents();
+			Assert.IsTrue( pending >= 2, "the jump's two footsteps wait to be run together" );
+
+			int footsteps = 0;
+			int withInstance = 0;
+			jumper.OnFootstepEvent = _ =>
+			{
+				if ( footsteps++ == 0 )
+				{
+					jumper.Delete();
+					world.DeletePendingObjects();
+				}
+
+				if ( jumper.animNative.HasInstance ) withInstance++;
+			};
+
+			jumper.RunPendingEvents();
+
+			Assert.AreEqual( pending, footsteps, "native reads the rest of the events after the handler that deleted the model" );
+			Assert.AreEqual( pending, withInstance, "the instance is kept for every event" );
+			Assert.IsFalse( jumper.animNative.HasInstance, "the instance is destroyed once its events have run" );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	/// <summary>
 	/// A scene model managed code makes has no native object: the instance animates through updates and a model change, and
 	/// the bounds are the pose's, kept in managed code.
 	/// </summary>

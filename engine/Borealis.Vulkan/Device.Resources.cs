@@ -255,6 +255,26 @@ public sealed unsafe partial class Device
 	/// <summary>Bytes of device memory allocated from the driver, and handed out to resources.</summary>
 	public (long Reserved, long Used) MemoryUsage => ((long)Allocator.Reserved, (long)Allocator.Used);
 
+	/// <summary>
+	/// Memory for a buffer or image. When there's none left while upload pages no list holds keep theirs, those are freed and
+	/// it's tried again before the failure is reported: what doesn't fit video memory goes to system memory, where the pages are.
+	/// A move out of a draining block isn't worth freeing them for.
+	/// </summary>
+	Allocation AllocateMemory( in VkMemoryRequirements requirements, MemoryLocation location, bool image, bool target, bool content )
+	{
+		try
+		{
+			return Allocator.Allocate( requirements, location, image, target, content );
+		}
+		catch ( GpuException e ) when ( !MemoryAllocator.ExistingBlocksOnly && e.Result is (int)VkResult.ErrorOutOfDeviceMemory or (int)VkResult.ErrorOutOfHostMemory )
+		{
+			if ( !ReleaseFreePages() ) throw;
+			var memory = Allocator.Allocate( requirements, location, image, target, content );
+			MemoryAllocator.LastFailure = null;
+			return memory;
+		}
+	}
+
 	//
 	// Buffers
 	//
@@ -296,18 +316,7 @@ public sealed unsafe partial class Device
 			Allocation memory = default;
 			try
 			{
-				try
-				{
-					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
-				}
-				catch ( GpuException e ) when ( info.Memory == MemoryLocation.Upload && e.Result is (int)VkResult.ErrorOutOfDeviceMemory or (int)VkResult.ErrorOutOfHostMemory )
-				{
-					// Out of upload memory while upload pages no list holds keep theirs: once those are freed, again, before it's reported
-					if ( !ReleaseFreePages() ) throw;
-					using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
-					MemoryAllocator.LastFailure = null;
-				}
-
+				using ( AllocationTrace.For( info.Name ) ) memory = AllocateMemory( requirements, info.Memory, image: false, target: false, info.Content );
 				using ( BindingMemory( VkObjectType.Buffer, info.Name, memory ) ) Vk.vkBindBufferMemory( Vk.Device, buffer, memory.Memory, memory.Offset ).Check( "vkBindBufferMemory" );
 				if ( bufferAddresses ) NoteBufferAddress( buffer, info.Name, info.Size, memory );
 			}
@@ -421,7 +430,7 @@ public sealed unsafe partial class Device
 			try
 			{
 				var target = (desc.Usage & (TextureUsage.ColorTarget | TextureUsage.DepthTarget | TextureUsage.Storage)) != 0;
-				using ( AllocationTrace.For( desc.Name ) ) memory = Allocator.Allocate( requirements, MemoryLocation.Device, image: true, target, desc.Content );
+				using ( AllocationTrace.For( desc.Name ) ) memory = AllocateMemory( requirements, MemoryLocation.Device, image: true, target, desc.Content );
 				using ( BindingMemory( VkObjectType.Image, desc.Name, memory ) ) Vk.vkBindImageMemory( Vk.Device, image, memory.Memory, memory.Offset ).Check( "vkBindImageMemory" );
 			}
 			catch ( Exception e )

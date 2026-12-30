@@ -34,12 +34,12 @@ partial class BevelTool
 
 			var apply = new Button( "Apply", "done" );
 			apply.Clicked = Apply;
-			apply.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.edge-bevel-apply" ) + "]";
+			apply.ToolTip = ShortcutTip( "Apply", "mesh.edge-bevel-apply" );
 			row.Add( apply );
 
 			var cancel = new Button( "Cancel", "close" );
 			cancel.Clicked = Cancel;
-			cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.edge-bevel-cancel" ) + "]";
+			cancel.ToolTip = ShortcutTip( "Cancel", "mesh.edge-bevel-cancel" );
 			row.Add( cancel );
 
 			Layout.AddStretchCell();

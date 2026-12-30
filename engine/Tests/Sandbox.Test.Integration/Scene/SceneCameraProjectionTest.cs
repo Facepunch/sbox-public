@@ -70,4 +70,55 @@ public class SceneCameraProjectionTest
 		camera.OrthoHeight = 200;
 		Assert.AreNotEqual( ortho, camera.ToScreenNormal( point ) );
 	}
+
+	// With the camera's own values, more than the 8 a set stores inline: the rest are in chunks a clear frees
+	const int HeldValues = 8;
+
+	static StringToken HeldValue( int i ) => new( $"HeldCameraValue{i}" );
+
+	// The only strong reference to the camera under test, until it's dropped for the collector
+	static SceneCamera droppedCamera;
+
+	// Not inlined, so nothing on the test's stack keeps the camera alive
+	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.NoInlining )]
+	static (RenderAttributes Attributes, System.WeakReference Camera) DropCameraKeepingItsAttributes()
+	{
+		droppedCamera = new SceneCamera( "dropped" );
+		for ( int i = 0; i < HeldValues; i++ ) droppedCamera.Attributes.Set( HeldValue( i ), 100 + i );
+
+		var kept = (droppedCamera.Attributes, new System.WeakReference( droppedCamera ));
+		droppedCamera = null;
+		return kept;
+	}
+
+	/// <summary>
+	/// A collected camera leaves attributes something still holds as they were. Its finalizer used to clear them, freeing
+	/// their values on the finalizer thread, where a GetInt on another thread could be walking them. Disposing the camera
+	/// still clears them.
+	/// </summary>
+	[TestMethod]
+	public void CollectedCameraLeavesItsHeldAttributesAlone()
+	{
+		var (attributes, camera) = DropCameraKeepingItsAttributes();
+		Assert.IsFalse( attributes.IsManaged, "the engine's own set, not a managed one" );
+
+		// At least once: a collection before this may have taken the camera with its finalizer still to run
+		var collections = 0;
+		do
+		{
+			System.GC.Collect();
+			System.GC.WaitForPendingFinalizers();
+		}
+		while ( camera.IsAlive && ++collections < 20 );
+
+		Assert.IsFalse( camera.IsAlive, "holding the attributes doesn't hold the camera" );
+		for ( int i = 0; i < HeldValues; i++ )
+			Assert.AreEqual( 100 + i, attributes.GetInt( HeldValue( i ), -1 ), $"value {i} after the camera was finalized" );
+		Assert.IsTrue( attributes.GetBool( "renderSun" ), "the camera's own values too" );
+
+		using var disposed = new SceneCamera( "disposed" );
+		disposed.Attributes.Set( HeldValue( 0 ), 100 );
+		disposed.Dispose();
+		Assert.AreEqual( -1, disposed.Attributes.GetInt( HeldValue( 0 ), -1 ), "disposing clears them" );
+	}
 }

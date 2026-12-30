@@ -50,7 +50,9 @@ internal sealed class MaterialProperties( GraphPage page, GraphNode node, NodeDe
 	public bool HasImage => type.HasImage;
 	public bool CanBind => HasImage || !page.IsFunction;
 	public bool HasBinding => node.Kind is not ("Texture3D" or "Texture2DArray") && CanBind && !string.IsNullOrWhiteSpace( Name ) && Document.Domain != NodeDomain.PostProcess;
+	public bool CanUseAttribute => HasBinding && node.Kind != "MultiSwitch";
 	public bool HasGroup => HasBinding && !IsAttribute;
+	public bool HasPriority => HasGroup && node.Kind != "MultiSwitch";
 	public bool HasSuffix => HasImage && !IsAttribute && Document.Domain != NodeDomain.PostProcess;
 	public bool CanSlide => type.ConstantWidth is 1 or 2;
 	public bool CanChooseColor => type.ConstantWidth >= 3;
@@ -80,7 +82,7 @@ internal sealed class MaterialProperties( GraphPage page, GraphNode node, NodeDe
 		set => Change( nameof( Name ), () => Document.SetMaterialParameter( node, value, IsAttribute && !string.IsNullOrWhiteSpace( value ) ) );
 	}
 
-	[Property, ShowIf( nameof( HasBinding ), true ), Title( "Render attribute" )]
+	[Property, ShowIf( nameof( CanUseAttribute ), true ), Title( "Render attribute" )]
 	[Description( "Set this parameter from rendering code. Turn off to expose it in the Material Editor." )]
 	public bool IsAttribute
 	{
@@ -96,7 +98,7 @@ internal sealed class MaterialProperties( GraphPage page, GraphNode node, NodeDe
 		set => Change( nameof( MaterialGroup ), () => Document.SetMaterialGroup( node, group: value ) );
 	}
 
-	[Property, ShowIf( nameof( HasGroup ), true )]
+	[Property, ShowIf( nameof( HasPriority ), true )]
 	[Description( "Sort order within the material group. Lower numbers appear first." )]
 	public int Priority
 	{
@@ -129,7 +131,7 @@ internal sealed class MaterialProperties( GraphPage page, GraphNode node, NodeDe
 	}
 
 	[Property, ShowIf( nameof( HasStep ), true ), MinMax( 0, float.MaxValue )]
-	[Description( "Increment when dragging a number or slider. Zero uses the default precision. Type a value for exact control." )]
+	[Description( "Increment for dragging and the arrows on the node. Zero hides the arrows and uses the default precision. Type a value for exact control." )]
 	public float Step
 	{
 		get => node.ParameterStep;

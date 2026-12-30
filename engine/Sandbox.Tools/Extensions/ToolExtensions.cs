@@ -249,6 +249,13 @@ public static partial class SandboxToolExtensions
 	/// </summary>
 	public static async Task WaitForLoadAsync( this Resource resource, CancellationToken ct = default )
 	{
+		// A game resource is registered without loading what it depends on. The first wait loads that, and keeps it loaded.
+		if ( resource is GameResource { Manifest: null, ResourcePath.Length: > 0 } && !Mounting.MountUtility.IsMountPath( resource.ResourcePath ) )
+		{
+			await MainThread.Wait();
+			resource.Manifest ??= AsyncResourceLoader.Load( resource.ResourcePath );
+		}
+
 		if ( resource.Manifest is not { } manifest ) return;
 
 		await manifest.WaitForLoad( ct );

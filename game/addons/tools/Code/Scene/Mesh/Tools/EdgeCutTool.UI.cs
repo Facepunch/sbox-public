@@ -31,12 +31,12 @@ partial class EdgeCutTool
 
 			var apply = new Button( "Apply", "done" );
 			apply.Clicked = Apply;
-			apply.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.edge-cut-apply" ) + "]";
+			apply.ToolTip = ShortcutTip( "Apply", "mesh.edge-cut-apply" );
 			row.Add( apply );
 
 			var cancel = new Button( "Cancel", "close" );
 			cancel.Clicked = Cancel;
-			cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.edge-cut-cancel" ) + "]";
+			cancel.ToolTip = ShortcutTip( "Cancel", "mesh.edge-cut-cancel" );
 			row.Add( cancel );
 
 			Layout.AddStretchCell();

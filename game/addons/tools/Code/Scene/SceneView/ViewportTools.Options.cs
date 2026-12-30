@@ -26,7 +26,10 @@ partial class ViewportTools
 			var group = AddGroup();
 
 			if ( sceneViewWidget.CurrentView != SceneViewWidget.ViewMode.Game )
+			{
+				group.Layout.Add( new ViewportButton( "bookmarks", sceneViewWidget.OpenSavedCameras ) { ToolTip = "Saved Cameras" } );
 				group.Layout.Add( new ViewportButton( "tune", OpenViewSettings ) { ToolTip = "View Settings" } );
+			}
 
 			group.Layout.Add( new ViewportButton( "speed", OpenQualityMenu ) { ToolTip = "Graphics Quality" } );
 			group.Layout.Add( new ViewportButton( "grid_view", OpenSceneViewModeMenu ) { ToolTip = "Layout" } );

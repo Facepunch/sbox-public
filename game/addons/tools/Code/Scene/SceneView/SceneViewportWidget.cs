@@ -105,8 +105,23 @@ public partial class SceneViewportWidget : Widget
 
 	protected override void OnDoubleClick( MouseEvent e )
 	{
-		base.OnDoubleClick( e );
+		if ( e.LeftMouseButton && e.KeyboardModifiers == KeyboardModifiers.None && !IsGameView && !Session.IsPlaying && _activeCamera.IsValid()
+			&& Tools.CurrentSubTool is MeshEditor.ObjectSelection && !Tools.WorkPlane.IsHandlingInput )
+		{
+			var trace = Session.Scene.Trace.Ray( ScreenPixelToRay( e.LocalPosition ), _activeCamera.ZFar + MathF.Abs( _activeCamera.ZNear ) )
+				.UseRenderMeshes( true, EditorPreferences.BackfaceSelection )
+				.UsePhysicsWorld( false ).WithoutTags( "hidden" ).Run();
 
+			if ( SceneView.ActivateObject( trace.GameObject ) )
+			{
+				// The renderer queued this press before it bubbled up. Don't pick or start a drag in the new context.
+				Renderer.UpdateGizmoInputs( false );
+				e.Accepted = true;
+				return;
+			}
+		}
+
+		base.OnDoubleClick( e );
 		doubleClick |= e.LeftMouseButton;
 
 		if ( Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Alt ) )

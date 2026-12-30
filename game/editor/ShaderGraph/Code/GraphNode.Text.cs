@@ -60,7 +60,7 @@ internal sealed partial class GraphNode
 	internal string BindingName( NodeDefinition type ) => type switch
 	{
 		{ HasImage: true } => NonBlank( TextureName ),
-		{ ConstantWidth: > 0 } or { Name: "Branch" or "Boolean" } => NonBlank( ParameterName ),
+		{ IsParameter: true } => NonBlank( ParameterName ),
 		_ => null
 	};
 
@@ -130,6 +130,11 @@ internal sealed partial class GraphNode
 			if ( key == "SharedId" )
 			{
 				node.sharedId = value;
+				document.NotifyShaderNodeChanged( node );
+			}
+			else if ( key == "InputNames" )
+			{
+				node.multiSwitch = null;
 				document.NotifyShaderNodeChanged( node );
 			}
 			else if ( key == "Slang" )

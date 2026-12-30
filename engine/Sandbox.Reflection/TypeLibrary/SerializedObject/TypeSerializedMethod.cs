@@ -12,6 +12,9 @@ class TypeSerializedMethod : SerializedProperty
 		? parameter.Name ?? $"#{parameter.Position + 1}"
 		: null;
 
+	/// <inheritdoc />
+	internal override string MethodSignature => string.Join( ",", method.Parameters.Select( x => x.ParameterType ) );
+
 	public override SerializedObject Parent => typeSerializedObject;
 	public override string DisplayName => method.Title;
 	public override string Name => method.Name;
