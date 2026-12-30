@@ -31,23 +31,31 @@ partial class DeformTool
 		get => Cage.Divisions;
 		set
 		{
+			var previous = Divisions;
 			var source = _resizeSource?.Interpolation == Cage.Interpolation ? _resizeSource : Cage with { };
 			Cage.Resize( value, source );
 			_resizeSource = Divisions == source.Divisions ? null : source;
-			_point = Math.Min( _point, Cage.Offsets.Length - 1 );
+			if ( Divisions != previous ) _points = [];
 		}
 	}
 
-	/// <summary>Location of the selected point in the deformation volume.</summary>
-	public Vector3 PointPosition { get => Position( _point ); set => MovePoint( value ); }
+	/// <summary>Location of the first selected point. Moving it also moves the other selected points.</summary>
+	public Vector3 PointPosition
+	{
+		get => _points.Length > 0 ? Position( Point ) : default;
+		set
+		{
+			if ( _points.Length > 0 ) MovePoint( Point, value );
+		}
+	}
 
 	/// <summary>Twist the cross section at this point, in degrees.</summary>
 	[Range( -180, 180 ), Step( 1 )]
-	public float Roll { get => Path.Points[_point].Roll; set => SetPoint( Path.Points[_point] with { Roll = value } ); }
+	public float Roll { get => Path.Points[Point].Roll; set => SetPoint( Path.Points[Point] with { Roll = value } ); }
 
 	/// <summary>Scale the cross section at this point.</summary>
 	[Range( 0.01f, 4, clamped: false ), Step( 0.01f )]
-	public float Width { get => Path.Points[_point].Scale.y; set => SetPoint( Path.Points[_point] with { Scale = new Vector3( Math.Max( 0.01f, value ) ) } ); }
+	public float Width { get => Path.Points[Point].Scale.y; set => SetPoint( Path.Points[Point] with { Scale = new Vector3( Math.Max( 0.01f, value ) ) } ); }
 
 	public override Widget CreateToolSidebar()
 	{
@@ -77,7 +85,7 @@ partial class DeformTool
 
 		if ( _layer is PathDeformer or LatticeDeformer )
 		{
-			Section( "Selected Point" );
+			Section( _layer is PathDeformer ? "Selected Point" : "Selection" );
 			Field( nameof( PointPosition ) );
 			if ( _layer is PathDeformer )
 			{
@@ -117,6 +125,9 @@ partial class DeformTool
 			field.Spacing = 4;
 			field.Add( new Label( property.DisplayName ) { ToolTip = property.Description }, 1 );
 			var control = field.Add( ControlWidget.Create( property ) );
+			if ( property.Name == nameof( PointPosition ) && _layer is LatticeDeformer )
+				control.Bind( "Enabled" ).ReadOnly().From( () => _points.Length > 0, null );
+
 			if ( property.Name == nameof( LengthAxis ) && _layer is LatticeDeformer )
 			{
 				control.Bind( "Enabled" ).ReadOnly().From( () => CanChangeAxis, null );
@@ -141,7 +152,7 @@ partial class DeformTool
 			var hint = tool._layer switch
 			{
 				BendDeformer => "Bends follow existing edge loops. Subdivide first for a smoother curve.",
-				LatticeDeformer => "Drag points to reshape the mesh. Changing divisions can lose detail.",
+				LatticeDeformer => "Pick points or edges. Shift adds, Ctrl removes. Drag to move the selection.",
 				PathDeformer => "Select a point and drag the arrows to reshape the mesh.",
 				_ => "Adjust the settings to preview the shape."
 			};

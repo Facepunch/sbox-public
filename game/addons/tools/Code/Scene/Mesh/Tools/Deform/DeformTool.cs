@@ -14,7 +14,8 @@ sealed partial class DeformTool : EditorTool
 	MeshDeformer _prepared;
 	Direction _direction;
 	bool _valid;
-	int _point;
+	int[] _points = [];
+	int Point => _points[0];
 
 	public static void Open( ObjectSelection owner, MeshComponent[] meshes, MeshDeformer layer, int? index = null )
 	{
@@ -65,7 +66,7 @@ sealed partial class DeformTool : EditorTool
 		_editing = index.HasValue;
 		_layer = _editing ? layer with { } : layer;
 		if ( !_editing ) Fit( Direction.Auto );
-		_point = _layer is PathDeformer ? 1 : 0;
+		if ( _layer is PathDeformer ) _points = [1];
 	}
 
 	void Fit( Direction direction )
