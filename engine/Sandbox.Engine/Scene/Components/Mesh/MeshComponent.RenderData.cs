@@ -5,6 +5,30 @@ namespace Sandbox;
 
 public sealed partial class MeshComponent
 {
+	/// <summary>Display temporary geometry without replacing the serialized mesh, its collision or its pick surface.</summary>
+	internal void SetEditorPreview( PolygonMesh mesh )
+	{
+		if ( !Scene.IsEditor || !CanPreview ) return;
+
+		if ( mesh is null )
+		{
+			DeletePreview();
+			UpdateRenderFlags();
+		}
+		else if ( mesh.IsDirty || !_previewActive || _editorMesh != mesh )
+		{
+			mesh.SetSmoothingAngle( SmoothingAngle );
+			mesh.BuildRenderMeshes();
+			ShowPreview( mesh );
+		}
+		else
+		{
+			mesh.UpdateVertexData( Model, _preview );
+		}
+
+		UpdateEditorRenderData( positionsChanged: true, mesh: mesh );
+	}
+
 	[Flags]
 	public enum MeshRenderFlags
 	{
@@ -60,20 +84,21 @@ public sealed partial class MeshComponent
 		EditorRenderDataChanged?.Invoke();
 	}
 
-	void UpdateEditorRenderData( bool positionsChanged = false )
+	void UpdateEditorRenderData( bool positionsChanged = false, PolygonMesh mesh = null )
 	{
-		if ( Scene?.IsEditor != true || !Active || Mesh is null || Model is null )
+		mesh ??= Mesh;
+		if ( Scene?.IsEditor != true || !Active || mesh is null || Model is null )
 			return;
 
-		var topologyChanged = _editorMesh != Mesh || _editorTopologyVersion != Mesh.TopologyVersion;
+		var topologyChanged = _editorMesh != mesh || _editorTopologyVersion != mesh.TopologyVersion;
 		var geometryChanged = positionsChanged || topologyChanged || _editorModel != Model;
 		if ( topologyChanged )
 		{
 			_editorEdgeIndices.Clear();
-			_editorEdgeIndices.EnsureCapacity( Mesh.Topology.HalfEdgeCount );
-			foreach ( var edge in Mesh.GetVisibleEdgeHandles() )
+			_editorEdgeIndices.EnsureCapacity( mesh.Topology.HalfEdgeCount );
+			foreach ( var edge in mesh.GetVisibleEdgeHandles() )
 			{
-				Mesh.GetEdgeVertices( edge, out var a, out var b );
+				mesh.GetEdgeVertices( edge, out var a, out var b );
 				_editorEdgeIndices.Add( a.Index );
 				_editorEdgeIndices.Add( b.Index );
 			}
@@ -84,9 +109,9 @@ public sealed partial class MeshComponent
 			_editorWireframe?.MarkDirty();
 			_editorEdges?.MarkDirty();
 			_editorVertices?.MarkDirty();
-			_editorMesh = Mesh;
+			_editorMesh = mesh;
 			_editorModel = Model;
-			_editorTopologyVersion = Mesh.TopologyVersion;
+			_editorTopologyVersion = mesh.TopologyVersion;
 		}
 
 		_editorWireframe ??= new ToolRenderable( RenderEditorWireframe );
@@ -160,7 +185,7 @@ public sealed partial class MeshComponent
 		{
 			context.LineThickness = 1;
 			context.Color = context.Color.WithAlpha( 0.55f );
-			Mesh.DrawSubdivisionGrid( context );
+			_editorMesh.DrawSubdivisionGrid( context );
 		}
 		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.2f );
 		context.IgnoreDepth = true;

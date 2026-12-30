@@ -143,7 +143,7 @@ internal sealed partial class GraphNode
 
 		bool call = Kind == "SubgraphNode";
 		bool parameter = definition?.IsParameter == true;
-		var metadata = parameter ? CaptureParameter( definition.ConstantWidth ) : null;
+		var metadata = parameter || Kind == "SubgraphInput" ? CaptureParameter( definition.ConstantWidth ) : null;
 		if ( Kind == "ColorRamp" ) ramp ??= ReadImportedRamp();
 		if ( call ) CaptureArguments();
 		else if ( definition != null )

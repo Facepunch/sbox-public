@@ -9,7 +9,9 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 	public GraphNode Node => model;
 	public bool Missing => input is { IsRequired: true } && !model.HasOverride( input );
 	public int Width => width;
-	public float DragStep => Input?.DragStep ?? model.ParameterStep;
+	public bool IsIndex => input is { IsIndex: true };
+	public bool IsInteger => input is { IsInteger: true };
+	public float DragStep => model.Kind == "SubgraphInput" && !IsInteger && !IsBoolean ? model.ParameterStep : Input?.DragStep ?? model.ParameterStep;
 	public string Label => input?.Label ?? "Value";
 	public readonly bool IsBoolean = width == 1 && input != null && document.Describe( model )?.IsBoolean( input.Name, false ) == true;
 	public bool IsSlider => input == null && model.ControlType == NumericControl.Slider;
@@ -38,6 +40,13 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 		else model.ReadValues( Input, values );
 		// Compare masks by truth value for multi-selection, keeping the original number until edited.
 		if ( IsBoolean && values[0] != 0 ) values[0] = 1;
+		// Keep legacy fractional defaults intact until edited.
+		if ( !IsInteger ) return;
+		foreach ( ref var value in values )
+		{
+			value = input.IntegerDisplay?.Invoke( value ) ?? (IsIndex ? MathF.Round( value ) : MathF.Truncate( value ));
+			if ( IsIndex ) value = MathF.Max( 0, value );
+		}
 	}
 
 	/// <summary>Bind the same native control to an individual value or a selection.</summary>
@@ -45,9 +54,23 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 	{
 		SerializedProperty Bind<T>( Func<ReadOnlySpan<float>, T> read, Action<T> write, Attribute[] attributes = null ) =>
 			EditorTypeLibrary.CreateProperty( Label, Getter( read ), write, attributes );
+		static int Integer( float value ) => int.CreateSaturating( value );
+		float Component( int value ) => Math.Clamp( (float)value, IsIndex ? 0 : int.MinValue, MathF.BitDecrement( int.MaxValue ) );
+		Attribute[] limits = IsIndex ? [new MinMaxAttribute( 0, int.MaxValue )] : null;
+		// A legacy fractional grid must stay visible until the user replaces it.
+		if ( Width == 2 && IsIndex )
+		{
+			Span<float> values = stackalloc float[2];
+			ReadValues( values );
+			if ( !float.IsInteger( values[0] ) || !float.IsInteger( values[1] ) )
+				return Bind<Vector2>( a => new( a[0], a[1] ), v => set( [v.x, v.y] ), limits );
+		}
 		return Width switch
 		{
 			1 when IsBoolean => Bind<bool>( a => a[0] != 0, v => set( [v ? 1 : 0] ) ),
+			1 when IsInteger => Bind<int>( a => Integer( a[0] ), v => set( [Component( v )] ), limits ),
+			2 when IsInteger => Bind<Vector2Int>( a => new( Integer( a[0] ), Integer( a[1] ) ), v => set( [Component( v.x ), Component( v.y )] ), limits ),
+			3 when IsInteger => Bind<Vector3Int>( a => new( Integer( a[0] ), Integer( a[1] ), Integer( a[2] ) ), v => set( [Component( v.x ), Component( v.y ), Component( v.z )] ), limits ),
 			1 => Bind<float>( a => a[0], v => set( [v] ) ),
 			2 => Bind<Vector2>( a => new( a[0], a[1] ), v => set( [v.x, v.y] ) ),
 			3 when IsColor => Bind<Color>( a => new( a[0], a[1], a[2] ), v => set( [v.r, v.g, v.b] ), [new ColorUsageAttribute( hasAlpha: false )] ),

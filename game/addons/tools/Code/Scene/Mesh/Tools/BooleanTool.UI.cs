@@ -63,12 +63,12 @@ partial class BooleanTool
 
 				_applyButton = new Button( "Apply", "done" );
 				_applyButton.Clicked = Apply;
-				_applyButton.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.boolean-apply" ) + "]";
+				_applyButton.ToolTip = ShortcutTip( "Apply", "mesh.boolean-apply" );
 				row.Add( _applyButton );
 
 				var cancel = new Button( "Cancel", "close" );
 				cancel.Clicked = Cancel;
-				cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.boolean-cancel" ) + "]";
+				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.boolean-cancel" );
 				row.Add( cancel );
 			}
 

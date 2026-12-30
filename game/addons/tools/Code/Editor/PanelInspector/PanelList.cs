@@ -178,9 +178,8 @@ public partial class PanelInspectorWidget : Widget
 		all.Remove( this );
 	}
 
-	void DrawBoxSize( Rect inner, Rect outer, Rect rect, Color color )
+	void DrawBoxSize( Vector2 pos, Rect inner, Rect outer, Rect rect, Color color )
 	{
-		var pos = outer.TopLeft;
 		pos.y -= 20;
 
 		if ( pos.x < 4 ) pos.x = 4;
@@ -218,7 +217,9 @@ public partial class PanelInspectorWidget : Widget
 		Paint.SetPen( color.WithAlpha( 0.8f ), 1.0f, PenStyle.Dot );
 		Paint.DrawRect( panel.Rect.Shrink( 0, 0, 1, 1 ) );
 
-		DrawBoxSize( panel.InnerRect, panel.OuterRect, panel.Rect, color );
+		// The label sits by the outline but gives the layout sizes, which scaling and rotating don't change
+		var box = (panel as Sandbox.UI.Panel)?.Box;
+		DrawBoxSize( panel.OuterRect.TopLeft, box?.RectInner ?? panel.InnerRect, box?.RectOuter ?? panel.OuterRect, box?.Rect ?? panel.Rect, color );
 	}
 
 	[Event( "sceneview.paintoverlay" )]

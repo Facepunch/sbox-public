@@ -199,6 +199,14 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 			if ( value == BodyType )
 				return;
 
+			// Box3D only allows height fields on static bodies, and leaves the world locked when it refuses the change.
+			// A locked world ignores removals, but our side of a removed shape is freed anyway and traces still find it.
+			if ( BodyType == PhysicsBodyType.Static && Shapes.Any( x => x.IsHeightfieldShape ) )
+			{
+				Log.Warning( $"Can't make a body with a height field {value}, it has to stay static" );
+				return;
+			}
+
 			native.SetType( value );
 			_bodyType3d = default;
 

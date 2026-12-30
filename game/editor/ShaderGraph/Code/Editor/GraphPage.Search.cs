@@ -162,7 +162,8 @@ internal sealed partial class GraphPage
 
 		Insert( "Add Function Input", () =>
 		{
-			var input = document.AddFunctionInput( document.NextInputName(), source is { Width: > 0 } ? source.Width : 1, null );
+			var kind = source == null ? NumberKind.Float : document.Describe( source.Model ).PortKind( source.Port, false );
+			var input = document.AddFunctionInput( document.NextInputName(), source is { Width: > 0 } ? source.Width : 1, null, kind );
 			input.Position = position;
 			return input;
 		}, source, "Result" );

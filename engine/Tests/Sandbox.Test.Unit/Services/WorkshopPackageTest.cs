@@ -351,4 +351,44 @@ public class WorkshopPackageTest
 
 		Assert.IsFalse( package.InstallsFromWorkshop );
 	}
+
+	/// <summary>
+	/// Searched packages have no revision, so their size comes from the listing (issue #3955). Once a revision
+	/// is known, its total size takes precedence. The listing is synthetic, following the backend contract.
+	/// </summary>
+	[TestMethod]
+	public void SearchListingFileSizeUsedUntilRevisionLoads()
+	{
+		const string json = """
+			{
+				"Packages": [
+					{
+						"Org": { "Ident": "issue3955", "Title": "Issue 3955" },
+						"Ident": "small-map",
+						"Title": "Small Map",
+						"TypeName": "map",
+						"FileSize": 2097152
+					}
+				],
+				"TotalCount": 1
+			}
+			""";
+
+		try
+		{
+			var listing = System.Text.Json.JsonSerializer.Deserialize<Sandbox.Services.PackageFindResult>( json, Sandbox.Services.ServiceJsonContext.WithFallback );
+			var package = (RemotePackage)Package.FindResult.FromDto( listing ).Packages.Single();
+
+			Assert.IsNull( package.Revision );
+			Assert.AreEqual( 2.0f, package.FileSize, 0.0001f );
+
+			package.Version = new PackageRevision { TotalSize = 5 * 1024 * 1024 };
+			Assert.AreEqual( 5.0f, package.FileSize, 0.0001f );
+		}
+		finally
+		{
+			// Mapping a search result also puts it in the shared package cache
+			Package.ClearCache( "issue3955.small-map" );
+		}
+	}
 }

@@ -17,6 +17,9 @@ public abstract partial class SerializedProperty
 		/// <inheritdoc />
 		public override string RequiredParameterName => ProxyTarget.RequiredParameterName;
 
+		/// <inheritdoc />
+		internal override string MethodSignature => ProxyTarget.MethodSignature;
+
 		public override string Name => ProxyTarget.Name;
 		public override string DisplayName => ProxyTarget.DisplayName;
 		public override string Description => ProxyTarget.Description;

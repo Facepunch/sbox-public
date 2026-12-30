@@ -129,6 +129,7 @@ internal sealed partial class GraphNode
 		{
 			{ HasImage: true } => new TextureEdit( Texture ),
 			{ ConstantWidth: > 0 } => new StyleEdit(),
+			_ when key == "UI" && Kind == "SubgraphInput" => new StyleEdit(),
 			_ => new OptionBlock()
 		};
 		fieldEdits.Add( key, block );

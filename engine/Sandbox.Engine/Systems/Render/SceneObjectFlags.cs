@@ -20,7 +20,6 @@ internal enum SceneObjectFlags : ulong
 	//------------------------------------------------------------------------------
 	ViewModelLayer = 0x0000000000001000,   // Render only in viewmodel pass
 	Skybox3DLayer = 0x0000000000002000,
-	DisabledInLowQuality = 0x0000000000004000,
 	IsHammerGeometry = 0x0000000000008000,
 	EffectsBloomLayer = 0x0000000000010000,
 	GameOverlayLayer = 0x0000000000020000,

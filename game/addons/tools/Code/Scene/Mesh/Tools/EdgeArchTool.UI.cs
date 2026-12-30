@@ -36,12 +36,12 @@ partial class EdgeArchTool
 
 			var apply = new Button( "Apply", "done" );
 			apply.Clicked = Apply;
-			apply.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.edge-arch-apply" ) + "]";
+			apply.ToolTip = ShortcutTip( "Apply", "mesh.edge-arch-apply" );
 			row.Add( apply );
 
 			var cancel = new Button( "Cancel", "close" );
 			cancel.Clicked = Cancel;
-			cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.edge-arch-cancel" ) + "]";
+			cancel.ToolTip = ShortcutTip( "Cancel", "mesh.edge-arch-cancel" );
 			row.Add( cancel );
 
 			Layout.AddStretchCell();

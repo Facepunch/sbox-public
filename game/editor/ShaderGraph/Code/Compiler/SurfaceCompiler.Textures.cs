@@ -122,7 +122,10 @@ internal sealed partial class SurfaceCompiler
 	internal Action<ImageInput> CheckImage { get; init; }
 
 	internal static readonly ShaderInput ArraySlice = new( "Slice", 1 )
-		{ Description = "Zero-based layer index. Use a whole number within the array." };
+	{
+		IsIndex = true,
+		Description = "Zero-based layer index in the texture array."
+	};
 
 	internal Value SampleVolume( GraphNode node, GraphNode texture = null )
 	{

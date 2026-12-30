@@ -1,6 +1,7 @@
 using Sandbox;
 using Sandbox.UI;
 using Sandbox.UI.Construct;
+using System.Linq;
 using UI = Sandbox.UI;
 
 namespace Editor.ShaderGraph;
@@ -26,7 +27,7 @@ internal sealed class NodeChoice : Panel
 		this.node = node;
 		this.choice = choice;
 		AddClass( "shadergraph-choice" );
-		Tooltip = $"{choice.Label}\n{choice.Description}".TrimEnd();
+		OnTooltip = panel => GraphTooltip.Show( panel, choice.Label, choice.Description, value: choice.Labels.ElementAtOrDefault( choice.DefaultIndex ).Name );
 		value = Add.Label( "", "value" );
 		AddChild( new Chevron { ElementName = "iconpanel" } );
 		Refresh();

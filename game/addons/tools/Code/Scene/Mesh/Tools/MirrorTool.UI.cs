@@ -25,12 +25,12 @@ partial class MirrorTool
 
 				_applyButton = new Button( "Apply", "done" );
 				_applyButton.Clicked = Apply;
-				_applyButton.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.mirror-apply" ) + "]";
+				_applyButton.ToolTip = ShortcutTip( "Apply", "mesh.mirror-apply" );
 				row.Add( _applyButton );
 
 				var cancel = new Button( "Cancel", "close" );
 				cancel.Clicked = Cancel;
-				cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.mirror-cancel" ) + "]";
+				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.mirror-cancel" );
 				row.Add( cancel );
 			}
 

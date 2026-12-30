@@ -19,7 +19,9 @@ internal sealed partial class GraphDocument
 
 	public void SetParameterStep( GraphNode model, float step )
 	{
-		NumericWidth( model );
+		if ( model.Kind != "SubgraphInput" ) NumericWidth( model );
+		else if ( FunctionGraph.Kind( model.Declaration.Type ) != NumberKind.Float || model.HasInvalidUi )
+			throw GraphCompileException.At( model.Id, "Step", "Choose a floating-point function input." );
 		if ( !float.IsFinite( step ) || step < 0 )
 			throw GraphCompileException.At( model.Id, "Step", "Enter a positive editing step, or zero for the default." );
 		if ( model.ParameterStep != step ) model.SetStyle( this, model.Style with { Step = step } );

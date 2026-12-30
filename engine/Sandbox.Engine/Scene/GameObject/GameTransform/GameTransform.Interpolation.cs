@@ -116,7 +116,8 @@ public partial class GameTransform
 			shouldInterpolate = true;
 		}
 
-		if ( _targetLocal.Rotation != value.Rotation )
+		// Exact, so small steps add up
+		if ( !_targetLocal.Rotation.Equals( value.Rotation ) )
 		{
 			_rotationBuffer ??= new( RotationState.CreateInterpolator() );
 			if ( _rotationBuffer.IsEmpty )
@@ -165,7 +166,8 @@ public partial class GameTransform
 			didTransformChange = true;
 		}
 
-		if ( _interpolatedLocal.Rotation != value.Rotation )
+		// Exact, so small steps add up
+		if ( !_interpolatedLocal.Rotation.Equals( value.Rotation ) )
 		{
 			_interpolatedLocal.Rotation = value.Rotation;
 			_targetLocal.Rotation = value.Rotation;
@@ -364,7 +366,8 @@ public partial class GameTransform
 			tx.Scale = _scaleBuffer?.IsEmpty == false ? _scaleBuffer.QueryAndCull( now, cullBefore ).Value : _targetLocal.Scale;
 		}
 
-		var changed = tx != _interpolatedLocal || target != _targetLocal;
+		// Exact, so tiny per-frame steps still reach our children
+		var changed = !tx.Equals( _interpolatedLocal ) || !target.Equals( _targetLocal );
 		_interpolatedLocal = tx;
 		_targetLocal = target;
 

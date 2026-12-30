@@ -40,8 +40,19 @@ public interface IPanel : IValid
 	public bool WantsPointerEvents { get; }
 	public string Classes { get; }
 
+	/// <summary>
+	/// Bounds of the panel where it's drawn on screen, with its own and its ancestors' transforms applied.
+	/// </summary>
 	public Rect Rect { get; }
+
+	/// <summary>
+	/// Like <see cref="Rect"/>, without the padding.
+	/// </summary>
 	public Rect InnerRect { get; }
+
+	/// <summary>
+	/// Like <see cref="Rect"/>, including the margin.
+	/// </summary>
 	public Rect OuterRect { get; }
 
 	public Matrix? GlobalMatrix { get; }

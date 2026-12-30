@@ -35,6 +35,12 @@ public sealed partial class MaterialSession
 	/// <summary>Why there's no <see cref="Schema"/>; null when there is one.</summary>
 	public string SchemaError { get; private set; }
 
+	/// <summary>
+	/// The shader the material compiles for (<c>shaders/standard.shader</c>), however the file names it (<c>standard.vfx</c>);
+	/// null when it can't be found.
+	/// </summary>
+	internal string ResolvedShader { get; private set; }
+
 	/// <summary>Moves on with every change to the document or the schema.</summary>
 	public int Version { get; private set; }
 
@@ -568,15 +574,17 @@ public sealed partial class MaterialSession
 	void ReadSchema()
 	{
 		var shader = Document.Shader;
+		ResolvedShader = null;
 		try
 		{
-			if ( SlangMaterialCompiler.ModuleOf( shader ?? "", Asset.AbsolutePath, Asset.RelativePath ) is not var (module, _) )
+			if ( SlangMaterialCompiler.ModuleOf( shader ?? "", Asset.AbsolutePath, Asset.RelativePath ) is not var (module, resolved) )
 			{
 				Schema = null;
 				SchemaError = string.IsNullOrWhiteSpace( shader ) ? "The material names no shader" : $"Can't find the shader \"{shader}\"";
 			}
 			else
 			{
+				ResolvedShader = resolved;
 				Schema = MaterialSchema.Read( module, Document.Features );
 				SchemaError = null;
 			}

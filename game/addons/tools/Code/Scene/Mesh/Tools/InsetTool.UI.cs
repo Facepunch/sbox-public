@@ -47,12 +47,12 @@ partial class InsetTool
 
 				var apply = new Button( "Apply", "done" );
 				apply.Clicked = Apply;
-				apply.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.inset-apply" ) + "]";
+				apply.ToolTip = ShortcutTip( "Apply", "mesh.inset-apply" );
 				row.Add( apply );
 
 				var cancel = new Button( "Cancel", "close" );
 				cancel.Clicked = Cancel;
-				cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.inset-cancel" ) + "]";
+				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.inset-cancel" );
 				row.Add( cancel );
 			}
 

@@ -16,6 +16,17 @@ partial class SceneCompiler
 	{
 		public Transform Transform { get; init; } = Transform.Zero;
 		public BBox LocalBounds { get; init; } = Bounds;
+
+		/// <summary>
+		/// One of a prop's copies, in the prop's own space. Copies have the same arrays, which an aggregate stores
+		/// once, and differ in their transform and where they are in the lightmap.
+		/// </summary>
+		public bool Shared { get; init; }
+
+		/// <summary>
+		/// What this copy adds to its vertices' <see cref="CompiledVertex.LightmapUv"/>.
+		/// </summary>
+		public Vector2 LightmapOffset { get; init; }
 	}
 
 	/// <summary>
@@ -217,7 +228,7 @@ partial class SceneCompiler
 	/// Triangulate every mesh and static prop into world space and work out which aggregate each
 	/// piece belongs in. Awaits <paramref name="onProgress"/> as it goes so the editor stays alive.
 	/// </summary>
-	static async Task<CompilePlan> Plan( MeshComponent[] meshes, ModelRenderer[] props, HashSet<Guid> processed, SceneCompilerSettings settings, Func<int, int, Task> onProgress, CancellationToken cancel )
+	internal static async Task<CompilePlan> Plan( MeshComponent[] meshes, ModelRenderer[] props, HashSet<Guid> processed, SceneCompilerSettings settings, Func<int, int, Task> onProgress, CancellationToken cancel )
 	{
 		var groups = new Dictionary<GroupKey, List<Chunk>>();
 		var collision = new List<CollisionChunk>();
@@ -291,11 +302,13 @@ partial class SceneCompiler
 			await onProgress( ++done, total );
 		}
 
+		var copies = new PropCopies( props );
+
 		foreach ( var renderer in props )
 		{
 			cancel.ThrowIfCancellationRequested();
 
-			if ( TryCompileProp( renderer, groups ) )
+			if ( TryCompileProp( renderer, groups, copies ) )
 			{
 				var go = renderer.GameObject;
 
@@ -326,6 +339,9 @@ partial class SceneCompiler
 			cancel.ThrowIfCancellationRequested();
 		}
 
+		// Copies split where the first did, so what it's split into is shared too
+		var pieces = new Dictionary<(CompiledVertex[] Vertices, float Scale), List<Chunk>>();
+
 		foreach ( var (key, sources) in groups )
 		{
 			var chunks = new List<Chunk>();
@@ -336,6 +352,10 @@ partial class SceneCompiler
 				{
 					await StepGeometry();
 					chunks.Add( sources[i] );
+				}
+				else if ( sources[i].Shared )
+				{
+					await SplitShared( chunks, sources[i], settings.MaxChunkSize, pieces, StepGeometry );
 				}
 				else
 				{
@@ -355,7 +375,7 @@ partial class SceneCompiler
 		return new CompilePlan( [.. plans], [.. collision], [.. shapes] );
 	}
 
-	static void Add( Dictionary<GroupKey, List<Chunk>> groups, Material material, Color tint, string tags, bool lightmapped, CompiledVertex[] vertices, int[] indices, CompiledStreams streams, Transform transform, BBox bounds )
+	static void Add( Dictionary<GroupKey, List<Chunk>> groups, Material material, Color tint, string tags, bool lightmapped, CompiledVertex[] vertices, int[] indices, CompiledStreams streams, Transform transform, BBox bounds, bool shared = false, Vector2 lightmapOffset = default )
 	{
 		// Translucent geometry compiles to a ModelRenderer, which unwraps its own lightmap, so it drops the bake
 		var translucent = IsTranslucent( material );
@@ -364,7 +384,39 @@ partial class SceneCompiler
 
 		var key = new GroupKey( material, tint, tags, translucent ? transform : Transform.Zero, lightmapped );
 
-		groups.GetOrCreate( key ).Add( new Chunk( vertices, indices, bounds.Transform( transform ), streams ) { Transform = transform, LocalBounds = bounds } );
+		groups.GetOrCreate( key ).Add( new Chunk( vertices, indices, bounds.Transform( transform ), streams ) { Transform = transform, LocalBounds = bounds, Shared = shared, LightmapOffset = lightmapOffset } );
+	}
+
+	/// <summary>
+	/// <see cref="Split"/> for one of a prop's copies, in the prop's own space and once for all of them.
+	/// </summary>
+	static async Task SplitShared( List<Chunk> chunks, Chunk source, float maxChunkSize, Dictionary<(CompiledVertex[], float), List<Chunk>> pieces, Func<Task> step )
+	{
+		var scale = source.Transform.Scale.x;
+		if ( Longest( source.LocalBounds ) * scale <= maxChunkSize )
+		{
+			await step();
+			chunks.Add( source );
+			return;
+		}
+
+		if ( !pieces.TryGetValue( (source.Vertices, scale), out var split ) )
+		{
+			pieces[(source.Vertices, scale)] = split = [];
+			await Split( split, new Chunk( source.Vertices, source.Indices, source.LocalBounds, source.Streams ), maxChunkSize / scale, step );
+		}
+
+		foreach ( var piece in split )
+		{
+			chunks.Add( piece with
+			{
+				Bounds = piece.Bounds.Transform( source.Transform ),
+				LocalBounds = piece.Bounds,
+				Transform = source.Transform,
+				Shared = true,
+				LightmapOffset = source.LightmapOffset,
+			} );
+		}
 	}
 
 	/// <summary>
@@ -681,9 +733,10 @@ partial class SceneCompiler
 
 	/// <summary>
 	/// Concatenate a plan's chunks into the single mesh an aggregate draws from, giving each chunk
-	/// its own draw call so it can be culled and drawn as a fragment.
+	/// its own draw call so it can be culled and drawn as a fragment. Copies of a prop are stored once: their draws read
+	/// the same range, with a stream of their own for lightmap coordinates.
 	/// </summary>
-	static (Model Model, List<AggregateFragmentInfo> Fragments) Build( AggregatePlan plan, string resourcePath, SceneCompileStatistics statistics )
+	internal static (Model Model, List<AggregateFragmentInfo> Fragments) Build( AggregatePlan plan, string resourcePath, SceneCompileStatistics statistics )
 	{
 		var material = plan.Material;
 		var chunks = plan.Chunks;
@@ -694,24 +747,45 @@ partial class SceneCompiler
 
 		foreach ( var chunk in chunks )
 		{
+			streams |= chunk.Streams;
+		}
+
+		// Lightmap coordinates of their own need the rest in one of the layouts without them
+		var lightmapped = streams.HasFlag( CompiledStreams.Lightmap );
+		var canShare = !lightmapped || (streams & ~CompiledStreams.Lightmap) is CompiledStreams.None or CompiledStreams.Model or CompiledStreams.Paint;
+
+		// Where each chunk's vertices and indices are, and the chunks that put them there
+		var ranges = new (int Vertex, int Index)[chunks.Length];
+		var stored = new List<Chunk>( chunks.Length );
+		var copies = new Dictionary<CompiledVertex[], (int Vertex, int Index)>();
+
+		for ( int i = 0; i < chunks.Length; i++ )
+		{
+			var chunk = chunks[i];
+			if ( canShare && chunk.Shared && copies.TryGetValue( chunk.Vertices, out ranges[i] ) )
+				continue;
+
+			ranges[i] = (vertexTotal, indexTotal);
+			if ( chunk.Shared ) copies.TryAdd( chunk.Vertices, ranges[i] );
+			stored.Add( chunk );
 			vertexTotal += chunk.Vertices.Length;
 			indexTotal += chunk.Indices.Length;
-			streams |= chunk.Streams;
-			statistics.VertexCount += chunk.Vertices.Length;
-			statistics.TriangleCount += chunk.Indices.Length / 3;
 		}
+
+		statistics.VertexCount += vertexTotal;
+		statistics.TriangleCount += indexTotal / 3;
+
+		var ownLightmapUvs = lightmapped && stored.Count < chunks.Length;
+		if ( ownLightmapUvs ) streams &= ~CompiledStreams.Lightmap;
 
 		var indices = new int[indexTotal];
 		var fragments = new List<AggregateFragmentInfo>( chunks.Length );
 		var bounds = chunks[0].Bounds;
 		var localBounds = chunks[0].LocalBounds;
 
-		var indexCount = 0;
-
 		for ( int i = 0; i < chunks.Length; i++ )
 		{
-			chunks[i].Indices.CopyTo( indices, indexCount );
-			indexCount += chunks[i].Indices.Length;
+			chunks[i].Indices.CopyTo( indices, ranges[i].Index );
 
 			fragments.Add( new AggregateFragmentInfo( chunks[i].LocalBounds ) { LocalTransform = chunks[i].Transform } );
 			bounds = bounds.AddBBox( chunks[i].Bounds );
@@ -725,7 +799,7 @@ partial class SceneCompiler
 		switch ( streams )
 		{
 			case CompiledStreams.None:
-				mesh.CreateVertexBuffer( vertexTotal, Pack( chunks, vertexTotal, static ( in CompiledVertex v ) => new PlainVertex
+				mesh.CreateVertexBuffer( vertexTotal, Pack( stored, vertexTotal, static ( in CompiledVertex v ) => new PlainVertex
 				{
 					Position = v.Position,
 					Normal = v.Normal,
@@ -735,7 +809,7 @@ partial class SceneCompiler
 				break;
 
 			case CompiledStreams.Model:
-				mesh.CreateVertexBuffer( vertexTotal, Pack( chunks, vertexTotal, static ( in CompiledVertex v ) => new ModelVertex
+				mesh.CreateVertexBuffer( vertexTotal, Pack( stored, vertexTotal, static ( in CompiledVertex v ) => new ModelVertex
 				{
 					Position = v.Position,
 					Normal = v.Normal,
@@ -747,7 +821,7 @@ partial class SceneCompiler
 				break;
 
 			case CompiledStreams.Paint:
-				mesh.CreateVertexBuffer( vertexTotal, Pack( chunks, vertexTotal, static ( in CompiledVertex v ) => new PaintedVertex
+				mesh.CreateVertexBuffer( vertexTotal, Pack( stored, vertexTotal, static ( in CompiledVertex v ) => new PaintedVertex
 				{
 					Position = v.Position,
 					Normal = v.Normal,
@@ -759,7 +833,7 @@ partial class SceneCompiler
 				break;
 
 			case CompiledStreams.Lightmap:
-				mesh.CreateVertexBuffer( vertexTotal, Pack( chunks, vertexTotal, static ( in CompiledVertex v ) => new Sandbox.Rendering.LightmapGeometry.PlainVertex
+				mesh.CreateVertexBuffer( vertexTotal, Pack( stored, vertexTotal, static ( in CompiledVertex v ) => new Sandbox.Rendering.LightmapGeometry.PlainVertex
 				{
 					Position = v.Position,
 					Normal = v.Normal,
@@ -770,7 +844,7 @@ partial class SceneCompiler
 				break;
 
 			default:
-				mesh.CreateVertexBuffer( vertexTotal, Pack( chunks, vertexTotal, static ( in CompiledVertex v ) => new FullVertex
+				mesh.CreateVertexBuffer( vertexTotal, Pack( stored, vertexTotal, static ( in CompiledVertex v ) => new FullVertex
 				{
 					Position = v.Position,
 					Normal = v.Normal,
@@ -794,19 +868,15 @@ partial class SceneCompiler
 		mesh.SetVertexRange( 0, chunks[0].Vertices.Length );
 		mesh.SetIndexRange( 0, chunks[0].Indices.Length );
 
-		var vertexCount = chunks[0].Vertices.Length;
-		indexCount = chunks[0].Indices.Length;
-
 		for ( int i = 1; i < chunks.Length; i++ )
 		{
-			mesh.AddSubMesh( material, indexCount, chunks[i].Indices.Length, vertexCount, chunks[i].Vertices.Length );
-
-			vertexCount += chunks[i].Vertices.Length;
-			indexCount += chunks[i].Indices.Length;
+			mesh.AddSubMesh( material, ranges[i].Index, chunks[i].Indices.Length, ranges[i].Vertex, chunks[i].Vertices.Length );
 		}
 
+		if ( ownLightmapUvs ) AddLightmapStream( mesh, chunks );
+
 		// After the sub meshes, because this writes every draw call the mesh has.
-		mesh.UvDensity = UvDensity( chunks, indexTotal );
+		mesh.UvDensity = UvDensity( chunks );
 
 		if ( !plan.Translucent )
 			statistics.FragmentCount += fragments.Count;
@@ -815,13 +885,30 @@ partial class SceneCompiler
 	}
 
 	/// <summary>
+	/// Every chunk's lightmap coordinates, one after another, for chunks that share the rest of their vertices.
+	/// </summary>
+	static void AddLightmapStream( Mesh mesh, Chunk[] chunks )
+	{
+		var starts = new int[chunks.Length];
+		var total = 0;
+
+		for ( int i = 0; i < chunks.Length; i++ )
+		{
+			starts[i] = total;
+			total += chunks[i].Vertices.Length;
+		}
+
+		mesh.AddDrawStream<LightmapVertex>( Pack( chunks, total, static ( in CompiledVertex v ) => new LightmapVertex { LightmapUv = v.LightmapUv } ), starts );
+	}
+
+	/// <summary>
 	/// Texture streaming sizes its requests from the draw call's UV density, so a mesh that leaves it
 	/// at zero asks for nothing and sits on the lowest mip until something else asks for the texture.
 	/// Same 20th percentile of world-to-UV scale the model compiler uses.
 	/// </summary>
-	static float UvDensity( Chunk[] chunks, int indexTotal )
+	static float UvDensity( Chunk[] chunks )
 	{
-		var densities = new List<float>( indexTotal / 3 );
+		var densities = new List<float>( chunks.Sum( x => x.Indices.Length / 3 ) );
 
 		foreach ( var chunk in chunks )
 		{
@@ -842,7 +929,7 @@ partial class SceneCompiler
 		return UvDensity( densities );
 	}
 
-	/// <inheritdoc cref="UvDensity(Chunk[], int)"/>
+	/// <inheritdoc cref="UvDensity(Chunk[])"/>
 	static float UvDensity( ReadOnlySpan<PolygonMesh.MeshVertex> vertices, ReadOnlySpan<int> indices )
 	{
 		var densities = new List<float>( indices.Length / 3 );
@@ -920,6 +1007,15 @@ partial class SceneCompiler
 	}
 
 	/// <summary>
+	/// Lightmap coordinates in a stream of their own, for draws that share the rest.
+	/// </summary>
+	[StructLayout( LayoutKind.Sequential )]
+	struct LightmapVertex
+	{
+		[VertexLayout.TexCoord( 3 )] public Vector2 LightmapUv;
+	}
+
+	/// <summary>
 	/// A compiled vertex for an aggregate that combines streams - painted meshes and models, or
 	/// either of them lightmapped.
 	/// </summary>
@@ -939,17 +1035,19 @@ partial class SceneCompiler
 	}
 
 	/// <summary>
-	/// Lay a plan's chunks end to end as the vertices the GPU will read.
+	/// Lay chunks end to end as the vertices the GPU will read.
 	/// </summary>
-	static T[] Pack<T>( Chunk[] chunks, int total, PackVertex<T> pack ) where T : unmanaged
+	static T[] Pack<T>( IReadOnlyList<Chunk> chunks, int total, PackVertex<T> pack ) where T : unmanaged
 	{
 		var vertices = new T[total];
 		var at = 0;
 
 		foreach ( var chunk in chunks )
 		{
-			foreach ( ref readonly var vertex in chunk.Vertices.AsSpan() )
+			foreach ( var source in chunk.Vertices.AsSpan() )
 			{
+				var vertex = source;
+				vertex.LightmapUv += chunk.LightmapOffset;
 				vertices[at++] = pack( vertex );
 			}
 		}

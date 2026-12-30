@@ -633,6 +633,42 @@ public class InlineParagraphTests
 		Assert.AreEqual( carets.Count - 1, p.LayoutTree.InlineContext.Text.SelectionEnd );
 	}
 
+	/// <summary>
+	/// An installed family can hold narrow faces next to the normal ones: with Office, Windows files Arial Narrow under
+	/// "Arial". Asking for the family by name must draw its normal width, not the narrowest face in it.
+	/// </summary>
+	[TestMethod]
+	public void InstalledFontFamilyDrawsItsNormalWidth()
+	{
+		const int normalWidth = (int)SkiaSharp.SKFontStyleWidth.Normal;
+
+		static bool HasNormalAndNarrow( string family )
+		{
+			using var styles = SkiaSharp.SKFontManager.Default.GetFontStyles( family );
+			var widths = styles.Where( s => s.Weight == 400 && s.Slant == SkiaSharp.SKFontStyleSlant.Upright ).Select( s => s.Width ).ToArray();
+			return widths.Contains( normalWidth ) && widths.Any( w => w < normalWidth );
+		}
+
+		// Arial Narrow isn't on every machine. Bahnschrift comes with Windows and has the same mix of widths.
+		var family = new[] { "Arial", "Bahnschrift" }.Concat( SkiaSharp.SKFontManager.Default.FontFamilies ).FirstOrDefault( HasNormalAndNarrow );
+		if ( family is null ) Assert.Inconclusive( "No installed font family has both normal and narrow faces" );
+
+		var root = Root();
+		var p = Paragraph( root, 400 );
+		p.Style.Set( "font-family", family );
+		var label = Text( p, "Hello" );
+		root.Layout();
+
+		var style = label._textBlock.InlineStyle;
+		Assert.AreEqual( family, style.FontFamily );
+
+		var shaped = new Topten.RichTextKit.TextBlock { FontMapper = FontManager.Instance };
+		shaped.AddText( "Hello", style );
+		var drawn = shaped.FontRuns[0].Typeface;
+		Assert.AreEqual( family, drawn.FamilyName, $"font-family: {family} drew a face from another family" );
+		Assert.AreEqual( normalWidth, drawn.FontWidth, $"font-family: {family} drew a face of the wrong width" );
+	}
+
 	[TestMethod]
 	public void GeneratedTextAloneDoesNotActivateInlineFormatting()
 	{

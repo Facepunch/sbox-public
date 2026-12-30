@@ -386,7 +386,10 @@ public partial class Scene : GameObject
 			return;
 
 		if ( Game.IsPaused )
+		{
+			PausedNetworkTick();
 			return;
+		}
 
 		SharedTick();
 
@@ -398,6 +401,24 @@ public partial class Scene : GameObject
 			GameTick( 0 );
 		}
 
+	}
+
+	/// <summary>
+	/// Simulation is paused, but changes made from RPCs, UI or console still need to replicate.
+	/// </summary>
+	void PausedNetworkTick()
+	{
+		if ( IsEditor )
+			return;
+
+		using ( PerformanceStats.Timings.Network.Scope() )
+		{
+			if ( SceneNetworkUpdate() is not { } system )
+				return;
+
+			if ( system == SceneNetworkSystem.Instance && IsValid )
+				SceneNetworkSnapshots( system );
+		}
 	}
 
 	Input.Context FixedUpdateInputContext { get; set; } = Input.Context.Create( "Scene.FixedUpdate" );

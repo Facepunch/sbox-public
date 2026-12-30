@@ -389,6 +389,325 @@ public partial class PlayerControllerTest
 	}
 
 	/// <summary>
+	/// A disabled wall, 10 units thick, behind a player at the origin looking down +x. By default its near face
+	/// sits at x = -55, so a radius 8 sweep along the default boom touches it about 47 units from the eye.
+	/// </summary>
+	static GameObject CreateCameraWall( Scene scene, GameObject parent, float x = -60 )
+	{
+		var wall = scene.CreateObject( false );
+		wall.Name = "Camera Wall";
+		if ( parent is not null )
+			wall.SetParent( parent );
+		wall.WorldPosition = new Vector3( x, 0, 64 );
+		var box = wall.Components.Create<BoxCollider>();
+		box.Scale = new Vector3( 10, 400, 400 );
+		box.Static = true;
+		return wall;
+	}
+
+	/// <summary>
+	/// Ticks and composes the controller's camera view, returning the boom length from the eye.
+	/// </summary>
+	static float ComposeThirdPersonDistance( Scene scene, CameraComponent cam, PlayerController pc, int frames )
+	{
+		var view = new CameraView();
+		for ( int i = 0; i < frames; i++ )
+		{
+			scene.GameTick();
+			view = new CameraView { Position = cam.WorldPosition, Rotation = cam.WorldRotation };
+			((ICameraModifier)pc).ModifyCamera( cam, ref view );
+		}
+
+		return view.Position.Distance( pc.EyeTransform.Position );
+	}
+
+	/// <summary>
+	/// A player parented under another object still clips its third person camera against colliders
+	/// in that object's hierarchy (sbox-public #9987).
+	/// </summary>
+	[TestMethod]
+	public void ParentedThirdPersonCameraCollidesWithParentHierarchy()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var map = scene.CreateObject();
+		map.Name = "Map";
+		CreateFloor( scene ).SetParent( map );
+		var wall = CreateCameraWall( scene, map );
+
+		var cam = scene.CreateObject().Components.Create<CameraComponent>();
+		scene.UpdateMainCamera();
+
+		var pc = CreatePlayer( scene, Vector3.Zero );
+		pc.GameObject.SetParent( map );
+		pc.ThirdPerson = true;
+		TickUntilGrounded( scene, pc );
+		Assert.AreSame( cam, scene.Camera );
+
+		var open = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		Assert.IsTrue( open > 90, $"unobstructed boom should reach past the wall, was {open}" );
+
+		wall.Enabled = true;
+		var blocked = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		Assert.AreEqual( 47f, blocked, 3f, "camera should stop at the wall in the parent's hierarchy" );
+	}
+
+	/// <summary>
+	/// A player under an empty parent still clips its camera against a wall outside that hierarchy.
+	/// A guard, not a repro: parenting alone never stopped the camera hitting unrelated objects.
+	/// </summary>
+	[TestMethod]
+	public void EmptyParentThirdPersonCameraCollidesWithUnrelatedWall()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateFloor( scene );
+		var wall = CreateCameraWall( scene, null );
+		var holder = scene.CreateObject();
+		holder.Name = "Holder";
+
+		var cam = scene.CreateObject().Components.Create<CameraComponent>();
+		scene.UpdateMainCamera();
+
+		var pc = CreatePlayer( scene, Vector3.Zero );
+		pc.GameObject.SetParent( holder );
+		pc.ThirdPerson = true;
+		TickUntilGrounded( scene, pc );
+		Assert.AreSame( cam, scene.Camera );
+
+		var open = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		Assert.IsTrue( open > 90, $"unobstructed boom should reach past the wall, was {open}" );
+
+		wall.Enabled = true;
+		var blocked = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		Assert.AreEqual( 47f, blocked, 3f, "camera should stop at a wall outside the player's hierarchy" );
+	}
+
+	/// <summary>
+	/// Seated, the camera ignores the seat its eye starts inside and the backrest across its boom, but
+	/// still collides with the rest of the hierarchy the seat lives in.
+	/// </summary>
+	[TestMethod]
+	public void SeatedThirdPersonCameraIgnoresSeatButCollidesWithParentHierarchy()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var map = scene.CreateObject();
+		map.Name = "Map";
+		CreateFloor( scene ).SetParent( map );
+		var wall = CreateCameraWall( scene, map );
+
+		var cam = scene.CreateObject().Components.Create<CameraComponent>();
+		scene.UpdateMainCamera();
+
+		var chairGo = scene.CreateObject();
+		chairGo.Name = "Chair";
+		chairGo.SetParent( map );
+		chairGo.WorldPosition = new Vector3( 0, 0, 40 );
+		chairGo.Components.Create<BaseChair>();
+		var seatBox = chairGo.Components.Create<BoxCollider>();
+		seatBox.Scale = new Vector3( 40, 40, 40 );
+		seatBox.Static = true;
+
+		// Between the eye and the wall. Ignoring only what the eye starts inside would still clip against this.
+		var backrest = scene.CreateObject();
+		backrest.Name = "Backrest";
+		backrest.SetParent( chairGo );
+		backrest.WorldPosition = new Vector3( -35, 0, 40 );
+		var backrestBox = backrest.Components.Create<BoxCollider>();
+		backrestBox.Scale = new Vector3( 10, 60, 60 );
+		backrestBox.Static = true;
+
+		var pc = CreateSeatedPlayer( scene, chairGo );
+		Assert.AreSame( cam, scene.Camera );
+
+		var open = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+
+		// The fixture must actually start the boom inside the seat collider.
+		var eye = pc.EyeTransform.Position;
+		var centre = chairGo.WorldPosition;
+		Assert.IsTrue( MathF.Abs( eye.x - centre.x ) < 20 && MathF.Abs( eye.y - centre.y ) < 20 && MathF.Abs( eye.z - centre.z ) < 20,
+			$"seated eye {eye} should start inside the seat box around {centre}" );
+
+		// Without the seat filtered out, the first thing beyond the eye's own solid is the backrest.
+		var beyond = scene.Trace.Sphere( 8, eye, eye + Vector3.Backward * 100 ).IgnoreGameObjectHierarchy( pc.GameObject )
+			.RunAll().FirstOrDefault( x => !x.StartedSolid );
+		Assert.AreSame( backrest, beyond.Collider?.GameObject, "Precondition: the backrest is across the boom, outside the eye" );
+		Assert.AreEqual( 22f, beyond.Distance, 1f, "Precondition: the backrest is nearer than the wall" );
+
+		Assert.IsTrue( open > 90, $"unobstructed seated boom should reach past the backrest and the wall, was {open}" );
+
+		wall.Enabled = true;
+		var blocked = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		Assert.AreEqual( 47f, blocked, 3f, "seated camera should ignore the seat but stop at the wall beside it" );
+	}
+
+	/// <summary>
+	/// A third person player sitting in the chair.
+	/// </summary>
+	static PlayerController CreateSeatedPlayer( Scene scene, GameObject chair )
+	{
+		var pc = CreatePlayer( scene, Vector3.Zero );
+		pc.GameObject.Components.Create<SitMoveMode>();
+		pc.ThirdPerson = true;
+
+		// What BaseChair.Sit does, without the host-only RPC.
+		pc.Body.Enabled = false;
+		pc.ColliderObject.Enabled = false;
+		pc.GameObject.SetParent( chair, false );
+		pc.GameObject.LocalPosition = Vector3.Zero;
+		pc.GameObject.LocalRotation = Rotation.Identity;
+
+		GameComponentTestUtils.TickUntil( scene, () => pc.Mode is SitMoveMode, 10 );
+		Assert.IsTrue( pc.Mode is SitMoveMode, $"player should be seated: {pc.Mode}" );
+		return pc;
+	}
+
+	/// <summary>
+	/// In a vehicle's seat, the camera ignores the whole vehicle - its hull isn't part of the seat's own
+	/// hierarchy - but still collides with the map the vehicle is parented to.
+	/// </summary>
+	[TestMethod]
+	public void VehicleSeatThirdPersonCameraIgnoresVehicleButCollidesWithParentHierarchy()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var map = scene.CreateObject();
+		map.Name = "Map";
+		CreateFloor( scene ).SetParent( map );
+		var wall = CreateCameraWall( scene, map );
+
+		var cam = scene.CreateObject().Components.Create<CameraComponent>();
+		scene.UpdateMainCamera();
+
+		var vehicle = scene.CreateObject();
+		vehicle.Name = "Vehicle";
+		vehicle.SetParent( map );
+		vehicle.WorldPosition = new Vector3( 0, 0, 40 );
+		var body = vehicle.Components.Create<Rigidbody>( false );
+		body.Gravity = false;
+		body.MotionEnabled = false;
+		body.Enabled = true;
+
+		// Between the seat and the wall, across the boom
+		var hull = scene.CreateObject();
+		hull.Name = "Hull";
+		hull.SetParent( vehicle );
+		hull.WorldPosition = new Vector3( -35, 0, 40 );
+		hull.Components.Create<BoxCollider>().Scale = new Vector3( 10, 60, 60 );
+
+		var seat = scene.CreateObject();
+		seat.Name = "Seat";
+		seat.SetParent( vehicle );
+		seat.WorldPosition = new Vector3( 0, 0, 40 );
+		seat.Components.Create<BaseChair>();
+
+		var pc = CreateSeatedPlayer( scene, seat );
+		Assert.AreSame( cam, scene.Camera );
+
+		var open = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		var eye = pc.EyeTransform.Position;
+		var tr = scene.Trace.Sphere( 8, eye, eye + Vector3.Backward * 100 ).IgnoreGameObjectHierarchy( pc.GameObject ).Run();
+		Assert.AreSame( hull, tr.Collider?.GameObject, "Precondition: the hull is across the boom" );
+		Assert.IsTrue( open > 90, $"the vehicle's own hull should not clip the camera, was {open}" );
+
+		wall.Enabled = true;
+		var blocked = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		Assert.AreEqual( 47f, blocked, 3f, "camera should ignore the vehicle but stop at the wall behind it" );
+	}
+
+	/// <summary>
+	/// The boom length for a parented player whose eye is inside a solid, without any wall behind and then after adding
+	/// an unrelated wall at each x in turn. The solid is a collider on the player's parent, or on an object outside its hierarchy.
+	/// </summary>
+	static (float Open, float[] Blocked) MeasureBoomFromInsideSolid( bool solidIsParent, params float[] walls )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateFloor( scene );
+		var parent = scene.CreateObject();
+		parent.Name = "Parent";
+
+		var cam = scene.CreateObject().Components.Create<CameraComponent>();
+		scene.UpdateMainCamera();
+
+		// Eyes above the body, so the solid around them doesn't push the player away
+		var pc = CreatePlayer( scene, Vector3.Zero );
+		pc.EyeDistanceFromTop = -20;
+		pc.GameObject.SetParent( parent );
+		pc.ThirdPerson = true;
+		TickUntilGrounded( scene, pc );
+		Assert.AreSame( cam, scene.Camera );
+
+		var solid = solidIsParent ? parent : scene.CreateObject();
+		var box = solid.Components.Create<BoxCollider>( false );
+		box.Center = new Vector3( 0, 0, 92 );
+		box.Scale = new Vector3( 20 );
+		box.Static = true;
+		box.Enabled = true;
+
+		var open = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+
+		var eye = pc.EyeTransform.Position;
+		var tr = scene.Trace.Sphere( 8, eye, eye + Vector3.Backward * 100 ).IgnoreGameObjectHierarchy( pc.GameObject ).Run();
+		Assert.IsTrue( tr.StartedSolid, $"Precondition: the eye {eye} starts inside the solid" );
+		Assert.AreSame( solid, tr.Collider?.GameObject, "Precondition: the eye starts inside the solid" );
+
+		var blocked = new float[walls.Length];
+		for ( int i = 0; i < walls.Length; i++ )
+		{
+			CreateCameraWall( scene, null, walls[i] ).Enabled = true;
+			blocked[i] = ComposeThirdPersonDistance( scene, cam, pc, 5 );
+		}
+
+		return (open, blocked);
+	}
+
+	/// <summary>
+	/// A collider on the player's parent that contains the eye doesn't hide an unrelated wall from the camera.
+	/// </summary>
+	[TestMethod]
+	public void ThirdPersonCameraInsideParentColliderCollidesWithUnrelatedWall()
+	{
+		var (open, blocked) = MeasureBoomFromInsideSolid( true, -60 );
+		Assert.IsTrue( open > 90, $"the solid around the eye should not clip the camera, was {open}" );
+		Assert.AreEqual( 47f, blocked[0], 3f, "camera should stop at the wall behind the parent's collider" );
+	}
+
+	/// <summary>
+	/// An unrelated solid that contains the eye doesn't let the camera through every other object.
+	/// </summary>
+	[TestMethod]
+	public void ThirdPersonCameraInsideUnrelatedSolidCollidesWithUnrelatedWall()
+	{
+		var (open, blocked) = MeasureBoomFromInsideSolid( false, -60 );
+		Assert.IsTrue( open > 90, $"the solid around the eye should not clip the camera, was {open}" );
+		Assert.AreEqual( 47f, blocked[0], 3f, "camera should stop at the wall behind the solid" );
+	}
+
+	/// <summary>
+	/// With the eye inside a solid and two walls across the boom, the camera stops at the nearer one, whichever was created first.
+	/// </summary>
+	[TestMethod]
+	public void ThirdPersonCameraInsideSolidStopsAtNearestWall()
+	{
+		// The far wall's near face is at x = -125, 117 units along the boom for a radius 8 sweep
+		var (open, blocked) = MeasureBoomFromInsideSolid( false, -130, -60 );
+		Assert.IsTrue( open > 130, $"unobstructed boom should reach past both walls, was {open}" );
+		Assert.AreEqual( 117f, blocked[0], 3f, "Precondition: the far wall alone stops the camera" );
+		Assert.AreEqual( 47f, blocked[1], 3f, "camera should stop at the nearer wall, created last" );
+
+		(_, blocked) = MeasureBoomFromInsideSolid( false, -60, -130 );
+		Assert.AreEqual( 47f, blocked[0], 3f, "Precondition: the near wall alone stops the camera" );
+		Assert.AreEqual( 47f, blocked[1], 3f, "camera should stay at the nearer wall, created first" );
+	}
+
+	/// <summary>
 	/// The capsule diameter matches the feet width; BodyRadius retains its width convention.
 	/// </summary>
 	[TestMethod]

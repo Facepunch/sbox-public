@@ -36,7 +36,7 @@ internal struct UserInfo
 			{
 				ConnectionTime = DateTime.UtcNow,
 				SteamId = Utility.Steam.SteamId,
-				Name = Utility.Steam.PersonaName,
+				Name = Utility.Steam.RawPersonaName,
 				EngineVersion = Engine.Protocol.Network,
 				ApiVersion = Engine.Protocol.Api,
 				UserData = new(),

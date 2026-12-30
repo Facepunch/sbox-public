@@ -55,7 +55,8 @@ internal sealed class SelectionForm : UI.Form
 
 			var field = new GraphNumericField( page.Document, node, input?.Width ?? type.ConstantWidth, input );
 			first ??= field;
-			if ( field.Width != first.Width || field.IsBoolean != first.IsBoolean || field.IsColor != first.IsColor || field.Label != first.Label ) return;
+			if ( field.Width != first.Width || field.IsBoolean != first.IsBoolean || field.IsIndex != first.IsIndex || field.IsInteger != first.IsInteger ||
+				field.IsColor != first.IsColor || field.Label != first.Label ) return;
 			targets[i] = field;
 		}
 
@@ -65,7 +66,8 @@ internal sealed class SelectionForm : UI.Form
 
 		var editors = new BaseControl[first.IsColor ? 1 : first.Width];
 		var action = "Change " + first.Label;
-		var property = first.CreateProperty( value => Write( value, -1 ) );
+		var property = first.CreateProperty( value => Write( value, -1 ) ).GetCustomizable();
+		property.SetDescription( $"Edit {property.DisplayName} on all selected nodes. Mixed means the current values differ." );
 		var control = ShaderGraphWindow.AddRow( this, property );
 
 		// Bind each component by its property name. Native controls may enumerate
@@ -85,7 +87,6 @@ internal sealed class SelectionForm : UI.Form
 		if ( !first.IsColor && first.DragStep > 0 && targets.All( field => field.DragStep == first.DragStep ) )
 			NumberDrag.Bind( control, first );
 
-		control.Tooltip = $"Edit {property.DisplayName} on all selected nodes. Mixed means the current values differ.";
 		ShowMixed( mixed );
 		refresh.Add( () => ShowMixed( MixedComponents( targets ) ) );
 

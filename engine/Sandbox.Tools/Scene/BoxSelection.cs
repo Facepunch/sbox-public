@@ -23,15 +23,16 @@ public static class BoxSelection
 		var query = new Query( frustum, partially, includeGizmoHandles );
 		// Resume siblings instead of pushing them all: storage follows tree depth, not scene width.
 		var pending = new Stack<(GameObject Object, GameObject SelectionBase, int Child)>();
-		pending.Push( (scene, null, 0) );
+		var root = scene.Editor?.EditingInstance ?? scene;
+		pending.Push( (root, null, 0) );
 		while ( pending.TryPop( out var item ) )
 		{
 			var go = item.Object;
 			if ( item.Child == 0 )
 			{
 				if ( !go.IsValid() || !go.Enabled || go.IsNetworkCulled || go.Flags.Contains( GameObjectFlags.Hidden ) || go.Tags.Has( "hidden" ) ) continue;
-				var hit = go != scene && query.Contains( go );
-				if ( go != scene && (hit || go.Children.Count > 0) && go.IsSelectionBase ) item.SelectionBase = go;
+				var hit = go != root && query.Contains( go );
+				if ( go != root && (hit || go.Children.Count > 0) && go.IsSelectionBase ) item.SelectionBase = go;
 				if ( hit ) result.Add( item.SelectionBase ?? go );
 			}
 			if ( item.Child >= go.Children.Count ) continue;

@@ -12,7 +12,7 @@ Mode( Forward );
 Mode( ToolsShadingComplexity, S_MODE_TOOLS_SHADING_COMPLEXITY );
 
 Feature( F_LIGHTING_ONLY, 0..1, "Rendering" );
-Feature( F_TEXTURE_FORMAT2, 0..6( 0 = "HDR (float16)", 1 = "RGB (8-bit uncompressed)", 2 = "YCoCg (dxt compressed)", 3 = "Dxt1 (LDR)", 4 = "RGBM (dxt compressed)", 5 = "RGBM (8-bit uncompressed)", 6 = "BC6H (HDR compressed - recommended)" ), "Format" );
+Feature( F_TEXTURE_FORMAT2, 0..6( 0 = "HDR (BC6H)", 1 = "RGB (8-bit uncompressed)", 2 = "YCoCg (dxt compressed)", 3 = "Dxt1 (LDR)", 4 = "RGBM (dxt compressed)", 5 = "RGBM (8-bit uncompressed)", 6 = "HDR (BC6H, same as the default)" ), "Format" );
 
 // The material editor's view of the shader (docs/reference/borealis-standalone-modules.md, "Material editor")
 #if MATERIAL_INPUTS
@@ -73,7 +73,7 @@ struct PS_INPUT
 #include "sbox/classes/fog.slangh"
 
 
-#define TEXTURE_FORMAT_HDR		0	// float16
+#define TEXTURE_FORMAT_HDR		0	// BC6H; skies compiled before this was the default have float16
 #define TEXTURE_FORMAT_RGB		1	// int8
 #define TEXTURE_FORMAT_YCOCG	2	// dxt5
 #define TEXTURE_FORMAT_DXT1		3	// dxt1
@@ -84,9 +84,9 @@ struct PS_INPUT
 
 BoolAttribute( sky, true );
 
-#if ( S_TEXTURE_FORMAT == TEXTURE_FORMAT_HDR )
+#if ( S_TEXTURE_FORMAT == TEXTURE_FORMAT_HDR || S_TEXTURE_FORMAT == TEXTURE_FORMAT_BC6H )
 	CreateInputTextureCube( SkyTexture, Srgb, 8, "", "", "Texture", Default3( 1.0, 1.0, 1.0 ) );
-	CreateTextureCube( g_tSkyTexture ) < Channel( RGB, GGXCubeMapBlur( SkyTexture ), Linear ); OutputFormat( RGBA16161616F ); SrgbRead( false ); >;
+	CreateTextureCube( g_tSkyTexture ) < Channel( RGB, GGXCubeMapBlur( SkyTexture ), Linear ); OutputFormat( BC6H ); SrgbRead( false ); >;
 #elif ( S_TEXTURE_FORMAT == TEXTURE_FORMAT_RGB )
 	CreateInputTextureCube( SkyTexture, Srgb, 8, "", "", "Texture", Default3( 1.0, 1.0, 1.0 ) );
 	CreateTextureCube( g_tSkyTexture ) < Channel( RGB, GGXCubeMapBlur( SkyTexture ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
@@ -99,9 +99,6 @@ BoolAttribute( sky, true );
 #elif ( S_TEXTURE_FORMAT == TEXTURE_FORMAT_RGBM )
 	CreateInputTextureCube( SkyTexture, Srgb, 8, "", "", "Texture", Default3( 1.0, 1.0, 1.0 ) );
 	CreateTextureCube( g_tSkyTexture ) < Channel( RGBA, GGXCubeMapBlur_RGBM( SkyTexture ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
-#elif ( S_TEXTURE_FORMAT == TEXTURE_FORMAT_BC6H )
-	CreateInputTextureCube( SkyTexture, Srgb, 8, "", "", "Texture", Default3( 1.0, 1.0, 1.0 ) );
-	CreateTextureCube( g_tSkyTexture ) < Channel( RGB, GGXCubeMapBlur( SkyTexture ), Linear ); OutputFormat( BC6H ); SrgbRead( false ); >;
 #elif ( S_TEXTURE_FORMAT == TEXTURE_FORMAT_RGBMU )
 	CreateInputTextureCube( SkyTexture, Srgb, 8, "", "", "Texture", Default3( 1.0, 1.0, 1.0 ) );
 	CreateTextureCube( g_tSkyTexture ) < Channel( RGBA, GGXCubeMapBlur_RGBM( SkyTexture ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;

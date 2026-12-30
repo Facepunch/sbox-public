@@ -526,11 +526,17 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		return new GpuContext.GpuDrivenBatch( material, batch.Aggregate.Mesh, draws[0], attributes, strip, batch.FirstArg, batch.Count, transforms.AggregateFirstInstance( batch.ObjectIndex ), batch.Triangles, batch.Aggregate, TextureSize: batch.TextureSize, ShadowTwoSided: batch.Aggregate.ShadowTwoSided );
 	}
 
-	/// <summary>Views this many pixels or fewer (thumbnails, UI scene panels) draw without GPU-driven visibility. Tests set 0.</summary>
+	/// <summary>
+	/// Views shown at this many pixels or fewer (thumbnails, UI scene panels) draw without GPU-driven visibility. Tests set 0.
+	/// </summary>
 	internal static int SmallViewPixels { get; set; } = 512 * 512;
 
 	// Visibility costs a view tens of MB whatever its size (the mask and stamps cover every owner), more than a small view saves
-	static bool SmallView( ViewPass view ) => view.View.Viewport.Width * view.View.Viewport.Height <= SmallViewPixels;
+	static bool SmallView( ViewPass view )
+	{
+		var size = view.View.UpscaledSize ?? view.View.Viewport.Size;
+		return size.x * size.y <= SmallViewPixels;
+	}
 
 	/// <summary>Per-view parameters for GPU fragment culling.</summary>
 	GpuContext.GpuDrivenCull CullFor( ViewPass view, bool depth, object plan, int planVersion, int planBatches )

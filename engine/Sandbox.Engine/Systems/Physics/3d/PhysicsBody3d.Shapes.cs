@@ -314,7 +314,11 @@ partial class PhysicsBody3d
 		using var cpu = CpuModelShape.Start();
 		if ( !transform.IsValid ) return null;
 
-		var shape = native.AddHullShape( part.hull, transform, GetNativeShapeSettings( rebuildMass ) );
+		// A part kept past its resource's reload or unload has no geometry left
+		var hull = part.hull;
+		if ( !hull.IsValid ) return null;
+
+		var shape = native.AddHullShape( hull, transform, GetNativeShapeSettings( rebuildMass ) );
 
 		if ( !shape.IsValid() || shape.ShapeType == PhysicsShapeType.SHAPE_SPHERE )
 		{
@@ -329,12 +333,16 @@ partial class PhysicsBody3d
 		using var cpu = CpuModelShape.Start();
 		if ( !transform.IsValid ) return null;
 
+		// A part kept past its resource's reload or unload has no geometry left, and native reads the mesh unchecked
+		var mesh = part.mesh;
+		if ( !mesh.IsValid ) return null;
+
 		PhysicsShape3d shape;
 		var settings = GetNativeShapeSettings( rebuildMass );
 
 		if ( convertToHull )
 		{
-			shape = native.AddHullShape( part.mesh, transform, settings );
+			shape = native.AddHullShape( mesh, transform, settings );
 		}
 		else
 		{
@@ -350,7 +358,7 @@ partial class PhysicsBody3d
 				{
 					settings.SurfaceIndices = (IntPtr)indices;
 					settings.SurfaceCount = count;
-					shape = native.AddMeshShape( part.mesh, transform, part.Surfaces?.Length ?? 0, settings );
+					shape = native.AddMeshShape( mesh, transform, part.Surfaces?.Length ?? 0, settings );
 				}
 			}
 			finally

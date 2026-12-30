@@ -717,16 +717,24 @@ internal sealed partial class PackageLoader : IDisposable
 	/// </summary>
 	private LoadedAssembly[] GetLoadedAssemblies( string packageIdent )
 	{
+		HashSet<LoadedAssembly> foundList = new();
+		CollectLoadedAssemblies( packageIdent, foundList, new HashSet<PackageManager.ActivePackage>() );
+		return foundList.ToArray();
+	}
+
+	/// <summary>
+	/// Adds a package's dependencies' assemblies, then its own. A package shared by several dependants is only walked once.
+	/// </summary>
+	private void CollectLoadedAssemblies( string packageIdent, HashSet<LoadedAssembly> foundList, HashSet<PackageManager.ActivePackage> visited )
+	{
 		var package = PackageManager.Find( packageIdent );
-		if ( package is null ) return Array.Empty<LoadedAssembly>();
+		if ( package is null || !visited.Add( package ) ) return;
 
 		var assemblyList = package.AssemblyFileSystem.FindFile( "", "*.dll", true ).ToArray();
 
-		HashSet<LoadedAssembly> foundList = new();
-
 		foreach ( var child in package.Package.EnumeratePackageReferences() )
 		{
-			foundList.UnionWith( GetLoadedAssemblies( child ) );
+			CollectLoadedAssemblies( child, foundList, visited );
 		}
 
 		foreach ( var assemblyName in assemblyList.OrderBy( x => x.Length ) )
@@ -738,8 +746,6 @@ internal sealed partial class PackageLoader : IDisposable
 				foundList.Add( found );
 			}
 		}
-
-		return foundList.ToArray();
 	}
 
 	public void HotloadWatch( Assembly assembly )

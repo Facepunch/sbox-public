@@ -1,5 +1,6 @@
 using Sandbox;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -58,6 +59,27 @@ internal sealed class GraphRecovery
 		catch ( Exception e ) { Log.Warning( $"Could not capture {FilePath}: {e.Message}" ); }
 	}
 
+	// Only remove the copies offered in the menu. A new scan would include current tabs' checkpoints.
+	internal static Task<FileInfo[]> ClearCopies( FileInfo[] copies ) => Task.Run( () =>
+	{
+		var remaining = new List<FileInfo>();
+		foreach ( var file in copies )
+			if ( !TryDelete( file.FullName ) ) remaining.Add( file );
+		return remaining.ToArray();
+	} );
+
+	private static bool TryDelete( string path )
+	{
+		try { File.Delete( path ); }
+		catch ( DirectoryNotFoundException ) { }
+		catch ( Exception e )
+		{
+			Log.Warning( $"Could not remove {path}: {e.Message}" );
+			return false;
+		}
+		return true;
+	}
+
 	internal void Clear()
 	{
 		if ( version == null ) return;
@@ -66,8 +88,7 @@ internal sealed class GraphRecovery
 		pending = Task.Run( async () =>
 		{
 			await write;
-			try { File.Delete( FilePath ); }
-			catch ( Exception e ) { Log.Warning( $"Could not remove {FilePath}: {e.Message}" ); }
+			TryDelete( FilePath );
 			return false;
 		} );
 	}

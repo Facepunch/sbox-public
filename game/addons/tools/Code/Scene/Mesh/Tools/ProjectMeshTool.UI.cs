@@ -76,12 +76,12 @@ partial class ProjectMeshTool
 			VerticalSizeMode = SizeMode.CanShrink;
 			Layout.Spacing = 8;
 			_status = Layout.Add( new Label { Alignment = TextFlag.Center } );
-			Layout.Add( new Button( "Update Projection", "refresh" ) { Clicked = UpdateProjection, ToolTip = "Project again using the current view [Space]" } );
+			Layout.Add( new Button( "Update Projection", "refresh" ) { Clicked = UpdateProjection, ToolTip = ShortcutTip( "Project again using the current view", "mesh.project-update" ) } );
 
 			var row = Layout.AddRow();
 			row.Spacing = 6;
-			row.Add( new Button( "Cancel", "close" ) { Clicked = Cancel, ToolTip = "Discard preview [Esc]" } );
-			_apply = row.Add( new Button.Primary( "Apply", "done" ) { Clicked = Apply, ToolTip = "Apply projection [Enter]" } );
+			row.Add( new Button( "Cancel", "close" ) { Clicked = Cancel, ToolTip = ShortcutTip( "Discard preview", "mesh.project-cancel" ) } );
+			_apply = row.Add( new Button.Primary( "Apply", "done" ) { Clicked = Apply, ToolTip = ShortcutTip( "Apply projection", "mesh.project-apply" ) } );
 			Frame();
 		}
 

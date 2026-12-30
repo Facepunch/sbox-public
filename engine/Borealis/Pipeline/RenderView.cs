@@ -57,6 +57,12 @@ public sealed class RenderView
 	internal static readonly Vector4 FullClipSpace = new( -1, -1, 1, 1 );
 
 	/// <summary>
+	/// The size the view is scaled up to once drawn (a render scale, an upscaler), or null when it's shown as it's drawn. A
+	/// game's own view stays one, whatever it's drawn at, where a small view is a thumbnail.
+	/// </summary>
+	internal Vector2? UpscaledSize { get; set; }
+
+	/// <summary>
 	/// Sub-pixel projection offset in clip space (x right, y up) for temporal upscaling. Drawing, culling and reprojection
 	/// include the jitter for their respective frames (<c>CFrustum::SetProjectionJitter</c>).
 	/// </summary>

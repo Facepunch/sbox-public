@@ -406,6 +406,57 @@ public class UploadPageTests : GpuTest
 	}
 
 	/// <summary>
+	/// What a load leaves, hundreds of lists nothing uses, is freed after <see cref="Device.BurstSpareSeconds"/> rather than
+	/// the lists' own seconds, over many frames. A smaller number waits as before
+	/// (<see cref="SpareListsWaitTheirOwnSeconds"/>).
+	/// </summary>
+	[TestMethod]
+	public void ALoadsSpareListsAreFreedSoonAfterIt()
+	{
+		var spareSeconds = Device.Allocator.SpareSeconds;
+		var listSeconds = Device.CommandListSpareSeconds;
+		var burstSeconds = Device.BurstSpareSeconds;
+		try
+		{
+			for ( ulong i = 0; i <= 2 * Device.UploadPageIdleFrames; i++ ) Device.BeginFrame();
+			Device.Allocator.SpareSeconds = 0.01;
+			Device.CommandListSpareSeconds = 600;
+			Device.BurstSpareSeconds = 600;
+
+			var lists = new CommandList[Device.BurstSpareLists + 100];
+			for ( int i = 0; i < lists.Length; i++ ) lists[i] = Device.BeginCommandList( QueueType.Graphics, "Load" );
+			SyncPoint done = default;
+			foreach ( var list in lists ) done = Device.Submit( list );
+			Device.Wait( done );
+			for ( ulong i = 0; i <= 2 * Device.BurstSpareFrames; i++ ) Device.BeginFrame();
+			Assert.IsTrue( Device.FreeCommandLists( QueueType.Graphics ) >= lists.Length, "kept until the burst's seconds are over" );
+
+			Device.BurstSpareSeconds = 0.01;
+			var most = 0;
+			var waiting = 0;
+			for ( ulong i = 0; i <= 3 * Device.BurstSpareFrames; i++ )
+			{
+				// Three windows, the first of which began before the burst
+				if ( i % Device.BurstSpareFrames == 0 ) System.Threading.Thread.Sleep( 20 );
+				Device.BeginFrame();
+				most = Math.Max( most, waiting - Device.ListsWaitingToBeFreed );
+				waiting = Device.ListsWaitingToBeFreed;
+			}
+
+			Assert.AreEqual( Device.KeptFreeCommandLists, Device.FreeCommandLists( QueueType.Graphics ) );
+			Assert.IsTrue( most <= Device.ListsFreedPerFrame + lists.Length / 64, $"{most} destroyed in one frame" );
+			for ( ulong i = 0; i < 2 * Device.BurstSpareFrames; i++ ) Device.BeginFrame();
+			Assert.AreEqual( 0, Device.ListsWaitingToBeFreed );
+		}
+		finally
+		{
+			Device.Allocator.SpareSeconds = spareSeconds;
+			Device.CommandListSpareSeconds = listSeconds;
+			Device.BurstSpareSeconds = burstSeconds;
+		}
+	}
+
+	/// <summary>
 	/// Frames that take a few lists fewer than before (a child view that comes and goes) free the lists they no longer use, but
 	/// the spares kept keep their command memory: the next frames record into them, and each would grow its pool again.
 	/// </summary>
@@ -506,6 +557,87 @@ public class UploadPageTests : GpuTest
 	}
 
 	/// <summary>
+	/// A texture, or a buffer in video memory, that neither video nor system memory has room for succeeds once the memory of an
+	/// idle upload page is freed in the driver, as an upload request does, with nothing reported.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void OutOfMemoryDeviceRequestSucceedsOnceIdlePageMemoryIsFreed( bool image ) => SucceedsOnceIdlePageMemoryIsFreed( () => image
+		? Device.IsAlive( Device.CreateTexture( TextureInfo.Texture2D( 2048, 1024, Format.RGBA8Unorm, name: "Needed" ) ) )
+		: Device.IsAlive( Device.CreateBuffer( new BufferInfo { Size = 8 << 20, Usage = BufferUsage.Storage, Memory = MemoryLocation.Device, Name = "Needed" } ) ) );
+
+	/// <summary>
+	/// As <see cref="OutOfMemoryDeviceRequestSucceedsOnceIdlePageMemoryIsFreed"/>, for a texture whose allocations the driver
+	/// refuses as out of device memory both times, in video memory and in the system memory it's tried in next.
+	/// </summary>
+	[TestMethod]
+	public void TextureOutOfDeviceMemoryInBothHeapsSucceedsOnceIdlePageMemoryIsFreed()
+	{
+		var memory = Device.Allocator.MemoryProperties;
+		if ( Enumerable.Range( 0, (int)memory.memoryTypeCount ).All( i => (memory.Type( i ).propertyFlags & Borealis.Vulkan.Bindings.Vk.MemoryDeviceLocal) != 0 ) )
+			Assert.Inconclusive( "Every memory type is device-local (Lavapipe): there's no system memory retry to refuse" );
+
+		// As one read from a file is made: content, which at this size has an allocation of its own
+		var info = TextureInfo.Texture2D( 2048, 1024, Format.RGBA8Unorm, name: "Needed" );
+		info.Content = true;
+		var refused = SucceedsOnceIdlePageMemoryIsFreed( () => Device.IsAlive( Device.CreateTexture( info ) ), refusesDriver: true );
+
+		Assert.IsNotNull( refused, "it failed in every memory before the page was freed" );
+		Assert.AreEqual( Borealis.Vulkan.Bindings.VkResult.ErrorOutOfDeviceMemory, refused.Value.DeviceResult );
+		Assert.IsNotNull( refused.Value.FallbackResult, "system memory was tried" );
+		Assert.AreEqual( Borealis.Vulkan.Bindings.VkResult.ErrorOutOfDeviceMemory, refused.Value.FallbackResult.Value );
+	}
+
+	// Makes something while there's no memory until an idle upload page's block is freed in the driver: it succeeds, with
+	// nothing reported. What its first try had failed with; refusesDriver is RefuseUntilBlockFreed's
+	Borealis.Vulkan.Memory.MemoryAllocator.AllocationFailure? SucceedsOnceIdlePageMemoryIsFreed( Func<bool> make, bool refusesDriver = false )
+	{
+		// A big page, a block of its own, that its list and the GPU are done with
+		var done = Device.BeginCommandList( QueueType.Graphics, "Load" );
+		var idle = done.AllocateUpload( 9 << 20 ).Buffer;
+		Device.Wait( Device.Submit( done ) );
+		for ( int i = 0; i <= Device.FramesInFlight; i++ ) Device.BeginFrame();
+		var block = Device.Get( idle ).Memory.Block;
+		Assert.IsTrue( Device.FreeBigPageCount > 0 && block.Dedicated && block.Used > 0 && !block.Spare, "the idle page keeps its own block" );
+
+		// Out of memory everywhere until the driver has the page's block back, with driver frees on this thread only
+		var allocator = Device.Allocator;
+		var failures = Device.AllocationFailures;
+		RefuseUntilBlockFreed freed = null;
+		GpuException failure = null;
+		var made = false;
+		allocator.HoldReleasesForTests = true;
+		try
+		{
+			allocator.FinishReleases();
+			Borealis.Vulkan.Memory.MemoryAllocator.LastFailure = null;
+			freed = new RefuseUntilBlockFreed( allocator, block, allocator.DriverFrees, Environment.CurrentManagedThreadId ) { RefusesDriver = refusesDriver };
+			Device.Profiler = freed;
+			allocator.RefuseAllForTests = !refusesDriver;
+			made = make();
+		}
+		catch ( GpuException e )
+		{
+			failure = e;
+		}
+		finally
+		{
+			Device.Profiler = null;
+			allocator.RefuseAllForTests = false;
+			allocator.ReleaseHeldForTests();
+		}
+
+		Assert.IsNull( failure, $"it failed while an idle upload page held {block.Size >> 20} MiB: {failure?.Message}" );
+		Assert.IsTrue( made );
+		Assert.IsTrue( freed.Ended, "the page's block went back to the driver before the retry" );
+		Assert.IsFalse( Device.IsAlive( idle ), "the idle page was freed" );
+		Assert.AreEqual( failures, Device.AllocationFailures, "nothing is reported" );
+		Assert.IsNull( Borealis.Vulkan.Memory.MemoryAllocator.LastFailure, "nor left for a later failure's report" );
+		return freed.Refused;
+	}
+
+	/// <summary>
 	/// Ends the allocator's refusal once <paramref name="block"/> has been let go and every block let go since
 	/// <paramref name="letGoBefore"/> (<see cref="Borealis.Vulkan.Memory.MemoryAllocator.DriverFrees"/>), it among them, has
 	/// had its <c>vkFreeMemory</c> return on the given thread: with none waiting for a free before and none freed elsewhere,
@@ -517,9 +649,19 @@ public class UploadPageTests : GpuTest
 		public int Completed;
 		public bool Ended;
 
+		/// <summary>Until then, also refuse the thread's driver allocations themselves, in video and system memory alike, as out of device memory.</summary>
+		public bool RefusesDriver;
+
+		/// <summary>The allocation that had failed for good on the thread when the refusal ended, before its retry.</summary>
+		public Borealis.Vulkan.Memory.MemoryAllocator.AllocationFailure? Refused;
+
 		public void BeginZone( nint name, uint color )
 		{
 			if ( Environment.CurrentManagedThreadId != thread ) return;
+
+			// The colour of the zone around vkAllocateMemory, which pipelines and shaders share but making a texture has no other
+			// of. Thrown before it's pushed: a zone that didn't begin isn't ended
+			if ( RefusesDriver && !Ended && color == 0xFF8040FF ) throw new GpuException( "vkAllocateMemory (refused for a test)", Borealis.Vulkan.Bindings.VkResult.ErrorOutOfDeviceMemory );
 			zones.Push( System.Runtime.InteropServices.Marshal.PtrToStringUTF8( name ) == "Borealis.Vulkan vkFreeMemory" );
 		}
 
@@ -529,6 +671,7 @@ public class UploadPageTests : GpuTest
 			Completed++;
 			if ( Ended || block.Used != 0 || block.Spare || Completed != allocator.DriverFrees - letGoBefore ) return;
 			Ended = true;
+			Refused = Borealis.Vulkan.Memory.MemoryAllocator.LastFailure;
 			allocator.RefuseAllForTests = false;
 		}
 	}

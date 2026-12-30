@@ -30,12 +30,6 @@ partial class FaceTool
 				Clicked = BakeSubdivision
 			} );
 			UpdateSubdivisionButtons();
-
-			static string ShortcutTip( string label, string shortcut )
-			{
-				var keys = EditorShortcuts.GetDisplayKeys( shortcut );
-				return string.IsNullOrEmpty( keys ) ? label : $"{label} [{keys}]";
-			}
 		}
 
 		void UpdateSubdivisionButtons()
