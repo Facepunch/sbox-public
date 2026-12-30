@@ -265,9 +265,6 @@ public sealed record ShaderToggle( string Name, bool Default )
 	/// <summary>Help shown beside the switch in Properties.</summary>
 	public string Description { get; init; }
 
-	/// <summary>Explains why this option cannot be enabled on a vertex path.</summary>
-	internal string VertexRestriction { get; init; }
-
 	internal bool Read( GraphNode node ) => node.Selected( this ) ??
 		throw GraphCompileException.At( node.Id, Name, $"Set {Name} to true or false." );
 }

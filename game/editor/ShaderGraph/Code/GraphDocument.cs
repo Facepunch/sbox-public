@@ -431,8 +431,6 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		var toggle = Describe( model )?.Toggle;
 		if ( toggle == null || name != toggle.Name ) throw new ArgumentException( $"Unknown toggle '{name}'." );
-		if ( enabled && toggle.VertexRestriction is {} restriction && FeedsVertex( model.Id, name ) )
-			throw GraphCompileException.At( model.Id, name, restriction );
 		model.SetToggle( this, toggle, enabled );
 	}
 

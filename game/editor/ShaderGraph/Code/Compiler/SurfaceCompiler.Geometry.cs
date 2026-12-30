@@ -1,3 +1,4 @@
+using Sandbox;
 using System;
 using System.Collections.Generic;
 
@@ -8,6 +9,39 @@ internal sealed partial class SurfaceCompiler
 	private HashSet<string> objectSpaceVaryings;
 	private bool usesMeshColor;
 	private bool usesSecondaryUv;
+	private bool usesThirdUv;
+
+	private bool HasMeshInputs => usesMeshColor || usesSecondaryUv || usesThirdUv;
+
+	private enum UvSet
+	{
+		[Title( "UV0" )] UV0,
+		[Title( "UV2" )] UV2,
+		[Title( "UV3" )] UV3
+	}
+
+	private static readonly ShaderChoice<UvSet> Channel = new( "Channel" )
+		{ Description = "Select the first, second or third UV set on the mesh." };
+
+	internal static readonly NodeDefinition UV2 = RawUv( UvSet.UV2 );
+	internal static readonly NodeDefinition UV3 = RawUv( UvSet.UV3 );
+
+	private static NodeDefinition RawUv( UvSet set ) => new( set.ToString(), [], ["Result"],
+		(c, _, _) => new( c.MeshUv( set ), 2 ), ResultWidth: 2, Category: "Input", Title: set.ToString() )
+		{
+			Domain = NodeDomain.Surface,
+			Description = $"Read the {(set == UvSet.UV2 ? "second" : "third")} set of mesh texture coordinates without applying tiling."
+		};
+
+	private string MeshUv( UvSet set )
+	{
+		if ( set == UvSet.UV0 ) return "i.Uv";
+		if ( PostProcess || Sky ) return "float2( 0 )";
+
+		if ( set == UvSet.UV2 ) surface.usesSecondaryUv = true;
+		else surface.usesThirdUv = true;
+		return (vertexStage ? "varyings." : "i.Varyings.") + set;
+	}
 
 	internal Value MeshColor( string output )
 	{
@@ -26,6 +60,8 @@ internal sealed partial class SurfaceCompiler
 	{
 		header.AppendLine().AppendLine( $"public struct {name}" ).AppendLine( "{" );
 		if ( usesMeshColor ) header.AppendLine( "    public float4 Color : COLOR0;" );
+		if ( usesSecondaryUv ) header.AppendLine( "    public float2 UV2 : TEXCOORD1;" );
+		if ( usesThirdUv ) header.AppendLine( "    public float2 UV3 : TEXCOORD2;" );
 		// The vertex hook writes these fields. A semantic would request another mesh input.
 		if ( objectSpaceVaryings != null )
 			foreach ( var field in objectSpaceVaryings ) header.AppendLine( $"    public {FloatType( ObjectFieldWidth( field ) )} {field};" );
@@ -76,18 +112,14 @@ internal sealed partial class SurfaceCompiler
 
 	private static readonly ShaderInput Tiling = new( "Tiling", 2, "1", "Tiling" )
 		{ ExactWidthError = "Enter two finite tiling values." };
-	private static readonly ShaderToggle Secondary = new( "UseSecondaryCoord", false )
-		{ Description = "Use the second set of mesh UVs. Only available for pixel shading.", VertexRestriction = "Secondary UVs are only available in the pixel stage. Use primary UVs for Position Offset." };
+
 	internal static readonly NodeDefinition TextureCoordinateNode = new( "TextureCoord", [], ["Result"], (c, n, _) => c.TextureCoordinates( n ),
-		ResultWidth: 2, Parameters: [Tiling], Category: "Input", Aliases: ["Texture Coordinate", "UV Map"], Toggle: Secondary )
-		{ InlineSetting = Tiling, Description = "Choose a UV set and scale its texture coordinates with Tiling." };
+		ResultWidth: 2, Parameters: [Tiling], Category: "Input", Aliases: ["Texture Coordinate", "UV Map"] )
+		{ InlineSetting = Tiling, Choices = [Channel], Description = "Choose a UV set and scale its texture coordinates with Tiling." };
 
 	private Value TextureCoordinates( GraphNode node )
 	{
-		var hasMeshUv = !PostProcess && !vertexStage;
-		// An editable preview can switch UV sets without changing its vertex layout.
-		surface.usesSecondaryUv |= hasMeshUv && (preview || Secondary.Read( node ));
-		var uv = vertexStage ? "i.Uv" : Select( node, Secondary, hasMeshUv ? "i.Uv2" : "float2( 0 )", "i.Uv" );
+		var uv = SelectChoice( node, Channel, index => MeshUv( (UvSet)index ) );
 		Span<float> components = stackalloc float[2];
 		node.ReadValues( Tiling, components );
 		if ( preview )

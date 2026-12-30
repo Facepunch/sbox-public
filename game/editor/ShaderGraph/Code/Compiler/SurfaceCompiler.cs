@@ -168,9 +168,6 @@ internal sealed partial class SurfaceCompiler
 		return Emit( surfaceName, material );
 	}
 
-	// The inspection pass needs the same mesh streams as the surface.
-	private string SecondaryUvStream => usesSecondaryUv ? "[Stream( Stream.SecondaryUv )]" : null;
-
 	// Only collapse a surface to its color socket when no other input needs evaluation or validation.
 	internal static bool ShowsAlbedoOnly( SurfaceSettings surface, GraphNode output ) =>
 		surface is { Domain: NodeDomain.OpaqueOrMasked, Shading: ShadingModel.Unlit, Blend: BlendMode.Opaque } &&
@@ -306,7 +303,7 @@ internal sealed partial class SurfaceCompiler
 		WriteVertex( material );
 		body.Append( '}' );
 		WriteTextureFields();
-		var hasVaryings = usesMeshColor || objectSpaceVaryings != null;
+		var hasVaryings = HasMeshInputs || objectSpaceVaryings != null;
 		var varyings = hasVaryings ? surfaceName + "Varyings" : "NoVaryings";
 		if ( hasVaryings ) DeclareVaryings( varyings );
 		if ( !preview )
@@ -326,7 +323,6 @@ internal sealed partial class SurfaceCompiler
 				header.AppendLine( "[TwoLobeSpecular]" );
 		}
 		if ( usesMeshColor ) header.AppendLine( "[Stream( Stream.Color )]" );
-		if ( SecondaryUvStream is {} uv ) header.AppendLine( uv );
 		if ( ReadsFrameBuffer ) header.AppendLine( "[ShaderFlag( \"bWantsFBCopyTexture\" )]" );
 		if ( usesDerivatives ) header.AppendLine( "[ShaderFlag( \"ScreenDerivatives\" )]" );
 		if ( !preview && settings.Faces == RenderFace.Both ) header.AppendLine( "[TwoSided]" );
@@ -890,11 +886,6 @@ internal sealed partial class SurfaceCompiler
 			if ( op.LightingInput != null ) RequireLighting( model, socket.Output, op );
 			if ( !op.Supports( domain ) ) throw GraphCompileException.At( model.Id, socket.Output, op.DomainError );
 			if ( vertexStage && op.RequiresPixel( socket.Output ) ) throw GraphCompileException.At( model.Id, socket.Output, $"{op.DisplayName}.{socket.Output} is available in the pixel stage. Disconnect it from Position Offset." );
-			if ( vertexStage && op.Toggle is { VertexRestriction: {} restriction } toggle )
-			{
-				if ( toggle.Read( model ) ) throw GraphCompileException.At( model.Id, toggle.Name, restriction );
-				if ( slots != null ) (slots.VertexRestrictions ??= new()).Add( (model.Id, toggle.Name) );
-			}
 			if ( op.TextureOutput( socket.Output ) != null )
 				throw GraphCompileException.At( model.Id, socket.Output, "Use Result to read a sampled color." );
 			if ( op.Emit == null || Array.IndexOf( op.Outputs, socket.Output ) < 0 )

@@ -213,7 +213,7 @@ internal sealed partial class GraphDocument
 			else if ( node.Kind != null && FunctionGraph.Describe( node, node.Kind ) is {} type )
 			{
 				upstreamHasLightingInput |= type.LightingInput != null || type.RequiresUniformFlow;
-				upstreamHasPixelNode |= type.PixelOnly || type.PixelOutputs != null || type.Toggle?.VertexRestriction != null;
+				upstreamHasPixelNode |= type.PixelOnly || type.PixelOutputs != null;
 				if ( type.Domain != NodeDomain.Any ) upstreamDomains &= type.Domain;
 			}
 			foreach ( var (_, wire) in node.Inputs )
@@ -414,11 +414,6 @@ internal sealed partial class GraphDocument
 				return new( "Warning", $"{definition.DomainError} Disconnect it or change the surface settings.", step.Node, step.Output );
 			if ( vertex && inputs == null && definition.RequiresPixel( step.Output ) )
 				return new( "Warning", $"{definition.DisplayName}.{step.Output} is available in the pixel stage and cannot feed Position Offset.", step.Node, step.Output );
-			if ( vertex && definition.Toggle is { VertexRestriction: {} restriction } toggle )
-			{
-				if ( inputs == null && model.Selected( toggle ) == true ) return new( "Warning", restriction, step.Node, toggle.Name );
-				inputs?.Add( (step.Node, toggle.Name) );
-			}
 			var lighting = definition.LightingInput == null ? null : definition;
 			var derivative = definition.RequiresUniformFlow ? definition : null;
 			var reads = definition.ReadsFor( step.Output );

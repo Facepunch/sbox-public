@@ -269,6 +269,8 @@ internal static class NodeCatalog
 			}
 		},
 		SurfaceCompiler.TextureCoordinateNode,
+		SurfaceCompiler.UV2,
+		SurfaceCompiler.UV3,
 		SurfaceCompiler.TransformNormalNode,
 		SurfaceCompiler.TransformDirectionNode,
 		SurfaceCompiler.FresnelNode,

@@ -8,13 +8,14 @@ namespace Editor.ShaderGraph;
 /// <summary>Slang surface functions and the preview shader that calls them.</summary>
 internal sealed record GraphPass( string Shader, string Forward = null )
 {
-	// The standard surface pass needs derivatives for interpolated vertex colors.
-	internal const string ColorDerivatives = """
+	internal static string Derivatives( bool color, bool uv2, bool uv3 ) => $$"""
 		#if defined( SURFACE_VARYINGS ) && ( PROGRAM == VFX_PROGRAM_PS )
 		void SurfaceVaryingsDerivatives( SurfaceVaryings v, out SurfaceVaryings dx, out SurfaceVaryings dy )
 		{
 		    dx = {}; dy = {};
-		    dx.Color = ddx( v.Color ); dy.Color = ddy( v.Color );
+		    {{(color ? "dx.Color = ddx( v.Color ); dy.Color = ddy( v.Color );" : "")}}
+		    {{(uv2 ? "dx.UV2 = ddx( v.UV2 ); dy.UV2 = ddy( v.UV2 );" : "")}}
+		    {{(uv3 ? "dx.UV3 = ddx( v.UV3 ); dy.UV3 = ddy( v.UV3 );" : "")}}
 		}
 		#endif
 		""";
@@ -51,12 +52,11 @@ internal sealed partial class SurfaceCompiler
 	{
 		var blend = socket ? BlendMode.Opaque : settings.Blend;
 		bool albedoOnly = socket || settings.Shading == ShadingModel.Unlit && blend == BlendMode.Opaque;
-		if ( blend == BlendMode.Opaque && !usesMeshColor && !usesSecondaryUv && !usesDerivatives &&
+		if ( blend == BlendMode.Opaque && !HasMeshInputs && !usesDerivatives &&
 			settings.Shading != ShadingModel.Advanced )
 			return albedoOnly ? AlbedoPass : LitPass;
 
 		var defines = new StringBuilder();
-		if ( usesSecondaryUv ) defines.AppendLine( "#define SURFACE_SECONDARY_UV 1" );
 		if ( !socket && settings.Shading == ShadingModel.Advanced )
 		{
 			var output = graph.MaterialOutput;
@@ -68,9 +68,9 @@ internal sealed partial class SurfaceCompiler
 				defines.AppendLine( "#define S_TWO_LOBE_SPECULAR 1" );
 		}
 
-		if ( usesMeshColor ) defines.AppendLine( "#define SURFACE_VARYINGS 1" );
+		var meshDerivatives = HasMeshInputs ? GraphPass.Derivatives( usesMeshColor, usesSecondaryUv, usesThirdUv ) : null;
 		var pixel = albedoOnly ? PreviewPixel.Albedo : blend == BlendMode.Masked ? PreviewPixel.Masked : PreviewPixel.Lit;
-		return BuildPass( pixel, defines.ToString(), SecondaryUvStream, usesDerivatives, usesMeshColor );
+		return BuildPass( pixel, defines.ToString(), usesDerivatives, meshDerivatives );
 	}
 
 	private const string EvaluateSurface = """
@@ -97,20 +97,22 @@ internal sealed partial class SurfaceCompiler
 	};
 
 	// Keep lighting, vertex transforms and normal mapping in the engine's standard surface functions.
-	private static GraphPass BuildPass( PreviewPixel pixel, string defines = null, string secondaryUv = null,
-		bool screenDerivatives = false, bool color = false )
+	private static GraphPass BuildPass( PreviewPixel pixel, string defines = null,
+		bool screenDerivatives = false, string meshDerivatives = null )
 	{
 		bool masked = pixel == PreviewPixel.Masked;
+		bool meshInputs = meshDerivatives != null;
 		// Keep engine includes in a Slang module. The material metadata reader
 		// only needs the entry points and flags, even after an editor restart.
 		var forward = $$"""
 			{{defines}}
+			{{(meshInputs ? "#define SURFACE_VARYINGS 1" : "")}}
 			#define S_ALPHA_TEST {{(masked ? 1 : 0)}}
 			import graph;
 			typealias SurfaceType = GraphSurface;
 			#include "sbox/surface_passes.slangh"
 
-			{{GraphPass.ColorDerivatives}}
+			{{meshDerivatives}}
 			""";
 
 		var shader = $$"""
@@ -122,14 +124,13 @@ internal sealed partial class SurfaceCompiler
 			import forward;
 			import sbox.surface;
 			import sbox.material;
-			[Material]{{secondaryUv}}{{(masked ? "[AlphaTest]" : "")}} public struct GraphPreview {}
+			[Material]{{(masked ? "[AlphaTest]" : "")}} public struct GraphPreview {}
 
 			#if ( PROGRAM == 1 ) // Vertex stage
 			[shader( "vertex" )]
-			SurfaceVertexOutput MainVs( VS_INPUT i{{(color ? ", float4 color : COLOR0" : "")}} )
+			SurfaceVertexOutput MainVs( VS_INPUT i{{(meshInputs ? ", SurfaceVaryings v" : "")}} )
 			{
-			    SurfaceVaryings v = {};
-			    {{(color ? "v.Color = color;" : "")}}
+			    {{(!meshInputs ? "SurfaceVaryings v = {};" : "")}}
 			    return SurfaceVertexMain( i, v );
 			}
 			#else

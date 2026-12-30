@@ -79,6 +79,12 @@ internal sealed partial class GraphNode
 
 	public static GraphNode Read( JsonObject data )
 	{
+		if ( (string)data["_class"] == "TextureCoord" && ReadFlag( data["UseSecondaryCoord"] ) is {} secondary )
+		{
+			data["Channel"] ??= secondary ? "UV2" : "UV0";
+			data.Remove( "UseSecondaryCoord" );
+		}
+
 		var group = data["GroupId"] is JsonValue field && field.TryGetValue<string>( out var id ) ? id : null;
 		return new( GraphDocument.Required( data, "Identifier" ), (string)data["_class"], data )
 		{

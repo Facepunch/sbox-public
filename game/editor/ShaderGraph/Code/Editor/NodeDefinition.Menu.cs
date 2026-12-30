@@ -30,7 +30,7 @@ internal sealed partial record NodeDefinition
 		"CommentNode" => "notes",
 		"Reroute" => "route",
 		"Time" => "schedule",
-		"TextureCoord" or "UV0" or "ScreenCoordinate" => "grid_on",
+		"TextureCoord" or "UV0" or "UV2" or "UV3" or "ScreenCoordinate" => "grid_on",
 		"ColorRamp" or "GradientTexture" => "gradient",
 		"Boolean" => "toggle_on",
 		"LayerBlend" or "Texture2DArray" => "layers",

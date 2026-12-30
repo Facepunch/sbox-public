@@ -709,17 +709,6 @@ internal sealed partial class SurfacePreview : IDisposable
 			return;
 		}
 
-		// Check the entire batch before changing the last valid material.
-		if ( slots.VertexRestrictions is {} restricted )
-		{
-			foreach ( var edit in values )
-			{
-				if ( !restricted.Contains( (edit.Node, edit.Port) ) ) continue;
-				RefreshGraph();
-				return;
-			}
-		}
-
 		foreach ( var (node, port, value) in values ) ApplyFunctionValue( slots, node, port, value );
 	}
 
@@ -738,17 +727,6 @@ internal sealed partial class SurfacePreview : IDisposable
 			if ( call != null && document.FindNodeOrDefault( call )?.HasOverride( input ) != false ) continue;
 			Apply( fieldName, value );
 		}
-	}
-
-	private bool NeedsVertexCheck( SurfaceCompiler compiler )
-	{
-		if ( pendingFunctionValues == null ) return false;
-		foreach ( var (path, values) in pendingFunctionValues )
-		{
-			var slots = compiler.FunctionBindings?.GetValueOrDefault( path );
-			if ( slots?.VertexRestrictions?.Overlaps( values.Keys ) == true ) return true;
-		}
-		return false;
 	}
 
 	// Each preview owns its copies. Its worker can resolve unsaved functions without parsing their asset text.
@@ -981,7 +959,6 @@ internal sealed partial class SurfacePreview : IDisposable
 					}
 					if ( request.IsCancellationRequested ) return;
 					if ( functionError != null && (changedValues.Count > 0 || pendingFunctionValues?.Count > 0) ) continue;
-					if ( NeedsVertexCheck( compiler ) ) continue;
 					var blendChanged = compiler.Program?.Blend != program?.Blend;
 					program = compiler.Program;
 					if ( materialTask != null || blendChanged || readsFrameBuffer != compiler.ReadsFrameBuffer )

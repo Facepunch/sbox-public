@@ -363,7 +363,7 @@ internal sealed partial class SurfaceCompiler
 					args[length++] = program.Register( operand );
 				}
 
-				if ( type.Toggle != null ) args[length++] = compiler.vertexStage && key == "TextureCoord" ? 0 : Option( type.Toggle.Name );
+				if ( type.Toggle != null ) args[length++] = Option( type.Toggle.Name );
 				foreach ( var choice in type.Choices ) args[length++] = Option( choice.Name );
 				return Emit( key, width, args[..length] );
 			}

@@ -13,8 +13,6 @@ internal sealed partial class SurfaceCompiler
 		public readonly Dictionary<(string Node, string Port), string> Body = new();
 		// A call has its own uniform even when it currently follows the shared default.
 		public Dictionary<string, (string LocalCall, ShaderInput Input)> Defaults;
-		// Only callers that actually reach this toggle in the vertex stage need to revalidate it.
-		public HashSet<(string Node, string Port)> VertexRestrictions;
 	}
 
 	private readonly FunctionSlots slots;
