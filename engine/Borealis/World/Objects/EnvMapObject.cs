@@ -16,6 +16,7 @@ internal enum EnvMapProjection : uint
 internal enum EnvMapFlags : uint
 {
 	ContactHardening = 0x100,
+	SkyTintBaked = 0x200,
 }
 
 /// <summary>
@@ -156,6 +157,20 @@ public sealed class EnvMapObject : RenderObject
 			packedValid = false;
 		}
 	} = true;
+
+	/// <summary>
+	/// Whether the probe's tint is already baked into lightmaps/LPV (e.g. <c>SkyBox2D</c>'s sky probe),
+	/// so brightness normalization measures the tinted probe instead of the raw cubemap.
+	/// </summary>
+	internal bool SkyTintBaked
+	{
+		get;
+		set
+		{
+			field = value;
+			packedValid = false;
+		}
+	}
 
 	/// <summary>
 	/// Small projected bounds can still affect visible reflections.

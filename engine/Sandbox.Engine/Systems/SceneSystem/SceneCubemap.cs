@@ -91,6 +91,19 @@ public sealed class SceneCubemap : SceneLight
 		}
 	}
 
+	internal bool SkyTintBaked
+	{
+		get;
+		set
+		{
+			if ( field == value )
+				return;
+
+			field = value;
+			NotifyChanged( Rendering.SceneObjectChange.Settings );
+		}
+	}
+
 	public Color TintColor
 	{
 		get => tint;
@@ -216,6 +229,7 @@ public sealed class SceneCubemap : SceneLight
 			envMap.Priority = Priority;
 			envMap.Projection = Projection == ProjectionMode.Box ? Borealis.EnvMapProjection.Box : Borealis.EnvMapProjection.Sphere;
 			envMap.ContactHardening = ContactHardening;
+			envMap.SkyTintBaked = SkyTintBaked;
 		}
 	}
 }

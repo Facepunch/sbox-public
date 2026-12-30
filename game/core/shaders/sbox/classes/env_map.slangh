@@ -40,9 +40,13 @@ struct EnvMap
             const float2 vSpecLevel = EnvMapSpecularLevel(index, ClusterEnvMapTexture(index), vParallaxReflectionCubemapLocal, vCubePos, vLevel, Roughness);
 
             float3 vParallaxDirLocal = NormalizeSafe(vParallaxReflectionCubemapLocal);
-            float3 vNormalWarpWs = NormalizeSafe(lerp(vParallaxDirLocal, vNormalCubemapLocal, vSpecLevel.x)); // Used to reduce specular aliasing
-            if (dot(vNormalWarpWs, vNormalWarpWs) == 0.0f)
-                vNormalWarpWs = vNormalCubemapLocal;
+            const float3 vSafeNormalLocal = ( all( isfinite( vNormalCubemapLocal ) ) && dot( vNormalCubemapLocal, vNormalCubemapLocal ) > 1e-12f ) ? vNormalCubemapLocal : float3( 0.0f, 0.0f, 1.0f );
+            const float flAntipodal = saturate( ( -dot( vParallaxDirLocal, vSafeNormalLocal ) - 0.9f ) * 10.0f );
+            const float3 vOrthoAxis = abs( vSafeNormalLocal.z ) < 0.9f ? float3( 0.0f, 0.0f, 1.0f ) : float3( 1.0f, 0.0f, 0.0f );
+            const float3 vOrthoLocal = NormalizeSafe( cross( vSafeNormalLocal, vOrthoAxis ) );
+            float3 vNormalWarpWs = NormalizeSafe( lerp( vParallaxDirLocal, vSafeNormalLocal, vSpecLevel.x ) + vOrthoLocal * ( flAntipodal * 4.0f * vSpecLevel.x * ( 1.0f - vSpecLevel.x ) ) ); // Used to reduce specular aliasing
+            if ( !all( isfinite( vNormalWarpWs ) ) || dot( vNormalWarpWs, vNormalWarpWs ) <= 1e-12f )
+                vNormalWarpWs = vSafeNormalLocal;
             float3 vCubeSample = SampleEnvironmentMapLevel(vNormalWarpWs, vSpecLevel.x, index, ClusterEnvMapTexture(index));
 
             // Over what the earlier probes left uncovered, until the pixel is covered
