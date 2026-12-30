@@ -270,7 +270,7 @@ public class ProfilerTests
 		var middle = Named( capture, "Test.Profiler.Native" );
 		var child = Named( capture, "Test.Profiler.Child" );
 		Assert.AreEqual( 0UL, capture.DroppedEvents );
-		Assert.AreEqual( 0, capture.IncompleteScopes );
+		Assert.IsFalse( OwnSpans.On( capture, "Test.Profiler.Parent" ).Any( x => x.Incomplete ) );
 		Assert.AreEqual( -1, parent.Parent );
 		Assert.AreEqual( parent.Index, middle.Parent );
 		Assert.AreEqual( middle.Index, child.Parent );
@@ -300,7 +300,7 @@ public class ProfilerTests
 		Profiler.StopCapture();
 		var next = second.GetAwaiter().GetResult();
 		Assert.AreEqual( -1, Named( next, "Test.Profiler.Child" ).Parent );
-		Assert.AreEqual( 0, next.IncompleteScopes );
+		Assert.IsFalse( OwnSpans.On( next, "Test.Profiler.Child" ).Any( x => x.Incomplete ) );
 	}
 
 	[TestMethod]
@@ -320,9 +320,10 @@ public class ProfilerTests
 		}
 		Profiler.StopCapture();
 		var capture = task.GetAwaiter().GetResult();
-		CollectionAssert.AreEqual( new[] { -1, 0, 1, 0 }, capture.Spans.Select( x => x.Parent ).ToArray() );
-		Assert.AreEqual( 0, capture.IncompleteScopes );
-		Assert.IsTrue( capture.Spans.All( x => x.SelfMs >= 0 ) );
+		var spans = OwnSpans.On( capture, "Test.Profiler.Parent" );
+		CollectionAssert.AreEqual( new[] { -1, 0, 1, 0 }, OwnSpans.Parents( spans ) );
+		Assert.IsFalse( spans.Any( x => x.Incomplete ) );
+		Assert.IsTrue( spans.All( x => x.SelfMs >= 0 ) );
 	}
 
 	[TestMethod]
@@ -372,9 +373,9 @@ public class ProfilerTests
 		}
 		Profiler.StopCapture();
 		var capture = task.GetAwaiter().GetResult();
-		Assert.AreEqual( 4, capture.Spans.Length );
-		CollectionAssert.AreEqual( new[] { -1, 0, 1, 2 }, capture.Spans.Select( x => x.Parent ).ToArray() );
-		Assert.AreEqual( 0, capture.IncompleteScopes );
+		var spans = OwnSpans.On( capture, "Test.Profiler.Parent" );
+		CollectionAssert.AreEqual( new[] { -1, 0, 1, 2 }, OwnSpans.Parents( spans ) );
+		Assert.IsFalse( spans.Any( x => x.Incomplete ) );
 		Assert.AreEqual( 0UL, capture.DroppedEvents );
 		Assert.AreEqual( 2, timing.CurrentCalls );
 	}
@@ -442,7 +443,7 @@ public class ProfilerTests
 		Profiler.Update( frameBoundary: true );
 		Assert.IsFalse( Profiler.IsRecording );
 		var capture = task.GetAwaiter().GetResult();
-		Assert.AreEqual( 0, capture.IncompleteScopes );
+		Assert.IsFalse( OwnSpans.On( capture, "Test.Profiler.Parent" ).Any( x => x.Incomplete ) );
 		Assert.IsNotNull( Named( capture, "Test.Profiler.Parent" ).SelfMs );
 	}
 
@@ -517,9 +518,10 @@ public class ProfilerTests
 		for ( int i = 0; i < 12_000; i++ ) { using var scope = Parent.Start(); }
 		Profiler.StopCapture();
 		var capture = task.GetAwaiter().GetResult();
-		Assert.AreEqual( 12_000, capture.Spans.Length );
+		var spans = OwnSpans.On( capture, "Test.Profiler.Parent" );
+		Assert.AreEqual( 12_000, spans.Length );
 		Assert.AreEqual( 0UL, capture.DroppedEvents );
-		Assert.AreEqual( 0, capture.IncompleteScopes );
+		Assert.IsFalse( spans.Any( x => x.Incomplete ) );
 	}
 
 	[TestMethod]

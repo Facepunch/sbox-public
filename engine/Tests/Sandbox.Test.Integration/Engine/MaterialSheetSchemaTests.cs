@@ -30,7 +30,10 @@ public class MaterialSheetSchemaTests
 	[TestMethod]
 	public void EveryRepoMaterialListsWhatTheMaterialEditorListed()
 	{
-		var files = Directory.EnumerateFiles( Game, "*.vmat", SearchOption.AllDirectories )
+		// Not game/unittest: other test hosts make and delete materials there while this reads
+		var files = Directory.EnumerateDirectories( Game )
+			.Where( d => !Path.GetFileName( d ).Equals( "unittest", StringComparison.OrdinalIgnoreCase ) )
+			.SelectMany( d => Directory.EnumerateFiles( d, "*.vmat", SearchOption.AllDirectories ) )
 			.Where( f => !f.Contains( Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase ) )
 			.Select( f => (File: f, Place: Locate( f )) )
 			.Where( f => f.Place is not null )

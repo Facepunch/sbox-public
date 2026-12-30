@@ -454,7 +454,8 @@ public class MemberTest : HotloadFixtureTestBase
 
 				void IHotloadTestFixture.Test()
 				{
-			-		Options = new JsonSerializerOptions();
+			-		// Equal options share a cache across the process, which other tests' threads can add to during the hotload
+			-		Options = new JsonSerializerOptions { MaxDepth = 61 };
 			+		Assert.IsNotNull( Options );
 
 					var instance = new ContainerClass { ObjectProperty = new SerializableClass { IntProperty = 23 } };

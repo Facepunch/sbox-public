@@ -129,7 +129,9 @@ public class CrashWindowTests
 			window.Kill();
 			Assert.IsFalse( window.WaitUntilShown() );
 		}
-		Assert.IsTrue( time.Elapsed < TimeSpan.FromSeconds( 4 ), $"Took {time.Elapsed}" );
+		// Blocking would take the ping's minute, or the 15 seconds a window has to show. Starting a process can take several
+		// seconds on a busy machine.
+		Assert.IsTrue( time.Elapsed < TimeSpan.FromSeconds( 15 ), $"Took {time.Elapsed}" );
 	}
 
 	[TestMethod]

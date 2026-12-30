@@ -438,6 +438,14 @@ public class AsyncTaskTest
 
 		Reset();
 
+		// The cancellations come in from other threads, which can take longer than Reset waits on a busy machine
+		var timeout = System.Diagnostics.Stopwatch.StartNew();
+		while ( !tasks.All( x => x.IsCompleted ) && timeout.Elapsed < TimeSpan.FromSeconds( 10 ) )
+		{
+			Thread.Sleep( 1 );
+			SyncContext.MainThread.ProcessQueue();
+		}
+
 		foreach ( var task in tasks )
 		{
 			Assert.IsTrue( task.IsCompleted );

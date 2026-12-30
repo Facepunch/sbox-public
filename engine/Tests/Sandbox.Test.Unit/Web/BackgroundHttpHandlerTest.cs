@@ -59,10 +59,12 @@ public class BackgroundHttpHandlerTest
 		{
 			if ( mainThread ) ThreadSafe.MarkMainThread();
 			caller = ThreadSafe.CurrentThreadId;
-			return client.SendAsync( request, cancel.Token );
+
+			// Wait here: once this thread ends, the worker can be a new thread with the same id
+			return client.SendAsync( request, cancel.Token ).GetAwaiter().GetResult();
 		}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default );
 
-		using var response = await send.Unwrap();
+		using var response = await send;
 		Assert.AreEqual( mainThread, caller != transport.ThreadId );
 		Assert.AreEqual( cancel.Token, transport.Token );
 		Assert.IsNull( request.Headers.Authorization );

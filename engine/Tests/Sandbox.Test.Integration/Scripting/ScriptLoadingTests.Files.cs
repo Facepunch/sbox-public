@@ -19,11 +19,11 @@ public partial class ScriptLoadingTests
 		ResourceLoader.LoadAllGameResource( files );
 		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "WatchStarts" ) );
 
+		// Dispatched directly: Tick waits for changes to stop, and other test hosts change files all the time
 		files.AddChangedFile( path );
-		FileWatch.TimeSinceLastChange = 1;
 		using ( new GlobalContext.GlobalContextScope( previous ) )
 		{
-			FileWatch.Tick();
+			FileWatch.DispatchChanges();
 			Assert.AreSame( previous, GlobalContext.Current );
 		}
 
@@ -33,16 +33,14 @@ public partial class ScriptLoadingTests
 		ResourceLoader.Clear();
 		context.Reset();
 		files.AddChangedFile( path );
-		FileWatch.TimeSinceLastChange = 1;
-		FileWatch.Tick();
+		FileWatch.DispatchChanges();
 
 		Assert.IsNull( Game.TypeLibrary.GetType( "WatchedComponent" ) );
 		Assert.AreEqual( 0, Game.Scripting.Globals.Get( "WatchStarts", 0 ) );
 
 		ResourceLoader.LoadAllGameResource( files );
 		files.AddChangedFile( path );
-		FileWatch.TimeSinceLastChange = 1;
-		FileWatch.Tick();
+		FileWatch.DispatchChanges();
 		Assert.AreEqual( 2, Game.Scripting.Globals.Get<int>( "WatchStarts" ) );
 	}
 	/// <summary>

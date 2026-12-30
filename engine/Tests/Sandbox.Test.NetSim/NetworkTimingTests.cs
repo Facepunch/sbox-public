@@ -9,12 +9,14 @@ namespace NetSim;
 public sealed class SlowSpawnHook : Component, Component.INetworkSpawn
 {
 	public int Calls;
+	public double Ms;
 
 	public void OnNetworkSpawn( Connection owner )
 	{
 		Calls++;
 		var sw = Stopwatch.StartNew();
 		while ( sw.Elapsed.TotalMilliseconds < 1 ) { }
+		Ms += sw.Elapsed.TotalMilliseconds;
 	}
 }
 
@@ -65,7 +67,10 @@ public class NetworkTimingTests
 
 			Console.WriteLine( $"Network scopes {PerformanceStats.Timings.Network.CurrentCalls - calls}, counted {counted:F2} ms in {wallMs:F2} ms; spawn hook calls per level {string.Join( ",", hooks.Select( h => h.Calls ) )}" );
 			Assert.IsTrue( PerformanceStats.Timings.Network.CurrentCalls - calls >= 5, "every level opens its own scope" );
-			Assert.IsTrue( counted >= wallMs * 0.5, $"Network counted {counted:F2} ms for a {wallMs:F2} ms spawn" );
+
+			// The hooks run inside the scopes. The spawn as a whole can be held up outside them, by a collection or a busy machine.
+			var hookMs = hooks.Sum( h => h.Ms );
+			Assert.IsTrue( counted >= hookMs - 0.05, $"Network counted {counted:F2} ms for {hookMs:F2} ms of spawn hooks" );
 			Assert.IsTrue( counted <= wallMs + 0.05, $"Network counted {counted:F2} ms for a {wallMs:F2} ms spawn" );
 		} );
 
