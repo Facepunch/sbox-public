@@ -96,7 +96,8 @@
 			"Name": "zlib",
 			"Comment": "General-purpose compression library.",
 			"UsedBy": [
-				"vrad3"
+				"skiasharp",
+				"sentry"
 			],
 			"License": "Zlib",
 			"ProjectUrl": "https://github.com/madler/zlib/",
@@ -118,51 +119,6 @@
 			"Copyright": [
 				"2018-2025 Microsoft Corporation",
 				"2018-2025 Daan Leijen"
-			]
-		},
-		{
-			"Name": "OpenImageDenoise",
-			"Comment": "Denoising library for Monte Carlo rendered images.",
-			"UsedBy": [
-				"embree"
-			],
-			"License": "Apache-2.0",
-			"ProjectUrl": "https://github.com/RenderKit/oidn/",
-			"Linkage": "dynamic",
-			"Copyright": [
-				"Intel Corporation and contributors"
-			]
-		},
-		{
-			"Name": "Halton Sampler",
-			"Comment": "Low-discrepancy Halton sequence sampler.",
-			"UsedBy": [
-				"lightinglib"
-			],
-			"License": "MIT",
-			"ProjectUrl": "https://github.com/lgruen/halton",
-			"Linkage": "header-only",
-			"Copyright": [
-				"2012 Leonhard Gruenschloss"
-			]
-		},
-		{
-			"Name": "SFMT",
-			"Comment": "SIMD-oriented Fast Mersenne Twister PRNG.",
-			"UsedBy": [
-				"lightinglib"
-			],
-			"License": "BSD-3-Clause",
-			"ProjectUrl": "https://github.com/MersenneTwister-Lab/SFMT/",
-			"Linkage": "static",
-			"Copyright": [
-				"2006, 2007 Mutsuo Saito",
-				"2006, 2007 Makoto Matsumoto",
-				"2006, 2007 Hiroshima University",
-				"2012 Mutsuo Saito",
-				"2012 Makoto Matsumoto",
-				"2012 Hiroshima University",
-				"2012 The University of Tokyo"
 			]
 		},
 		{
@@ -334,7 +290,6 @@
 			"Name": "OpenEXR",
 			"Comment": "High dynamic-range image file format library (OpenEXR/IlmBase).",
 			"UsedBy": [
-				"vrad3",
 				"alembic"
 			],
 			"License": "BSD-3-Clause",
@@ -400,20 +355,6 @@
 				"NVIDIA Corporation & Affiliates",
 				"The Khronos Group Inc.",
 				"Slang contributors"
-			]
-		},
-		{
-			"Name": "embree",
-			"Comment": "Intel Embree ray tracing kernels (embree3 for vrad3; embree4 via steamaudio).",
-			"UsedBy": [
-				"vrad3",
-				"steamaudio"
-			],
-			"License": "Apache-2.0",
-			"ProjectUrl": "https://github.com/embree/embree/",
-			"Linkage": "static",
-			"Copyright": [
-				"2009-2024 Intel Corporation"
 			]
 		},
 		{

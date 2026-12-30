@@ -9,8 +9,7 @@ partial class StandaloneExporter
 		// DLLs that *aren't* needed for the game to boot
 		"assetsystem.dll",
 		"steamdatagram_gamecoordinator.dll",
-		"steamclient64.dll",
-		"OpenImageDenoise.dll"
+		"steamclient64.dll"
 	];
 
 	private static IEnumerable<string> GetDllFiles( string engineDir )

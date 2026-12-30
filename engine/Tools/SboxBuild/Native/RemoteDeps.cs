@@ -87,8 +87,6 @@ public static class RemoteDeps
 		new( "openexr", "v2.5.8", "thirdparty/openexr" ) { Rebuild = 2 },
 		new( "alembic", "1.7.16", "thirdparty/alembic" ) { Rebuild = 2 },
 		new( "lame", "3.100", "thirdparty/lame" ) { Rebuild = 2 },
-		new( "oidn", "v1.4.3", "thirdparty/oidn" ) { Rebuild = 2, Platforms = DESKTOP },
-		new( "embree", "v3.13.5", "thirdparty/embree" ) { Rebuild = 2, Platforms = DESKTOP },
 		new( "bc7enc", "b9438627eef73a1157e84201b6fa6eb2ffd6d9f0", "thirdparty/bc7enc" ) { Platforms = DESKTOP },
 		new( "ispc-texcomp", "master", "thirdparty/ispc-texcomp" ) { Rebuild = 2, Platforms = DESKTOP },
 		new( "openxr-loader", "release-1.1.43", "thirdparty/openxr" ) { Rebuild = 2, Platforms = DESKTOP },

@@ -307,8 +307,7 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 				? Path.Combine( targetDir, name, platform )
 				: Path.Combine( targetDir, name );
 
-			// Split by file, not directory: oidn ships its runtime binary and its import
-			// library in the same lib/.
+			// Split by file, not directory: a runtime binary and its import library can be in the same lib/.
 			if ( isPlatformSpecific )
 			{
 				var runtimeDirs = dep.RuntimeDir
