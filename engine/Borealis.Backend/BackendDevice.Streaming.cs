@@ -168,7 +168,8 @@ public sealed partial class BackendDevice
 
 	/// <summary>
 	/// The largest side a streamed texture's mips may have, or 0 for any: the texture quality's
-	/// <c>r_texture_stream_max_resolution</c>. Textures that hold finer mips give them back.
+	/// <c>r_texture_stream_max_resolution</c>. Textures that hold finer mips give them back. Cube maps don't stream: they
+	/// load no finer than it is then, and keep what they loaded.
 	/// </summary>
 	public int TextureMaxSide
 	{
@@ -1116,9 +1117,9 @@ public sealed partial class BackendDevice
 			ahead.File = tail ? TextureStreamer.ReadMips( Content, path, TextureFile.Tail ) : null;
 			if ( ahead.File is null || (ahead.File.TopMip > 0 && !TextureStreamer.Streams( ahead.File )) )
 			{
-				ahead.File?.Release();
+				var unstreamed = ahead.File;
 				ahead.File = null;
-				ahead.File = TextureStreamer.ReadWhole( Content, path, decode: false );
+				ahead.File = TextureStreamer.ReadUnstreamed( Content, path, unstreamed, TextureMaxSide, decode: false );
 			}
 
 			if ( ahead.File is not { } texture ) return;

@@ -23,6 +23,21 @@ public class FixedStepMover : Component, Sandbox.Internal.IFixedUpdateSubscriber
 }
 
 /// <summary>
+/// Component that turns its object by a tiny yaw every fixed update.
+/// </summary>
+public class FixedStepRotator : Component, Sandbox.Internal.IFixedUpdateSubscriber
+{
+	public float YawPerStep;
+	public int Steps;
+
+	protected override void OnFixedUpdate()
+	{
+		Steps++;
+		LocalRotation *= Rotation.FromYaw( YawPerStep );
+	}
+}
+
+/// <summary>
 /// Pins GameTransform behavior not covered by the transform math tests: the
 /// OnTransformChanged callback and its propagation, the Absolute flag, the
 /// default-transform coercion, interpolation state and the proxy escape hatch.
@@ -254,6 +269,47 @@ public class TransformCoverageTest : SceneTest
 
 		Assert.IsTrue( go.WorldPosition.AlmostEqual( mover.Target ), $"{go.WorldPosition}" );
 		Assert.IsTrue( go.Transform.InterpolatedLocal.Position.AlmostEqual( mover.Target ) );
+
+		scene.Destroy();
+	}
+
+	/// <summary>
+	/// Rotating by a tiny angle every fixed update must add up through the
+	/// interpolated path, not get dropped as "no change".
+	/// </summary>
+	[TestMethod]
+	public void SmallFixedUpdateRotationsAccumulate()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+
+		// Fixed-step writes only interpolate once the object has a set position to move from
+		go.WorldPosition = new Vector3( 1, 0, 0 );
+
+		var rotator = go.Components.Create<FixedStepRotator>();
+		rotator.YawPerStep = 0.001f;
+
+		var interpolatedFrames = 0;
+
+		// Four frames per fixed update, so most frames land part way through a step
+		for ( int i = 0; i < 1200; i++ )
+		{
+			scene.GameTick( 0.005 );
+
+			if ( !go.Transform.InterpolatedLocal.Rotation.Equals( go.Transform.TargetLocal.Rotation ) )
+				interpolatedFrames++;
+		}
+
+		Assert.IsTrue( rotator.Steps > 100, $"Only {rotator.Steps} fixed updates ran" );
+
+		// The rendered rotation has to keep up by itself, before anything snaps it to the target
+		Assert.AreEqual( rotator.Steps * rotator.YawPerStep, go.Transform.InterpolatedLocal.Rotation.Yaw(), 0.02f, "Interpolated" );
+		Assert.IsTrue( interpolatedFrames > 100, $"Only {interpolatedFrames} frames were interpolated" );
+
+		go.Transform.ClearInterpolation();
+		Assert.AreEqual( rotator.Steps * rotator.YawPerStep, go.LocalRotation.Yaw(), 0.02f );
 
 		scene.Destroy();
 	}

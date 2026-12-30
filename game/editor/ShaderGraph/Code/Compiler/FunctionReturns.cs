@@ -7,6 +7,7 @@ namespace Editor.ShaderGraph;
 internal readonly record struct FunctionOutput( string Name, string Type, string Label, string Channel, int Priority, int Index, string NewId = null )
 {
 	public int Width => FunctionGraph.PortWidth( Type );
+	public NumberKind Kind => FunctionGraph.Kind( Type );
 	public string DisplayName => Label ?? Name;
 }
 

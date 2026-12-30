@@ -63,6 +63,48 @@ class TypeSerializedObject : SerializedObject
 	internal object _targetObject;
 
 	/// <summary>
+	/// True while our copy of a value type has been written to, but not yet set on the parent.
+	/// Reads use the copy until then, because fetching again would throw the change away.
+	/// </summary>
+	bool _pendingWrite;
+
+	/// <summary>
+	/// Call after a member writes to the target object. Keeps our copy while <paramref name="noteChanged"/>
+	/// tells everyone about it, which is also what sets a value type back on its parent.
+	/// </summary>
+	internal void CommitWrite( Action noteChanged )
+	{
+		MarkPendingWrite();
+
+		try
+		{
+			noteChanged();
+		}
+		finally
+		{
+			ClearPendingWrites();
+		}
+	}
+
+	void MarkPendingWrite()
+	{
+		_pendingWrite = FetchTarget is not null;
+	}
+
+	/// <summary>
+	/// Go back to fetching from the parent, here and in every object above us. Call when a change
+	/// has finished propagating, even if a listener threw part way.
+	/// </summary>
+	void ClearPendingWrites()
+	{
+		for ( SerializedObject so = this; so is not null; so = so.ParentProperty?.Parent )
+		{
+			if ( so is TypeSerializedObject typeObject )
+				typeObject._pendingWrite = false;
+		}
+	}
+
+	/// <summary>
 	/// Get the target object. If the target object is a value type, we'll
 	/// call FetchTarget() - which should fetch the latest copy of it from
 	/// the parent. 
@@ -70,7 +112,7 @@ class TypeSerializedObject : SerializedObject
 	/// </summary>
 	internal ref object GetTargetObject()
 	{
-		if ( FetchTarget is not null )
+		if ( FetchTarget is not null && !_pendingWrite )
 		{
 			Assert.True( TypeDescription.IsValueType );
 			_targetObject = FetchTarget?.Invoke();
@@ -108,14 +150,32 @@ class TypeSerializedObject : SerializedObject
 	{
 		//log.Trace( $"Note Changed: [{this}].[{childProperty.Name}]" );
 
-		if ( ParentProperty is not null )
+		try
 		{
-			ParentProperty.SetValue( _targetObject, childProperty );
-		}
+			if ( ParentProperty is not null )
+			{
+				// If the parent is a struct too, we're about to write to its copy. Get the latest one and keep
+				// it until it's set on its own parent, so a listener reading it can't throw our value away.
+				if ( ParentProperty.Parent is TypeSerializedObject parentObject )
+				{
+					parentObject.GetTargetObject();
+					parentObject.MarkPendingWrite();
+				}
 
-		if ( childProperty is not null )
+				ParentProperty.SetValue( _targetObject, childProperty );
+			}
+
+			// The parent has our value now, so listeners can fetch it from there
+			_pendingWrite = false;
+
+			if ( childProperty is not null )
+			{
+				base.NoteChanged( childProperty );
+			}
+		}
+		finally
 		{
-			base.NoteChanged( childProperty );
+			ClearPendingWrites();
 		}
 	}
 

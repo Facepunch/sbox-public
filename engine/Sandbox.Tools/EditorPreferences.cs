@@ -16,6 +16,16 @@ public static class EditorPreferences
 		set => EditorCookie.Set( "NotificationSounds", value );
 	}
 
+	/// <summary>
+	/// The Settings/Mute menu option, saved with the editor's own convars so the client never loads it.
+	/// </summary>
+	[ConVar( "snd_mute_editor", ConVarFlags.Saved | ConVarFlags.Hidden, Help = "Mute the editor, without muting the client" )]
+	internal static bool MuteSound
+	{
+		get => Sandbox.Audio.AudioEngine.EditorMute;
+		set => Sandbox.Audio.AudioEngine.EditorMute = value;
+	}
+
 	public static bool ClearConsoleOnPlay
 	{
 		get => EditorCookie.Get<bool>( "ClearConsoleOnPlay", false );

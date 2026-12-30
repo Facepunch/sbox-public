@@ -71,4 +71,78 @@ public class MaterialSheetSchemaTests
 		// Every material's shader is found, as every one compiles
 		Assert.AreEqual( 0, noShader.Count, $"{noShader.Count} materials' shaders not found:\n{string.Join( "\n", noShader.Take( 30 ) )}" );
 	}
+
+	/// <summary>A material in the game folder, as an asset that can be edited.</summary>
+	sealed class EditableMaterial : MountAsset
+	{
+		public EditableMaterial( string name, string root, string relative ) : base( 1, null, null )
+		{
+			Name = name;
+			Path = relative;
+			RelativePath = relative;
+			AbsolutePath = $"{root}/{relative}";
+			AssetType = AssetType.Material;
+		}
+
+		public override bool HasSourceFile => true;
+		public override bool IsProcedural => false;
+	}
+
+	/// <summary>
+	/// A new material's sheet gives its shader picker the path of the shader the material uses. The picker looks that path up
+	/// as an asset, and says "Missing Shader" for any other spelling of it.
+	/// </summary>
+	[TestMethod]
+	public void NewMaterialShowsItsShaderInThePicker()
+	{
+		// The template the asset browser copies for a new material
+		AssertPickerShows( new EditableMaterial( "default", "templates", "default.vmat" ), "standard.vfx", "shaders/standard.shader" );
+	}
+
+	/// <summary>
+	/// A material naming its shader's compiled file (<c>shaders/standard.shader_c</c>), as many saved ones do, gives the
+	/// picker the source file, and keeps the name it was saved with.
+	/// </summary>
+	[TestMethod]
+	public void MaterialNamingACompiledShaderShowsItsSourceInThePicker()
+	{
+		var core = Game.Replace( '\\', '/' ).TrimEnd( '/' ) + "/core";
+		AssertPickerShows( new EditableMaterial( "white", core, "materials/default/white.vmat" ), "shaders/standard.shader_c", "shaders/standard.shader" );
+	}
+
+	/// <summary>
+	/// Opens <paramref name="asset"/>, whose file names its shader <paramref name="written"/>, in a sheet: its shader picker
+	/// has <paramref name="shown"/>, and the material is as it was saved.
+	/// </summary>
+	static void AssertPickerShows( Asset asset, string written, string shown )
+	{
+		var previousTypes = Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary;
+		var root = new Sandbox.UI.RootPanel();
+		MaterialSession session = null;
+
+		try
+		{
+			ToolsDll.CreateEditorTypeLibrary();
+
+			session = MaterialSession.Open( asset );
+			Assert.IsNotNull( session, $"{asset.AbsolutePath} can't be edited" );
+			Assert.IsTrue( session.HasSchema, session.SchemaError );
+			Assert.AreEqual( written, session.Document.Shader, "The material names its shader another way than this tests" );
+
+			var sheet = root.AddChild( new MaterialSheet( session ) );
+			var box = sheet.Descendants.Single( x => x.HasClass( "shader" ) );
+			var picker = box.Children.OfType<Sandbox.UI.BaseControl>().Single();
+
+			Assert.AreEqual( shown, picker.Property.GetValue<string>(), "The picker shows a missing shader" );
+			Assert.AreEqual( written, session.Document.Shader, "Showing the material changed its shader" );
+			Assert.IsFalse( session.IsDirty, "Showing the material changed it" );
+		}
+		finally
+		{
+			root.Delete( true );
+			session?.Release();
+			Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary = previousTypes;
+			Sandbox.Internal.TypeLibrary.Editor = previousTypes;
+		}
+	}
 }

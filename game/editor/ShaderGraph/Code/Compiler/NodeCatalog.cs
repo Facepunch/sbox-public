@@ -11,6 +11,37 @@ internal readonly record struct SocketReads( ReadOnlyMemory<string> Inputs, stri
 // Dynamic sockets usually take the widest operand. A mixing factor never widens a result.
 internal enum WidthRule { Widest, FirstPair, Append }
 
+// Arithmetic sockets carry floats. Convert at typed function boundaries.
+internal enum NumberKind { Float, Int, Bool }
+
+internal static class ShaderNumbers
+{
+	internal static void ConvertDefault( this NumberKind kind, Span<float> values )
+	{
+		if ( kind == NumberKind.Bool ) values[0] = values[0] == 0 ? 0 : 1;
+		if ( kind == NumberKind.Int )
+			foreach ( ref var value in values )
+				value = Math.Clamp( MathF.Truncate( value ), int.MinValue, MathF.BitDecrement( int.MaxValue ) );
+	}
+
+	internal static string SlangType( this NumberKind kind, int width ) => kind switch
+	{
+		NumberKind.Bool => "bool",
+		NumberKind.Int => width == 1 ? "int" : $"int{width}",
+		_ => SurfaceCompiler.FloatType( width )
+	};
+
+	internal static string Argument( this NumberKind kind, string value, int width ) => kind switch
+	{
+		NumberKind.Bool => $"({value} != 0.0)",
+		NumberKind.Int => $"{kind.SlangType( width )}( {value} )",
+		_ => value
+	};
+
+	internal static string AsFloat( this NumberKind kind, string value, int width ) =>
+		kind == NumberKind.Float ? value : $"{SurfaceCompiler.FloatType( width )}( {value} )";
+}
+
 [Flags]
 public enum NodeDomain { Any = 0, OpaqueOrMasked = 1, Translucent = 2, PostProcess = 4, Sky = 8, Surface = OpaqueOrMasked | Translucent, SceneColor = Translucent | PostProcess }
 
@@ -72,6 +103,8 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 				if ( input.Name == key ) return input;
 		return null;
 	}
+	// Numeric settings without a wire use the same controls as unplugged sockets.
+	internal ShaderInput InlineSetting { get; init; }
 	internal ShaderInput EditableInput( string key ) => Parameter( key ) is { IsEditable: true } input ? input : null;
 	internal string PortLabel( string key, bool output ) =>
 		PortLabels?.GetValueOrDefault( (key, output) ) ?? (output ? null : Parameter( key )?.Label) ?? key;
@@ -118,13 +151,27 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	internal string TextureOutput( string port ) =>
 		port == "Texture" && (ReferenceKind ?? Name) is "TextureSampler" or "TextureCube" or "Texture3D" or "Texture2DArray" ? ReferenceKind ?? Name : null;
 
-	// Boolean values cross the arithmetic boundary as scalar masks (zero or one).
-	internal bool IsBoolean( string port, bool output ) => Name switch
+	internal NumberKind[] ReturnKinds { get; init; }
+
+	internal NumberKind PortKind( string port, bool output )
+	{
+		if ( Name == "SubgraphInput" ) return Parameter( "Default" )?.Kind ?? NumberKind.Float;
+		if ( ReturnKinds != null && (output || Name == "FunctionResult") )
+		{
+			int index = Array.IndexOf( output ? Outputs : Inputs, port );
+			if ( index >= 0 ) return ReturnKinds[index];
+		}
+		if ( !output && Parameter( port ) is {} input && input.Kind != NumberKind.Float ) return input.Kind;
+		return BooleanSocket( port, output ) ? NumberKind.Bool : NumberKind.Float;
+	}
+
+	internal bool IsBoolean( string port, bool output ) => PortKind( port, output ) == NumberKind.Bool;
+
+	private bool BooleanSocket( string port, bool output ) => Name switch
 	{
 		"Boolean" or "BooleanReference" or "Compare" or "Approximately" or "InRange" => output,
 		"And" or "Or" or "Xor" or "Not" or "Nand" or "Nor" or "Xnor" or "Implication" or "NotImplication" => true,
 		"Select" => !output && port == "Condition",
-		"CustomSlang" => !output && Parameter( port )?.IsBoolean == true,
 		_ => false
 	};
 	public ShaderChoice[] Choices { get => field ?? (HasImage ? SurfaceCompiler.TextureChoices : []); init; }

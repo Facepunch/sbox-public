@@ -236,7 +236,6 @@ static partial class MapSceneImporter
 		float depth = element.Get( "projectionFar", 128f );
 		int mode = element.Get( "projectionMode", 0 );
 		int renderOrder = element.Get( "renderOrder", 0 );
-		bool disabledInLowQuality = element.Get( "disabledInLowQuality", false );
 		bool backfaces = element.Get( "projectOnBackFaces", false );
 		var targets = mode == 3 && element.ContainsKey( "projectionTargets" ) ? element.Numbers<int>( "projectionTargets" ).ToArray().ToHashSet() : null;
 		projection.Runtime.Clear();
@@ -368,7 +367,7 @@ static partial class MapSceneImporter
 			if ( !mesh.FaceHandles.Any() ) return;
 			mesh.SetSmoothingAngle( 0 );
 			result.Add( new( mesh, 0, SceneMeshPhysics.None, guide.Tint, false, guide.Tags,
-				EditorOnly: editorOnly, RenderOrder: renderOrder, DisabledInLowQuality: disabledInLowQuality ) );
+				EditorOnly: editorOnly, RenderOrder: renderOrder ) );
 		}
 	}
 	static void AddModelReceivers( MapLoader.ObjectEntry entity, Transform transform, BBox bounds, List<Triangle> receivers )

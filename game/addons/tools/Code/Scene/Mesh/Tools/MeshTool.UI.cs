@@ -1,4 +1,4 @@
-﻿
+﻿using HalfEdgeMesh;
 
 namespace Editor.MeshEditor;
 
@@ -10,7 +10,45 @@ partial class MeshTool
 		return new ActiveMaterialWidget( materialProperty );
 	}
 
-	public override Widget CreateShortcutsWidget() => new MeshToolShortcutsWidget();
+	public override Widget CreateShortcutsWidget() => new MeshToolShortcutsWidget( this );
+
+	internal void ApplyMaterial()
+	{
+		if ( CurrentTool is not (ObjectSelection or FaceTool) )
+		{
+			EditorShortcuts.PassShortcut = true;
+			return;
+		}
+
+		var material = ActiveMaterial;
+		if ( !material.IsValid() ) return;
+
+		var selectedFaces = CurrentTool is FaceTool
+			? Selection.OfType<MeshFace>().Where( f => f.IsValid ).ToLookup( f => f.Component, f => f.Handle )
+			: null;
+
+		var components = selectedFaces?.Select( group => group.Key )
+			?? Selection.OfType<GameObject>().Where( go => go.IsValid() ).Select( go => go.GetComponent<MeshComponent>() );
+
+		IEnumerable<FaceHandle> Faces( MeshComponent component )
+		{
+			var mesh = component.Mesh;
+			var faces = selectedFaces?[component] ?? mesh.FaceHandles;
+			return mesh.HasHiddenFaces ? faces.Where( face => !mesh.IsFaceHidden( face ) ) : faces;
+		}
+
+		var meshes = components
+			.Where( c => c.IsValid() && c.Active && c.Mesh is not null && !c.GameObject.Tags.Has( "hidden" ) )
+			.Where( c => Faces( c ).Any( face => c.Mesh.GetFaceMaterial( face )?.Name != material.Name ) )
+			.ToArray();
+		if ( meshes.Length == 0 ) return;
+
+		using var scope = SceneEditorSession.Scope();
+		using var undo = SceneEditorSession.Active.UndoScope( "Apply Material" ).WithComponentChanges( meshes ).Push();
+
+		foreach ( var component in meshes )
+			component.Mesh.AssignMaterialToFaces( Faces( component ), material );
+	}
 
 	public void CreateMoveModeButtons( Layout row )
 	{
@@ -19,8 +57,11 @@ partial class MeshTool
 	}
 }
 
-file class MeshToolShortcutsWidget : Widget
+file class MeshToolShortcutsWidget( MeshTool tool ) : Widget
 {
+	[Shortcut( "mesh.apply-material", "SHIFT+T", typeof( SceneViewWidget ) )]
+	void ApplyMaterial() => tool.ApplyMaterial();
+
 	[Shortcut( "tools.primitive-tool", "Shift+B", typeof( SceneViewWidget ) )]
 	public void ActivatePrimitiveTool() => EditorToolManager.SetSubTool( nameof( PrimitiveTool ) );
 

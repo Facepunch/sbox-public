@@ -131,8 +131,13 @@ internal sealed partial class GraphDocument : IShaderGraph
 	// A live preview has no material controls, so callers need no new shader.
 	internal void MaterialChanged( GraphNode node )
 	{
-		ParameterRevision++;
 		node.SnapshotRevision = ++nextNodeRevision;
+		if ( node.Kind == "SubgraphInput" )
+		{
+			RefreshFunctionArgument( node );
+			return;
+		}
+		ParameterRevision++;
 		if ( History.PendingEdit is {} edit ) edit.AffectsShader = true;
 	}
 
@@ -369,6 +374,18 @@ internal sealed partial class GraphDocument : IShaderGraph
 		if ( model.Source( port ).HasValue ) throw new ArgumentException( $"Disconnect {port} before changing its default." );
 		if ( values.Length != input.Width || !GraphNumbers.AreFinite( values ) )
 			throw new ArgumentException( $"Supply {input.Width} finite components for {port}." );
+		if ( input.IsInteger && !ShaderInput.ValidIntegers( values, input.IsIndex ) )
+		{
+			// A vector edit can leave an older fractional component untouched.
+			Span<float> old = stackalloc float[input.Width];
+			model.ReadValues( input, old );
+			for ( int i = 0; i < values.Length; i++ )
+			{
+				if ( ShaderInput.ValidIntegers( values.Slice( i, 1 ), input.IsIndex ) ) continue;
+				if ( input.Width > 1 && input.IntegerDisplay?.Invoke( old[i] ) == values[i] ) continue;
+				throw new ArgumentException( $"Supply {(input.IsIndex ? "non-negative " : "")}integers for {port}." );
+			}
+		}
 		History.SetInput( this, model, input, values );
 	}
 

@@ -36,6 +36,329 @@ public class UndoSystemTest
 		}
 	}
 
+	/// <summary>Editor session without a dock, standing in for an open scene or prefab tab.</summary>
+	private sealed class PlayTestSession( Scene scene ) : GameEditorSession( null, scene )
+	{
+		public override bool IsPlaying => false;
+	}
+
+	/// <summary>
+	/// Press play in game mode with a game scene already loaded, then put the global play state back.
+	/// </summary>
+	private static void PlayGameMode( Scene gameScene, Action verify, params SceneEditorSession[] sessions ) => Play( true, gameScene, verify, sessions );
+
+	/// <summary>
+	/// Press play, then put the global play state back.
+	/// </summary>
+	private static void Play( bool playMode, Scene gameScene, Action verify, SceneEditorSession[] sessions, SceneEditorSession requestedSession = null )
+	{
+		var previousLoading = LoadingScreen.IsVisible;
+		var previousTitle = LoadingScreen.Title;
+		var previousScene = Game.ActiveScene;
+		var previousPlaying = Game.IsPlaying;
+		var previousInstance = IGameInstance.Current;
+		try
+		{
+			// The editor creates the mixer when it bootstraps, and play stores its state
+			if ( Sandbox.Audio.Mixer.Master is null )
+				Sandbox.Audio.Mixer.ResetToDefault();
+
+			// Without a game instance to load the startup scene, play uses the active scene
+			IGameInstance.Current = null;
+			Game.ActiveScene = gameScene;
+
+			EditorScene.Play( playMode, requestedSession );
+			verify();
+		}
+		finally
+		{
+			// Sessions stop the game when they're destroyed while playing
+			Game.IsPlaying = false;
+			foreach ( var session in sessions )
+				session?.Destroy();
+			if ( gameScene.IsValid() )
+				gameScene.Destroy();
+
+			Game.ActiveScene = previousScene;
+			Game.IsPlaying = previousPlaying;
+			IGameInstance.Current = previousInstance;
+			LoadingScreen.IsVisible = previousLoading;
+			LoadingScreen.Title = previousTitle;
+		}
+	}
+
+	/// <summary>
+	/// Run frames until the played scene has loaded, and return the object its selection carried over to.
+	/// </summary>
+	private static GameObject FinishLoading( SceneEditorSession gameSession, Sandbox.Tasks.ExpirableSynchronizationContext mainThread )
+	{
+		// Carrying the selection over is the last thing the load does
+		LoadingScreen.SkipIntro();
+		for ( var frame = 0; frame < 1000 && !gameSession.Selection.Any(); frame++ )
+		{
+			gameSession.Scene.GameTick();
+			mainThread.ProcessQueue();
+			System.Threading.Thread.Sleep( 1 );
+		}
+
+		var played = gameSession.Selection.OfType<GameObject>().SingleOrDefault();
+		Assert.IsNotNull( played, "The scene must finish loading with its selection carried over." );
+		return played;
+	}
+
+	/// <summary>
+	/// Close the last used scene, which leaves nothing recent to play in.
+	/// </summary>
+	private static void ForgetRecentScene()
+	{
+		var closedSession = new PlayTestSession( Scene.CreateEditorScene() );
+		closedSession.MakeActive();
+		EditorScene.SceneEditorTick();
+		closedSession.Destroy();
+	}
+
+	/// <summary>
+	/// Game-mode play while a prefab tab is active must start in the last used scene tab, leaving the prefab untouched (sbox-public #377).
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void GameModePlayFromPrefabTabPlaysInRecentScene()
+	{
+		ThreadSafe.MarkMainThread();
+		var recentSession = new PlayTestSession( Scene.CreateEditorScene() );
+		// Sits next to the prefab, so picking the neighbour instead of the last used scene fails
+		var neighbourSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var prefabSession = new PlayTestSession( PrefabScene.CreateForEditing() );
+		var gameScene = new Scene();
+
+		recentSession.MakeActive();
+		EditorScene.SceneEditorTick();
+		prefabSession.MakeActive();
+
+		PlayGameMode( gameScene, () =>
+		{
+			Assert.IsNull( prefabSession.GameSession, "The prefab tab must not be played in." );
+			Assert.IsNull( neighbourSession.GameSession );
+			Assert.IsNotNull( recentSession.GameSession, "The last used scene tab must be played in." );
+			Assert.AreSame( gameScene, recentSession.GameSession.Scene );
+			Assert.AreSame( recentSession, recentSession.GameSession.Parent );
+			Assert.AreSame( recentSession.GameSession, SceneEditorSession.Active );
+		}, prefabSession, neighbourSession, recentSession );
+	}
+
+	/// <summary>
+	/// With no recently used scene, playing from a prefab tab must fall back to the neighbouring scene tab (sbox-public #377).
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void PlayFromPrefabTabFallsBackToNeighbouringScene()
+	{
+		ThreadSafe.MarkMainThread();
+		ForgetRecentScene();
+
+		var sceneSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var prefabSession = new PlayTestSession( PrefabScene.CreateForEditing() );
+		var gameScene = new Scene();
+		prefabSession.MakeActive();
+
+		PlayGameMode( gameScene, () =>
+		{
+			Assert.IsNull( prefabSession.GameSession, "The prefab tab must not be played in." );
+			Assert.IsNotNull( sceneSession.GameSession, "The neighbouring scene tab must be played in." );
+			Assert.AreSame( gameScene, sceneSession.GameSession.Scene );
+			Assert.AreSame( sceneSession.GameSession, SceneEditorSession.Active );
+		}, prefabSession, sceneSession );
+	}
+
+	/// <summary>
+	/// The fallback is the closest scene tab on either side of the prefab, not the first one to the left. The left one wins a tie.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void PlayFromPrefabTabFallsBackToClosestScene( bool prefabBetween )
+	{
+		ThreadSafe.MarkMainThread();
+		ForgetRecentScene();
+
+		// Scene, (prefab,) active prefab, scene
+		var leftSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var betweenSession = prefabBetween ? new PlayTestSession( PrefabScene.CreateForEditing() ) : null;
+		var prefabSession = new PlayTestSession( PrefabScene.CreateForEditing() );
+		var rightSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var gameScene = new Scene();
+		prefabSession.MakeActive();
+
+		var (closest, other) = prefabBetween ? (rightSession, leftSession) : (leftSession, rightSession);
+
+		PlayGameMode( gameScene, () =>
+		{
+			Assert.IsNull( prefabSession.GameSession, "The prefab tab must not be played in." );
+			Assert.IsNull( betweenSession?.GameSession );
+			Assert.IsNull( other.GameSession, "A closer scene tab must be preferred." );
+			Assert.IsNotNull( closest.GameSession, "The closest scene tab must be played in." );
+			Assert.AreSame( gameScene, closest.GameSession.Scene );
+			Assert.AreSame( closest.GameSession, SceneEditorSession.Active );
+		}, prefabSession, betweenSession, leftSession, rightSession );
+	}
+
+	/// <summary>
+	/// Playing the scene itself from a prefab tab must load the last used scene into its own tab, and carry its selection over
+	/// once it has loaded (sbox-public #377).
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void ScenePlayFromPrefabTabLoadsRecentScene()
+	{
+		ThreadSafe.MarkMainThread();
+		var recentSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var neighbourSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var prefabSession = new PlayTestSession( PrefabScene.CreateForEditing() );
+
+		var selected = recentSession.Scene.CreateObject();
+		selected.Name = "Recent Scene Object";
+		recentSession.Selection.Add( selected );
+
+		recentSession.MakeActive();
+		EditorScene.SceneEditorTick();
+		prefabSession.MakeActive();
+
+		// The load continues over the next frames, on the main thread
+		var mainThread = new Sandbox.Tasks.ExpirableSynchronizationContext( false );
+		using var contextScope = Sandbox.Tasks.SyncContext.Scope( mainThread );
+
+		Play( false, null, () =>
+		{
+			Assert.IsNull( prefabSession.GameSession, "The prefab tab must not be played in." );
+			Assert.IsNull( neighbourSession.GameSession );
+			Assert.IsNotNull( recentSession.GameSession, "The last used scene tab must be played in." );
+
+			var gameSession = recentSession.GameSession;
+			var gameScene = gameSession.Scene;
+			Assert.AreSame( Game.ActiveScene, gameScene );
+			Assert.AreSame( gameSession, SceneEditorSession.Active );
+
+			var played = FinishLoading( gameSession, mainThread );
+			Assert.AreEqual( selected.Id, played.Id );
+			Assert.AreEqual( selected.Name, played.Name );
+			Assert.AreSame( gameScene, played.Scene );
+
+			Assert.IsTrue( Game.IsPlaying );
+			Assert.AreSame( gameSession, recentSession.GameSession );
+			Assert.IsNull( prefabSession.GameSession );
+			Assert.IsFalse( LoadingScreen.IsVisible );
+		}, [prefabSession, neighbourSession, recentSession] );
+	}
+
+	/// <summary>
+	/// Asking to play a prefab session explicitly must play in the scene tab instead, in both play modes and whichever of
+	/// the two tabs is active (sbox-public #377).
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	[DataRow( true, true )]
+	[DataRow( true, false )]
+	[DataRow( false, true )]
+	[DataRow( false, false )]
+	public void PlayExplicitPrefabSessionPlaysInScene( bool playMode, bool prefabActive )
+	{
+		ThreadSafe.MarkMainThread();
+		var recentSession = new PlayTestSession( Scene.CreateEditorScene() );
+		// Sits next to the prefab, so picking the neighbour instead of the last used scene fails
+		var neighbourSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var prefabSession = new PlayTestSession( PrefabScene.CreateForEditing() );
+
+		var selected = recentSession.Scene.CreateObject();
+		selected.Name = "Recent Scene Object";
+		recentSession.Selection.Add( selected );
+
+		recentSession.MakeActive();
+		EditorScene.SceneEditorTick();
+		if ( prefabActive )
+			prefabSession.MakeActive();
+
+		// Playing the scene loads it over the next frames, on the main thread
+		var mainThread = new Sandbox.Tasks.ExpirableSynchronizationContext( false );
+		using var contextScope = Sandbox.Tasks.SyncContext.Scope( mainThread );
+
+		// Game mode plays the scene the game has already loaded, scene mode makes its own
+		var loadedScene = playMode ? new Scene() : null;
+
+		Play( playMode, loadedScene, () =>
+		{
+			Assert.IsNull( prefabSession.GameSession, "The prefab tab must not be played in." );
+			Assert.IsNull( neighbourSession.GameSession );
+			Assert.IsNotNull( recentSession.GameSession, "The last used scene tab must be played in." );
+			Assert.AreSame( Game.ActiveScene, recentSession.GameSession.Scene );
+			Assert.AreSame( recentSession.GameSession, SceneEditorSession.Active );
+
+			if ( playMode )
+			{
+				Assert.AreSame( loadedScene, recentSession.GameSession.Scene );
+				return;
+			}
+
+			// The scene's contents must be loaded, not the prefab's
+			var played = FinishLoading( recentSession.GameSession, mainThread );
+			Assert.AreEqual( selected.Id, played.Id );
+			Assert.AreEqual( selected.Name, played.Name );
+		}, [prefabSession, neighbourSession, recentSession], prefabSession );
+	}
+
+	/// <summary>
+	/// Asking to play a scene session explicitly must play in that one, not in the active tab or the last used scene.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	[DataRow( true, true )]
+	[DataRow( true, false )]
+	[DataRow( false, true )]
+	[DataRow( false, false )]
+	public void PlayExplicitSceneSessionPlaysInRequestedScene( bool playMode, bool prefabActive )
+	{
+		ThreadSafe.MarkMainThread();
+		var requestedSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var recentSession = new PlayTestSession( Scene.CreateEditorScene() );
+		var prefabSession = new PlayTestSession( PrefabScene.CreateForEditing() );
+
+		var selected = requestedSession.Scene.CreateObject();
+		selected.Name = "Requested Scene Object";
+		requestedSession.Selection.Add( selected );
+
+		recentSession.MakeActive();
+		EditorScene.SceneEditorTick();
+		if ( prefabActive )
+			prefabSession.MakeActive();
+
+		// Playing the scene loads it over the next frames, on the main thread
+		var mainThread = new Sandbox.Tasks.ExpirableSynchronizationContext( false );
+		using var contextScope = Sandbox.Tasks.SyncContext.Scope( mainThread );
+
+		// Game mode plays the scene the game has already loaded, scene mode makes its own
+		var loadedScene = playMode ? new Scene() : null;
+
+		Play( playMode, loadedScene, () =>
+		{
+			Assert.IsNull( prefabSession.GameSession, "The prefab tab must not be played in." );
+			Assert.IsNull( recentSession.GameSession, "The last used scene must not replace the requested one." );
+			Assert.IsNotNull( requestedSession.GameSession, "The requested scene tab must be played in." );
+			Assert.AreSame( Game.ActiveScene, requestedSession.GameSession.Scene );
+			Assert.AreSame( requestedSession.GameSession, SceneEditorSession.Active );
+
+			if ( playMode )
+			{
+				Assert.AreSame( loadedScene, requestedSession.GameSession.Scene );
+				return;
+			}
+
+			// The requested scene's contents must be loaded
+			var played = FinishLoading( requestedSession.GameSession, mainThread );
+			Assert.AreEqual( selected.Id, played.Id );
+			Assert.AreEqual( selected.Name, played.Name );
+		}, [prefabSession, recentSession, requestedSession], requestedSession );
+	}
+
 	/// <summary>
 	/// Undo and redo on a brand new system should fail gracefully.
 	/// </summary>

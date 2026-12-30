@@ -563,6 +563,17 @@ public partial class GameObject
 	/// </summary>
 	internal GameObject NetworkRoot { get; private set; }
 
+	/// <summary>
+	/// The network object that last registered this as part of its hierarchy.
+	/// </summary>
+	internal NetworkObject RegisteredNetworkObject { get; set; }
+
+	/// <summary>
+	/// Whether our network root has registered us. Something just added under a networked object isn't part of
+	/// it for anyone else until the root is refreshed.
+	/// </summary>
+	internal bool IsRegisteredWithNetworkRoot => NetworkRoot?._net is { } net && RegisteredNetworkObject == net;
+
 	internal void UpdateNetworkRoot()
 	{
 		NetworkRoot = FindNetworkRoot();

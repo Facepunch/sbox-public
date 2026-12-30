@@ -31,7 +31,7 @@ class TypeSerializedProperty : SerializedProperty
 		{
 			NotePreChange();
 			prop.SetValue( typeSerializedObject.GetTargetObject(), value );
-			NoteChanged();
+			typeSerializedObject.CommitWrite( NoteChanged );
 
 		}
 		catch ( System.Exception e )

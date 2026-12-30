@@ -73,8 +73,8 @@ public sealed partial class Device
 	internal Action LostMarkedForTests { get; set; }
 
 	/// <summary>
-	/// Maximum GPU wait in seconds before declaring a hang. Software rasterisers get a longer default because they can
-	/// compile shaders during submission.
+	/// Seconds a GPU wait can go without progress before declaring a hang. Software rasterisers get a longer default
+	/// because they can compile shaders during submission.
 	/// </summary>
 	public double HangSeconds
 	{
@@ -141,8 +141,9 @@ public sealed partial class Device
 
 	/// <summary>
 	/// Wait on the CPU for a queue's timeline to reach <paramref name="value"/>, in slices: said once in the messages after
-	/// <see cref="SlowWaitSeconds"/>, and the device taken as lost after <see cref="HangSeconds"/>. Returns at once when the
-	/// device is lost. Once reached, the timeline is read (<see cref="DeviceQueue.Completed"/>).
+	/// <see cref="SlowWaitSeconds"/>, and the device taken as lost once the queue has finished nothing for
+	/// <see cref="HangSeconds"/>. Returns at once when the device is lost. The timeline is read after each slice
+	/// (<see cref="DeviceQueue.Completed"/>).
 	/// </summary>
 	internal unsafe void WaitForTimeline( DeviceQueue queue, ulong value )
 	{
@@ -153,6 +154,10 @@ public sealed partial class Device
 
 		// Time in the profiler's zone callback isn't time the GPU was waited for
 		var start = Stopwatch.GetTimestamp();
+
+		// A queue still finishing earlier submissions is behind, not hung: the hang time counts from the last one finished
+		var progressed = start;
+		var completed = queue.CompletedSeen;
 
 		while ( !IsLost )
 		{
@@ -170,10 +175,19 @@ public sealed partial class Device
 				return;
 			}
 
-			var waited = Stopwatch.GetElapsedTime( start ).TotalSeconds;
-			if ( waited >= HangSeconds )
+			// Reached since the slice ended, or the read found the device lost
+			if ( queue.HasReached( value ) ) return;
+			if ( queue.CompletedSeen > completed )
 			{
-				MarkLost( $"The GPU didn't reach {queue.Type} {value} in {waited:F0} s (completed {queue.CompletedSeen})", call: "host_timeout", result: $"no progress in {waited:F0} s (vkWaitSemaphores)", queue: queue.Type );
+				completed = queue.CompletedSeen;
+				progressed = Stopwatch.GetTimestamp();
+			}
+
+			var waited = Stopwatch.GetElapsedTime( start ).TotalSeconds;
+			var stalled = Stopwatch.GetElapsedTime( progressed ).TotalSeconds;
+			if ( stalled >= HangSeconds )
+			{
+				MarkLost( $"The GPU didn't reach {queue.Type} {value} in {waited:F0} s (completed {queue.CompletedSeen})", call: "host_timeout", result: $"no progress in {stalled:F0} s (vkWaitSemaphores)", queue: queue.Type );
 				return;
 			}
 

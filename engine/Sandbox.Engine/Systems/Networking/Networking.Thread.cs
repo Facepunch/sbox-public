@@ -21,11 +21,15 @@ public static partial class Networking
 		_thread.Start();
 	}
 
+	/// <summary>
+	/// Stop the network thread and wait for it to finish. It calls Steam, which is shut down and unloaded after this,
+	/// so it can't be left running however long its last pass takes.
+	/// </summary>
 	internal static void StopThread()
 	{
 		_isClosing = true;
 		_systemSet.Set();
-		_thread?.Join( 500 );
+		_thread?.Join();
 		_thread = null;
 	}
 

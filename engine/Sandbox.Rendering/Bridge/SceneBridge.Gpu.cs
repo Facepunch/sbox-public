@@ -428,6 +428,8 @@ internal sealed partial class SceneBridge
 		// A texture camera drawn before the frame's window camera draws the sun's cascades for that one, which takes them
 		state.View.CascadesFor = leads ? LeadView( camera, state.View, render ) : null;
 
+		state.View.UpscaledSize = upscaling ? displayViewport.Size : null;
+
 		// A temporal upscaler's sub-pixel offset this frame, which the view's projection takes
 		state.View.Jitter = upscaling ? upscaler.ClipJitter : Vector2.Zero;
 

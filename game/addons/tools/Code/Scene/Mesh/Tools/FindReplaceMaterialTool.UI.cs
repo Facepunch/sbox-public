@@ -56,12 +56,12 @@ partial class FindReplaceMaterialTool
 
 				_applyButton = new Button.Primary( "Replace", "done" );
 				_applyButton.Clicked = Apply;
-				_applyButton.ToolTip = "[Replace " + EditorShortcuts.GetKeys( "mesh.find-replace-material-apply" ) + "]";
+				_applyButton.ToolTip = ShortcutTip( "Replace", "mesh.find-replace-material-apply" );
 				row.Add( _applyButton );
 
 				_selectButton = new Button( "Select", "select_all" );
 				_selectButton.Clicked = SelectMatches;
-				_selectButton.ToolTip = "Select all matching faces [" + EditorShortcuts.GetKeys( "mesh.find-replace-material-select" ) + "]";
+				_selectButton.ToolTip = ShortcutTip( "Select all matching faces", "mesh.find-replace-material-select" );
 				row.Add( _selectButton );
 			}
 
@@ -74,7 +74,7 @@ partial class FindReplaceMaterialTool
 
 				var cancel = new Button( "Cancel", "close" );
 				cancel.Clicked = CloseTool;
-				cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.find-replace-material-close" ) + "]";
+				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.find-replace-material-close" );
 				row.Add( cancel );
 			}
 

@@ -88,11 +88,11 @@ internal sealed partial class GraphDocument
 
 	private NodeDefinition DescribeInterface() => ownInterface ??= FunctionGraph.DescribeInterface( this );
 
-	public static GraphDocument CreateFunction( string input, string output, int width, float[] defaults, out string inputNode )
+	public static GraphDocument CreateFunction( string input, string output, int width, float[] defaults, out string inputNode, NumberKind kind = NumberKind.Float )
 	{
 		var doc = Create( function: true );
-		inputNode = doc.AddFunctionInput( input, width, defaults ).Id;
-		doc.AddFunctionOutput( output, width, inputNode, "Result" );
+		inputNode = doc.AddFunctionInput( input, width, defaults, kind ).Id;
+		doc.AddFunctionOutput( output, width, inputNode, "Result", kind );
 		return doc;
 	}
 
@@ -118,7 +118,7 @@ internal sealed partial class GraphDocument
 	internal string NextInputName() => UniqueName( "Input", FunctionInputs.Select( n => n.Declaration.DisplayName ).ToHashSet() );
 	internal string NextOutputName() => UniqueName( "Result", FunctionResult().Returns.Declared.Select( p => p.DisplayName ).ToHashSet() );
 
-	public GraphNode AddFunctionInput( string name, int width, float[] defaults )
+	public GraphNode AddFunctionInput( string name, int width, float[] defaults, NumberKind kind = NumberKind.Float )
 	{
 		FunctionResult();
 		CheckPort( name, width );
@@ -137,7 +137,12 @@ internal sealed partial class GraphDocument
 		if ( defaults != null && (defaults.Length != width || !defaults.All( float.IsFinite )) )
 			throw new ArgumentException( $"Supply {width} finite default components." );
 
-		var type = InputType( width );
+		var type = InputType( width, kind );
+		if ( defaults != null && kind == NumberKind.Int && !ShaderInput.ValidIntegers( defaults ) )
+			throw new ArgumentException( "Supply whole numbers for integer defaults." );
+		if ( defaults != null && kind == NumberKind.Bool && defaults[0] != 0 && defaults[0] != 1 )
+			throw new ArgumentException( "Supply 0 or 1 for a boolean default." );
+
 		var input = CreateNode( "SubgraphInput", null, new( -320, count * 128 ) );
 		// Only a renamed socket can still own this key under a different label.
 		var key = keyInUse ? UniqueName( name, FunctionInputs.Select( n => n.Declaration.Name ).ToHashSet() ) : name;
@@ -146,20 +151,30 @@ internal sealed partial class GraphDocument
 		return input;
 	}
 
-	private static string InputType( int width ) => width switch
+	private static string InputType( int width, NumberKind kind = NumberKind.Float ) => (kind, width) switch
 	{
-		1 => "Float", 2 => "Float2", 3 => "Float3", 4 => "Color",
+		(NumberKind.Bool, 1) => "Bool",
+		(NumberKind.Int, 1) => "Int",
+		(NumberKind.Int, 2) => "Int2",
+		(NumberKind.Int, 3) => "Int3",
+		(NumberKind.Float, 1) => "Float",
+		(NumberKind.Float, 2) => "Float2",
+		(NumberKind.Float, 3) => "Float3",
+		(NumberKind.Float, 4) => "Color",
+		(NumberKind.Bool, _) => throw new ArgumentException( "Bool needs one component." ),
+		(NumberKind.Int, _) => throw new ArgumentException( "Int needs one to three components." ),
 		_ => throw new ArgumentOutOfRangeException( nameof(width), "Choose one to four components." )
 	};
 
 	/// <summary>Resize the shared default. Each caller keeps its own wire or override under the original socket key.</summary>
-	public void SetFunctionInputWidth( GraphNode node, int width )
+	public void SetFunctionInputWidth( GraphNode node, int width, NumberKind? kind = null )
 	{
 		FunctionResult();
 		if ( node.Kind != "SubgraphInput" ) throw new ArgumentException( "Choose a function input." );
-		var type = InputType( width );
+		var currentKind = FunctionGraph.Kind( node.Declaration.Type );
 		var current = node.FunctionSockets.ResultWidth;
-		if ( current == width ) return;
+		if ( current == width && (kind == null || currentKind == kind) ) return;
+		var type = InputType( width, kind ?? currentKind );
 		if ( width > current && appends is { Count: > 0 } ) Widths.CheckResize( node.Id, current, width );
 		node.ResizeInput( this, type );
 	}
@@ -259,7 +274,7 @@ internal sealed partial class GraphDocument
 		throw GraphCompileException.At( source, socket, $"Could not infer the width of {definition.DisplayName}.{socket}. Check its inputs or specify a width." );
 	}
 
-	public void AddFunctionOutput( string name, int? width, string source, string socket )
+	public void AddFunctionOutput( string name, int? width, string source, string socket, NumberKind? kind = null )
 	{
 		var result = FunctionResult();
 		if ( ResolveOutput( FindNode( source ), ref socket, allowDefault: true, out var definition ) is {} error )
@@ -272,7 +287,8 @@ internal sealed partial class GraphDocument
 
 		var key = UniqueName( name, existing.Select( p => p.Name ).Concat( result.FieldNames ).ToHashSet() );
 		var priority = NextOrder( existing.Select( p => p.Priority ).DefaultIfEmpty( -1 ).Max() );
-		var port = new FunctionOutput( key, OutputType( components ), key == name ? null : name,
+		var type = OutputType( components, kind ?? definition.PortKind( socket, true ) );
+		var port = new FunctionOutput( key, type, key == name ? null : name,
 			Channel: null, priority, Index: -1, NewId: Guid.NewGuid().ToString() );
 		History.SetOutputs( this, result, result.AddReturn( port ) );
 		Connect( result.Id, key, source, socket );
@@ -310,21 +326,20 @@ internal sealed partial class GraphDocument
 		History.SetOutputs( this, result, result.Returns.MapChannel( key, channel ), OutputEdit.Preview );
 	}
 
-	private static string OutputType( int width ) => width switch
+	private static string OutputType( int width, NumberKind kind ) => kind != NumberKind.Float ? InputType( width, kind ) : width switch
 	{
 		1 => "Single", 2 => "Vector2", 3 => "Vector3", 4 => "Vector4",
 		_ => throw new ArgumentOutOfRangeException( nameof(width), "Choose one to four components." )
 	};
 
 	/// <summary>Keep the return key, wire, preview mapping and any imported metadata intact.</summary>
-	public void SetFunctionOutputWidth( string key, int width )
+	public void SetFunctionOutputWidth( string key, int width, NumberKind? kind = null )
 	{
 		var result = FunctionResult();
 		if ( result.Returns.Find( key ) is not {} port )
 			throw GraphCompileException.At( result.Id, key, $"Unknown function output '{key}'." );
-		var type = OutputType( width );
-		if ( port.Width == width ) return; // Keep legacy spellings such as Color.
-		History.SetOutputs( this, result, result.Returns.Replace( port with { Type = type } ) );
+		if ( port.Width == width && (kind == null || port.Kind == kind) ) return; // Keep legacy spellings such as Color.
+		History.SetOutputs( this, result, result.Returns.Replace( port with { Type = OutputType( width, kind ?? port.Kind ) } ) );
 	}
 
 	public void RenameFunctionOutput( string key, string label )
@@ -406,20 +421,23 @@ internal sealed partial class GraphDocument
 		if ( !previous.InputWidths.SequenceEqual( next.InputWidths ) || !previous.OutputWidths.SequenceEqual( next.OutputWidths ) )
 			return SignatureChange.Widths;
 
+		if ( !previous.ReturnKinds.SequenceEqual( next.ReturnKinds ) ) return SignatureChange.Ports;
+
+		bool properties = previous.Description != next.Description;
 		bool defaults = false;
 		for ( int i = 0; i < next.Parameters.Length; i++ )
 		{
 			var a = previous.Parameters[i];
 			var b = next.Parameters[i];
-			if ( a.TextureInput?.Kind != b.TextureInput?.Kind ) return SignatureChange.Ports;
-			if ( a.Label != b.Label || a.Section != b.Section || a.IsRequired != b.IsRequired || a.DefaultError != b.DefaultError )
-				return SignatureChange.Properties;
+			if ( a.Kind != b.Kind || a.TextureInput?.Kind != b.TextureInput?.Kind ) return SignatureChange.Ports;
+			properties |= a.DragStep != b.DragStep || a.Label != b.Label || a.Section != b.Section ||
+				a.IsRequired != b.IsRequired || a.DefaultError != b.DefaultError;
 			defaults |= a.Default != b.Default || !GraphNumbers.SameBits( a.DefaultComponents.Span, b.DefaultComponents.Span );
 		}
 		foreach ( var key in previous.Outputs )
-			if ( previous.PortLabel( key, true ) != next.PortLabel( key, true ) ) return SignatureChange.Properties;
+			properties |= previous.PortLabel( key, true ) != next.PortLabel( key, true );
 		if ( defaults ) FunctionDefaultsRevision++;
-		if ( previous.Description != next.Description ) return SignatureChange.Properties;
+		if ( properties ) return SignatureChange.Properties;
 		return defaults ? SignatureChange.Defaults : SignatureChange.None;
 	}
 

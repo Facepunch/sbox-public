@@ -710,7 +710,7 @@ internal sealed partial class GraphPage
 				SyncNodes( SelectedIds(), node => node == item.Model || node.ParameterSource == id );
 			else if ( edit.Port == "Default" && item.Model.Kind == "MultiSwitch" )
 			{
-				item.RefreshChoice( edit.Port );
+				item.RefreshSetting( edit.Port );
 				if ( IsInspected( item ) ) Inspector.Refresh();
 			}
 			else if ( edit.Port == "Channels" && item.Model.Kind == "ComponentMask" )
@@ -764,6 +764,7 @@ internal sealed partial class GraphPage
 		RefreshInlineValue( id, port );
 		// Numeric drags and their undo steps never change the node heading.
 		bool inspect = repair || port is "Name" or "IsAttribute" or "Image" or "InputLabel" or "PreviewChannel" or "Control" or "UI";
+		if ( port == "Step" && nodes.GetValueOrDefault( id ) is { Model.Kind: "SubgraphInput" } input ) return IsInspected( input );
 		if ( !inspect && port != "Comment" ) return false;
 
 		if ( !nodes.TryGetValue( id, out var item ) ) return false;
@@ -914,7 +915,7 @@ internal sealed partial class GraphPage
 	{
 		if ( port != null && inputSockets.TryGetValue( (id, port), out var socket ) ) socket.Value?.Refresh();
 		else if ( port is null or "Control" or "Step" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
-		else nodes.GetValueOrDefault( id )?.RefreshChoice( port );
+		else nodes.GetValueOrDefault( id )?.RefreshSetting( port );
 	}
 
 	// Follow the document rather than just the visible wires so group boundaries are transparent.

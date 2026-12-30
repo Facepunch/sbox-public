@@ -127,6 +127,98 @@ public class MeshComponentBuildTests
 		}
 	}
 
+	[TestMethod]
+	public void CollisionMeshSharesVerticesBetweenFaces()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			component.Collision = MeshComponent.CollisionType.Mesh;
+			component.Mesh = CreateBox();
+
+			AssertCollision( component, MeshComponent.CollisionType.Mesh );
+			var part = component.Model.Physics.Parts.Single().Meshes.Single();
+			Assert.AreEqual( 8, part.GetVertices().Length );
+			Assert.AreEqual( 36, part.GetIndices().Length );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// Bodies used to catch on the seams between faces and get kicked off a smooth slide.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void BodySlidesSmoothlyOverCurvedMesh( bool sphere )
+	{
+		const float radius = 512;
+		const int rows = 48;
+		const int columns = 8;
+		const float width = 32;
+
+		// A quarter pipe, falling from the left and flattening out to the right
+		var mesh = new PolygonMesh();
+		var vertices = new HalfEdgeMesh.VertexHandle[rows + 1, columns + 1];
+		for ( int row = 0; row <= rows; row++ )
+		{
+			var angle = MathF.PI * 0.5f * row / rows;
+			for ( int column = 0; column <= columns; column++ )
+				vertices[row, column] = mesh.AddVertex( new Vector3( -radius * MathF.Cos( angle ), (column - columns * 0.5f) * width, radius - radius * MathF.Sin( angle ) ) );
+		}
+		for ( int row = 0; row < rows; row++ )
+			for ( int column = 0; column < columns; column++ )
+				mesh.AddFace( vertices[row, column], vertices[row + 1, column], vertices[row + 1, column + 1], vertices[row, column + 1] );
+
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			component.Collision = MeshComponent.CollisionType.Mesh;
+			component.Mesh = mesh;
+			component.Enabled = false;
+			component.Enabled = true;
+			Assert.AreEqual( 1, component.Shapes.Count );
+
+			const float size = 16;
+			var world = scene.PhysicsWorld;
+			world.Gravity = new Vector3( 0, 0, -800 );
+			var center = new Vector3( 0, 0, radius );
+			var start = MathF.PI * 0.15f;
+			var body = new PhysicsBody( world )
+			{
+				BodyType = PhysicsBodyType.Dynamic,
+				Position = center + new Vector3( -MathF.Cos( start ), 0, -MathF.Sin( start ) ) * (radius - size - 1),
+				Rotation = Rotation.FromPitch( 90 - start.RadianToDegree() ),
+				GravityEnabled = true
+			};
+			var shape = sphere ? body.AddSphereShape( Vector3.Zero, size ) : body.AddBoxShape( Vector3.Zero, Rotation.Identity, size );
+			shape.Friction = 0;
+
+			float kick = 0;
+			for ( int step = 0; step < 200 && body.Position.x < -radius * 0.5f; step++ )
+			{
+				world.Step( 1f / 100 );
+				var normal = (center - body.Position).WithY( 0 ).Normal;
+				kick = MathF.Max( kick, body.Velocity.Dot( normal ) );
+			}
+
+			Assert.IsTrue( body.Position.x >= -radius * 0.5f, $"Body didn't slide down: position {body.Position}, velocity {body.Velocity}" );
+			Assert.IsTrue( kick < 10, $"Body was kicked off the surface at {kick}" );
+			Assert.IsTrue( body.AngularVelocity.Length < 5, $"Body was spun by the surface: {body.AngularVelocity}" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>
 	/// Standalone exports used to ship no surfaces, which threw in AddSurface and left every mesh without a model.
 	/// </summary>

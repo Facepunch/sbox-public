@@ -87,6 +87,7 @@ public sealed partial class SceneModel
 		if ( !animNative.HasInstance ) return;
 
 		animNative.Instance.Destroy();
+		animNative = default;
 	}
 
 	/// <summary>

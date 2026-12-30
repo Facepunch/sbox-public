@@ -11,7 +11,7 @@ partial class ObjectSelection
 		return new ObjectSelectionWidget( GetSerializedSelection(), this );
 	}
 
-	public class ObjectSelectionWidget : ToolSidebarWidget
+	public partial class ObjectSelectionWidget : ToolSidebarWidget
 	{
 		readonly MeshComponent[] _meshes;
 		readonly ModelRenderer[] _modelRenderers;
@@ -98,6 +98,7 @@ partial class ObjectSelection
 				group.Add( grid );
 			}
 
+			AddDeformers();
 			Layout.AddStretchCell();
 
 			{
@@ -106,6 +107,13 @@ partial class ObjectSelection
 					tool.GetSerialized().GetProperty( nameof( ShowSelectionBounds ) )
 				) );
 			}
+		}
+
+		[Shortcut( "mesh.exit-instance", "CTRL+Backspace", typeof( SceneViewWidget ) )]
+		void ExitInstance()
+		{
+			if ( SceneViewWidget.Current?.ExitEditInPlace() != true )
+				EditorShortcuts.PassShortcut = true;
 		}
 
 		[Shortcut( "mesh.separate-components", "ALT+N", typeof( SceneViewWidget ) )]

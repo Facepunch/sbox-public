@@ -212,6 +212,5 @@ internal enum FragmentFlags
 {
 	None = 0,
 	RenderToCubemaps = 1,
-	DisabledInLowQuality = 2,
 	DoNotCastShadows = 4,
 }

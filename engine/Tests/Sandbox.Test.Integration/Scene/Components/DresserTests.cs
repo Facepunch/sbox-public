@@ -162,6 +162,45 @@ public class DresserTests
 	}
 
 	/// <summary>
+	/// The inspector's Apply Clothing button is enabled and dresses every selected body. The inspector wraps
+	/// components in a MultiSerializedObject even when only one is selected.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 2 )]
+	public void InspectorApplyClothingButtonDressesSelection( int selected )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var bodies = Enumerable.Range( 0, selected ).Select( _ => CreateBody( scene ) ).ToArray();
+		var selection = new MultiSerializedObject();
+
+		foreach ( var body in bodies )
+		{
+			var dresser = Dresser.GetOrCreate( body );
+			dresser.Clothing.Add( new ClothingContainer.ClothingEntry( new Clothing { HumanAltModel = "models/citizen_human/human.vmdl" } ) );
+			selection.Add( Game.TypeLibrary.GetSerializedObject( dresser ) );
+		}
+
+		selection.Rebuild();
+
+		var button = selection.SingleOrDefault( x => x.IsMethod && x.Name == nameof( Dresser.Apply ) && x.HasAttribute<ButtonAttribute>() );
+		Assert.IsNotNull( button, "The inspector must show one Apply Clothing button" );
+		Assert.IsNull( button.RequiredParameterName, "A required parameter greys out the Apply Clothing button" );
+
+		// The button invokes each selected component's method when clicked.
+		foreach ( var method in button.MultipleProperties )
+		{
+			method.Invoke();
+		}
+
+		foreach ( var body in bodies )
+		{
+			Assert.AreEqual( 1, body.GameObject.Children.Count( x => !x.IsDestroyed && x.Tags.Has( "clothing" ) ) );
+		}
+	}
+
+	/// <summary>
 	/// The hidden preview body must reuse its component rather than accumulating Dressers.
 	/// </summary>
 	[TestMethod]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Sandbox.Network;
 
 namespace SystemTests;
 
@@ -41,5 +42,41 @@ public class SteamIdTest
 		}
 
 		Assert.AreEqual( 0, GC.GetAllocatedBytesForCurrentThread() - before );
+	}
+
+	/// <summary>
+	/// Streamer mode hides our own name from games the same way everywhere, but servers are still told the real one.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void PersonaNameIsAnonymousInStreamerMode()
+	{
+		var previousMode = Preferences.StreamerModeSetting;
+		var previousSystem = Networking.System;
+		var previousLocal = Connection.Local;
+
+		try
+		{
+			Networking.System = null;
+			Connection.Local = new LocalConnection( Guid.NewGuid() );
+
+			Preferences.StreamerModeSetting = false;
+			var realName = Sandbox.Utility.Steam.PersonaName;
+			Assert.AreEqual( realName, Connection.Local.Name );
+
+			Preferences.StreamerModeSetting = true;
+			Assert.AreNotEqual( realName, Connection.Local.Name, "the connection's name is hidden" );
+			Assert.AreEqual( Connection.Local.Name, Sandbox.Utility.Steam.PersonaName, "the persona name is hidden the same way" );
+			Assert.AreEqual( realName, UserInfo.Local.Name, "servers are told the real name" );
+
+			Preferences.StreamerModeSetting = false;
+			Assert.AreEqual( realName, Sandbox.Utility.Steam.PersonaName, "the real name is back" );
+		}
+		finally
+		{
+			Preferences.StreamerModeSetting = previousMode;
+			Connection.Local = previousLocal;
+			Networking.System = previousSystem;
+		}
 	}
 }

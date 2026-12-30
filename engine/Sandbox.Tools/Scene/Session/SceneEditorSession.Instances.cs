@@ -1,7 +1,25 @@
+using System;
+
 namespace Editor;
 
 public partial class SceneEditorSession
 {
+	Guid _editingInstance;
+
+	/// <summary>The scene-local instance currently open for editing in the viewport.</summary>
+	public GameObject EditingInstance
+	{
+		get
+		{
+			if ( _editingInstance == Guid.Empty ) return null;
+			var root = Scene.Directory.FindByGuid( _editingInstance );
+			return IsInstance( root ) ? root : null;
+		}
+		set => _editingInstance = IsInstance( value ) ? value.Id : Guid.Empty;
+	}
+
+	GameObject Scene.ISceneEditorSession.EditingInstance => EditingInstance;
+
 	/// <summary>Whether an object is a scene-local instance root.</summary>
 	public bool IsInstance( GameObject gameObject ) =>
 		gameObject.IsValid() && !gameObject.IsDestroyed && gameObject.Scene == Scene &&

@@ -23,7 +23,7 @@ public abstract partial class Component
 
 	internal void InternalOnStart()
 	{
-		if ( !Enabled ) return;
+		if ( !Active ) return;
 		if ( !ShouldExecute ) return;
 
 		if ( StartCalled ) return;
@@ -38,7 +38,8 @@ public abstract partial class Component
 			try { OnStart(); }
 			catch ( System.Exception e ) { Log.Error( e, $"Exception when calling 'Start' on {this}" ); }
 
-			if ( Scene is not null && !Scene.IsEditor )
+			// OnStart can disable or destroy us
+			if ( Active && Scene is not null && !Scene.IsEditor )
 			{
 				try { OnComponentStart?.Invoke(); }
 				catch ( System.Exception e ) { Log.Error( e, $"Exception when calling 'Start' on {this}" ); }
@@ -51,15 +52,21 @@ public abstract partial class Component
 
 	internal virtual void InternalUpdate()
 	{
-		if ( !Enabled ) return;
+		// Active, not Enabled: the scene updates from a snapshot, so a component whose GameObject was
+		// disabled earlier this frame is still listed and still Enabled, but has already had OnDisabled.
+		if ( !Active ) return;
 		if ( !ShouldExecute ) return;
 
 		InternalOnStart();
 
+		// OnStart can disable or destroy us
+		if ( !Active ) return;
+
 		try { OnUpdate(); }
 		catch ( System.Exception e ) { LogFrameException( e, "Update" ); }
 
-		if ( Scene is not null && !Scene.IsEditor )
+		// So can OnUpdate
+		if ( Active && Scene is not null && !Scene.IsEditor )
 		{
 			try { OnComponentUpdate?.Invoke(); }
 			catch ( System.Exception e ) { LogFrameException( e, "Update" ); }
@@ -68,15 +75,19 @@ public abstract partial class Component
 
 	internal virtual void InternalFixedUpdate()
 	{
-		if ( !Enabled ) return;
+		if ( !Active ) return;
 		if ( !ShouldExecute ) return;
 
 		InternalOnStart();
 
+		// OnStart can disable or destroy us
+		if ( !Active ) return;
+
 		try { OnFixedUpdate(); }
 		catch ( System.Exception e ) { LogFrameException( e, "FixedUpdate" ); }
 
-		if ( Scene is not null && !Scene.IsEditor )
+		// So can OnFixedUpdate
+		if ( Active && Scene is not null && !Scene.IsEditor )
 		{
 			try { OnComponentFixedUpdate?.Invoke(); }
 			catch ( System.Exception e ) { LogFrameException( e, "FixedUpdate" ); }

@@ -1,3 +1,5 @@
+using System;
+
 namespace Editor.ShaderGraph;
 
 public static class UvNodes
@@ -27,7 +29,7 @@ public static class UvNodes
 
 	/// <summary>Sample the center of each grid cell. Cells gives the horizontal and vertical resolution.</summary>
 	[ShaderNode( IsPure = true ), Category( "Texture/UV" ), Alias( "Pixelate UV", "Mosaic" )]
-	public static ShaderFunction Pixelate() => new( 2, [ShaderInput.Uv(), new( "Cells", 2, "32" ) { DragStep = 1 }],
+	public static ShaderFunction Pixelate() => new( 2, [ShaderInput.Uv(), new( "Cells", 2, "32" ) { IsIndex = true, IntegerDisplay = x => MathF.Round( MathF.Abs( x ) ) }],
 		"""
 		float2 grid = max( 1.0, round( abs( Cells ) ) );
 		return (floor( Coords * grid ) + 0.5) / grid;
@@ -36,7 +38,7 @@ public static class UvNodes
 	/// <summary>Repeat a wedge around the center. Mirror folds each wedge in half for a kaleidoscope pattern.</summary>
 	[ShaderNode( IsPure = true ), Category( "Texture/UV" ), Alias( "Kaleidoscope", "Polar Repeat" )]
 	public static ShaderFunction RadialTiling() => new( 2,
-		[ShaderInput.Uv(), Center, new( "Segments", 1, "6" ) { DragStep = 1 }, new( "Degrees", 1 )],
+		[ShaderInput.Uv(), Center, new( "Segments", 1, "6" ) { IsIndex = true }, new( "Degrees", 1 )],
 		"""
 		float2 p = Coords - Center;
 		float radius = length( p );

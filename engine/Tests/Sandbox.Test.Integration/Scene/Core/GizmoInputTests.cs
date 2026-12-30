@@ -5,7 +5,7 @@ namespace SceneTests;
 [TestClass, DoNotParallelize]
 public class GizmoInputTests
 {
-	sealed class View : IDisposable
+	internal sealed class View : IDisposable
 	{
 		internal readonly SceneCamera Camera = new()
 		{

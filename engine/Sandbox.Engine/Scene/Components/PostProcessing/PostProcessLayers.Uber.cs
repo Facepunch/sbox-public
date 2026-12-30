@@ -126,7 +126,7 @@ internal partial class PostProcessLayers
 	{
 		if ( !allowed || !Layers.TryGetValue( Stage.Tonemapping, out var list ) ) return null;
 
-		list.Sort();
+		SortForDrawing( list );
 		PostProcessLayer last = null;
 		foreach ( var layer in list )
 		{
@@ -172,7 +172,7 @@ internal partial class PostProcessLayers
 	{
 		if ( !Layers.TryGetValue( stage, out var list ) ) return null;
 
-		list.Sort();
+		SortForDrawing( list );
 		foreach ( var layer in list )
 		{
 			if ( layer.CommandList is null ) continue;

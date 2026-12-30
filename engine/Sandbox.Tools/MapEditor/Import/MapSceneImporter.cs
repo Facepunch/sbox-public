@@ -461,7 +461,6 @@ internal static partial class MapSceneImporter
 					data.Shadows ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;
 				component.HideInGame = data.HideInGame;
 				component.RenderOrder = data.RenderOrder;
-				component.DisabledInLowQuality = data.DisabledInLowQuality;
 				// Hammer's CSplitString accepts the same delimiters for physics tags on every shape.
 				foreach ( var range in data.Tags.AsSpan().SplitAny( " \t\r\n,;/\\" ) )
 					if ( range.Start.Value != range.End.Value ) owner.Tags.Add( data.Tags[range] );

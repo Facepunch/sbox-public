@@ -14,14 +14,17 @@ public partial class Panel
 	bool IPanel.IsVisible => IsVisible;
 	bool IPanel.IsVisibleSelf => IsVisibleSelf;
 	string IPanel.Classes => Classes;
-	Rect IPanel.Rect => Box.Rect;
-	Rect IPanel.OuterRect => Box.RectOuter;
-	Rect IPanel.InnerRect => Box.RectInner;
+	Rect IPanel.Rect => LayoutToScreen( Box.Rect );
+	Rect IPanel.OuterRect => LayoutToScreen( Box.RectOuter );
+	Rect IPanel.InnerRect => LayoutToScreen( Box.RectInner );
 	Matrix? IPanel.GlobalMatrix => GlobalMatrix;
 	bool IPanel.WantsPointerEvents => (ComputedStyle?.PointerEvents ?? PointerEvents.None) == PointerEvents.All;
 
 	IPanel IPanel.GetPanelAt( Vector2 point, bool visibleOnly, bool needPointerEvents ) => GetPanelAt( point, visibleOnly, needPointerEvents );
 	bool IPanel.IsAncestor( IPanel panel ) => IsAncestor( panel as Panel );
+
+	// Box is where layout put the panel, transforms move it from there
+	Rect LayoutToScreen( Rect rect ) => GlobalMatrixInverted?.Transform( rect ) ?? rect;
 
 	Panel GetPanelAt( Vector2 point, bool visibleOnly, bool needPointerEvents = false )
 	{
