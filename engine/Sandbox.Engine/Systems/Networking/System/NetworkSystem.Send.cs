@@ -63,7 +63,7 @@ internal partial class NetworkSystem
 			host?.Send( encoded, flags, ref packets );
 
 		if ( _relayed.Count > 0 )
-			SendMulticast( _relayed, msg.ToSpan(), flags, counted: true );
+			SendMulticast( _relayed, Connection.Decode( encoded.Span ), flags, counted: true );
 
 		_relayed.Clear();
 		encoded.Release();
