@@ -563,9 +563,10 @@ public class CubeCaptureTests : RenderGpuTest
 
 				backend.BeginFrame();
 				RenderHost.Current.NextFrame();
-				capture.Render( boxCube, ( i, t ) => RenderWorldFace( pos1, i, t, asked ), 1, 1u << 0, boxReproj );
+				capture.Render( boxCube, ( i, t ) => RenderWorldFace( pos1, i, t, asked ), 1, 1u << 0, boxReproj, afterFace: null, out var boxReprojected );
 				Device.WaitIdle();
 
+				Assert.IsTrue( boxReprojected, "box reprojection dispatched" );
 				CollectionAssert.AreEqual( new[] { 0 }, asked, "only face 0 was rendered" );
 				var reprojectedCenter = Read( boxHandle, 0, 1 )[middle];
 				Assert.IsTrue( reprojectedCenter > 0.05f, $"stale face 1 center reprojects the box into view ({reprojectedCenter})" );
@@ -601,9 +602,10 @@ public class CubeCaptureTests : RenderGpuTest
 				backend.BeginFrame();
 				RenderHost.Current.NextFrame();
 				capture.RenderFace( 0, ( i, t ) => RenderWorldFace( pos1, i, t, null ) );
-				capture.FinishFaces( sphereCube, 1, 1u << 0, sphereReproj );
+				capture.FinishFaces( sphereCube, 1, 1u << 0, sphereReproj, out var sphereReprojected );
 				Device.WaitIdle();
 
+				Assert.IsTrue( sphereReprojected, "sphere reprojection dispatched" );
 				var sphereCenter = Read( sphereHandle, 0, 1 )[middle];
 				Assert.IsTrue( sphereCenter > 0.05f, $"sphere reprojection brings box into stale face 1 center ({sphereCenter})" );
 				for ( int mip = 0; mip < CubeCapture.Mips; mip++ )
@@ -650,6 +652,42 @@ public class CubeCaptureTests : RenderGpuTest
 				var multiCenter = Read( multiHandle, 0, 1 )[middle];
 				Assert.IsTrue( multiCenter > 0.05f, $"multi-frame reprojection tracks pos1 without compounding ({multiCenter})" );
 				Assert.IsTrue( Read( multiHandle, 0, 1 ).All( float.IsFinite ), "multi-frame mip 0 finite" );
+
+				// 4. Direction-only reprojection (ProjectionMode = 2) ignores finite translation and keeps stale face 1 center off the box.
+				using var noParallaxCube = CubeCapture.CreateCube( backend, Size, "Partial no-parallax reproj" );
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( noParallaxCube, ( i, t ) => RenderWorldFace( pos0, i, t, null ), 1 );
+				Device.WaitIdle();
+
+				var noParallaxHandle = BackendDevice.Unwrap( noParallaxCube ).Texture;
+				Assert.IsTrue( Read( noParallaxHandle, 0, 1 )[middle] < 0.02f, "initial no-parallax cube face 1 center is dark" );
+
+				var noParallaxReproj = new CubeCapture.ReprojectionSetup
+				{
+					CurrentCubeTransform = new Transform( pos1, Rotation.Identity ).WithScale( -1 ),
+					PrevFaceTransforms = prevTransforms,
+					ProjectionMode = 2,
+					Bounds = BBox.FromPositionAndSize( 0, 600 ),
+				};
+
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				capture.Render( noParallaxCube, ( i, t ) => RenderWorldFace( pos1, i, t, null ), 1, 1u << 0, noParallaxReproj, afterFace: null, out var noParallaxReprojected );
+				Device.WaitIdle();
+
+				Assert.IsTrue( noParallaxReprojected, "no-parallax reprojection dispatched" );
+				var noParallaxTexel = Read( noParallaxHandle, 0, 1 );
+				Assert.IsTrue( noParallaxTexel[middle] < 0.02f, $"no-parallax reprojection ignores finite translation ({noParallaxTexel[middle]})" );
+				for ( int mip = 0; mip < CubeCapture.Mips; mip++ )
+				{
+					for ( int face = 0; face < 6; face++ )
+					{
+						var texels = Read( noParallaxHandle, mip, face );
+						Assert.IsTrue( texels.All( float.IsFinite ), $"no-parallax reproj mip {mip} face {face} is finite across RGBA" );
+						if ( mip > 0 ) Assert.AreEqual( 1f, texels[3], $"no-parallax reproj mip {mip} face {face} filtered" );
+					}
+				}
 			}
 			finally
 			{

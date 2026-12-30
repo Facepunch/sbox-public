@@ -328,6 +328,15 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 	public bool ReprojectStaleFaces { get; set; } = true;
 
 	/// <summary>
+	/// Apply finite proxy parallax correction when reprojecting stale faces. Disable for open outdoor or vehicle probes where distant sky dominates.
+	/// </summary>
+	[ShowIf( nameof( Mode ), EnvmapProbeMode.Realtime )]
+	[HideIf( nameof( FacesPerUpdate ), 6 )]
+	[ShowIf( nameof( ReprojectStaleFaces ), true )]
+	[Property, DefaultValue( true )]
+	public bool ReprojectParallax { get; set; } = true;
+
+	/// <summary>
 	/// Minimum amount of reflection bounces to render when first enabled before settling, at cost of extra performance on load
 	/// Often times you don't need this
 	/// </summary>
@@ -581,6 +590,8 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 		if ( target is null )
 			return;
 
+		var completedFullCapture = true;
+
 		if ( target.UAVAccess )
 		{
 			var znear = ZNear.Clamp( 1, ZFar );
@@ -591,46 +602,75 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 			{
 				var currentCubeTx = WorldTransform.WithScale( -1 );
 				var facesPerUpdate = FacesPerUpdate.Clamp( 1, 6 );
+				var fullCapture = !_hasInitialCapture || forceFullCapture || facesPerUpdate >= 6 || UpdateStrategy == CubemapDynamicUpdate.OnEnabled;
+				completedFullCapture = fullCapture;
 
-				if ( !_hasInitialCapture || forceFullCapture || facesPerUpdate >= 6 )
+				var capturedCursor = _nextFaceCursor;
+				var capturedTx = currentCubeTx;
+				var expectedTarget = target;
+				uint faceMask;
+				bool reproject;
+				CubemapRendering.FaceTransforms prevTransforms;
+
+				if ( fullCapture )
 				{
-					_faceCaptureTransforms = CubemapRendering.FaceTransforms.Uniform( currentCubeTx );
-
-					_hasInitialCapture = true;
-					_nextFaceCursor = 0;
-
-					CubemapRendering.Render( Scene.SceneWorld, target, renderTx, znear, zfar, filterType, excludeTags, renderer );
+					faceMask = 0x3Fu;
+					reproject = false;
+					prevTransforms = default;
 				}
 				else
 				{
-					var prevTransforms = _faceCaptureTransforms;
-
-					uint faceMask = 0;
+					prevTransforms = _faceCaptureTransforms;
+					faceMask = 0;
 					for ( int n = 0; n < facesPerUpdate; n++ )
 					{
-						var face = (_nextFaceCursor + n) % 6;
+						var face = (capturedCursor + n) % 6;
 						faceMask |= 1u << face;
-						if ( !ReprojectStaleFaces )
-							_faceCaptureTransforms[face] = currentCubeTx;
 					}
-
-					// When stale faces are reprojected in place into mip 0, all 6 slices now share currentCubeTx.
-					if ( ReprojectStaleFaces )
-						_faceCaptureTransforms = CubemapRendering.FaceTransforms.Uniform( currentCubeTx );
-
-					_nextFaceCursor = (_nextFaceCursor + facesPerUpdate) % 6;
-
-					var partial = new CubemapRendering.PartialCaptureOptions(
-						faceMask,
-						ReprojectStaleFaces,
-						currentCubeTx,
-						prevTransforms,
-						Projection,
-						new BBox( -Bounds.Maxs, -Bounds.Mins )
-					);
-
-					CubemapRendering.Render( Scene.SceneWorld, target, renderTx, znear, zfar, filterType, excludeTags, renderer, partial );
+					reproject = ReprojectStaleFaces;
 				}
+
+				var capturedMask = faceMask;
+				var partial = new CubemapRendering.PartialCaptureOptions(
+					faceMask,
+					reproject,
+					currentCubeTx,
+					prevTransforms,
+					Projection,
+					new BBox( -Bounds.Maxs, -Bounds.Mins ),
+					UseParallax: ReprojectParallax,
+					OnCompleted: reprojected =>
+					{
+						if ( expectedTarget != _dynamicTexture || !IsValid )
+							return;
+
+						if ( fullCapture )
+						{
+							_faceCaptureTransforms = CubemapRendering.FaceTransforms.Uniform( capturedTx );
+							_hasInitialCapture = true;
+							_nextFaceCursor = 0;
+						}
+						else
+						{
+							if ( reprojected )
+							{
+								_faceCaptureTransforms = CubemapRendering.FaceTransforms.Uniform( capturedTx );
+							}
+							else
+							{
+								for ( int i = 0; i < 6; i++ )
+								{
+									if ( (capturedMask & (1u << i)) != 0 )
+										_faceCaptureTransforms[i] = capturedTx;
+								}
+							}
+
+							_nextFaceCursor = (capturedCursor + facesPerUpdate) % 6;
+						}
+					}
+				);
+
+				CubemapRendering.Render( Scene.SceneWorld, target, renderTx, znear, zfar, filterType, excludeTags, renderer, partial );
 			}
 			else
 			{
@@ -645,7 +685,7 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 		_queuedFrames = 0;
 		_queuedTime = 0;
 
-		if ( _bouncesLeft > 0 && UpdateStrategy == CubemapDynamicUpdate.OnEnabled )
+		if ( completedFullCapture && _bouncesLeft > 0 && UpdateStrategy == CubemapDynamicUpdate.OnEnabled )
 			_bouncesLeft--;
 
 		Dirty = false;

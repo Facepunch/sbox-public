@@ -326,6 +326,7 @@ internal static class Vk
 	public const uint FormatFeatureColorAttachment = 0x80;
 	public const uint FormatFeatureColorAttachmentBlend = 0x100;
 	public const uint FormatFeatureDepthStencilAttachment = 0x200;
+	public const uint FormatFeatureBlitSrc = 0x400;
 	public const uint FormatFeatureBlitDst = 0x800;
 
 	// VkShaderStageFlagBits

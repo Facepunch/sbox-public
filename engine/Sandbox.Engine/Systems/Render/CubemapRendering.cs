@@ -76,7 +76,9 @@ internal static class CubemapRendering
 		Transform CurrentCubeTransform,
 		FaceTransforms PrevFaceTransforms,
 		SceneCubemap.ProjectionMode Projection,
-		BBox Bounds )
+		BBox Bounds,
+		bool UseParallax = true,
+		Action<bool> OnCompleted = null )
 	{
 		public bool IsPartial => (FaceMask & 0x3Fu) != 0x3Fu;
 	}
@@ -86,6 +88,14 @@ internal static class CubemapRendering
 
 	/// <summary>Active partial capture options for the synchronous <see cref="ISceneRenderer.RenderToCube"/> call in flight.</summary>
 	internal static PartialCaptureOptions? CurrentPartialCapture => currentPartialCapture;
+
+	/// <summary>Reads and clears the active partial capture options for the <see cref="ISceneRenderer.RenderToCube"/> call in flight.</summary>
+	internal static PartialCaptureOptions? TakeCurrentPartialCapture()
+	{
+		var value = currentPartialCapture;
+		currentPartialCapture = null;
+		return value;
+	}
 
 	/// <summary>
 	/// Renders a cubemap from a scene at the specified transform position and applies filtering.

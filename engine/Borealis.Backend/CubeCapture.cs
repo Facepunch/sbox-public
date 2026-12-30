@@ -100,7 +100,7 @@ public sealed class CubeCapture : IDisposable
 	/// Selects RG11B10 float when the device supports rendering and blitting to it, otherwise RGBA16F.
 	/// Probe captures render and filter in RGBA16F before copying into compact storage.
 	/// </summary>
-	public static TextureFormat CompactFormat( BackendDevice device ) => device.Gpu.Supports( Format.RG11B10Float, TextureUsage.Sampled | TextureUsage.ColorTarget ) && device.Gpu.SupportsBlitInto( Format.RG11B10Float )
+	public static TextureFormat CompactFormat( BackendDevice device ) => device.Gpu.Supports( Format.RG11B10Float, TextureUsage.Sampled | TextureUsage.ColorTarget ) && device.Gpu.SupportsBlitInto( Format.RG11B10Float ) && device.Gpu.SupportsBlitFrom( Format.RG11B10Float )
 		? TextureFormat.R11G11B10F : TextureFormat.RGBA16161616F;
 
 	/// <summary>
@@ -234,6 +234,14 @@ public sealed class CubeCapture : IDisposable
 	/// optionally reprojecting unrendered faces using <paramref name="reprojection"/>, and runs <paramref name="filterQuality"/> if set.
 	/// </summary>
 	public void Render( GpuTexture cube, Action<int, ViewTarget> renderFace, int? filterQuality, uint faceMask, ReprojectionSetup? reprojection = null, Action<int, ViewTarget> afterFace = null )
+		=> Render( cube, renderFace, filterQuality, faceMask, reprojection, afterFace, out _ );
+
+	/// <summary>
+	/// Renders only the faces selected by <paramref name="faceMask"/> (bits <c>0..5</c>) in <c>SceneCamera.CubeRotations</c> order,
+	/// optionally reprojecting unrendered faces using <paramref name="reprojection"/>, runs <paramref name="filterQuality"/> if set,
+	/// and reports whether stale-face reprojection actually dispatched via <paramref name="reprojected"/>.
+	/// </summary>
+	public void Render( GpuTexture cube, Action<int, ViewTarget> renderFace, int? filterQuality, uint faceMask, ReprojectionSetup? reprojection, Action<int, ViewTarget> afterFace, out bool reprojected )
 	{
 		var destination = Destination( cube );
 		faceMask &= 0x3Fu;
@@ -266,14 +274,14 @@ public sealed class CubeCapture : IDisposable
 			afterFace?.Invoke( i, target );
 		}
 
-		if ( hasReprojection ) ReprojectStaleFaces( into, staleMask, reprojection.Value );
+		reprojected = hasReprojection && ReprojectStaleFaces( into, staleMask, reprojection.Value );
 
 		if ( filterQuality is { } quality )
 		{
 			Filter( into, quality );
-			if ( into != destination ) CopyOut( into, destination, hasReprojection ? 0 : 1, hasReprojection ? Mips : Mips - 1 );
+			if ( into != destination ) CopyOut( into, destination, reprojected ? 0 : 1, reprojected ? Mips : Mips - 1 );
 		}
-		else if ( into != destination && hasReprojection )
+		else if ( into != destination && reprojected )
 		{
 			CopyOut( into, destination, 0, 1 );
 		}
@@ -336,6 +344,14 @@ public sealed class CubeCapture : IDisposable
 	/// <paramref name="cube"/>, optionally reproject unrendered faces from <paramref name="reprojection"/>, and filter it.
 	/// </summary>
 	public void FinishFaces( GpuTexture cube, int? filterQuality, uint faceMask, ReprojectionSetup? reprojection = null )
+		=> FinishFaces( cube, filterQuality, faceMask, reprojection, out _ );
+
+	/// <summary>
+	/// Copy the faces selected by <paramref name="faceMask"/> (bits <c>0..5</c>) that <see cref="RenderFace"/> rendered into
+	/// <paramref name="cube"/>, optionally reproject unrendered faces from <paramref name="reprojection"/>, filter it,
+	/// and report whether stale-face reprojection actually dispatched via <paramref name="reprojected"/>.
+	/// </summary>
+	public void FinishFaces( GpuTexture cube, int? filterQuality, uint faceMask, ReprojectionSetup? reprojection, out bool reprojected )
 	{
 		var destination = Destination( cube );
 		faceMask &= 0x3Fu;
@@ -352,11 +368,11 @@ public sealed class CubeCapture : IDisposable
 			if ( (faceMask & (1u << i)) != 0 ) CopyFace( i, Target( i ), into );
 		}
 
-		if ( hasReprojection ) ReprojectStaleFaces( into, staleMask, reprojection.Value );
+		reprojected = hasReprojection && ReprojectStaleFaces( into, staleMask, reprojection.Value );
 		if ( filterQuality is { } quality ) Filter( into, quality );
 		if ( into != destination )
 		{
-			if ( filterQuality is not null || faceMask == 0x3Fu || hasReprojection )
+			if ( filterQuality is not null || faceMask == 0x3Fu || reprojected )
 			{
 				CopyOut( into, destination, 0, filterQuality is null ? 1 : Mips );
 			}
@@ -392,9 +408,9 @@ public sealed class CubeCapture : IDisposable
 			* Matrix.CreateScale( scale );
 	}
 
-	void ReprojectStaleFaces( BackendTexture cube, uint staleFaceMask, in ReprojectionSetup reprojection )
+	bool ReprojectStaleFaces( BackendTexture cube, uint staleFaceMask, in ReprojectionSetup reprojection )
 	{
-		if ( filter is null || staleFaceMask == 0 ) return;
+		if ( filter is null || staleFaceMask == 0 ) return false;
 
 		var prevTransforms = reprojection.PrevFaceTransforms;
 		var curWorldToCube = WorldToCubeMatrix( reprojection.CurrentCubeTransform );
@@ -426,10 +442,11 @@ public sealed class CubeCapture : IDisposable
 		attributes.SetData( "EnvmapReprojection_t", reprojectionBuffer );
 		attributes.SetCombo( "D_QUALITY", 0 );
 		attributes.SetCombo( "D_PASS", 2 );
-		drawer.Dispatch( list, filter, attributes, size, size, 6 );
+		var ok = drawer.Dispatch( list, filter, attributes, size, size, 6 );
 		list.Barrier( Mip( cube.Handle, 0, 1, ImageLayout.General, ImageLayout.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.AllCommands, MemoryAccess.ShaderRead ) );
 		gpu.Submit( list );
 		gpu.Destroy( mip0Array );
+		return ok;
 	}
 
 	// Native clears only mip 0 of the float cube to red.

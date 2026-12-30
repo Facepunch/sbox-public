@@ -202,6 +202,7 @@ public class EnvmapCaptureDrawingTests
 			var probe = scene.CreateObject().Components.Create<EnvmapProbe>();
 			Assert.AreEqual( 6, probe.FacesPerUpdate );
 			Assert.IsTrue( probe.ReprojectStaleFaces );
+			Assert.IsTrue( probe.ReprojectParallax );
 
 			probe.FacesPerUpdate = 0;
 			Assert.AreEqual( 1, probe.FacesPerUpdate );
@@ -223,13 +224,19 @@ public class EnvmapCaptureDrawingTests
 			Assert.IsNotNull( dynamicTex );
 			Assert.AreEqual( 7, dynamicTex.Mips );
 
-			// Initial capture must populate all 6 faces (slice 1 sees the white box at +X) and keep all mips finite.
+			// Initial capture must populate all 6 faces (slice 1 sees the white box at +X, away-facing slice 0 does not) and keep all mips finite across RGB.
 			var size = dynamicTex.Width;
 			var facePixels = new ulong[size * size];
 			dynamicTex.GetPixels( (0, 0, size, size), 1, 0, facePixels.AsSpan(), ImageFormat.RGBA16161616F );
-			var center = facePixels[size / 2 * size + size / 2];
-			var r = (float)BitConverter.UInt16BitsToHalf( (ushort)(center & 0xFFFF) );
-			Assert.IsTrue( float.IsFinite( r ) && r > 0.05f, $"first capture renders slice 1 even with FacesPerUpdate=1 ({r})" );
+			var center1 = facePixels[size / 2 * size + size / 2];
+			var r1 = Channel( center1, 0 );
+			var g1 = Channel( center1, 1 );
+			var b1 = Channel( center1, 2 );
+			Assert.IsTrue( float.IsFinite( r1 ) && r1 > 0.05f && g1 > 0.05f && b1 > 0.05f, $"first capture renders white box in slice 1 even with FacesPerUpdate=1 ({r1}, {g1}, {b1})" );
+
+			dynamicTex.GetPixels( (0, 0, size, size), 0, 0, facePixels.AsSpan(), ImageFormat.RGBA16161616F );
+			var r0 = Channel( facePixels[size / 2 * size + size / 2], 0 );
+			Assert.IsTrue( float.IsFinite( r0 ) && r0 < r1 * 0.1f, $"away-facing slice 0 does not see the +X box ({r0} vs {r1})" );
 
 			for ( int mip = 0; mip < dynamicTex.Mips; mip++ )
 			{
@@ -238,12 +245,19 @@ public class EnvmapCaptureDrawingTests
 				for ( int slice = 0; slice < 6; slice++ )
 				{
 					dynamicTex.GetPixels( (0, 0, mipSize, mipSize), slice, mip, mipPixels.AsSpan(), ImageFormat.RGBA16161616F );
-					foreach ( var p in mipPixels )
-					{
-						Assert.IsTrue( float.IsFinite( (float)BitConverter.UInt16BitsToHalf( (ushort)(p & 0xFFFF) ) ), $"mip {mip} slice {slice} finite" );
-					}
+					AssertRgbFinite( mipPixels, $"mip {mip} slice {slice}" );
+					if ( mip > 0 )
+						Assert.AreEqual( 1f, Channel( mipPixels[0], 3 ), $"mip {mip} slice {slice} written by filter" );
 				}
 			}
+
+			// Verify rough mip 3 on slice 1 is brighter than slice 0 across RGB.
+			var roughSize = Math.Max( 1, size >> 3 );
+			var rough1 = new ulong[roughSize * roughSize];
+			var rough0 = new ulong[roughSize * roughSize];
+			dynamicTex.GetPixels( (0, 0, roughSize, roughSize), 1, 3, rough1.AsSpan(), ImageFormat.RGBA16161616F );
+			dynamicTex.GetPixels( (0, 0, roughSize, roughSize), 0, 3, rough0.AsSpan(), ImageFormat.RGBA16161616F );
+			Assert.IsTrue( AverageRgb( rough1 ) > AverageRgb( rough0 ), "slice 1 rough mip reflects the +X box more brightly than slice 0" );
 		}
 		finally
 		{
@@ -317,10 +331,7 @@ public class EnvmapCaptureDrawingTests
 			var afterRed = (float)BitConverter.UInt16BitsToHalf( (ushort)(reprojectedFace1[midIdx] & 0xFFFF) );
 			Assert.IsTrue( afterRed > 0.05f, $"stale face 1 center reprojects red box into view ({afterRed})" );
 
-			foreach ( var p in Pixels( cube ) )
-			{
-				Assert.IsTrue( float.IsFinite( (float)BitConverter.UInt16BitsToHalf( (ushort)(p & 0xFFFF) ) ), "all mips/faces remain finite" );
-			}
+			AssertRgbFinite( Pixels( cube ), "all mips/faces remain finite" );
 		}
 		finally
 		{
@@ -352,6 +363,7 @@ public class EnvmapCaptureDrawingTests
 
 			var probe = scene.CreateObject().Components.Create<EnvmapProbe>();
 			probe.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+			probe.UpdateStrategy = EnvmapProbe.CubemapDynamicUpdate.EveryFrame;
 			probe.Resolution = EnvmapProbe.CubemapResolution.Small;
 			probe.Projection = SceneCubemap.ProjectionMode.Box;
 			probe.Bounds = BBox.FromPositionAndSize( 0, 600 );
@@ -383,8 +395,9 @@ public class EnvmapCaptureDrawingTests
 			probe.RenderCubemap();
 
 			dynamicTex.GetPixels( (0, 0, size, size), 2, 0, pixels.AsSpan(), ImageFormat.RGBA16161616F );
-			var r2 = (float)BitConverter.UInt16BitsToHalf( (ushort)(pixels[midIdx] & 0xFFFF) );
-			Assert.IsTrue( float.IsFinite( r2 ) && r2 > 0.05f, $"face 2 tracks (150,0,0) without compounding overshoot ({r2})" );
+			AssertRgbFinite( pixels, "face 2 after multi-frame move" );
+			var r2 = Channel( pixels[midIdx], 0 );
+			Assert.IsTrue( r2 > 0.05f, $"face 2 tracks (150,0,0) without compounding overshoot ({r2})" );
 		}
 		finally
 		{
@@ -456,6 +469,28 @@ public class EnvmapCaptureDrawingTests
 			bridge.DrawingBudgetMs = 0;
 			scene.Destroy();
 		}
+	}
+
+	static float Channel( ulong pixel, int index ) => (float)BitConverter.UInt16BitsToHalf( (ushort)((pixel >> (index * 16)) & 0xFFFF) );
+
+	static void AssertRgbFinite( ReadOnlySpan<ulong> pixels, string label )
+	{
+		for ( int i = 0; i < pixels.Length; i++ )
+		{
+			var p = pixels[i];
+			Assert.IsTrue( float.IsFinite( Channel( p, 0 ) ) && float.IsFinite( Channel( p, 1 ) ) && float.IsFinite( Channel( p, 2 ) ), $"{label} texel {i} RGB finite" );
+		}
+	}
+
+	static double AverageRgb( ReadOnlySpan<ulong> pixels )
+	{
+		double sum = 0;
+		for ( int i = 0; i < pixels.Length; i++ )
+		{
+			var p = pixels[i];
+			sum += Channel( p, 0 ) + Channel( p, 1 ) + Channel( p, 2 );
+		}
+		return sum / (pixels.Length * 3.0);
 	}
 
 	static Texture Cube()

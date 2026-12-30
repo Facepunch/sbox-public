@@ -181,7 +181,7 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 		}
 
 		// While the faces waiting fit the credit. Without a bridge (tests) a capture renders whole as it starts: one a frame
-		while ( (anyDirty || quickCount > 0) && (bridge is null || bridge.QueuedFaces * bridge.FaceMs < credit) && Next( scene, camera ) is { } next )
+		while ( (anyDirty || quickCount > 0) && (bridge is null || (bridge.HasFreeSpreadCamera && bridge.QueuedFaces * bridge.FaceMs < credit)) && Next( scene, camera ) is { } next )
 		{
 			Capture( next, spread: true );
 			if ( bridge is null || credit <= 0 ) break;

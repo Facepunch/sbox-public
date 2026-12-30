@@ -47,7 +47,7 @@ internal sealed partial class SceneBridge
 	/// face is in its slice (<see cref="RunCaptureFaceStages"/>); no work after the faces runs other than the filter.
 	/// </summary>
 	public void RenderToCube( SceneCamera camera, Texture cube, in ViewSetup setup, CubemapRendering.GGXFilterType? filter = null )
-		=> RenderToCubeCore( camera, cube, setup, filter, CubemapRendering.CurrentPartialCapture );
+		=> RenderToCubeCore( camera, cube, setup, filter, CubemapRendering.TakeCurrentPartialCapture() );
 
 	/// <summary>
 	/// Render selected cube faces into <paramref name="cube"/> with optional stale-face parallax reprojection and GGX filtering.
@@ -84,7 +84,7 @@ internal sealed partial class SceneBridge
 					F4 = p.PrevFaceTransforms.F4,
 					F5 = p.PrevFaceTransforms.F5,
 				},
-				ProjectionMode = p.Projection == SceneCubemap.ProjectionMode.Box ? 0 : 1,
+				ProjectionMode = !p.UseParallax ? 2 : (p.Projection == SceneCubemap.ProjectionMode.Box ? 0 : 1),
 				Bounds = p.Bounds
 			};
 		}
@@ -118,7 +118,7 @@ internal sealed partial class SceneBridge
 			copy.Rotation = camera.Rotation;
 			copy.World = camera.World;
 			copy.ExcludeTags.SetFrom( camera.ExcludeTags );
-			queuedSpreads.Enqueue( new SpreadCapture( copy, target, capture, view, quality, size, QuickCapture, faceMask, reprojection ) );
+			queuedSpreads.Enqueue( new SpreadCapture( copy, target, capture, view, quality, size, QuickCapture, faceMask, reprojection, partial?.OnCompleted ) );
 			if ( !FacesInDrawing ) ContinueSpreadCapture( SpreadCaptureMs );
 			return;
 		}
@@ -126,6 +126,7 @@ internal sealed partial class SceneBridge
 		// While a loaded scene waits behind its screen for these (BorealisVulkanRenderBackend.Revealing), captures run back to back:
 		// their faces record on workers, as spread faces do once the screen has gone
 		var parallel = !hooked && BorealisVulkanRenderBackend.Revealing is not null;
+		var reprojected = false;
 		if ( faceMask == 0x3Fu && reprojection is null )
 		{
 			capture.Render( target, ( i, faceTarget ) => RenderCaptureFace( device, camera, view, size, i, faceTarget, parallel ), quality,
@@ -134,8 +135,10 @@ internal sealed partial class SceneBridge
 		else
 		{
 			capture.Render( target, ( i, faceTarget ) => RenderCaptureFace( device, camera, view, size, i, faceTarget, parallel ), quality,
-				faceMask, reprojection, hooked ? ( i, faceTarget ) => RunCaptureFaceStages( camera, i, faceTarget ) : null );
+				faceMask, reprojection, hooked ? ( i, faceTarget ) => RunCaptureFaceStages( camera, i, faceTarget ) : null, out reprojected );
 		}
+
+		partial?.OnCompleted?.Invoke( reprojected );
 	}
 
 	// The engine's drawing on a capture face, for a camera's stages (RunCaptureFaceStages)
@@ -204,7 +207,7 @@ internal sealed partial class SceneBridge
 	internal static float QuickSizeCull { get; set; } = 0.03f;
 
 	/// <summary>A capture spread over frames: a copy of its camera, its cube, whether it's quick, the face bitmask and the next face to render.</summary>
-	sealed record SpreadCapture( SceneCamera Camera, GpuTexture Target, CubeCapture Capture, ViewSetup View, int? Filter, int Size, bool Quick, uint FaceMask, CubeCapture.ReprojectionSetup? Reprojection )
+	sealed record SpreadCapture( SceneCamera Camera, GpuTexture Target, CubeCapture Capture, ViewSetup View, int? Filter, int Size, bool Quick, uint FaceMask, CubeCapture.ReprojectionSetup? Reprojection, Action<bool> OnCompleted )
 	{
 		public int Next { get; set; }
 		public int RemainingFaces { get; set; } = System.Numerics.BitOperations.PopCount( FaceMask & 0x3Fu );
@@ -236,6 +239,9 @@ internal sealed partial class SceneBridge
 		spreadCameras.Push( spreadCameraPool[i] );
 		return spreadCameraPool[i];
 	}
+
+	/// <summary>Whether a spread capture camera can be acquired without forcing queued captures to drain synchronously.</summary>
+	internal bool HasFreeSpreadCamera => spreadCameras.Count > 0 || Array.IndexOf( spreadCameraPool, null ) >= 0;
 
 	/// <summary>Whether a capture is spread over frames and not finished.</summary>
 	internal bool CaptureSpread => spread is not null || queuedSpreads.Count > 0;
@@ -406,11 +412,13 @@ internal sealed partial class SceneBridge
 
 			if ( s.RemainingFaces > 0 ) break;
 			FinishLeftFace();
+			var reprojected = false;
 			if ( s.FaceMask == 0x3Fu && s.Reprojection is null )
 				s.Capture.FinishFaces( s.Target, s.Filter );
 			else
-				s.Capture.FinishFaces( s.Target, s.Filter, s.FaceMask, s.Reprojection );
+				s.Capture.FinishFaces( s.Target, s.Filter, s.FaceMask, s.Reprojection, out reprojected );
 			EndSpreadCapture();
+			s.OnCompleted?.Invoke( reprojected );
 		}
 	}
 
