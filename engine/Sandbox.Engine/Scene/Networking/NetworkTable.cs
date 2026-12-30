@@ -1,6 +1,8 @@
 using Sandbox.Engine;
 using System.Collections;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Sandbox;
 
 namespace Sandbox.Network;
@@ -24,6 +26,22 @@ internal class NetworkTable : IDisposable
 	/// When the values being read from a snapshot were taken, on our clock. NaN outside of reading one.
 	/// </summary>
 	internal static double ReadTime { get; private set; } = double.NaN;
+
+	internal enum CacheKind : byte
+	{
+		None = 0,
+		Null = 1,
+		Inline = 2,
+		SerializedBytes = 3,
+		Boxed = 4,
+		List = 5
+	}
+
+	[InlineArray( 6 )]
+	internal struct InlineBuffer48
+	{
+		private ulong _element0;
+	}
 
 	public class Entry : INetworkProxy, INetworkWakeable
 	{
@@ -49,6 +67,12 @@ internal class NetworkTable : IDisposable
 		public Func<object> GetValue;
 		public Action<object> SetValue;
 		public int HashCodeValue;
+		internal CacheKind CachedKind;
+		internal Type CachedType;
+		internal int CachedByteLength;
+		internal InlineBuffer48 CachedInline;
+		internal byte[] CachedBytes;
+		internal object CachedBoxed;
 		public bool IsSerializerType;
 		public bool IsDeltaSnapshotType;
 		public bool IsReliableType;
@@ -116,36 +140,84 @@ internal class NetworkTable : IDisposable
 	}
 
 	/// <summary>
-	/// Hashes lists and arrays of value types without boxing every element.
+	/// Compares and caches lists and arrays of value types without boxing every element.
 	/// </summary>
 	internal abstract class ListHasher
 	{
-		public abstract bool TryHash( object value, out int hash );
+		public abstract bool TryUpdate( Entry entry, object value, out bool changed );
+		public abstract void Invalidate();
 	}
 
 	internal sealed class ListHasher<T> : ListHasher
 	{
-		public override bool TryHash( object value, out int hash )
+		private T[] _cached;
+		private int _count;
+		private bool _hasValue;
+
+		public override void Invalidate()
+		{
+			_hasValue = false;
+			if ( _cached is not null && RuntimeHelpers.IsReferenceOrContainsReferences<T>() && _count > 0 )
+				Array.Clear( _cached, 0, _count );
+
+			_count = 0;
+		}
+
+		public override bool TryUpdate( Entry entry, object value, out bool changed )
 		{
 			ReadOnlySpan<T> items;
 
 			if ( value is List<T> list )
-				items = global::System.Runtime.InteropServices.CollectionsMarshal.AsSpan( list );
+				items = CollectionsMarshal.AsSpan( list );
 			else if ( value is T[] array )
 				items = array;
 			else
 			{
-				hash = default;
+				changed = false;
 				return false;
 			}
 
-			HashCode hc = default;
-			hc.Add( items.Length );
+			if ( (PlainValue<T>.HashesBytes || RuntimeHelpers.IsReferenceOrContainsReferences<T>()) && GlobalContext.Current?.TypeLibrary is { } tl )
+			{
+				var bs = ByteStream.Create( 256 );
+				try
+				{
+					bs.Write( items.Length );
+					for ( var i = 0; i < items.Length; i++ )
+						tl.ToBytes( items[i], ref bs );
 
-			foreach ( var item in items )
-				hc.Add( PlainValue<T>.HashesBytes ? HashBytes( item ) : item?.GetHashCode() ?? 0 );
+					Invalidate();
+					changed = UpdateFromByteSpan( entry, bs.ToSpan() );
+					return true;
+				}
+				catch
+				{
+					// Fall through to element comparison if serialization fails
+				}
+				finally
+				{
+					bs.Dispose();
+				}
+			}
 
-			hash = hc.ToHashCode();
+			if ( entry.CachedKind == CacheKind.List && _hasValue && _count == items.Length && items.SequenceEqual( _cached.AsSpan( 0, _count ) ) )
+			{
+				changed = false;
+				return true;
+			}
+
+			if ( _cached is null || _cached.Length < items.Length )
+				_cached = items.Length == 0 ? [] : new T[items.Length];
+			else if ( RuntimeHelpers.IsReferenceOrContainsReferences<T>() && items.Length < _count )
+				Array.Clear( _cached, items.Length, _count - items.Length );
+
+			items.CopyTo( _cached );
+			_count = items.Length;
+			_hasValue = true;
+			entry.CachedKind = CacheKind.List;
+			entry.CachedType = null;
+			entry.CachedBoxed = null;
+			changed = MarkChanged( entry );
 			return true;
 		}
 	}
@@ -308,21 +380,299 @@ internal class NetworkTable : IDisposable
 			return true;
 		}
 
-		if ( entry.ListHasher is null || !entry.ListHasher.TryHash( value, out var hash ) )
-			hash = ToHashCode( value );
+		if ( value is null )
+			return UpdateNull( entry );
 
-		return SetHash( entry, hash );
+		if ( entry.ListHasher is not null && entry.ListHasher.TryUpdate( entry, value, out var listChanged ) )
+			return listChanged;
+
+		if ( value is IList or IDictionary )
+			return UpdateCollection( entry, value );
+
+		if ( value.GetType().IsValueType )
+			return BoxedStructUpdaters.GetValue( value.GetType(), CreateBoxedStructUpdater )( entry, value );
+
+		return UpdateBoxedEquals( entry, value );
 	}
 
-	private static bool SetHash( Entry entry, int hashValue )
+	private static bool MarkChanged( Entry entry )
 	{
-		if ( entry.HashCodeValue == hashValue )
-			return false;
-
-		entry.HashCodeValue = hashValue;
 		entry.Serialized = null;
 		entry.IsDirty = true;
 		return true;
+	}
+
+	private static bool UpdateNull( Entry entry )
+	{
+		if ( entry.CachedKind == CacheKind.Null )
+			return false;
+
+		entry.ListHasher?.Invalidate();
+		entry.CachedKind = CacheKind.Null;
+		entry.CachedType = null;
+		entry.CachedBoxed = null;
+		entry.HashCodeValue = 0;
+		return MarkChanged( entry );
+	}
+
+	private static bool UpdateEquatableUnmanaged<T>( Entry entry, in T value )
+	{
+		if ( Unsafe.SizeOf<T>() <= 48 )
+		{
+			ref var dst = ref Unsafe.As<ulong, byte>( ref entry.CachedInline[0] );
+			if ( entry.CachedKind == CacheKind.Inline
+				&& entry.CachedType == typeof( T )
+				&& EqualityComparer<T>.Default.Equals( Unsafe.ReadUnaligned<T>( ref dst ), value ) )
+			{
+				return false;
+			}
+
+			Unsafe.WriteUnaligned( ref dst, value );
+			entry.CachedKind = CacheKind.Inline;
+			entry.CachedType = typeof( T );
+			entry.CachedBoxed = null;
+			return MarkChanged( entry );
+		}
+
+		if ( entry.CachedKind == CacheKind.Boxed && entry.CachedType == typeof( T ) && entry.CachedBoxed is StrongBox<T> box )
+		{
+			if ( EqualityComparer<T>.Default.Equals( box.Value, value ) )
+				return false;
+
+			box.Value = value;
+			return MarkChanged( entry );
+		}
+
+		entry.CachedKind = CacheKind.Boxed;
+		entry.CachedType = typeof( T );
+		entry.CachedBoxed = new StrongBox<T>( value );
+		return MarkChanged( entry );
+	}
+
+	private static bool UpdateFromByteSpan( Entry entry, ReadOnlySpan<byte> span )
+	{
+		if ( entry.CachedKind == CacheKind.SerializedBytes
+			&& entry.CachedBytes is not null
+			&& entry.CachedByteLength == span.Length
+			&& span.SequenceEqual( entry.CachedBytes.AsSpan( 0, span.Length ) ) )
+		{
+			return false;
+		}
+
+		if ( entry.CachedBytes is null || entry.CachedBytes.Length < span.Length )
+			entry.CachedBytes = span.ToArray();
+		else
+			span.CopyTo( entry.CachedBytes );
+
+		entry.CachedByteLength = span.Length;
+		entry.CachedKind = CacheKind.SerializedBytes;
+		entry.CachedType = null;
+		entry.CachedBoxed = null;
+		return MarkChanged( entry );
+	}
+
+	private static bool UpdateSerializedBytes<T>( Entry entry, T value )
+	{
+		if ( GlobalContext.Current?.TypeLibrary is not { } tl )
+			return UpdateBoxedEquals( entry, value );
+
+		var bs = ByteStream.Create( 256 );
+
+		try
+		{
+			tl.ToBytes( value, ref bs );
+			return UpdateFromByteSpan( entry, bs.ToSpan() );
+		}
+		catch
+		{
+			// Can't be sent either, writing the snapshot reports it
+			return UpdateBoxedEquals( entry, value );
+		}
+		finally
+		{
+			bs.Dispose();
+		}
+	}
+
+	private static bool UpdateCollection( Entry entry, object value )
+	{
+		if ( GlobalContext.Current?.TypeLibrary is { } tl )
+		{
+			var bs = ByteStream.Create( 256 );
+			try
+			{
+				tl.ToBytes( value, ref bs );
+				return UpdateFromByteSpan( entry, bs.ToSpan() );
+			}
+			catch
+			{
+				// Fall back to snapshot comparison when TypeLibrary cannot serialize the collection
+			}
+			finally
+			{
+				bs.Dispose();
+			}
+		}
+
+		if ( value is IList list )
+		{
+			var count = list.Count;
+			if ( entry.CachedKind == CacheKind.Boxed
+				&& entry.CachedBoxed is object[] prev
+				&& entry.CachedByteLength == count )
+			{
+				var same = true;
+				for ( var i = 0; i < count; i++ )
+				{
+					if ( !Equals( prev[i], list[i] ) )
+					{
+						same = false;
+						break;
+					}
+				}
+
+				if ( same )
+					return false;
+			}
+
+			var snapshot = new object[count];
+			for ( var i = 0; i < count; i++ )
+				snapshot[i] = list[i];
+
+			entry.CachedKind = CacheKind.Boxed;
+			entry.CachedType = null;
+			entry.CachedByteLength = count;
+			entry.CachedBoxed = snapshot;
+			return MarkChanged( entry );
+		}
+
+		if ( value is IDictionary dictionary )
+		{
+			var count = dictionary.Count;
+			if ( entry.CachedKind == CacheKind.Boxed
+				&& entry.CachedBoxed is DictionaryEntry[] prev
+				&& entry.CachedByteLength == count )
+			{
+				var i = 0;
+				var same = true;
+				foreach ( DictionaryEntry item in dictionary )
+				{
+					if ( !Equals( prev[i].Key, item.Key ) || !Equals( prev[i].Value, item.Value ) )
+					{
+						same = false;
+						break;
+					}
+
+					i++;
+				}
+
+				if ( same && i == count )
+					return false;
+			}
+
+			var snapshot = new DictionaryEntry[count];
+			var idx = 0;
+			foreach ( DictionaryEntry item in dictionary )
+				snapshot[idx++] = item;
+
+			entry.CachedKind = CacheKind.Boxed;
+			entry.CachedType = null;
+			entry.CachedByteLength = count;
+			entry.CachedBoxed = snapshot;
+			return MarkChanged( entry );
+		}
+
+		return UpdateBoxedEquals( entry, value );
+	}
+
+	private static bool UpdateBoxedEquals( Entry entry, object value )
+	{
+		if ( value is null )
+			return UpdateNull( entry );
+
+		var hash = value.GetHashCode();
+		if ( entry.CachedKind == CacheKind.Boxed && entry.HashCodeValue == hash && Equals( entry.CachedBoxed, value ) )
+			return false;
+
+		entry.CachedKind = CacheKind.Boxed;
+		entry.CachedType = null;
+		entry.HashCodeValue = hash;
+		entry.CachedBoxed = value;
+		return MarkChanged( entry );
+	}
+
+	private static class PlainUpdater<T>
+	{
+		delegate bool RefUpdater( Entry entry, in T value );
+
+		static readonly RefUpdater Fallback = CreateFallback();
+
+		[MethodImpl( MethodImplOptions.AggressiveInlining )]
+		public static bool Update( Entry entry, in T value )
+		{
+			if ( !RuntimeHelpers.IsReferenceOrContainsReferences<T>() && default( T ) is not null )
+			{
+				return PlainValue<T>.ReflectionEquality
+					? UpdateSerializedBytes( entry, value )
+					: UpdateEquatableUnmanaged( entry, in value );
+			}
+
+			return Fallback( entry, in value );
+		}
+
+		static RefUpdater CreateFallback()
+		{
+			if ( Nullable.GetUnderlyingType( typeof( T ) ) is { } underlying )
+			{
+				return (RefUpdater)typeof( NetworkTable )
+					.GetMethod( nameof( UpdateNullable ), BindingFlags.NonPublic | BindingFlags.Static )
+					.MakeGenericMethod( underlying )
+					.CreateDelegate( typeof( RefUpdater ) );
+			}
+
+			if ( PlainValue<T>.HashesBytes )
+				return static ( Entry entry, in T value ) => UpdateSerializedBytes( entry, value );
+
+			return static ( Entry entry, in T value ) =>
+			{
+				var hash = EqualityComparer<T>.Default.GetHashCode( value );
+				if ( entry.CachedKind == CacheKind.Boxed
+					&& entry.HashCodeValue == hash
+					&& entry.CachedBoxed is T prev
+					&& EqualityComparer<T>.Default.Equals( prev, value ) )
+				{
+					return false;
+				}
+
+				entry.CachedKind = CacheKind.Boxed;
+				entry.CachedType = null;
+				entry.HashCodeValue = hash;
+				entry.CachedBoxed = value;
+				return MarkChanged( entry );
+			};
+		}
+	}
+
+	private static bool UpdateNullable<U>( Entry entry, in U? value ) where U : struct
+		=> value.HasValue ? PlainUpdater<U>.Update( entry, value.GetValueOrDefault() ) : UpdateNull( entry );
+
+	[SkipHotload] static readonly ConditionalWeakTable<Type, Func<Entry, object, bool>> BoxedStructUpdaters = new();
+
+	static Func<Entry, object, bool> CreateBoxedStructUpdater( Type type )
+	{
+		if ( !IsPlain( type ) )
+			return UpdateBoxedEquals;
+
+		return (Func<Entry, object, bool>)typeof( NetworkTable )
+			.GetMethod( nameof( UpdateBoxedPlain ), BindingFlags.NonPublic | BindingFlags.Static )
+			.MakeGenericMethod( type )
+			.CreateDelegate( typeof( Func<Entry, object, bool> ) );
+	}
+
+	private static bool UpdateBoxedPlain<T>( Entry entry, object value )
+	{
+		var unboxed = (T)value;
+		return PlainUpdater<T>.Update( entry, in unboxed );
 	}
 
 	/// <summary>
@@ -349,8 +699,7 @@ internal class NetworkTable : IDisposable
 		if ( !_entries.TryGetValue( slot, out var v ) )
 			return false;
 
-		// Same hash as ToHashCode gives the boxed value
-		return SetHash( v, HashValue( value ) );
+		return PlainUpdater<T>.Update( v, in value );
 	}
 
 	/// <summary>
@@ -411,8 +760,7 @@ internal class NetworkTable : IDisposable
 			if ( EqualityComparer<T>.Default.Equals( _get(), value ) )
 				return;
 
-			// Same hash as ToHashCode gives the boxed value
-			SetHash( entry, HashValue( value ) );
+			PlainUpdater<T>.Update( entry, in value );
 			_set( value );
 		}
 
@@ -436,7 +784,7 @@ internal class NetworkTable : IDisposable
 			if ( EqualityComparer<Vector3>.Default.Equals( _get(), value ) )
 				return;
 
-			SetHash( entry, HashValue( value ) );
+			UpdateEquatableUnmanaged( entry, in value );
 			_set( value );
 		}
 
@@ -471,78 +819,6 @@ internal class NetworkTable : IDisposable
 		type = Nullable.GetUnderlyingType( type ) ?? type;
 		return type.IsValueType && type.GetMethod( nameof( GetHashCode ), Type.EmptyTypes )?.DeclaringType == typeof( ValueType );
 	}
-
-	[SkipHotload] static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, object> DefaultHashTypes = new();
-	static readonly object HashesBytes = new();
-	static readonly object HashesItself = new();
-
-	static int HashValue<T>( T value ) => PlainValue<T>.HashesBytes ? HashBytes( value ) : HashCode.Combine( value );
-
-	/// <summary>
-	/// Hash what would be sent, the same for a value and its box.
-	/// </summary>
-	static int HashBytes<T>( T value )
-	{
-		var bs = ByteStream.Create( 256 );
-
-		try
-		{
-			GlobalContext.Current.TypeLibrary.ToBytes( value, ref bs );
-
-			HashCode hc = default;
-			hc.AddBytes( bs.ToSpan() );
-			return hc.ToHashCode();
-		}
-		catch
-		{
-			// Can't be sent either, writing the snapshot reports it
-			return HashCode.Combine( value );
-		}
-		finally
-		{
-			bs.Dispose();
-		}
-	}
-
-	private static int ToHashCode( object value )
-	{
-		if ( value is IList list )
-		{
-			HashCode hc = default;
-
-			hc.Add( list.Count );
-			for ( var i = 0; i < list.Count; i++ )
-			{
-				hc.Add( HashElement( list[i] ) );
-			}
-
-			return hc.ToHashCode();
-		}
-
-		if ( value is IDictionary dictionary )
-		{
-			HashCode hc = default;
-
-			hc.Add( dictionary.Count );
-			foreach ( DictionaryEntry item in dictionary )
-			{
-				hc.Add( HashCode.Combine( HashElement( item.Key ), HashElement( item.Value ) ) );
-			}
-
-			return hc.ToHashCode();
-		}
-
-		if ( HashesItsBytes( value ) )
-			return HashBytes( value );
-
-		return HashCode.Combine( value );
-	}
-
-	static bool HashesItsBytes( object value ) => value is not null && value.GetType().IsValueType
-		&& DefaultHashTypes.GetValue( value.GetType(), static t => UsesDefaultHash( t ) ? HashesBytes : HashesItself ) == HashesBytes;
-
-	// Collection elements too: a struct with the default hash would miss changes after its first field
-	static int HashElement( object value ) => HashesItsBytes( value ) ? HashBytes( value ) : value?.GetHashCode() ?? 0;
 
 	/// <summary>
 	/// Set a variable from a slot id.

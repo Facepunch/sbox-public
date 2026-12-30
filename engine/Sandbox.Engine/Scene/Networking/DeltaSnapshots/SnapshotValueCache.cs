@@ -11,7 +11,7 @@ internal class SnapshotValueCache
 		public int Hash;
 		public UInt128 InlineValue;
 		public byte InlineSize;
-		public byte[] RawValue;
+		public Type CachedType;
 		public object BoxedValue;
 		public byte[] Bytes;
 		public byte[] Spare;
@@ -41,13 +41,13 @@ internal class SnapshotValueCache
 		if ( !RuntimeHelpers.IsReferenceOrContainsReferences<T>() )
 		{
 			var size = Unsafe.SizeOf<T>();
-			var raw = MemoryMarshal.CreateReadOnlySpan( ref Unsafe.As<T, byte>( ref Unsafe.AsRef( in value ) ), size );
 
 			if ( size <= 16 )
 			{
 				if ( cached.Bytes is not null
 					&& cached.InlineSize == size
-					&& raw.SequenceEqual( MemoryMarshal.AsBytes( MemoryMarshal.CreateReadOnlySpan( in cached.InlineValue, 1 ) )[..size] ) )
+					&& cached.CachedType == typeof( T )
+					&& EqualityComparer<T>.Default.Equals( Unsafe.ReadUnaligned<T>( ref Unsafe.As<UInt128, byte>( ref cached.InlineValue ) ), value ) )
 				{
 					isEqual = true;
 					return cached.Bytes;
@@ -57,16 +57,18 @@ internal class SnapshotValueCache
 				SerializeIntoCache( ref cached, value );
 
 				cached.InlineValue = default;
-				raw.CopyTo( MemoryMarshal.AsBytes( MemoryMarshal.CreateSpan( ref cached.InlineValue, 1 ) ) );
+				Unsafe.WriteUnaligned( ref Unsafe.As<UInt128, byte>( ref cached.InlineValue ), value );
 				cached.InlineSize = (byte)size;
-				cached.RawValue = null;
+				cached.CachedType = typeof( T );
 				cached.BoxedValue = null;
 				return cached.Bytes;
 			}
 
 			if ( cached.Bytes is not null
-				&& cached.RawValue is not null
-				&& raw.SequenceEqual( cached.RawValue ) )
+				&& cached.InlineSize == 0
+				&& cached.CachedType == typeof( T )
+				&& cached.BoxedValue is StrongBox<T> box
+				&& EqualityComparer<T>.Default.Equals( box.Value, value ) )
 			{
 				isEqual = true;
 				return cached.Bytes;
@@ -75,13 +77,13 @@ internal class SnapshotValueCache
 			isEqual = false;
 			SerializeIntoCache( ref cached, value );
 
-			if ( cached.RawValue is null || cached.RawValue.Length != size )
-				cached.RawValue = raw.ToArray();
+			if ( cached.CachedType == typeof( T ) && cached.BoxedValue is StrongBox<T> existing )
+				existing.Value = value;
 			else
-				raw.CopyTo( cached.RawValue );
+				cached.BoxedValue = new StrongBox<T>( value );
 
 			cached.InlineSize = 0;
-			cached.BoxedValue = null;
+			cached.CachedType = typeof( T );
 			return cached.Bytes;
 		}
 
@@ -102,7 +104,7 @@ internal class SnapshotValueCache
 		cached.Hash = hash;
 		cached.BoxedValue = value;
 		cached.InlineSize = byte.MaxValue;
-		cached.RawValue = null;
+		cached.CachedType = null;
 		return cached.Bytes;
 	}
 
@@ -150,7 +152,7 @@ internal class SnapshotValueCache
 		bytes.CopyTo( cached.Bytes );
 		cached.Hash = 0;
 		cached.InlineSize = 0;
-		cached.RawValue = null;
+		cached.CachedType = null;
 		cached.BoxedValue = null;
 		return cached.Bytes;
 	}

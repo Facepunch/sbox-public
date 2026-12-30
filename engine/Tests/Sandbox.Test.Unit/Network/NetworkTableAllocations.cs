@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Sandbox.Engine;
+using Sandbox.Internal;
 using Sandbox.Network;
 
 namespace NetworkTests;
@@ -126,5 +130,152 @@ public class NetworkTableAllocationsTest
 		entry.IsDirty = false;
 		table.UpdateSlotHash( 3, (object)v );
 		Assert.IsFalse( entry.IsDirty );
+	}
+
+	public struct CollidingStruct : IEquatable<CollidingStruct>
+	{
+		public int Value;
+
+		public bool Equals( CollidingStruct other ) => Value == other.Value;
+		public override bool Equals( object obj ) => obj is CollidingStruct other && Equals( other );
+		public override int GetHashCode() => 42;
+	}
+
+	public struct CollidingRefStruct : IEquatable<CollidingRefStruct>
+	{
+		public int Value;
+		public string Tag;
+
+		public bool Equals( CollidingRefStruct other ) => Value == other.Value && Tag == other.Tag;
+		public override bool Equals( object obj ) => obj is CollidingRefStruct other && Equals( other );
+		public override int GetHashCode() => 42;
+	}
+
+	[StructLayout( LayoutKind.Sequential )]
+	public struct PaddedStruct : IEquatable<PaddedStruct>
+	{
+		public byte A;
+		public int B;
+
+		public bool Equals( PaddedStruct other ) => A == other.A && B == other.B;
+		public override bool Equals( object obj ) => obj is PaddedStruct other && Equals( other );
+		public override int GetHashCode() => HashCode.Combine( A, B );
+	}
+
+	[StructLayout( LayoutKind.Sequential )]
+	public struct LargeSyncStruct : IEquatable<LargeSyncStruct>
+	{
+		public long A, B, C, D, E, F, G, H;
+
+		public bool Equals( LargeSyncStruct other )
+			=> A == other.A && B == other.B && C == other.C && D == other.D
+			&& E == other.E && F == other.F && G == other.G && H == other.H;
+		public override bool Equals( object obj ) => obj is LargeSyncStruct other && Equals( other );
+		public override int GetHashCode() => HashCode.Combine( A, B, C, D, E, F, G, H );
+	}
+
+	static TypeLibrary CreateTypeLibrary()
+	{
+		var library = new TypeLibrary();
+		library.AddAssembly( typeof( NetworkTableAllocationsTest ).Assembly, true );
+		return library;
+	}
+
+	[TestMethod]
+	public void HashCollisionsDoNotDropUpdates()
+	{
+		using var scope = new GlobalContext.GlobalContextScope( new GlobalContext { TypeLibrary = CreateTypeLibrary() } );
+
+		var a = new CollidingStruct { Value = 1 };
+		var b = new CollidingStruct { Value = 2 };
+		Assert.AreEqual( a.GetHashCode(), b.GetHashCode() );
+
+		var refA = new CollidingRefStruct { Value = 1, Tag = "a" };
+		var refB = new CollidingRefStruct { Value = 2, Tag = "b" };
+		Assert.AreEqual( refA.GetHashCode(), refB.GetHashCode() );
+
+		using var table = new NetworkTable();
+		var entry = new NetworkTable.Entry { TargetType = typeof( CollidingStruct ), GetValue = () => a, SetValue = v => a = (CollidingStruct)v };
+		table.Register( 1, entry );
+		entry.IsDirty = false;
+		Assert.IsTrue( table.UpdateSlotHash( 1, b ) );
+		Assert.IsTrue( entry.IsDirty );
+
+		var refEntry = new NetworkTable.Entry { TargetType = typeof( CollidingRefStruct ), GetValue = () => refA, SetValue = v => refA = (CollidingRefStruct)v };
+		table.Register( 2, refEntry );
+		refEntry.IsDirty = false;
+		Assert.IsTrue( table.UpdateSlotHash( 2, refB ) );
+		Assert.IsTrue( refEntry.IsDirty );
+
+		var cache = new SnapshotValueCache();
+		cache.GetCached( 1, in a, out var eq1 );
+		Assert.IsFalse( eq1 );
+		cache.GetCached( 1, in b, out var eq2 );
+		Assert.IsFalse( eq2 );
+
+		cache.GetCached( 2, in refA, out var refEq1 );
+		Assert.IsFalse( refEq1 );
+		cache.GetCached( 2, in refB, out var refEq2 );
+		Assert.IsFalse( refEq2 );
+	}
+
+	[TestMethod]
+	public void SnapshotValueCacheIgnoresPaddingBytes()
+	{
+		using var scope = new GlobalContext.GlobalContextScope( new GlobalContext { TypeLibrary = CreateTypeLibrary() } );
+
+		var a = default( PaddedStruct );
+		MemoryMarshal.AsBytes( MemoryMarshal.CreateSpan( ref a, 1 ) ).Fill( 0x11 );
+		a.A = 1;
+		a.B = 2;
+
+		var b = default( PaddedStruct );
+		MemoryMarshal.AsBytes( MemoryMarshal.CreateSpan( ref b, 1 ) ).Fill( 0x22 );
+		b.A = 1;
+		b.B = 2;
+
+		var cache = new SnapshotValueCache();
+		cache.GetCached( 0, in a, out var eq1 );
+		Assert.IsFalse( eq1 );
+		cache.GetCached( 0, in b, out var eq2 );
+		Assert.IsTrue( eq2 );
+	}
+
+	[TestMethod]
+	public void ListNullRoundTripMarksRestoredListDirty()
+	{
+		var list = new List<int> { 1 };
+		using var table = new NetworkTable();
+		var entry = new NetworkTable.Entry { TargetType = typeof( List<int> ), GetValue = () => list, SetValue = v => list = (List<int>)v };
+		table.Register( 1, entry );
+		entry.IsDirty = false;
+
+		Assert.IsFalse( table.UpdateSlotHash( 1, new List<int> { 1 } ) );
+		Assert.IsFalse( entry.IsDirty );
+
+		Assert.IsTrue( table.UpdateSlotHash( 1, null ) );
+		Assert.IsTrue( entry.IsDirty );
+
+		entry.IsDirty = false;
+		Assert.IsTrue( table.UpdateSlotHash( 1, new List<int> { 1 } ) );
+		Assert.IsTrue( entry.IsDirty );
+	}
+
+	[TestMethod]
+	public void PolymorphicObjectSlotDoesNotMutateUserStrongBox()
+	{
+		var first = new LargeSyncStruct { A = 1, B = 2 };
+		var second = new LargeSyncStruct { A = 3, B = 4 };
+		var userBox = new StrongBox<LargeSyncStruct>( first );
+		object current = userBox;
+
+		using var table = new NetworkTable();
+		var entry = new NetworkTable.Entry { TargetType = typeof( object ), GetValue = () => current, SetValue = v => current = v };
+		table.Register( 1, entry );
+		entry.IsDirty = false;
+
+		Assert.IsTrue( table.UpdateSlotHash( 1, (object)second ) );
+		Assert.IsTrue( entry.IsDirty );
+		Assert.AreEqual( first, userBox.Value );
 	}
 }
