@@ -53,7 +53,7 @@ internal static class SceneSource
 	{
 		var path = asset.GetSourceFile( true );
 		var json = ReadJson( path, out var sourceHash );
-		var blobPath = path + "_d";
+		var blobPath = Sandbox.CaseInsensitivePhysicalFileSystem.ResolveNativeCasing( path + "_d" );
 		var blobs = File.Exists( blobPath ) ? File.ReadAllBytes( blobPath ) : [];
 		var file = SceneFile.FromSource( asset.Path, asset.Guid, json, blobs );
 

@@ -220,4 +220,29 @@ public class SceneBakeFilesTest
 			folder.Delete( recursive: true );
 		}
 	}
+
+	/// <summary>
+	/// A differently cased "_d" sidecar (e.g. lowercase beside a mixed-case scene) still contributes to the bake hash on case-sensitive filesystems.
+	/// </summary>
+	[TestMethod]
+	public void GetSourceHashIncludesBlobSidecarWithDifferentCasing()
+	{
+		var folder = Directory.CreateTempSubdirectory();
+		try
+		{
+			var scene = Path.Combine( folder.FullName, "World.scene" );
+			var blob = Path.Combine( folder.FullName, "world.scene_d" );
+			File.WriteAllText( scene, "{}" );
+
+			var withoutBlob = SceneResourceCompiler.GetSourceHash( scene );
+			File.WriteAllBytes( blob, [1, 2, 3, 4] );
+			var withBlob = SceneResourceCompiler.GetSourceHash( scene );
+
+			CollectionAssert.AreNotEqual( withoutBlob, withBlob );
+		}
+		finally
+		{
+			folder.Delete( recursive: true );
+		}
+	}
 }

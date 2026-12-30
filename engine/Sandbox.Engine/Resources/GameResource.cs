@@ -467,7 +467,7 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		{
 			try
 			{
-				var blobPath = filename + "_d";
+				var blobPath = CaseInsensitivePhysicalFileSystem.ResolveNativeCasing( filename + "_d" );
 				System.IO.File.WriteAllBytes( blobPath, BinaryData );
 			}
 			catch ( Exception e )

@@ -103,7 +103,7 @@ public sealed partial class SceneCompileSession : AssetSystem.IEventListener
 			return false;
 
 		var source = FileStamp( path );
-		var binary = FileStamp( path + "_d" );
+		var binary = FileStamp( Sandbox.CaseInsensitivePhysicalFileSystem.ResolveNativeCasing( path + "_d" ) );
 		var bakePath = SceneResourceCompiler.GetBakePath( path );
 		var bake = FileStamp( bakePath );
 		if ( SourceStatuses.TryGetValue( asset, out var cached ) && cached.Path == path
