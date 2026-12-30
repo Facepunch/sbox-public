@@ -29,7 +29,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// <summary>The size frames are drawn at, in pixels.</summary>
 	public Vector2 Size { get; private set; }
 
-	/// <summary>The texture the last frame was drawn into: what was presented.</summary>
+	/// <summary>The texture the last frame was drawn into: what was presented, converted first in HDR (<see cref="Hdr"/>).</summary>
 	public Texture Target => target;
 
 	public BorealisVulkanWindow( BorealisVulkanRenderBackend backend, IntPtr window, bool vsync ) : this( backend, WindowSurface.Of( window ), vsync )
@@ -237,7 +237,12 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// Match the window's size in pixels. False while it's zero-sized, with nothing to draw, unless it
 	/// <see cref="DrawsWhileHidden"/>.
 	/// </summary>
-	public bool Update( Vector2 pixelSize )
+	public bool Update( Vector2 pixelSize ) => Update( pixelSize, null );
+
+	/// <summary>
+	/// <see cref="Update(Vector2)"/>, presenting in HDR as <paramref name="hdr"/> says when the surface can (<see cref="Hdr"/>).
+	/// </summary>
+	public bool Update( Vector2 pixelSize, HdrOutput? hdr )
 	{
 		// The frame thread is done with the swap chain before it's looked at (it acquires ahead, HandOverFrame)
 		if ( backend.FrameAhead ) backend.FollowFrame();
@@ -250,11 +255,19 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			{
 				acquiredAhead = false;
 				resizeWanted = true;
-				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
+				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, this );
 				return DrawHidden();
 			}
 
-			if ( pixelSize != Size ) resizeWanted = true;
+			// Going in or out of HDR waits the same way, asked for here or met by the swap chain as it was made again. Its
+			// brightness doesn't
+			if ( pixelSize != Size || hdr.HasValue != hdrWanted.HasValue || Hdr.HasValue != AvailableHdr.HasValue ) resizeWanted = true;
+			else
+			{
+				hdrWanted = hdr;
+				if ( Hdr is not null ) Hdr = hdr;
+			}
+
 			return true;
 		}
 
@@ -283,14 +296,20 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			if ( swapChain is not null ) Log.Info( "Borealis.Vulkan: the game window can be presented to again" );
 		}
 
-		if ( pixelSize == Size && target is not null ) return true;
-
+		RequestHdr( hdr );
 		if ( pixelSize != Size ) swapChain?.Resize( (int)pixelSize.x, (int)pixelSize.y );
+
+		Hdr = AvailableHdr;
+		var format = Hdr is null ? ImageFormat.RGBA8888 : ImageFormat.RGBA16161616F;
+		if ( pixelSize == Size && target is not null && target.ImageFormat == format ) return true;
+
 		metalLayer?.Fit( sdl?.PixelDensity );
 		Size = pixelSize;
 		target?.Dispose();
-		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan window" );
+		ReleaseHdrTextures();
+		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( format ).Create( "Borealis.Vulkan window" );
 		targetAsRenderTarget = RenderTarget.From( target );
+		if ( Hdr is not null ) _ = ConvertedTarget;
 		return true;
 	}
 
@@ -313,7 +332,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 
 		try
 		{
-			Draw( backend, targetAsRenderTarget, background, clear, draw, swapChain );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, this );
 		}
 		finally
 		{
@@ -491,7 +510,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		if ( !acquiredAhead ) return;
 		acquiredAhead = false;
-		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
+		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, this );
 		if ( swapChain is { Current.IsValid: true } ) swapChain.Present();
 	}
 
@@ -528,7 +547,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 				if ( swapChain is { Current.IsValid: true } chain )
 				{
 					var timed = backend.BeginTimed( "Copy to swap chain" );
-					backend.CopyToSwapChain( target, chain );
+					CopyToImage( chain );
 					backend.EndTimed( timed );
 				}
 				else drawnUnshown = true;
@@ -553,6 +572,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	void DrawOverlay()
 	{
 		Graphics.Attributes.Set( "UIGammaOutput", true );
+		Graphics.Attributes.Set( "UIFrameGrabEncoded", Hdr is not null );
 		var timed = backend.BeginTimed( "Window overlay" );
 		try
 		{
@@ -587,7 +607,11 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			}
 
 			// The frame as it's presented, for screenshots asked for during it
-			if ( screenshots ) ScreenshotService.ProcessFrame( backend, target );
+			if ( screenshots && ScreenshotService.IsPending )
+			{
+				using var hdrFrame = Hdr10Frame();
+				ScreenshotService.ProcessFrame( backend, StandardFrame(), hdrFrame );
+			}
 		}
 		finally
 		{
@@ -640,13 +664,13 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// </summary>
 	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, RenderTarget.From( target ), background, clear, draw, null );
 
-	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, SwapChain present )
+	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, BorealisVulkanWindow present )
 	{
-		var target = renderTarget.ColorTarget;
 		using var scope = Graphics.Scope.CreateOn( device );
 		Graphics.RenderTarget = renderTarget;
 		if ( clear ) Graphics.Clear( background, true, false, false );
 		scope.Attributes.Set( "UIGammaOutput", true );
+		if ( present?.Hdr is not null ) scope.Attributes.Set( "UIFrameGrabEncoded", true );
 		try
 		{
 			draw();
@@ -654,7 +678,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		finally
 		{
 			// The acquired image has to be presented whatever the drawing did, or the next frame can't acquire
-			if ( present is not null ) ((BorealisVulkanRenderBackend)device).CopyToSwapChain( target, present );
+			present?.CopyToImage( present.swapChain );
 		}
 	}
 
@@ -666,6 +690,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		target?.Dispose();
 		target = null;
 		targetAsRenderTarget = null;
+		ReleaseHdrTextures();
 	}
 
 	public void Dispose()

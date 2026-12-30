@@ -36,6 +36,38 @@ public partial class RenderSettings
 	}
 
 	/// <summary>
+	/// Present the game window in HDR while the display it's on is in HDR (<see cref="IsHdrAvailable"/>).
+	/// </summary>
+	public bool Hdr
+	{
+		get => VideoSettings.Get<bool>( "hdr", false );
+		set => VideoSettings.Set<bool>( "hdr", value );
+	}
+
+	/// <summary>
+	/// How bright standard white, such as white UI, is in HDR, in nits. 0 uses the brightness the desktop shows it at.
+	/// </summary>
+	public float HdrPaperWhite
+	{
+		get => VideoSettings.Get<float>( "hdr.paperwhite", 0 );
+		set => VideoSettings.Set<float>( "hdr.paperwhite", Math.Clamp( value, 0, 1000 ) );
+	}
+
+	/// <summary>
+	/// The brightest a highlight gets in HDR, in nits. 0 uses what the display says it can show.
+	/// </summary>
+	public float HdrPeakBrightness
+	{
+		get => VideoSettings.Get<float>( "hdr.peak", 0 );
+		set => VideoSettings.Set<float>( "hdr.peak", Math.Clamp( value, 0, 10000 ) );
+	}
+
+	/// <summary>
+	/// Whether the display the game window is on is in HDR now, so <see cref="Hdr"/> takes effect. False in the editor.
+	/// </summary>
+	public static bool IsHdrAvailable => GameWindow.Current?.OnHdrDisplay ?? false;
+
+	/// <summary>
 	/// Hardware MSAA sample count. Applies on its own and underneath <see cref="AntiAliasMode.Cmaa2"/>.
 	/// </summary>
 	public MultisampleAmount AntiAliasQuality
@@ -87,7 +119,8 @@ public partial class RenderSettings
 	internal struct VideoModeSnapshot
 	{
 		public int Width, Height;
-		public bool Fullscreen, Borderless, VSync;
+		public bool Fullscreen, Borderless, VSync, Hdr;
+		public float HdrPaperWhite, HdrPeakBrightness;
 		public MultisampleAmount AntiAlias;
 		public AntiAliasMode AntiAliasMode;
 		public int MaxFps, MaxFpsInactive;
@@ -101,6 +134,9 @@ public partial class RenderSettings
 		Fullscreen = Fullscreen,
 		Borderless = Borderless,
 		VSync = VSync,
+		Hdr = Hdr,
+		HdrPaperWhite = HdrPaperWhite,
+		HdrPeakBrightness = HdrPeakBrightness,
 		AntiAlias = AntiAliasQuality,
 		AntiAliasMode = AntiAliasMode,
 		MaxFps = MaxFrameRate,
@@ -115,6 +151,9 @@ public partial class RenderSettings
 		Fullscreen = snap.Fullscreen;
 		Borderless = snap.Borderless;
 		VSync = snap.VSync;
+		Hdr = snap.Hdr;
+		HdrPaperWhite = snap.HdrPaperWhite;
+		HdrPeakBrightness = snap.HdrPeakBrightness;
 
 		AntiAliasQuality = snap.AntiAlias;
 		AntiAliasMode = snap.AntiAliasMode;

@@ -220,6 +220,27 @@ internal static unsafe partial class SdlApi
 		}
 	}
 
+	/// <summary>
+	/// What the display a window is on shows above standard white: false when it isn't in HDR. <paramref name="whiteLevel"/> is
+	/// standard white's brightness in multiples of 80 nits, <paramref name="headroom"/> how many times brighter the display goes.
+	/// </summary>
+	internal static bool GetWindowHdr( nint window, out float whiteLevel, out float headroom )
+	{
+		whiteLevel = headroom = 1;
+		var properties = Calls.GetWindowProperties( window );
+		if ( properties == 0 ) return false;
+
+		fixed ( byte* enabled = "SDL.window.HDR_enabled"u8 )
+		fixed ( byte* white = "SDL.window.SDR_white_level"u8 )
+		fixed ( byte* range = "SDL.window.HDR_headroom"u8 )
+		{
+			if ( Calls.GetBooleanProperty( properties, enabled, 0 ) == 0 ) return false;
+			whiteLevel = Calls.GetFloatProperty( properties, white, 1 );
+			headroom = Calls.GetFloatProperty( properties, range, 1 );
+			return true;
+		}
+	}
+
 	internal static nint CreateWindowWithProperties( uint props )
 	{
 		return Calls.CreateWindowWithProperties( props );
@@ -835,6 +856,7 @@ internal static unsafe partial class SdlApi
 		internal static delegate* unmanaged< uint, byte*, long, byte > SetNumberProperty = (delegate* unmanaged< uint, byte*, long, byte >)Native.SdlNative.GetExport( "SDL_SetNumberProperty" );
 		internal static delegate* unmanaged< uint, byte*, byte, byte > SetBooleanProperty = (delegate* unmanaged< uint, byte*, byte, byte >)Native.SdlNative.GetExport( "SDL_SetBooleanProperty" );
 		internal static delegate* unmanaged< uint, byte*, byte, byte > GetBooleanProperty = (delegate* unmanaged< uint, byte*, byte, byte >)Native.SdlNative.GetExport( "SDL_GetBooleanProperty" );
+		internal static delegate* unmanaged< uint, byte*, float, float > GetFloatProperty = (delegate* unmanaged< uint, byte*, float, float >)Native.SdlNative.GetExport( "SDL_GetFloatProperty" );
 		internal static delegate* unmanaged< uint, nint > CreateWindowWithProperties = (delegate* unmanaged< uint, nint >)Native.SdlNative.GetExport( "SDL_CreateWindowWithProperties" );
 		internal static delegate* unmanaged< nint, uint > GetDisplayForWindow = (delegate* unmanaged< nint, uint >)Native.SdlNative.GetExport( "SDL_GetDisplayForWindow" );
 		internal static delegate* unmanaged< nint, nint, byte > SetWindowFullscreenMode = (delegate* unmanaged< nint, nint, byte >)Native.SdlNative.GetExport( "SDL_SetWindowFullscreenMode" );

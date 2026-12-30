@@ -67,6 +67,48 @@ public class SdlWindowTests
 	}
 
 	/// <summary>
+	/// A swap chain asked for HDR and back while it presents: it gets an HDR format where the surface has one, stays sRGB
+	/// where it doesn't, and is sRGB after.
+	/// </summary>
+	[TestMethod]
+	public void SwapChainGoesInAndOutOfHdr()
+	{
+		if ( !SdlLibrary.IsAvailable ) Missing.Display( "No SDL3 library" );
+		if ( !Device.IsSupported ) Missing.Gpu( "No Vulkan loader is installed" );
+		if ( !Sdl.TryInit( out var error ) ) Missing.Display( error );
+
+		var errors = new List<string>();
+		try
+		{
+			using var window = new SdlWindow( new SdlWindowOptions { Title = "Borealis.Sdl HDR test", Width = 320, Height = 240, Hidden = true } );
+			using ( var device = CreateDevice( [.. Sdl.VulkanInstanceExtensions, "VK_EXT_swapchain_colorspace"], errors ) )
+			{
+				using ( var swapChain = device.CreateSwapChain( new SwapChainInfo { Surface = SurfaceSource.Custom( window.CreateVulkanSurface ), Width = 320, Height = 240, Linear = true } ) )
+				{
+					Assert.AreEqual( SwapChainColorSpace.Srgb, swapChain.ColorSpace );
+					Present( device, swapChain, new Vector4( 1, 0, 0, 1 ) );
+
+					swapChain.SetHdr( true );
+					Console.WriteLine( $"HDR swap chain: {swapChain.ColorSpace}" );
+					Present( device, swapChain, new Vector4( 0, 1, 0, 1 ) );
+
+					swapChain.SetHdr( false );
+					Assert.AreEqual( SwapChainColorSpace.Srgb, swapChain.ColorSpace );
+					Present( device, swapChain, new Vector4( 0, 0, 1, 1 ) );
+				}
+
+				device.WaitIdle();
+			}
+		}
+		finally
+		{
+			Sdl.Quit();
+		}
+
+		Assert.AreEqual( 0, errors.Count, "Validation errors:\n" + string.Join( "\n", errors.Take( 10 ) ) );
+	}
+
+	/// <summary>
 	/// Presents queued on the swap chain's own thread (<see cref="SwapChain.PresentOnThread"/>, as the game window's are):
 	/// frames go through a resize with validation seeing nothing wrong, and the thread stops when the swap chain goes.
 	/// </summary>

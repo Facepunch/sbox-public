@@ -363,6 +363,54 @@ public class SettingsCatalog
 
 		Items.Add( new SettingItem
 		{
+			Id = "display.hdr",
+			Category = "display",
+			Section = "#menu.settings.window",
+			Title = "#menu.settings.hdr",
+			Description = "#menu.settings.display.hdr.description",
+			Options = OffOn,
+			DisabledReason = () => EditorLocked() ?? (RenderSettings.IsHdrAvailable ? null : "#menu.settings.this_display_isnt_in_hdr"),
+			AppliesRenderSettings = true,
+			Read = () => Render.Hdr,
+			Write = value => Render.Hdr = ToBool( value )
+		} );
+
+		Items.Add( new SettingItem
+		{
+			Id = "display.hdr_white",
+			Category = "display",
+			Section = "#menu.settings.window",
+			Title = "#menu.settings.hdr_white_brightness",
+			Description = "#menu.settings.display.hdr_white.description",
+			Kind = SettingKind.Slider,
+			Min = 0,
+			Max = 500,
+			Step = 10,
+			IsVisible = () => StagedHdr,
+			AppliesRenderSettings = true,
+			Read = () => Render.HdrPaperWhite,
+			Write = value => Render.HdrPaperWhite = ToFloat( value )
+		} );
+
+		Items.Add( new SettingItem
+		{
+			Id = "display.hdr_peak",
+			Category = "display",
+			Section = "#menu.settings.window",
+			Title = "#menu.settings.hdr_peak_brightness",
+			Description = "#menu.settings.display.hdr_peak.description",
+			Kind = SettingKind.Slider,
+			Min = 0,
+			Max = 2000,
+			Step = 50,
+			IsVisible = () => StagedHdr,
+			AppliesRenderSettings = true,
+			Read = () => Render.HdrPeakBrightness,
+			Write = value => Render.HdrPeakBrightness = ToFloat( value )
+		} );
+
+		Items.Add( new SettingItem
+		{
 			Id = "display.fps",
 			Category = "display",
 			Section = "#menu.settings.frame_rate",
@@ -732,6 +780,7 @@ public class SettingsCatalog
 	};
 
 	/// <summary>The staged window mode, which the resolution row follows.</summary>
+	bool StagedHdr => RenderSettings.IsHdrAvailable && ToBool( Find( "display.hdr" )?.Value );
 	string StagedWindowMode => Find( "display.mode" )?.Value?.ToString() ?? "borderless";
 
 	static AntiAliasChoice ReadAntiAliasingChoice() =>

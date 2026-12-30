@@ -455,6 +455,8 @@ internal static class Vk
 	public const uint TransformIdentity = 0x1;
 	public const uint CompositeAlphaOpaque = 0x1;
 	public const int ColorSpaceSrgbNonlinear = 0;
+	public const int ColorSpaceExtendedSrgbLinear = 1000104002;
+	public const int ColorSpaceHdr10St2084 = 1000104008;
 
 	// VkFullScreenExclusiveEXT
 	public const int FullScreenExclusiveDisallowed = 2;

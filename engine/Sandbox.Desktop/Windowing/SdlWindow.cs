@@ -4,6 +4,11 @@ using NativeEngine;
 namespace Sandbox.Engine;
 
 /// <summary>
+/// An HDR display as the desktop describes it: how bright it shows standard white, in nits, and how many times brighter it goes.
+/// </summary>
+internal readonly record struct HdrDisplay( float PaperWhite, float Headroom );
+
+/// <summary>
 /// Owns an SDL window. The caller supplies window policy, rendering and disposal timing; a device draws into it through a
 /// swap chain of its own (a renderer).
 /// </summary>
@@ -85,6 +90,9 @@ internal sealed class SdlWindow : IDisposable
 			return new Vector2( width, height );
 		}
 	}
+
+	/// <summary>The HDR display the window is on, or null when that display isn't in HDR. Follows the desktop's settings.</summary>
+	internal HdrDisplay? HdrDisplay => Sdl.GetWindowHdr( Handle, out var whiteLevel, out var headroom ) ? new HdrDisplay( whiteLevel * 80, headroom ) : null;
 
 	internal bool Show() => WarnIfFailed( Sdl.ShowWindow( Handle ) );
 	internal bool Sync() => WarnIfFailed( Sdl.SyncWindow( Handle ) );

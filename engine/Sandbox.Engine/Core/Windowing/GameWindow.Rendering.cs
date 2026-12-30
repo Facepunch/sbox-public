@@ -111,7 +111,7 @@ internal sealed partial class GameWindow
 		if ( DrawCover() ) return;
 
 		borealis.DrawsWhileHidden = VR.VRSystem.IsActive;
-		if ( !borealis.Update( window.PixelSize ) ) return;
+		if ( !borealis.Update( window.PixelSize, WantedHdr ) ) return;
 
 		Sandbox.UI.ScenePanel.RenderPending();
 

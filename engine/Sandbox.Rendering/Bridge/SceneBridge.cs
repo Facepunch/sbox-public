@@ -382,6 +382,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
 		uberMaterial ??= Material.FromShader( "shaders/postprocess/pp_uber.shader" );
 		BorealisVulkanFrame.WarmUp();
+		BorealisVulkanWindow.WarmUp();
 		BorealisVulkanUpscaler.WarmUp();
 		RenderSystem.WarmUp();
 	}
