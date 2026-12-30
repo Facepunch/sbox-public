@@ -162,10 +162,12 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 			if ( index >= 0 ) return ReturnKinds[index];
 		}
 		if ( !output && Parameter( port ) is {} input && input.Kind != NumberKind.Float ) return input.Kind;
-		return BooleanSocket( port, output ) ? NumberKind.Bool : NumberKind.Float;
+		return BooleanSocket( port, output ) ? NumberKind.Bool : IsInteger( port ) ? NumberKind.Int : NumberKind.Float;
 	}
 
 	internal bool IsBoolean( string port, bool output ) => PortKind( port, output ) == NumberKind.Bool;
+
+	internal bool IsInteger( string port ) => Parameters.FirstOrDefault( x => x.Name == port ) is {} input ? input.IsInteger : false;
 
 	private bool BooleanSocket( string port, bool output ) => Name switch
 	{
