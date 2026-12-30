@@ -58,7 +58,7 @@ struct VS_OUTPUT
 		g_tSourceDepth.GetDimensions( sourceWidth, sourceHeight );
 		#endif
 
-		uint2 maxSourceCoord = uint2( sourceWidth - 1, sourceHeight - 1 );
+		uint2 maxSourceCoord = uint2( max( sourceWidth, 1u ) - 1u, max( sourceHeight, 1u ) - 1u );
 
 		#if !D_UPSCALE
 		if ( QuarterDepthSourceViewport.z > 0.0f && QuarterDepthSourceViewport.w > 0.0f )
@@ -69,26 +69,50 @@ struct VS_OUTPUT
 			int2 sourceViewportSize = max( int2( QuarterDepthSourceViewport.zw ), int2( 1, 1 ) );
 			int2 minViewportCoord = min( sourceOffset, int2( maxSourceCoord ) );
 			int2 maxViewportCoord = clamp( sourceOffset + sourceViewportSize - int2( 1, 1 ), minViewportCoord, int2( maxSourceCoord ) );
-			int2 baseCoord = sourceOffset + int2( ( ( destCoord * 2 + 1 ) * uint2( sourceViewportSize ) + destSize ) / ( destSize * 2 ) ) - int2( 2, 2 );
 
+			uint2 srcSizeU = uint2( sourceViewportSize );
+			uint2 startOffset = ( destCoord * srcSizeU ) / destSize;
+			uint2 endOffset = max( ( ( destCoord + uint2( 1, 1 ) ) * srcSizeU + destSize - uint2( 1, 1 ) ) / destSize, startOffset + uint2( 1, 1 ) );
+			endOffset = min( endOffset, startOffset + uint2( 5, 5 ) );
+			uint2 centerTap = uint2( clamp( sourceOffset + int2( ( startOffset + endOffset ) / 2 ), minViewportCoord, maxViewportCoord ) );
+
+			floatx centerDepth;
+			#if D_MSAA
+			centerDepth = 0.0f;
+			for ( uint sample = 0; sample < sampleCount; sample++ )
+				centerDepth = max( centerDepth, g_tSourceDepth.Load( centerTap, sample ).r );
+			#else
+			centerDepth = g_tSourceDepth.Load( int3( centerTap, 0 ) ).r;
+			#endif
+
+			floatx depthFloor = centerDepth * 0.5f;
 			floatx quarterResult = 1.0f;
 			[unroll]
-			for ( int y = 0; y < 4; y++ )
+			for ( uint dy = 0; dy < 5; dy++ )
 			{
 				[unroll]
-				for ( int x = 0; x < 4; x++ )
+				for ( uint dx = 0; dx < 5; dx++ )
 				{
-					uint2 tapCoord = uint2( clamp( baseCoord + int2( x, y ), minViewportCoord, maxViewportCoord ) );
+					if ( startOffset.x + dx >= endOffset.x || startOffset.y + dy >= endOffset.y )
+						continue;
+
+					uint2 tapCoord = uint2( clamp( sourceOffset + int2( startOffset + uint2( dx, dy ) ), minViewportCoord, maxViewportCoord ) );
 					#if D_MSAA
 					for ( uint sample = 0; sample < sampleCount; sample++ )
-						quarterResult = min( quarterResult, g_tSourceDepth.Load( tapCoord, sample ).r );
+					{
+						floatx d = g_tSourceDepth.Load( tapCoord, sample ).r;
+						if ( d >= depthFloor )
+							quarterResult = min( quarterResult, d );
+					}
 					#else
-					quarterResult = min( quarterResult, g_tSourceDepth.Load( int3( tapCoord, 0 ) ).r );
+					floatx d = g_tSourceDepth.Load( int3( tapCoord, 0 ) ).r;
+					if ( d >= depthFloor )
+						quarterResult = min( quarterResult, d );
 					#endif
 				}
 			}
 
-			return quarterResult;
+			return quarterResult > centerDepth ? centerDepth : quarterResult;
 		}
 		#endif
 
