@@ -636,6 +636,20 @@ file sealed class SpotLightCapturer : ComponentCapturer<SpotLight>
 }
 
 [Expose]
+file sealed class AreaLightCapturer : ComponentCapturer<AreaLight>
+{
+	protected override void OnCapture( IMovieTrackRecorder recorder, AreaLight component )
+	{
+		recorder.Property( nameof( AreaLight.Radius ) ).Capture();
+		recorder.Property( nameof( AreaLight.Size ) ).Capture();
+		recorder.Property( nameof( AreaLight.Spread ) ).Capture();
+		recorder.Property( nameof( AreaLight.EdgeSharpness ) ).Capture();
+		recorder.Property( nameof( AreaLight.Texture ) ).Capture();
+		recorder.Property( nameof( AreaLight.NormalizeEnergy ) ).Capture();
+	}
+}
+
+[Expose]
 file sealed class DirectionalLightCapturer : ComponentCapturer<DirectionalLight>
 {
 	protected override void OnCapture( IMovieTrackRecorder recorder, DirectionalLight component )

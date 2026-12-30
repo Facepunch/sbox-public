@@ -55,8 +55,13 @@ public partial class SceneLight
 	void Recalculate()
 	{
 		RecalculateDerivedValues( ref desc );
-		if ( described ) KeepBounds( DescriptionBounds( desc ) );
+		if ( described ) KeepBounds( LightBounds() );
 	}
+
+	/// <summary>
+	/// What the light can reach.
+	/// </summary>
+	private protected virtual BBox LightBounds() => DescriptionBounds( desc );
 
 	static void RecalculateDerivedValues( ref LightDescription d )
 	{

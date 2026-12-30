@@ -224,6 +224,19 @@ internal sealed class LabWorld
 			} );
 		}
 
+		if ( scene.Area is { } area )
+		{
+			var position = area.At * extent + Vector3.Up * floorZ;
+			world.Add( new LightObject( LightObject.LightKind.Area, new Transform( position, Rotation.LookAt( mesh.Bounds.Center - position ) ) )
+			{
+				Color = new Color( 1.0f, 0.95f, 0.85f ) * area.Brightness,
+				Radius = extent * 3,
+				Area = area.Shape with { Size = area.Shape.Size * extent, DoorLength = area.Shape.DoorLength * extent },
+				CastShadows = scene.LightShadows,
+				IsStatic = scene.Static,
+			} );
+		}
+
 		MoveLights( 0 );
 	}
 

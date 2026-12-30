@@ -12,6 +12,12 @@ public sealed class SpotLightTool : LightRadiusTool<SpotLight>
 	protected override void SetRadius( SpotLight light, float radius ) => light.Radius = radius;
 }
 
+public sealed class AreaLightTool : LightRadiusTool<AreaLight>
+{
+	protected override float GetRadius( AreaLight light ) => light.Radius;
+	protected override void SetRadius( AreaLight light, float radius ) => light.Radius = radius;
+}
+
 public abstract class LightRadiusTool<T> : EditorTool<T> where T : Light
 {
 	IDisposable _undo;

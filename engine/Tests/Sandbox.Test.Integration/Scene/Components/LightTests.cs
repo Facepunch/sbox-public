@@ -611,6 +611,88 @@ public partial class LightComponentTest
 	}
 
 	/// <summary>
+	/// An AreaLight's emitter and beam survive a serialize/deserialize round trip and reach the recreated scene object.
+	/// </summary>
+	[TestMethod]
+	public void AreaLightSerializationRoundTrip()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		var light = go.Components.Create<AreaLight>();
+		light.Radius = 250;
+		light.Size = new Vector2( 60, 80 );
+		light.NormalizeEnergy = false;
+		light.Spread = 40;
+		light.EdgeSharpness = 0.75f;
+
+		var clone = SerializeRoundTrip( scene, go );
+		var loaded = clone.Components.Get<AreaLight>();
+		Assert.IsNotNull( loaded, "Deserialized GameObject should have an AreaLight" );
+
+		var so = FindSceneObjectFor<SceneAreaLight>( scene, loaded );
+		Assert.IsNotNull( so );
+		Assert.AreEqual( 250, so.Reach, 1e-3f );
+		Assert.AreEqual( 300, so.Radius, 1e-3f, "from the centre, a corner further than from the surface" );
+		Assert.AreEqual( new Vector2( 60, 80 ), so.Size );
+		Assert.IsFalse( so.NormalizeEnergy );
+		Assert.AreEqual( 40, so.Spread );
+		Assert.AreEqual( 0.75f, so.EdgeSharpness );
+		Assert.AreEqual( new Borealis.AreaLightShape { Size = new Vector2( 60, 80 ), NormalizeEnergy = false }.WithBeam( 40, 0.75f ), so.Emitter );
+
+		clone.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// Changing an AreaLight changes its scene object, its bounds and what the renderer packs. Its reach stays when it's resized.
+	/// </summary>
+	[TestMethod]
+	public void AreaLightFollowsItsProperties()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		go.WorldPosition = new Vector3( 100, 0, 0 );
+		var light = go.Components.Create<AreaLight>();
+		var so = FindSceneObjectFor<SceneAreaLight>( scene, light );
+		Assert.IsNotNull( so );
+		Assert.IsTrue( go.Tags.Has( "light_area" ) );
+
+		light.Radius = 200;
+		light.Size = new Vector2( 6, 8 );
+		Assert.AreEqual( 200, so.Reach, 1e-3f );
+		Assert.AreEqual( 205, so.Radius, 1e-3f );
+
+		// Facing +x: nothing behind it, its radius every other way
+		Assert.AreEqual( 100, so.Bounds.Mins.x, 1e-2f );
+		Assert.AreEqual( 305, so.Bounds.Maxs.x, 1e-2f );
+		Assert.AreEqual( new Vector2( -205, 205 ), new Vector2( so.Bounds.Mins.y, so.Bounds.Maxs.y ) );
+
+		// Lights everything in front until its beam is narrowed, which follows its size
+		light.EdgeSharpness = 0.8f;
+		Assert.AreEqual( 0, so.Emitter.DoorLength );
+		light.Spread = 30;
+		var length = so.Emitter.DoorLength;
+		Assert.AreNotEqual( 0, length );
+		light.Size = new Vector2( 12, 16 );
+		Assert.AreEqual( length * 2, so.Emitter.DoorLength, 1e-2f );
+		light.Size = new Vector2( 6, 8 );
+
+		Sandbox.Rendering.LightPacking.Pack( so, out var packed, out _, out _ );
+		Assert.AreNotEqual( 0u, packed.Flags & Borealis.Features.LightBinnerFeature.AreaLight );
+		Assert.AreEqual( new Vector2( 3, 4 ), packed.ShapeSize );
+		Assert.AreEqual( 205, packed.Radius, 1e-3f );
+		Assert.AreEqual( length, packed.SpotLightInnerOuterConeCosines.w, 1e-3f );
+		Assert.AreEqual( new Vector3( 1, 0, 0 ), new Vector3( packed.Row0.x, packed.Row1.x, packed.Row2.x ) );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
 	/// A DirectionalLight's cascade configuration, sky color and shadow bias/hardness survive
 	/// a serialize/deserialize round trip and the cascade count is applied to the recreated
 	/// scene object.
@@ -1176,6 +1258,41 @@ public partial class LightComponentTest
 		Assert.AreEqual( 0.0f, clamped.BlendDistance );
 		go.Destroy();
 		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// An area light's picture without mips is read from a copy with them, down to the last whatever its shape, that follows
+	/// what's written to it. One with mips is read itself.
+	/// </summary>
+	[TestMethod]
+	public void AreaLightPictureHasMips()
+	{
+		TestGraphics.Require();
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var light = scene.CreateObject().Components.Create<AreaLight>();
+
+		using var wide = Texture.Create( 64, 16 ).Finish();
+		foreach ( var color in new[] { Color32.White, new Color32( 0, 255, 0 ) } )
+		{
+			wide.Update( Enumerable.Repeat( color, 64 * 16 ).ToArray() );
+			light.Texture = wide;
+			light.OnPreRenderInternal();
+
+			var picture = light.SceneObject.LightCookie;
+			Assert.AreNotSame( wide, picture );
+			Assert.AreEqual( 7, picture.Mips );
+			Assert.AreEqual( color, picture.GetPixels( picture.Mips - 1 )[0] );
+		}
+
+		using var mipped = Texture.Create( 64, 64 ).WithMips( 7 ).Finish();
+		light.Texture = mipped;
+		Assert.AreSame( mipped, light.SceneObject.LightCookie );
+
+		light.Texture = null;
+		Assert.IsNull( light.SceneObject.LightCookie );
+		scene.Destroy();
 	}
 
 	const int LightFlagsMixedShadows = 16; // LIGHTTYPE_FLAGS_MIXED_SHADOWS

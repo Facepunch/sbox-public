@@ -94,7 +94,7 @@ public static class ShaderAbi
 	public static readonly int ViewEnvironmentSize;
 
 	/// <summary>The lookup textures <see cref="ViewEnvironment"/> holds the indices of, by attribute name.</summary>
-	public static readonly string[] ViewEnvironmentLookups = ["SheetTexture", "BlueNoise"];
+	public static readonly string[] ViewEnvironmentLookups = ["SheetTexture", "BlueNoise", "LtcMatrixLookup"];
 
 	static (string, int, int)[] LayOut( (string Attribute, int Size)[] description, out int lookups, out int end )
 	{
