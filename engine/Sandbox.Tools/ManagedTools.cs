@@ -220,11 +220,17 @@ internal static class ManagedTools
 
 	internal static bool GlobalKeyPressed( bool press, QKeyEvent keyEvent )
 	{
+		var ev = new KeyEvent( keyEvent );
+
+		// Held state is tracked by the key's physical position, and released even while the
+		// game has focus, so a key held down at the moment of a focus/layout change can't stick.
+		if ( !press )
+			EditorShortcuts.Release( ev.PhysicalName.ToUpperInvariant() );
+
 		// The play widget passes its keys to the game while it has focus, so the editor's shortcuts must not take them
 		if ( PlayWidgetInput.HasGameFocus )
 			return false;
 
-		var ev = new KeyEvent( keyEvent );
 		KeyCode key = ev.Key;
 
 		if ( key == KeyCode.AsciiTilde || key == KeyCode.QuoteLeft )
@@ -232,38 +238,49 @@ internal static class ManagedTools
 			EditorWindow.Focus();
 			return true;
 		}
-		else
+		else if ( press )
 		{
-			if ( press )
-			{
-				var modifiers = ev.KeyboardModifiers;
-				var baseKey = ev.Name.ToUpperInvariant();
-				var modifiedKey = baseKey;
+			var modifiers = ev.KeyboardModifiers;
+			var baseKey = ev.Name.ToUpperInvariant();
+			var physicalBaseKey = ev.PhysicalName.ToUpperInvariant();
 
-				if ( modifiers != KeyboardModifiers.None )
-				{
-					EditorShortcuts.Press( baseKey );
-					if ( modifiers.HasFlag( KeyboardModifiers.Shift ) && ev.Key != KeyCode.Shift ) modifiedKey = "SHIFT+" + modifiedKey;
-					if ( modifiers.HasFlag( KeyboardModifiers.Alt ) && ev.Key != KeyCode.Alt ) modifiedKey = "ALT+" + modifiedKey;
-					if ( modifiers.HasFlag( KeyboardModifiers.Ctrl ) && ev.Key != KeyCode.Control ) modifiedKey = "CTRL+" + modifiedKey;
-				}
+			var withShift = modifiers.HasFlag( KeyboardModifiers.Shift ) && ev.Key != KeyCode.Shift;
+			var withAlt = modifiers.HasFlag( KeyboardModifiers.Alt ) && ev.Key != KeyCode.Alt;
+			var withCtrl = modifiers.HasFlag( KeyboardModifiers.Ctrl ) && ev.Key != KeyCode.Control;
 
-				// If we're "in game" these will be passed by the InputRouter whilst we're not focused
-				if ( EditorShortcuts._timeSinceGlobalShortcut <= 0.05f && ev.Key >= KeyCode.F1 && ev.Key <= KeyCode.F12 )
-					return false;
+			var modifiedKey = baseKey;
+			if ( withShift ) modifiedKey = "SHIFT+" + modifiedKey;
+			if ( withAlt ) modifiedKey = "ALT+" + modifiedKey;
+			if ( withCtrl ) modifiedKey = "CTRL+" + modifiedKey;
 
-				// Try with modifier first.
-				if ( modifiers != KeyboardModifiers.None && EditorShortcuts.Invoke( modifiedKey ) )
-					return true;
+			var physicalModifiedKey = physicalBaseKey;
+			if ( withShift ) physicalModifiedKey = "SHIFT+" + physicalModifiedKey;
+			if ( withAlt ) physicalModifiedKey = "ALT+" + physicalModifiedKey;
+			if ( withCtrl ) physicalModifiedKey = "CTRL+" + physicalModifiedKey;
 
-				// If no shortcut was invoked with modifier, try without.
-				if ( EditorShortcuts.Invoke( baseKey ) )
-					return true;
-			}
-			else
-			{
-				EditorShortcuts.Release( ev.Name.ToUpperInvariant() );
-			}
+			// Held state (IsDown, e.g. the viewport's WASD flight keys) follows the physical
+			// position, so it works on any keyboard layout. Typing in a text field isn't flying.
+			if ( !EditorShortcuts.HasTextFocus )
+				EditorShortcuts.Press( physicalBaseKey );
+
+			// If we're "in game" these will be passed by the InputRouter whilst we're not focused
+			if ( EditorShortcuts._timeSinceGlobalShortcut <= 0.05f && ev.Key >= KeyCode.F1 && ev.Key <= KeyCode.F12 )
+				return false;
+
+			// Try the key as the active layout makes it first, with modifier then without, so
+			// character shortcuts mean what they type; fall back to the physical position so
+			// position-based shortcuts (WASD flight, gizmo W/E/R) work on every layout.
+			if ( modifiers != KeyboardModifiers.None && EditorShortcuts.Invoke( modifiedKey ) )
+				return true;
+
+			if ( modifiers != KeyboardModifiers.None && physicalModifiedKey != modifiedKey && EditorShortcuts.Invoke( physicalModifiedKey ) )
+				return true;
+
+			if ( EditorShortcuts.Invoke( baseKey ) )
+				return true;
+
+			if ( physicalBaseKey != baseKey && EditorShortcuts.Invoke( physicalBaseKey ) )
+				return true;
 		}
 
 		return false;

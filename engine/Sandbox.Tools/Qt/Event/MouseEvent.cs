@@ -1,4 +1,5 @@
-﻿using System;
+﻿using NativeEngine;
+using System;
 
 namespace Editor;
 
@@ -107,6 +108,7 @@ public ref struct KeyEvent
 		NativeScanCode = ptr.nativeScanCode();
 		KeyboardModifiers = QtHelpers.Translate( ptr.modifiers() );
 		Name = GetKeyName();
+		PhysicalName = GetPhysicalName();
 
 		if ( Key == KeyCode.Backspace ) Text = "";
 		if ( Key == KeyCode.Delete ) Text = "";
@@ -137,9 +139,16 @@ public ref struct KeyEvent
 	public string Text { get; set; }
 
 	/// <summary>
-	/// The name of the key that triggered this event.
+	/// The name of the key that triggered this event, as the active keyboard layout makes it.
 	/// </summary>
 	public string Name { get; set; }
+
+	/// <summary>
+	/// The name of the key that triggered this event by its physical position, ignoring the
+	/// active keyboard layout: the key in the W position is always <c>"W"</c>, even on Russian
+	/// or AZERTY layouts. Falls back to <see cref="Name"/> when no physical position is known.
+	/// </summary>
+	public string PhysicalName { get; set; }
 
 	/// <summary>
 	/// OS specific key code that triggered this event.
@@ -172,7 +181,7 @@ public ref struct KeyEvent
 
 	public string GetButtonCodeName()
 	{
-		var name = Name.ToUpperInvariant();
+		var name = (PhysicalName ?? Name).ToUpperInvariant();
 		switch ( name )
 		{
 			case "LEFT": return "LEFTARROW";
@@ -181,6 +190,86 @@ public ref struct KeyEvent
 			case "DOWN": return "DOWNARROW";
 		}
 		return name;
+	}
+
+	string GetPhysicalName()
+	{
+		// The same native-to-SDL-scancode conversions the play widget uses for game keys:
+		// Windows reports PS/2 scancodes, xcb reports X11 keycodes (evdev + 8) and Cocoa
+		// reports an NSEvent key code as the native virtual key. All three name the key's
+		// physical position, so none of them change with the active layout.
+		var scanCode = 0;
+		if ( OperatingSystem.IsWindows() )
+			scanCode = Sandbox.Engine.WindowsKeyCodes.ToScanCode( (int)NativeScanCode );
+		else if ( OperatingSystem.IsLinux() )
+			scanCode = Sandbox.Engine.LinuxKeyCodes.ToScanCode( (int)NativeScanCode - 8 );
+		else if ( OperatingSystem.IsMacOS() )
+			scanCode = Sandbox.Engine.MacKeyCodes.ToScanCode( (int)NativeKeyCode );
+
+		if ( scanCode == 0 ) return Name;
+
+		var button = Sandbox.Engine.KeyTranslation.ScanCodeToButtonCode( scanCode );
+		if ( button is ButtonCode.KEY_NONE or ButtonCode.BUTTON_CODE_INVALID ) return Name;
+
+		// Formatted the way GetKeyName formats them, so shortcut strings match either way:
+		// "Esc" not "ESCAPE", "KP_Add" not "KP_PLUS", plain "Shift"/"Ctrl" for either side.
+		var physicalName = button switch
+		{
+			>= ButtonCode.KEY_0 and <= ButtonCode.KEY_9 => $"{(char)('0' + (button - ButtonCode.KEY_0))}",
+			>= ButtonCode.KEY_A and <= ButtonCode.KEY_Z => $"{(char)('A' + (button - ButtonCode.KEY_A))}",
+			>= ButtonCode.KEY_PAD_0 and <= ButtonCode.KEY_PAD_9 => $"KP_{button - ButtonCode.KEY_PAD_0}",
+			>= ButtonCode.KEY_F1 and <= ButtonCode.KEY_F12 => $"F{button - ButtonCode.KEY_F1 + 1}",
+			ButtonCode.KEY_PAD_DIVIDE => "KP_Divide",
+			ButtonCode.KEY_PAD_MULTIPLY => "KP_Multiply",
+			ButtonCode.KEY_PAD_MINUS => "KP_Minus",
+			ButtonCode.KEY_PAD_PLUS => "KP_Add",
+			ButtonCode.KEY_PAD_ENTER => "Enter",
+			ButtonCode.KEY_PAD_DECIMAL => "KP_Del",
+			ButtonCode.KEY_LBRACKET => "[",
+			ButtonCode.KEY_RBRACKET => "]",
+			ButtonCode.KEY_SEMICOLON => ";",
+			ButtonCode.KEY_APOSTROPHE => "'",
+			ButtonCode.KEY_BACKQUOTE => "`",
+			ButtonCode.KEY_COMMA => ",",
+			ButtonCode.KEY_PERIOD => ".",
+			ButtonCode.KEY_SLASH => "/",
+			ButtonCode.KEY_BACKSLASH => "\\",
+			ButtonCode.KEY_MINUS => "-",
+			ButtonCode.KEY_EQUAL => "=",
+			ButtonCode.KEY_ENTER => "Enter",
+			ButtonCode.KEY_SPACE => "Space",
+			ButtonCode.KEY_BACKSPACE => "Backspace",
+			ButtonCode.KEY_TAB => "Tab",
+			ButtonCode.KEY_CAPSLOCK or ButtonCode.KEY_CAPSLOCKTOGGLE => "CapsLock",
+			ButtonCode.KEY_NUMLOCK or ButtonCode.KEY_NUMLOCKTOGGLE => "NumLock",
+			ButtonCode.KEY_ESCAPE => "Esc",
+			ButtonCode.KEY_SCROLLLOCK or ButtonCode.KEY_SCROLLLOCKTOGGLE => "ScrollLock",
+			ButtonCode.KEY_INSERT => "Ins",
+			ButtonCode.KEY_DELETE => "Del",
+			ButtonCode.KEY_HOME => "Home",
+			ButtonCode.KEY_END => "End",
+			ButtonCode.KEY_PAGEUP => "PageUp",
+			ButtonCode.KEY_PAGEDOWN => "PageDown",
+			ButtonCode.KEY_BREAK => "Pause",
+			ButtonCode.KEY_LSHIFT or ButtonCode.KEY_RSHIFT => "Shift",
+			ButtonCode.KEY_LCONTROL or ButtonCode.KEY_RCONTROL => "Ctrl",
+			ButtonCode.KEY_LALT or ButtonCode.KEY_RALT => "Alt",
+			ButtonCode.KEY_LWIN or ButtonCode.KEY_RWIN => "Meta",
+			ButtonCode.KEY_APP => "Menu",
+			ButtonCode.KEY_UP => "Up",
+			ButtonCode.KEY_LEFT => "Left",
+			ButtonCode.KEY_DOWN => "Down",
+			ButtonCode.KEY_RIGHT => "Right",
+			_ => null
+		};
+
+		if ( physicalName is null )
+		{
+			physicalName = Sandbox.Engine.KeyTranslation.CodeToString( button );
+			if ( string.IsNullOrEmpty( physicalName ) ) physicalName = Name;
+		}
+
+		return physicalName;
 	}
 
 	string GetKeyName()
