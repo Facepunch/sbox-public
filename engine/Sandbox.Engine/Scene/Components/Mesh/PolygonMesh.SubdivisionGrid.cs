@@ -258,6 +258,27 @@ partial class PolygonMesh
 		EvaluateSubdivision( grid, corners, vertices );
 	}
 
+	internal int GetSubdivisionSampleCount( FaceHandle face )
+	{
+		int level = GetSubdivisionLevel( face );
+		return level == 0 ? 0 : GridFor( face, level ).VertexCount;
+	}
+
+	internal void EvaluateSubdivisionPositions( FaceHandle face, Span<Vector3> result, bool includeDetail )
+	{
+		var grid = GridFor( face, GetSubdivisionLevel( face ) );
+		Span<PatchPoint> corners = grid.Sides <= 32 ? stackalloc PatchPoint[grid.Sides] : new PatchPoint[grid.Sides];
+		var edge = face.Edge;
+		for ( int i = 0; i < corners.Length; edge = grid.Next( edge, i++ ) )
+			corners[i] = new() { Position = Positions[edge.Vertex] };
+
+		using var vertices = new PooledSpan<MeshVertex>( grid.VertexCount );
+		EvaluateSubdivision( grid, corners, vertices.Span );
+		if ( includeDetail ) ApplyDetail( face, grid, vertices.Span );
+		for ( int i = 0; i < grid.VertexCount; i++ )
+			result[i] = vertices.Span[i].Position;
+	}
+
 	static void EvaluateSubdivision( SubdivisionGrid grid, ReadOnlySpan<PatchPoint> corners, Span<MeshVertex> vertices )
 	{
 		int count = corners.Length;

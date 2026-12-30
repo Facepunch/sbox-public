@@ -163,7 +163,7 @@ sealed partial class DeformTool : EditorTool
 	void Apply( bool remove = false )
 	{
 		if ( !IsCurrent || (remove && !_editing) ) return;
-		if ( _targets.Any( t => t.Original.VertexHandles.Count() != t.Result.Length ) )
+		if ( _targets.Any( t => !t.Surface.IsCurrent() ) )
 		{
 			Cancel();
 			EditorWindow.StatusBar.ShowMessage( "The mesh changed during the preview. Start the deformation again." );

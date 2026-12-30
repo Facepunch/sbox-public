@@ -1,5 +1,3 @@
-using HalfEdgeMesh;
-
 namespace Editor.MeshEditor;
 
 partial class DeformTool
@@ -13,13 +11,13 @@ partial class DeformTool
 		public readonly MeshDeformer[] Layers;
 		public readonly Vector3[] Input;
 		public readonly Vector3[] Result;
+		public readonly DeformationSurface Surface;
 		public readonly int Index;
 
 		readonly MeshDeformer[] _prepared;
 		readonly Vector3[] _source;
 		readonly MeshComponent.MeshRenderFlags _flags;
 		PolygonMesh _preview;
-		VertexHandle[] _previewHandles;
 		PolygonMesh.DisplacementStroke _stroke;
 
 		public Target( MeshComponent component, int? editIndex )
@@ -28,7 +26,8 @@ partial class DeformTool
 			Transform = component.WorldTransform;
 			Original = component.Mesh;
 			_flags = component.EditorRenderFlags;
-			_source = component.ReadDeformationSource() ?? [];
+			Surface = new( component );
+			_source = Surface.Source ?? [];
 			Layers = component.Deformation?.Layers ?? [];
 			_prepared = new MeshDeformer[Layers.Length];
 			Index = editIndex ?? Layers.Length;
@@ -58,15 +57,7 @@ partial class DeformTool
 			if ( Component.Deformation is not { } stack ) return true;
 			if ( !Evaluate( _prepared.ElementAtOrDefault( Index ) ) ) return false;
 
-			var expected = stack.Enabled ? Result : _source;
-			int index = 0;
-			foreach ( var vertex in Original.VertexHandles )
-			{
-				if ( !Original.GetVertexPosition( vertex ).AlmostEqual( expected[index], 0.001f ) ) return false;
-				index++;
-			}
-
-			return true;
+			return Surface.Matches( stack.Enabled ? Result : _source );
 		}
 
 		public bool Evaluate( MeshDeformer layer, Transform? space = null )
@@ -80,13 +71,7 @@ partial class DeformTool
 
 		public void Begin()
 		{
-			_preview = new PolygonMesh { Transform = Original.Transform };
-			_preview.MergeMesh( Original, Transform.Zero, out var map, out _, out _ );
-			_previewHandles = new VertexHandle[Result.Length];
-			int index = 0;
-			foreach ( var vertex in Original.VertexHandles )
-				_previewHandles[index++] = map[vertex];
-
+			_preview = Surface.GetPreview();
 			_stroke = new( _preview );
 			Component.EditorRenderFlags |= MeshComponent.MeshRenderFlags.Wireframe;
 		}
@@ -95,8 +80,7 @@ partial class DeformTool
 
 		public void Preview()
 		{
-			for ( int i = 0; i < Result.Length; i++ )
-				_stroke.SetVertexPosition( _previewHandles[i], Result[i] );
+			Surface.Write( Result, _stroke );
 			Component.PreviewMesh( _preview );
 		}
 
@@ -112,13 +96,9 @@ partial class DeformTool
 
 		public void Write( MeshDeformer[] layers, bool enabled )
 		{
-			var positions = enabled ? Result : _source;
-			int index = 0;
-			foreach ( var vertex in Original.VertexHandles )
-				Original.SetVertexPosition( vertex, positions[index++] );
-
+			Surface.Write( enabled && layers.Length > 0 ? Result : _source );
 			if ( layers.Length == 0 ) Component.ClearDeformation();
-			else Component.SetDeformation( layers, enabled, _source );
+			else Component.SetDeformation( layers, enabled, Surface );
 			Component.RebuildMesh();
 		}
 	}

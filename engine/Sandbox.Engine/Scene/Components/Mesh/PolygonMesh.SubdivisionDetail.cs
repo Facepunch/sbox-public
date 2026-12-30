@@ -309,6 +309,19 @@ partial class PolygonMesh
 		return EditDetail( face, count ).Offsets ??= new Vector3[count];
 	}
 
+	internal bool HasSubdivisionPositions( FaceHandle face, ReadOnlySpan<Vector3> positions ) =>
+		!IsDirty && !_dirtyVertexFaces.ContainsKey( face ) && GetSubdivisionSurface( face ).Positions.SequenceEqual( positions );
+
+	internal ReadOnlySpan<Vector3> GetSubdivisionOffsets( FaceHandle face ) => _detail?.GetValueOrDefault( face.Index )?.Offsets;
+
+	internal void ClearSubdivisionOffsets( FaceHandle face )
+	{
+		if ( _detail?.GetValueOrDefault( face.Index ) is not { Offsets: not null } data ) return;
+		data.Offsets = null;
+		if ( data.Segments is null && data.Colors is null && data.Blends is null ) _detail.Remove( face.Index );
+		_isDirty = true;
+	}
+
 	/// <summary>Painted samples, or an empty span while the surface inherits its corner paint.</summary>
 	public ReadOnlySpan<Color32> GetSubdivisionPaint( FaceHandle face, bool blend )
 	{

@@ -23,11 +23,20 @@ public static class MeshDeformationExtensions
 
 		public void ClearDeformation() => component.MeshEditorData.Value = null;
 
-		public void SetDeformation( MeshDeformer[] layers, bool enabled, Vector3[] source )
+		public void SetDeformation( MeshDeformer[] layers, bool enabled, Vector3[] source ) =>
+			component.SaveDeformation( layers, enabled, source, null );
+
+		public void SetDeformation( MeshDeformer[] layers, bool enabled, DeformationSurface surface ) =>
+			component.SaveDeformation( layers, enabled, surface.Source.AsSpan( 0, surface.VertexCount ), surface );
+
+		void SaveDeformation( MeshDeformer[] layers, bool enabled, ReadOnlySpan<Vector3> source, DeformationSurface surface )
 		{
 			var data = new MeshDeformation { Layers = layers, Enabled = enabled };
 			var json = JsonSerializer.SerializeToNode( data, Json.options ).AsObject();
-			json["Source"] = component.MeshEditorData.Value?["Source"]?.DeepClone() ?? Compress( source );
+			var previous = component.MeshEditorData.Value;
+			json["Source"] = previous?["Source"]?.DeepClone() ?? Compress( source );
+			if ( (previous?["Subdivision"]?.DeepClone() ?? surface?.Save()) is { } subdivision )
+				json["Subdivision"] = subdivision;
 			component.MeshEditorData.Value = json;
 			Stacks.Add( json, data );
 		}
@@ -36,27 +45,32 @@ public static class MeshDeformationExtensions
 		{
 			if ( component.MeshEditorData.Value is not { } data ) return component.Mesh.GetVertexPositions().ToArray();
 			if ( data["Source"] is not JsonValue source || !source.TryGetValue<string>( out var encoded ) ) return null;
-			try
-			{
-				using var stream = new MemoryStream( Convert.FromBase64String( encoded ) );
-				using var gzip = new GZipStream( stream, CompressionMode.Decompress );
-				var positions = new Vector3[component.Mesh.VertexHandles.Count()];
-				gzip.ReadExactly( MemoryMarshal.AsBytes( positions.AsSpan() ) );
-				return gzip.ReadByte() == -1 ? positions : null;
-			}
-			catch ( Exception e ) when ( e is InvalidDataException or EndOfStreamException or FormatException )
-			{
-				Log.Warning( $"Unable to read deformer positions. {e.Message}" );
-				return null;
-			}
+			return Decompress( encoded, component.Mesh.VertexHandles.Count() );
 		}
 	}
 
-	static string Compress( Vector3[] positions )
+	internal static Vector3[] Decompress( string encoded, int count )
+	{
+		try
+		{
+			using var stream = new MemoryStream( Convert.FromBase64String( encoded ) );
+			using var gzip = new GZipStream( stream, CompressionMode.Decompress );
+			var positions = new Vector3[count];
+			gzip.ReadExactly( MemoryMarshal.AsBytes( positions.AsSpan() ) );
+			return gzip.ReadByte() == -1 ? positions : null;
+		}
+		catch ( Exception e ) when ( e is InvalidDataException or EndOfStreamException or FormatException )
+		{
+			Log.Warning( $"Unable to read deformer positions. {e.Message}" );
+			return null;
+		}
+	}
+
+	internal static string Compress( ReadOnlySpan<Vector3> positions )
 	{
 		using var stream = new MemoryStream();
 		using ( var gzip = new GZipStream( stream, CompressionLevel.Fastest, leaveOpen: true ) )
-			gzip.Write( MemoryMarshal.AsBytes( positions.AsSpan() ) );
+			gzip.Write( MemoryMarshal.AsBytes( positions ) );
 		return Convert.ToBase64String( stream.GetBuffer(), 0, (int)stream.Length );
 	}
 
