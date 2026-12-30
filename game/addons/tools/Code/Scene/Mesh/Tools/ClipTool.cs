@@ -585,7 +585,6 @@ public partial class ClipTool : EditorTool
 		var newEdges = new List<HalfEdgeMesh.HalfEdgeHandle>();
 
 		mesh.Mesh.ClipFacesByPlaneAndCap( [.. faceSet], plane, keepMode != ClipKeepMode.Both, CapNewSurfaces, newEdges );
-		mesh.Mesh.ComputeFaceTextureCoordinatesFromParameters();
 		mesh.RebuildMesh();
 
 		foreach ( var edge in newEdges )
