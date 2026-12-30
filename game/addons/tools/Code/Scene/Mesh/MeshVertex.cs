@@ -24,6 +24,28 @@ public struct MeshVertex : IMeshElement, IEquatable<MeshVertex>
 		HandleIndex = handle.Index;
 	}
 
+	/// <summary>Average the incident face normals around a control vertex in local space.</summary>
+	internal static Vector3 ComputeNormal( PolygonMesh mesh, VertexHandle vertex )
+	{
+		var first = vertex.Edge;
+		if ( !first.IsValid ) return Vector3.Up;
+
+		var sum = Vector3.Zero;
+		var edge = first;
+		do
+		{
+			if ( edge.Face.IsValid )
+			{
+				mesh.ComputeFaceNormal( edge.Face, out var normal );
+				sum += normal;
+			}
+			edge = edge.OppositeEdge.NextEdge;
+		}
+		while ( edge != first );
+
+		return sum.LengthSquared > 0 ? sum.Normal : Vector3.Up;
+	}
+
 	public readonly bool Equals( MeshVertex other ) => Component == other.Component && HandleIndex == other.HandleIndex;
 	public readonly override bool Equals( object obj ) => obj is MeshVertex other && Equals( other );
 	public readonly override int GetHashCode() => HashCode.Combine( Component, HandleIndex );

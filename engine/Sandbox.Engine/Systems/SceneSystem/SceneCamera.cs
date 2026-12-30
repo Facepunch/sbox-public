@@ -339,11 +339,13 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering
 			if ( _cmaa2Renderer.IsValueCreated )
 				EngineLoop.DisposeAtFrameEnd( _cmaa2Renderer.Value );
 
-			// Release native CStrongHandle copies held by texture tracking
-			// in our RenderAttributes. Without this, the handles survive until
+			// Release what our RenderAttributes hold now. Without this, it survives until
 			// the RenderAttributes finalizer runs which may be after the
 			// resource system has already reported leaks.
-			Attributes?.Clear();
+			// Not from our finalizer: the attributes can outlive the camera, and clearing them there frees their
+			// native values on the finalizer thread while another thread may be reading them. Attributes nobody
+			// holds are finalized with the camera: they let go of their textures and queue their native side's delete.
+			if ( disposing ) Attributes?.Clear();
 
 			// What a renderer keeps for this camera's views. A finalizer can't touch it: the renderer sweeps collected cameras itself
 			if ( disposing && ThreadSafe.IsMainThread ) SceneRenderer.Forget( this );

@@ -285,7 +285,8 @@ internal sealed partial class SurfacePreview : IDisposable
 		if ( showGround && ground == null )
 		{
 			using ( Scene.Push() ) ground = new GameObject().AddComponent<ModelRenderer>();
-			ground.Model = Model.Plane;
+			ground.Model = Model.Load( "models/dev/plane_large.vmdl" );
+			ground.MaterialOverride = Material.Load( "materials/dev/simple/simple_tile.vmat" );
 			PlaceGround();
 		}
 		if ( ground != null ) ground.Enabled = showGround;
@@ -344,7 +345,7 @@ internal sealed partial class SurfacePreview : IDisposable
 		var bounds = previewMesh.Bounds;
 		// Moving the floor before a new mesh is visible can clip the previous shape.
 		var bottom = showingPrimitive ? -PreviewPrimitive.HalfHeight : bounds.Mins.z;
-		ground.WorldScale = Math.Max( 1, FramingSize * 4 / ground.Model.Bounds.Size.x );
+		ground.WorldScale = Math.Max( 0.5f, FramingSize * 4 / ground.Model.Bounds.Size.x );
 		ground.WorldPosition = bounds.Center.WithZ( bottom - 0.1f );
 	}
 

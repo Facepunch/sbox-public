@@ -40,7 +40,7 @@ public sealed partial class ShaderGraphWindow
 		text.Style.Height = height;
 	}
 
-	internal static BaseControl AddRow( UI.Form form, SerializedProperty property, bool compact = false )
+	internal static BaseControl AddRow( UI.Form form, SerializedProperty property, bool compact = false, GraphNumericField field = null )
 	{
 		BaseControl control = property switch
 		{
@@ -54,7 +54,6 @@ public sealed partial class ShaderGraphWindow
 			control.Style.FlexGrow = 1;
 			control.Style.MinWidth = 0;
 		}
-		if ( !string.IsNullOrEmpty( property.Description ) ) control.Tooltip = property.Description;
 		if ( control is UI.NumberEntry number ) InitializeNumber( number );
 		if ( control is UI.VectorControl )
 		{
@@ -67,8 +66,15 @@ public sealed partial class ShaderGraphWindow
 			foreach ( var entry in control.Children.OfType<UI.NumberEntry>() )
 				if ( entry.Property != null ) InitializeNumber( entry );
 		}
-		form.AddRow( property.DisplayName, control );
+		AddField( form, property.DisplayName, control, panel => GraphTooltip.Property( panel, property, field ) );
 		return control;
+	}
+
+	// Attach to the row so the label and the control share the same help. Child buttons can still explain their own actions.
+	private static void AddField( UI.Form form, string name, Panel control, Action<Panel> tooltip )
+	{
+		form.AddRow( name, control );
+		form.Children.Last().OnTooltip = tooltip;
 	}
 
 	// Preserve small increments and populate the control before the first paint.
@@ -258,7 +264,7 @@ public sealed partial class ShaderGraphWindow
 			code.Multiline = true;
 			code.Property = EditorTypeLibrary.CreateProperty( "Slang", () => model.Slang,
 				source => page.Run( () => page.Edit( "Edit Slang", () => model.SetSlang( document, source ), model.Id, "Slang" ) ) );
-			code.Tooltip = "In surface and sky graphs, place #include \"includes/file.slangh\" above your function. Return float through float4 or use void with named outputs, e.g. void Split(float3 Color, out float R, out float2 GB). Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.";
+			code.OnTooltip = panel => GraphTooltip.Show( panel, "Slang", "In surface and sky graphs, place #include \"includes/file.slangh\" above your function. Return float through float4 or use void with named outputs, e.g. void Split(float3 Color, out float R, out float2 GB). Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.", "string" );
 			code.Style.FontFamily = "Cascadia Mono";
 			code.Style.FontSize = 12;
 			code.Style.Width = Length.Percent( 100 );
@@ -315,8 +321,38 @@ public sealed partial class ShaderGraphWindow
 		foreach ( var choice in definition.Choices )
 		{
 			if ( !document.CanEditChoice( model, choice ) ) continue;
-			AddRow( form, choice.Property( model, index => Change( choice.Name, () => document.SetChoice( model, choice.Name, choice.Options[index] ) ) ), compact: true );
+			if ( choice == ChannelNodes.Mask )
+				AddField( form, choice.Label, new ComponentMaskControl( page, model ),
+					panel => GraphTooltip.Show( panel, choice.Label, choice.Description, nameof( MaskChannels ), choice.Default ) );
+			else if ( choice is SwitchChoice inputs )
+			{
+				var selector = new UI.DropDown { Tokenize = false };
+				for ( int i = 0; i < inputs.Options.Length; i++ )
+					selector.Options.Add( new( inputs.Labels[i].Name, null, inputs.Options[i] ) );
+				selector.Value = inputs.Options.ElementAtOrDefault( model.SelectedIndex( inputs ) );
+				selector.ValueChanged = value => page.SetChoice( model, inputs, inputs.Index( value ) );
+				AddField( form, "Default", selector, panel => GraphTooltip.Show( panel, "Default",
+					choice.Description, "Input", inputs.Labels.ElementAtOrDefault( inputs.DefaultIndex ).Name ) );
+
+				form.AddHeader( "Inputs", "input" );
+				var names = inputs.Labels.Select( label => label.Name ).ToArray();
+				void SetNames( string[] next ) => Change( "InputNames", () => model.SetSwitchInputs( document, next ) );
+				for ( int i = 0; i < names.Length; i++ )
+				{
+					int slot = i;
+					AddRow( form, EditorTypeLibrary.CreateProperty( $"Input {i + 1}", () => names[slot],
+						label => SetNames( [.. names[..slot], label.Trim(), .. names[(slot + 1)..]] ) ) );
+				}
+				var buttons = form.AddChild<UI.Toolbar>();
+				var nextName = Enumerable.Range( 'A', SwitchChoice.MaxInputs ).Select( i => ((char)i).ToString() )
+					.FirstOrDefault( name => !names.Contains( name, StringComparer.OrdinalIgnoreCase ) );
+				buttons.AddButton( "Add Input", "add", () => SetNames( [.. names, nextName] ) ).Disabled = names.Length >= SwitchChoice.MaxInputs;
+				buttons.AddButton( "Remove Last", "remove", () => SetNames( names[..^1] ) ).Disabled = names.Length <= 2;
+			}
+			else if ( choice.Property( model, index => page.SetChoice( model, choice, index ) ) is { } property )
+				AddRow( form, property, compact: true );
 		}
+		if ( definition.InlineSetting is {} setting ) Numeric( setting );
 		if ( definition.Toggle is {} toggle )
 			Field( toggle.Name, () => model.Selected( toggle ) ?? false, value => document.SetToggle( model, toggle.Name, value ) );
 		foreach ( var key in definition.Inputs )
@@ -337,7 +373,7 @@ public sealed partial class ShaderGraphWindow
 		}
 
 		void Field<T>( string key, Func<T> read, Action<T> set ) =>
-			AddRow( form, EditorTypeLibrary.CreateProperty( key, read, value => Change( key, () => set( value ) ) ) );
+			AddRow( form, EditorTypeLibrary.CreateProperty( key.ToTitleCase(), read, value => Change( key, () => set( value ) ) ) );
 
 		void Change( string key, Action change )
 		{
@@ -354,13 +390,12 @@ public sealed partial class ShaderGraphWindow
 				if ( field.IsSlider )
 				{
 					var sliders = new ParameterSliders( field, property );
-					form.AddRow( field.Label, sliders );
+					AddField( form, field.Label, sliders, panel => GraphTooltip.Property( panel, property, field ) );
 					NumberDrag.Bind( sliders, field );
 					ParameterSliders.AddRanges( form, page, field );
 					return;
 				}
-				var control = AddRow( form, property );
-				if ( input?.Description != null ) control.Tooltip = input.Description;
+				var control = AddRow( form, property, field: field );
 				if ( !field.IsColor && (input == null || field.DragStep > 0) ) NumberDrag.Bind( control, field );
 			}
 			catch ( GraphCompileException error ) { AddReset( form, page, model, input, error ); }
@@ -388,6 +423,12 @@ public sealed partial class ShaderGraphWindow
 
 internal sealed partial class GraphPage
 {
+	internal void SetChoice( GraphNode model, ShaderChoice choice, int index )
+	{
+		if ( model.SelectedIndex( choice ) == index ) return;
+		Run( () => Edit( "Change " + choice.Label, () => document.SetChoice( model, choice.Name, choice.Options[index] ), model.Id, choice.Name ) );
+	}
+
 	// Action-backed properties call their setter directly. Both the inline editor and inspector
 	// write the typed field inside the same history gesture, including child vector components.
 	internal SerializedProperty ValueProperty( GraphNumericField field, string port, Panel editor = null )

@@ -140,7 +140,7 @@ public sealed partial class View
 			{
 				var socket = new SocketPanel( port );
 				if ( Node is IReorderableInputNode reorderable && reorderable.CanReorderInput( (AnimPlugIn)port.Plug ) )
-					panel.AddSocket( socket, new ReorderGrip( this, port, reorderable ) );
+					panel.AddSocket( socket, port.Plug.DisplayInfo.Name, ReorderInputs );
 				else
 					panel.AddSocket( socket, port.Plug.DisplayInfo.Name );
 			}
@@ -176,80 +176,12 @@ public sealed partial class View
 			}
 		}
 
-		/// <summary>Preview the order in the panel tree. Only the drop edits the graph.</summary>
-		private sealed class ReorderGrip : CanvasPanel.Handle
+		private void ReorderInputs( GraphSocket source, GraphSocket target )
 		{
-			private readonly Card _card;
-			private readonly IReorderableInputNode _reorderable;
-			private readonly SocketPanel _socket;
-			private int _index, _first, _last;
-
-			internal ReorderGrip( Card card, Port source, IReorderableInputNode reorderable )
-			{
-				_card = card;
-				_reorderable = reorderable;
-				_socket = source.Panel;
-				Positioned = false;
-				MovementAxis = Axis.Vertical;
-				Style.Position = _socket.Style.Position = PositionMode.Relative;
-				Style.AlignItems = Align.Center;
-				Style.FlexGrow = 1;
-				Style.Height = 22;
-				Style.MarginLeft = -4;
-				Style.PaddingLeft = 4;
-				Style.Set( "border-radius", "3px" );
-				Style.Cursor = "ns-resize";
-				Tooltip = "Drag to reorder inputs. Esc to cancel.";
-
-				var label = Add.Label( source.Plug.DisplayInfo.Name );
-				label.Style.PointerEvents = PointerEvents.None;
-				label.Style.MarginRight = 4;
-				var icon = Add.Icon( "drag_indicator" );
-				icon.Style.MarginLeft = Length.Auto;
-				icon.Style.PointerEvents = PointerEvents.None;
-			}
-
-			private AnimPlugIn Input( int index ) => (AnimPlugIn)_card.Inputs[index].Plug;
-
-			protected override bool OnDragStart( MousePanelEvent e )
-			{
-				// Fixed sockets such as Base stay outside the sortable range.
-				_first = _last = _index = Parent.SiblingIndex;
-				while ( _first > 0 && _reorderable.CanReorderInput( Input( _first - 1 ) ) ) --_first;
-				while ( _last + 1 < _card.Inputs.Length && _reorderable.CanReorderInput( Input( _last + 1 ) ) ) ++_last;
-				Parent.Style.ZIndex = 1;
-				Style.BackgroundColor = GraphColors.Blue;
-				return true;
-			}
-
-			protected override void OnDragMove( Vector2 delta )
-			{
-				const float step = GraphCanvas.GridSpacing;
-				var position = Math.Clamp( _index + delta.y / step, _first, _last );
-				var slot = (int)MathF.Round( position );
-				Parent.Parent.SetChildIndex( Parent, slot );
-
-				// Keep the label, socket and attached wire under the pointer between slots.
-				Style.Top = _socket.Style.Top = (position - slot) * step;
-			}
-
-			protected override void OnDragFinish( bool cancelled )
-			{
-				if ( !_socket.IsValid || Parent?.Parent is not {} column ) return;
-				Parent.Style.ZIndex = null;
-				Style.BackgroundColor = null;
-				Style.Top = _socket.Style.Top = null;
-				if ( cancelled || _card._view._rebuild )
-				{
-					column.SetChildIndex( Parent, _index );
-					return;
-				}
-
-				var target = Parent.SiblingIndex;
-				if ( target == _index ) return;
-				_reorderable.ReorderInput( Input( _index ), Input( target ) );
-				_card._view.Commit( "Reorder Inputs" );
-			}
+			if ( _view._rebuild || Node is not IReorderableInputNode node ) return;
+			static AnimPlugIn Input( GraphSocket socket ) => (AnimPlugIn)((Port)socket).Plug;
+			node.ReorderInput( Input( source ), Input( target ) );
+			_view.Commit( "Reorder Inputs" );
 		}
 	}
 }

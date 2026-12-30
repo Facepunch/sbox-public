@@ -59,6 +59,11 @@ internal static partial class AudioEngine
 	[ConVar( "snd_mute", ConVarFlags.Saved )]
 	public static bool Mute { get; set; }
 
+	/// <summary>
+	/// Silences the editor. Apart from <see cref="Mute"/>, whose saved value the client loads too.
+	/// </summary>
+	internal static bool EditorMute { get; set; }
+
 	[ConVar( "snd_mute_losefocus", ConVarFlags.Saved )]
 	public static bool MuteLoseFocus { get; set; }
 
@@ -67,7 +72,7 @@ internal static partial class AudioEngine
 	/// </summary>
 	internal static void Tick()
 	{
-		AudioOutput.Update( Mute || (MuteLoseFocus && !WindowInput.IsAppActive()), RealTime.Delta );
+		AudioOutput.Update( Mute || EditorMute || (MuteLoseFocus && !WindowInput.IsAppActive()), RealTime.Delta );
 
 		Game.Music.Tick();
 	}

@@ -22,6 +22,9 @@ internal interface IBackendGeometry
 	/// <summary>What draw <paramref name="drawCall"/> of mesh <paramref name="mesh"/> binds.</summary>
 	DrawGeometry For( int mesh, int drawCall );
 
+	/// <summary><see cref="For"/> with vertex and index buffers to bind: draws that share vertices in the GPU-driven pages have none until something asks.</summary>
+	DrawGeometry Bound( int mesh, int drawCall ) => For( mesh, drawCall );
+
 	/// <summary>Mark the geometry used by this frame before binding its buffers. Returns false if it has been freed.</summary>
 	bool Use() => true;
 }
@@ -227,7 +230,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 
 		var range = pooled.Range( (uint)draw.StartIndex, (uint)draw.IndexCount, geometry.BaseVertex );
 		if ( FirstLodRequest( mesh, call, color: true ) && Meshlets.MeshletStore.SourceOf( this, mesh, call, pooled.IndexPage, pooled.IndexFormat ) is { } source )
-			store.Request( range, source with { IndexBase = source.IndexBase + draw.StartIndex, VertexBase = source.VertexBase + geometry.BaseVertex }, color: true );
+			store.Request( range, source.At( draw.StartIndex, geometry.BaseVertex ), color: true );
 		if ( !store.TryGetLevels( range, out var placed, out var errors ) ) return GeneratedLevels.Pending;
 
 		// Relative to the draw's index buffer, as its own start is: levels sit after the buffer's indices in its page
@@ -423,8 +426,19 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 			var tables = skinned ? null : device.GpuDrivenTables;
 			var indexTables = skinned && device.GpuDrivenSkinned ? device.GpuDrivenTables : tables;
 			var vertexBuffers = new (BufferHandle Buffer, long Offset, VertexLayout Layout, bool Compressed, int PageSlot)[mesh.VertexBuffers.Count];
+			SharedGeometry[] shared = null;
 			for ( int v = 0; v < vertexBuffers.Length; v++ )
 			{
+				// Draws that share vertices read the buffers they share, already in the pages, through a record each
+				if ( tables is not null && mesh.VertexBuffers[v].Shared is { } vertices )
+				{
+					var streams = vertices.Buffers.Select( x => vertexBuffers[x] ).ToArray();
+					shared ??= new SharedGeometry[vertexBuffers.Length];
+					shared[v] = tables.Shared( vertices, streams.Select( x => (x.PageSlot, x.Offset) ).ToArray(), streams.Select( x => x.Layout ).ToArray() );
+					vertexBuffers[v] = (default, 0, Together( streams.Select( x => x.Layout ) ), mesh.VertexBuffers[v].CompressedTangentFrame, streams[0].PageSlot);
+					continue;
+				}
+
 				vertexBuffers[v] = Upload( gpu, mesh.VertexBuffers[v], $"{file.Name} {mesh.Name} vertices {v}", tables );
 				if ( skinned && indexTables is not null ) vertexBuffers[v].PageSlot = gpu.TryBindlessIndex( vertexBuffers[v].Buffer, out var slot, BackendDevice.RawBufferReserve ) ? Slotted( slot ) : device.NoteSkinnedWithoutSlot( file.Name );
 			}
@@ -440,7 +454,9 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 				cacheOffset += mesh.VertexBuffers[v].Count;
 			}
 
-			if ( !skinned ) rigidVertexSlots[m] = vertexBuffers.Select( x => x.PageSlot ).ToArray();
+			// Shared vertices have no place of their own for a deformed copy to be read from: such a mesh doesn't deform
+			if ( shared is not null ) skinnedBuffers[m] = [];
+			else if ( !skinned ) rigidVertexSlots[m] = vertexBuffers.Select( x => x.PageSlot ).ToArray();
 
 			var indexBuffers = new (BufferHandle Buffer, int PageSlot, uint First, IndexFormat Format)[mesh.IndexBuffers.Count];
 			for ( int i = 0; i < indexBuffers.Length; i++ ) indexBuffers[i] = UploadIndices( mesh, i, indexTables, skinned );
@@ -476,9 +492,10 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 				var vertexCount = (int)(((long)vertexSource.Count * vertexSource.Stride - vertexOffset) / Math.Max( vertices.Layout.Stride, 1 ));
 				if ( indexTables is not null && indices.Buffer.IsValid && vertices.PageSlot >= 0 )
 				{
-					var record = indexTables.Geometry( vertices.PageSlot, vertices.Offset + vertexOffset, vertices.Layout, vertexCount );
+					var copies = shared?[vertexIndex];
+					var record = copies?.Record( 0 ) ?? indexTables.Geometry( vertices.PageSlot, vertices.Offset + vertexOffset, vertices.Layout, vertexCount );
 					var (positionPage, positionOffset) = indexTables.PositionStream( record );
-					pooled = new PooledGeometry( record, indices.Buffer, indices.PageSlot, first, indices.Format, VertexCount: vertexCount, PositionPage: positionPage, PositionOffset: positionOffset );
+					pooled = new PooledGeometry( record, indices.Buffer, indices.PageSlot, first, indices.Format, VertexCount: vertexCount, PositionPage: positionPage, PositionOffset: positionOffset, Shared: copies );
 				}
 
 				draws[m][d] = new DrawGeometry( vertices.Buffer, vertices.Offset + vertexOffset, indices.Buffer, first * indexSize, indices.Format, call.BaseVertex, vertices.Layout, !vertices.Compressed, pooled );
@@ -556,6 +573,41 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 
 			System.Threading.Volatile.Write( ref vertexCacheDraws[m], cacheDraws );
 			return cacheDraws;
+		}
+	}
+
+	/// <summary>The layout of vertices with several buffers' fields side by side, a semantic an earlier one has left out: as <see cref="ModelMesh.ShareDrawStreams"/> lays them out.</summary>
+	VertexLayout Together( IEnumerable<VertexLayout> layouts )
+	{
+		var fields = new List<VertexLayout.Field>();
+		var stride = 0;
+		foreach ( var layout in layouts )
+		{
+			foreach ( var field in layout.Fields )
+			{
+				if ( !fields.Exists( x => x.Semantic == field.Semantic && x.Index == field.Index ) ) fields.Add( field with { Offset = field.Offset + stride } );
+			}
+
+			stride += layout.Stride;
+		}
+
+		return device.Layout( new VertexLayout( stride, [.. fields] ) );
+	}
+
+	// Vertex buffers with every copy of shared vertices written out, for draws that bind one, by mesh and vertex buffer
+	readonly Dictionary<(int Mesh, int Buffer), BufferHandle> expanded = new();
+
+	DrawGeometry IBackendGeometry.Bound( int mesh, int drawCall )
+	{
+		var geometry = draws[mesh][drawCall];
+		if ( geometry.Pooled?.Shared is null ) return geometry;
+
+		var index = File.Meshes[mesh].DrawCalls[drawCall].VertexBuffers[0].Buffer;
+		lock ( expanded )
+		{
+			if ( !expanded.TryGetValue( (mesh, index), out var buffer ) )
+				expanded[(mesh, index)] = buffer = Upload( device.Gpu, File.Meshes[mesh].VertexBuffers[index], $"{File.Name} {File.Meshes[mesh].Name} vertices {index}", null ).Buffer;
+			return geometry with { Vertices = buffer };
 		}
 	}
 

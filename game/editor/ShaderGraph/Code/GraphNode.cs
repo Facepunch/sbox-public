@@ -142,8 +142,8 @@ internal sealed partial class GraphNode
 		if ( definition?.HasImage == true ) return CaptureTexture( definition.Choices );
 
 		bool call = Kind == "SubgraphNode";
-		bool parameter = definition?.ConstantWidth > 0 || Kind is "Branch" or "Boolean";
-		var metadata = parameter ? CaptureParameter( definition.ConstantWidth ) : null;
+		bool parameter = definition?.IsParameter == true;
+		var metadata = parameter || Kind == "SubgraphInput" ? CaptureParameter( definition.ConstantWidth ) : null;
 		if ( Kind == "ColorRamp" ) ramp ??= ReadImportedRamp();
 		if ( call ) CaptureArguments();
 		else if ( definition != null )
@@ -159,6 +159,7 @@ internal sealed partial class GraphNode
 			ParameterSource = ParameterSource,
 			bypass = Bypass,
 			custom = custom,
+			multiSwitch = multiSwitch,
 			sharedId = sharedId,
 			defaults = metadata,
 			components = editing ? (float[])components?.Clone() : components,

@@ -28,7 +28,7 @@ internal class FontManager : FontMapper, ICharacterMatcher
 	};
 
 	Dictionary<(string family, int weight, int width, SKFontStyleSlant slant), LoadedFont> _loadedFonts = new();
-	Dictionary<(string family, int weight, bool italic), SKTypeface> _cache = new();
+	Dictionary<(string family, int weight, bool italic, bool script), SKTypeface> _cache = new();
 	List<FileWatch> _watchers = new();
 
 	// Only used under the loaded-fonts lock.
@@ -132,7 +132,9 @@ internal class FontManager : FontMapper, ICharacterMatcher
 	/// </summary>
 	public override SKTypeface TypefaceFromStyle( IStyle style, bool ignoreFontVariants )
 	{
-		var key = (style.FontFamily, style.FontWeight, style.FontItalic);
+		// Superscript and subscript get a heavier system font, so they can't share a cached face with normal text
+		bool isScript = !ignoreFontVariants && style.FontVariant is FontVariant.SuperScript or FontVariant.SubScript;
+		var key = (style.FontFamily, style.FontWeight, style.FontItalic, isScript);
 
 		lock ( _cache )
 		{
@@ -152,7 +154,14 @@ internal class FontManager : FontMapper, ICharacterMatcher
 				}
 			}
 
-			face = Default.TypefaceFromStyle( style, ignoreFontVariants );
+			// The default mapper asks for the narrowest face, which turns Arial into Arial Narrow where that's installed.
+			// Ask for normal width instead, and keep its extra weight for superscript and subscript.
+			face = SKTypeface.FromFamilyName(
+				style.FontFamily,
+				(SKFontStyleWeight)(style.FontWeight + (isScript ? 100 : 0)),
+				SKFontStyleWidth.Normal,
+				style.FontItalic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright
+			) ?? Default.TypefaceFromStyle( style, ignoreFontVariants );
 		}
 
 		lock ( _cache )

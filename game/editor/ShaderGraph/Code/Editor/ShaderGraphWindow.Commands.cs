@@ -515,22 +515,47 @@ public sealed partial class ShaderGraphWindow
 	}
 
 	// Scan before this window writes its own checkpoints. Opening the menu never touches disk.
-	private readonly Task<FileInfo[]> recoveryFiles = GraphRecovery.FindCopies();
+	private Task<FileInfo[]> recoveryFiles = GraphRecovery.FindCopies();
 
 	private void RecoveryMenu( UI.Menu menu )
 	{
 		menu.Clear();
-		if ( recoveryFiles.IsCompletedSuccessfully )
+		if ( !recoveryFiles.IsCompletedSuccessfully || recoveryFiles.Result.Length == 0 )
 		{
-			foreach ( var file in recoveryFiles.Result )
-			{
-				var title = $"{GraphRecovery.Name( file.Name )}  ({file.LastWriteTime:g})";
-				menu.AddOption( title, () => _ = OpenGraph( file.FullName ) ).Tooltip = "Open a local copy. Use Save As to keep it in Assets.";
-			}
-		}
-		if ( !menu.HasOptions )
 			menu.AddOption( recoveryFiles.IsFaulted ? "Could not read recovery files" :
 				recoveryFiles.IsCompleted ? "No unsaved graphs" : "Looking for recovery files..." ).Enabled = false;
+			return;
+		}
+
+		var copies = recoveryFiles.Result;
+		foreach ( var file in copies )
+		{
+			var title = $"{GraphRecovery.Name( file.Name )}  ({file.LastWriteTime:g})";
+			menu.AddOption( title, () => _ = OpenGraph( file.FullName ) ).Tooltip = "Open a local copy. Use Save As to keep it in Assets.";
+		}
+
+		menu.AddSeparator();
+		menu.AddOption( "Clear Unsaved Graphs...", "delete_sweep", () => ConfirmClearRecovery( copies ) );
+	}
+
+	private void ConfirmClearRecovery( FileInfo[] copies )
+	{
+		var popup = new GraphPopup( menu, 340 );
+		popup.Style.Padding = 14;
+		popup.Add.Label( copies.Length == 1 ? "Permanently delete this recovery copy?" : $"Permanently delete all {copies.Length} recovery copies?" );
+		var actions = popup.Add.Panel();
+		actions.Style.MarginTop = 12;
+		actions.Style.ColumnGap = 6;
+		actions.Style.JustifyContent = Justify.FlexEnd;
+		actions.AddChild( new UI.Button( "Cancel", null, "flatbutton", () => popup.Delete() ) );
+		actions.AddChild( new UI.Button( "Clear", "delete", "primarybutton", async () =>
+		{
+			popup.Delete();
+			recoveryFiles = GraphRecovery.ClearCopies( copies );
+			var remaining = await recoveryFiles;
+			if ( remaining.Length > 0 && IsValid && !closing )
+				status.ShowMessage( "Some recovery copies could not be deleted. See the console for details.", 8 );
+		} ) );
 	}
 
 	private async void PickFunction()
@@ -730,7 +755,7 @@ public sealed partial class ShaderGraphWindow
 		if ( Current is not { IsFunction: false } page ) return;
 		try
 		{
-			if ( await SavePage( page ) is {} path ) CodeEditor.OpenFile( Path.ChangeExtension( path, ".shader" ) );
+			if ( await SavePage( page ) is {} path ) EditorUtility.OpenFile( Path.ChangeExtension( path, ".shader" ) );
 		}
 		catch ( Exception e ) { Report( e ); }
 	}
@@ -776,42 +801,19 @@ public sealed partial class ShaderGraphWindow
 		if ( !documents.TryGetValue( tab, out var page ) ) return true;
 		page.Inspector.PendingText?.Commit();
 		if ( !page.Dirty ) return true;
-		if ( confirmation is { IsValid: true, IsDeleting: false } ) return false;
-
-		var popup = new GraphPopup( tab, 340 );
-		confirmation = popup;
-		popup.Style.Padding = 14;
-		popup.Add.Label( $"Save changes to {page.Title}?" );
-		var actions = popup.Add.Panel();
-		actions.Style.MarginTop = 12;
-		actions.Style.ColumnGap = 6;
-		var discard = actions.AddChild( new UI.Button( "Discard", null, "flatbutton", Finish ) );
-		actions.Add.Panel().Style.FlexGrow = 1;
-		actions.AddChild( new UI.Button( "Cancel", null, "flatbutton", () => popup.Delete() ) );
-		UI.Button save = null;
-		save = actions.AddChild( new UI.Button( page.IsRecovered ? "Save As..." : "Save", "save", "primarybutton", SaveAndClose ) );
+		if ( !confirmation.IsValid() )
+			confirmation = AssetDialog.ConfirmSave( this, page.Title, Save, Finish, page.IsRecovered ? "Save As..." : "Save" );
 		return false;
 
-		async void SaveAndClose()
+		async Task<bool> Save()
 		{
-			if ( save.Disabled ) return;
-			save.Disabled = discard.Disabled = true;
-			try
-			{
-				if ( await SavePage( page ) != null && !page.Dirty ) Finish();
-			}
-			catch ( Exception e ) { Report( e ); }
-			finally
-			{
-				if ( popup.IsValid && !popup.IsDeleting ) save.Disabled = discard.Disabled = false;
-			}
+			try { return await SavePage( page ) != null && !page.Dirty; }
+			catch ( Exception e ) { Report( e ); return false; }
 		}
 
 		void Finish()
 		{
-			if ( !popup.IsValid || popup.IsDeleting || !page.IsOpen ) return;
-			popup.Delete();
-			confirmation = null;
+			if ( !page.IsOpen ) return;
 			tabs.RemoveTab( tab );
 			if ( closeWindow && !closing ) window.RequestClose();
 		}

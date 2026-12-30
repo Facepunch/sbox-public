@@ -537,6 +537,111 @@ public class DeviceLostTests : GpuTest
 		CollectionAssert.AreEqual( new[] { "Borealis.Vulkan.DeviceLost" }, errors, string.Join( ", ", errors ) );
 	}
 
+	/// <summary>
+	/// A wait longer than <see cref="Device.HangSeconds"/> on a queue that goes on finishing submissions isn't a hang. The
+	/// device was taken as lost for "no progress" while the timeline was advancing.
+	/// </summary>
+	[TestMethod]
+	[Timeout( 60_000 )]
+	public void AWaitOnAQueueThatKeepsFinishingWorkIsNotAHang()
+	{
+		// Values taken as sent, which only the host signals: one submission finishing after another
+		const ulong Count = 6;
+		var queue = Device.QueueFor( QueueType.Compute );
+		ulong last = 0;
+		lock ( queue.SubmitLock )
+		{
+			for ( ulong i = 0; i < Count; i++ ) last = queue.Next();
+			System.Threading.Volatile.Write( ref queue.Flushed, last );
+		}
+
+		var point = new SyncPoint( QueueType.Compute, last );
+		Device.HangSeconds = 3;
+		var signal = System.Threading.Tasks.Task.Run( () =>
+		{
+			var signalled = true;
+			for ( var value = last - Count + 1; value <= last; value++ )
+			{
+				System.Threading.Thread.Sleep( 1000 );
+
+				// Waiting for nothing here leaves the progress for the wait under test to read
+				signalled &= Signal( Device, value, default );
+			}
+
+			return signalled;
+		} );
+
+		try
+		{
+			var start = System.Diagnostics.Stopwatch.GetTimestamp();
+			Device.Wait( point );
+			var seconds = System.Diagnostics.Stopwatch.GetElapsedTime( start ).TotalSeconds;
+
+			Assert.IsFalse( Device.IsLost, Device.LostReport );
+			Assert.IsTrue( Device.IsComplete( point ), "the wait returned before the timeline got there" );
+			Assert.IsTrue( seconds > Device.HangSeconds, $"the wait has to outlast the hang time, it took {seconds:F2} s" );
+		}
+		finally
+		{
+			signal.Wait();
+		}
+
+		Assert.IsTrue( signal.Result );
+	}
+
+	/// <summary>
+	/// A queue that finishes something and then stops is still taken as lost, once all of <see cref="Device.HangSeconds"/> has
+	/// passed since what it finished rather than since the wait began.
+	/// </summary>
+	[TestMethod]
+	[Timeout( 60_000 )]
+	public void AQueueThatStopsAfterFinishingWorkIsStillAHang()
+	{
+		var queue = Device.QueueFor( QueueType.Compute );
+		ulong first, never;
+		lock ( queue.SubmitLock )
+		{
+			first = queue.Next();
+			never = queue.Next();
+			System.Threading.Volatile.Write( ref queue.Flushed, never );
+		}
+
+		var point = new SyncPoint( QueueType.Compute, never );
+		Device.HangSeconds = 2;
+		long progressed = 0;
+		var signal = System.Threading.Tasks.Task.Run( () =>
+		{
+			System.Threading.Thread.Sleep( 1000 );
+			progressed = System.Diagnostics.Stopwatch.GetTimestamp();
+			return Signal( Device, first, default );
+		} );
+
+		try
+		{
+			var start = System.Diagnostics.Stopwatch.GetTimestamp();
+			Device.Wait( point );
+			var end = System.Diagnostics.Stopwatch.GetTimestamp();
+
+			// Joined before its time is read, after the wait's end is taken
+			Assert.IsTrue( signal.Result );
+			var seconds = System.Diagnostics.Stopwatch.GetElapsedTime( start, end ).TotalSeconds;
+			var stalled = System.Diagnostics.Stopwatch.GetElapsedTime( progressed, end ).TotalSeconds;
+
+			Assert.IsTrue( Device.IsHung, "taken as lost by the host, not the driver" );
+			Assert.IsFalse( Device.IsComplete( point ) );
+			Assert.IsTrue( stalled >= Device.HangSeconds, $"taken as lost {stalled:F2} s after the queue last finished something" );
+			Assert.IsTrue( seconds < 7, $"timed out after {seconds:F2} s" );
+		}
+		finally
+		{
+			signal.Wait();
+			Signal( Device, never, point );
+		}
+
+		var errors = TakeValidationErrors();
+		CollectionAssert.AreEqual( new[] { "Borealis.Vulkan.DeviceLost" }, errors, string.Join( ", ", errors ) );
+	}
+
 	/// <summary>Holds the thread that made it once, as its next zone begins.</summary>
 	sealed class HoldsNextZone( TimeSpan time ) : IDeviceProfiler
 	{

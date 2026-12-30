@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using static Sandbox.Component;
 using static Sandbox.ModelRenderer;
@@ -31,6 +32,23 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			field = value;
 
 			RebuildMesh();
+		}
+	}
+
+	/// <summary>Authoring settings follow the component through saves, duplication and undo.</summary>
+	[Expose, Property, Hide]
+	internal EditorData MeshEditorData;
+
+	internal struct EditorData : IJsonPopulator
+	{
+		internal JsonObject Value;
+
+		readonly JsonNode IJsonPopulator.Serialize() => Value?.DeepClone();
+
+		void IJsonPopulator.Deserialize( JsonNode node )
+		{
+			if ( Application.IsEditor && !Json.IsScriptDeserializationDisabled && Game.ActiveScene is { IsEditor: true } or PrefabCacheScene )
+				Value = node?.DeepClone() as JsonObject;
 		}
 	}
 
@@ -139,20 +157,6 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 			field = value;
 			if ( _sceneObject.IsValid() )
 				_sceneObject.Attributes.Set( "RenderOrder", value );
-		}
-	}
-
-	/// <summary>Hide this surface when rendering in low quality mode.</summary>
-	[Property, Category( "Rendering" )]
-	public bool DisabledInLowQuality
-	{
-		get;
-		set
-		{
-			if ( field == value ) return;
-			field = value;
-			if ( _sceneObject.IsValid() )
-				_sceneObject.Flags.SetFlag( Rendering.SceneObjectFlags.DisabledInLowQuality, value );
 		}
 	}
 
@@ -554,7 +558,6 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 		UpdateSceneObjectTags();
 		_sceneObject.ColorTint = Color;
 		if ( RenderOrder != 0 ) _sceneObject.Attributes.Set( "RenderOrder", RenderOrder );
-		if ( DisabledInLowQuality ) _sceneObject.Flags.SetFlag( Rendering.SceneObjectFlags.DisabledInLowQuality, true );
 		UpdateRenderFlags();
 		UpdateLightmap();
 	}

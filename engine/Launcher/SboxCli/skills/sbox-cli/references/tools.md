@@ -94,6 +94,9 @@ and line), `console_command`.
 **`graph`** — use `shadergraph_create` with `domain` set to `Surface`, `Sky` or `PostProcess`.
 Use `shadergraph_inspect` for the current revision. Duplicating a local group links its contents.
 `shadergraph_set_slang` accepts a named function with optional quoted includes above it.
+Function tools accept `kind` and `width`. Use Float (1-4), Int (1-3) or Bool (1).
+Creating a function or adding an input defaults to Float. New outputs inherit the source type.
+Omit `kind` when resizing to preserve the existing type.
 Use `shadergraph_create_material` for saved surface and sky graphs.
 
 **`ui`** — live Razor/CSS UI inspection: `ui_panel_dump`, `ui_matched_rules`, `ui_hit_test`,

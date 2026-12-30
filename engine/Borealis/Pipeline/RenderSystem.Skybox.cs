@@ -242,6 +242,7 @@ public sealed partial class RenderSystem
 		into.CubemapFog = main.CubemapFog;
 		into.SizeCullThreshold = 0;
 		into.LodScale = main.LodScale;
+		into.UpscaledSize = main.UpscaledSize;
 		into.RefractionBlur = main.RefractionBlur;
 		into.SimpleEnvMaps = main.SimpleEnvMaps;
 		into.BloomObjects = main.BloomObjects;

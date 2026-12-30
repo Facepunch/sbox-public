@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using Change = Sandbox.Rendering.SceneObjectChange;
 
 namespace SceneTests.Components;
 
@@ -252,5 +254,215 @@ public class SceneAnimationParallelTests
 		Assert.AreEqual( alone.Length, afterOthers.Length );
 		for ( int i = 0; i < alone.Length; i++ )
 			Assert.IsTrue( Same( alone[i], afterOthers[i] ), $"Bone {i} ({HumanModel.Bones.AllBones[i].Name}) differs: alone {alone[i]}, after others {afterOthers[i]}" );
+	}
+
+	/// <summary>
+	/// A bone merge writes the merged renderer's pose, so only the unit running the merge may animate that renderer. That has
+	/// to hold for one moved out from under two skinned renderers sharing an object: if its old hierarchy still animates it,
+	/// its own pose goes back over the merged one, and with more threads the two write the same pose at once.
+	/// </summary>
+	[TestMethod]
+	public void MergedRendererIsAnimatedOnlyWithItsMergeTarget()
+	{
+		var previous = JobDispatcher.MaxDegreeOfParallelism;
+		// One thread runs the units in turn, so what comes out doesn't depend on timing
+		JobDispatcher.MaxDegreeOfParallelism = 1;
+
+		var scene = new Scene();
+		try
+		{
+			using var sceneScope = scene.Push();
+
+			var hat = HumanAt( scene, Vector3.Zero );
+			var coat = HumanAt( scene, Vector3.Zero );
+
+			// A target on each side of the old hierarchy, so one merge runs before it whichever way the units go
+			var targetBefore = HumanAt( scene, new Vector3( 500, 0, 0 ) );
+			PassThroughReorderedParents( scene, hat, coat );
+			var targetAfter = HumanAt( scene, new Vector3( -500, 0, 0 ) );
+
+			hat.BoneMergeTarget = targetBefore;
+			coat.BoneMergeTarget = targetAfter;
+
+			AssertMerged( hat, targetBefore, "once assigned" );
+			AssertMerged( coat, targetAfter, "once assigned" );
+
+			scene.GameTick( 1.0 / 30.0 );
+
+			AssertMerged( hat, targetBefore, "after a frame" );
+			AssertMerged( coat, targetAfter, "after a frame" );
+		}
+		finally
+		{
+			scene.Destroy();
+			JobDispatcher.MaxDegreeOfParallelism = previous;
+		}
+	}
+
+	/// <summary>
+	/// Nothing else updates an animation instance while it's bone merged. <see cref="MergeMeetsUpdate"/> holds the merge just
+	/// before native's MergeFrom until the renderer's old hierarchy has either started updating the same instance or gone
+	/// past it. In the first case MergeFrom, SetBonesFromWorldSpace included, runs start to finish inside that update.
+	/// </summary>
+	[TestMethod]
+	public void BoneMergeNeverRunsInsideAnotherUpdateOfItsInstance()
+	{
+		// The pass runs on one thread fewer than there are cores
+		if ( JobDispatcher.Workers.Count < 2 ) Assert.Inconclusive( "Needs two threads to animate on." );
+
+		var previous = JobDispatcher.MaxDegreeOfParallelism;
+		JobDispatcher.MaxDegreeOfParallelism = 2;
+
+		var scene = new Scene();
+		try
+		{
+			using var sceneScope = scene.Push();
+
+			var hat = HumanAt( scene, Vector3.Zero );
+			var target = HumanAt( scene, new Vector3( 500, 0, 0 ) );
+			var (oldParent, oldSibling) = PassThroughReorderedParents( scene, hat );
+			hat.BoneMergeTarget = target;
+
+			var meeting = new MergeMeetsUpdate( hat.SceneModel, target.SceneModel, oldParent.SceneModel, oldSibling.SceneModel );
+			scene.SceneWorld.Render = meeting;
+			scene.GameTick( 1.0 / 30.0 );
+			scene.SceneWorld.Render = null;
+
+			Assert.IsFalse( meeting.TimedOut, "The merge and the old hierarchy should each have reached the point they're held at" );
+			Assert.IsTrue( meeting.Merged, "The pass should have merged the renderer" );
+			Assert.IsFalse( meeting.MergedInsideUpdate, "The bone merge ran while another thread was updating the same animation instance" );
+			AssertMerged( hat, target, "after a frame" );
+		}
+		finally
+		{
+			scene.Destroy();
+			JobDispatcher.MaxDegreeOfParallelism = previous;
+		}
+	}
+
+	/// <summary>
+	/// Orders the two units of the pass by what scene models tell their world's renderer from the thread posing them. Every
+	/// wait ends on something the other unit does, whether or not they meet; the limit only stops a broken pass from hanging.
+	/// </summary>
+	sealed class MergeMeetsUpdate( SceneModel merged, SceneModel target, SceneModel oldParent, SceneModel oldSibling ) : Sandbox.Rendering.ISceneWorldRender
+	{
+		readonly object gate = new();
+		Thread merging;
+		bool updating, oldHierarchyPassed;
+
+		public bool Merged, MergedInsideUpdate, TimedOut;
+
+		public void Later( SceneObject sceneObject, Change change )
+		{
+			lock ( gate )
+			{
+				if ( sceneObject == merged && change == Change.Transform && merged.Transform == target.Transform )
+				{
+					// The merge moves the renderer onto its target right before it merges the bones
+					merging = Thread.CurrentThread;
+					Monitor.PulseAll( gate );
+					WaitUntil( () => updating || oldHierarchyPassed );
+				}
+
+				if ( change != Change.Bones ) return;
+
+				if ( sceneObject == oldParent )
+				{
+					// Its children are updated next
+					WaitUntil( () => merging is not null );
+				}
+				else if ( sceneObject == oldSibling )
+				{
+					oldHierarchyPassed = true;
+				}
+				else if ( sceneObject == merged && merging == Thread.CurrentThread )
+				{
+					Merged = true;
+					MergedInsideUpdate |= updating;
+				}
+				else if ( sceneObject == merged && merging is not null )
+				{
+					// Still inside SceneModel.Update, on another thread than the merge
+					updating = true;
+					Monitor.PulseAll( gate );
+					WaitUntil( () => Merged );
+					updating = false;
+				}
+
+				Monitor.PulseAll( gate );
+			}
+		}
+
+		void WaitUntil( Func<bool> reached )
+		{
+			while ( !TimedOut && !reached() )
+				TimedOut = !Monitor.Wait( gate, 10000 );
+		}
+
+		public Borealis.RenderWorld World { get; } = new();
+		public bool OnDevice => false;
+		public void Made( SceneObject sceneObject ) { }
+		public void Deleted( SceneObject sceneObject ) { }
+		public void Destroyed( SceneObject sceneObject ) { }
+		public Borealis.GpuTexture Texture( Texture texture ) => null;
+		public Borealis.GpuTexture TextureWhenRead( Texture texture, SceneObject waiting, Change change ) => null;
+		public Borealis.GpuTexture ProbeCube( SceneCubemap cubemap ) => null;
+		public void WriteMesh( SceneObject sceneObject, Borealis.MeshObject mesh, Change change ) { }
+		public void WriteInstances( SceneObject sceneObject, Borealis.InstancedMeshObject instances, Change change ) { }
+		public void WriteLighting( SceneObject sceneObject, Change change ) { }
+		public void WriteAggregate( SceneObject sceneObject, Borealis.AggregateObject aggregate, Change change ) { }
+		public Borealis.AggregateObject MakeAggregate( SceneObject sceneObject, out bool waiting )
+		{
+			waiting = false;
+			return null;
+		}
+	}
+
+	static SkinnedModelRenderer AddHuman( GameObject go )
+	{
+		var renderer = go.Components.Create<SkinnedModelRenderer>( false );
+		SetHumanModel( renderer );
+		renderer.Enabled = true;
+		return renderer;
+	}
+
+	static SkinnedModelRenderer HumanAt( Scene scene, Vector3 position )
+	{
+		var go = scene.CreateObject();
+		go.WorldPosition = position;
+		return AddHuman( go );
+	}
+
+	/// <summary>
+	/// Put renderers under an object with two skinned renderers, reorder those, and move the renderers back out. Returns the
+	/// skinned renderer they were animated after and one still under it, animated later than they were.
+	/// </summary>
+	static (SkinnedModelRenderer Parent, SkinnedModelRenderer Sibling) PassThroughReorderedParents( Scene scene, params SkinnedModelRenderer[] renderers )
+	{
+		var body = scene.CreateObject();
+		AddHuman( body );
+		var second = AddHuman( body );
+
+		var holder = scene.CreateObject();
+		holder.SetParent( body );
+		foreach ( var renderer in renderers ) renderer.GameObject.SetParent( holder );
+
+		// The next renderer to look for its parent finds the other one first
+		body.Components.Move( second, -1 );
+		var sibling = HumanAt( scene, Vector3.Zero );
+		sibling.GameObject.SetParent( holder );
+
+		foreach ( var renderer in renderers ) renderer.GameObject.SetParent( null );
+		return (second, sibling);
+	}
+
+	static void AssertMerged( SkinnedModelRenderer renderer, SkinnedModelRenderer target, string when )
+	{
+		var bones = renderer.GetBoneTransforms( true );
+		var targetBones = target.GetBoneTransforms( true );
+
+		Assert.AreEqual( targetBones.Length, bones.Length );
+		for ( int i = 0; i < bones.Length; i++ )
+			Assert.IsTrue( bones[i].Position.Distance( targetBones[i].Position ) < 0.1f, $"Bone {i} ({HumanModel.Bones.AllBones[i].Name}) should be on its merge target {when}: {bones[i].Position}, target {targetBones[i].Position}" );
 	}
 }

@@ -66,6 +66,21 @@ public sealed partial class SceneModel : SceneObject
 	DelegateFunctionPointer animEventCallback;
 	DelegateFunctionPointer animTagEventCallback;
 
+	/// <summary>
+	/// How many event dispatches native is in on the animation instance. It can read and write the instance after a handler
+	/// returns (a sequence's events are kept on it), so one a handler destroys is kept until the last dispatch is done.
+	/// </summary>
+	int _eventDispatches;
+	bool _destroyAfterEvents;
+
+	void EndEventDispatch()
+	{
+		if ( --_eventDispatches > 0 || !_destroyAfterEvents ) return;
+
+		_destroyAfterEvents = false;
+		DestroyAnimationInstance();
+	}
+
 	public void RunPendingEvents()
 	{
 		if ( animNative.PendingAnimationEvents() == 0 )
@@ -76,7 +91,15 @@ public sealed partial class SceneModel : SceneObject
 
 		// I wonder if this is slow and we should cache it?
 
-		animNative.RunAnimationEvents( animEventCallback );
+		_eventDispatches++;
+		try
+		{
+			animNative.RunAnimationEvents( animEventCallback );
+		}
+		finally
+		{
+			EndEventDispatch();
+		}
 	}
 
 
@@ -85,7 +108,15 @@ public sealed partial class SceneModel : SceneObject
 		if ( animTagEventCallback == DelegateFunctionPointer.Null )
 			animTagEventCallback = DelegateFunctionPointer.Get<AnimTagEventCallback>( OnAnimTagEventCallback );
 
-		animNative.DispatchTagEvents( animTagEventCallback );
+		_eventDispatches++;
+		try
+		{
+			animNative.DispatchTagEvents( animTagEventCallback );
+		}
+		finally
+		{
+			EndEventDispatch();
+		}
 	}
 
 	void OnAnimTagEventCallback( IntPtr pName, int status )

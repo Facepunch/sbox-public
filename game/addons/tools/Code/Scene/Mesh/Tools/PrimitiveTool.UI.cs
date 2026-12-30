@@ -114,13 +114,13 @@ partial class PrimitiveTool
 				_createButton = row.Add( new Button( "Create", "done" )
 				{
 					Clicked = Create,
-					ToolTip = "[Create " + EditorShortcuts.GetKeys( "mesh.primitive-tool-create" ) + "]",
+					ToolTip = ShortcutTip( "Create", "mesh.primitive-tool-create" ),
 				} );
 
 				_cancelButton = row.Add( new Button( "Cancel", "close" )
 				{
 					Clicked = Cancel,
-					ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.primitive-tool-cancel" ) + "]"
+					ToolTip = ShortcutTip( "Cancel", "mesh.primitive-tool-cancel" )
 				} );
 
 				UpdateButtons();

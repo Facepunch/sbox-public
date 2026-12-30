@@ -1,3 +1,5 @@
+using System;
+
 namespace Editor.ShaderGraph;
 
 public static class MaskNodes
@@ -37,7 +39,7 @@ public static class MaskNodes
 	/// <summary>Draw a regular polygon with three or more sides. Radius measures to a vertex. Rotation is in degrees.</summary>
 	[ShaderNode( IsPure = true ), Category( "Texture/Masks" ), Alias( "Triangle", "Hexagon", "Pentagon" )]
 	public static ShaderFunction Polygon() => Shape(
-		[new( "Sides", 1, "6" ) { DragStep = 1 }, new( "Radius", 1, "0.4" ), new( "Degrees", 1 )],
+		[new( "Sides", 1, "6" ) { IsIndex = true }, new( "Radius", 1, "0.4" ), new( "Degrees", 1 )],
 		"""
 		float sector = 6.2831853 / max( 3.0, round( Sides ) );
 		float angle = dot( p, p ) > 0.0 ? atan2( p.y, p.x ) - radians( Degrees ) : 0.0;
@@ -64,7 +66,7 @@ public static class MaskNodes
 	/// <summary>Repeat a line grid. Width is a fraction of a cell. Disable either axis by setting its count to zero.</summary>
 	[ShaderNode( IsPure = true ), Category( "Texture/Masks" ), Alias( "Grid Lines", "Crosshatch" )]
 	public static ShaderFunction Grid() => new( 1,
-		[ShaderInput.Uv(), new( "Cells", 2, "8" ), new( "Width", 1, "0.05" )],
+		[ShaderInput.Uv(), new( "Cells", 2, "8" ) { IsIndex = true, IntegerDisplay = MathF.Abs }, new( "Width", 1, "0.05" )],
 		"""
 		float2 edge = abs( frac( Coords * Cells + 0.5 ) - 0.5 );
 		float d = min( Cells.x == 0 ? 1.0 : edge.x, Cells.y == 0 ? 1.0 : edge.y );

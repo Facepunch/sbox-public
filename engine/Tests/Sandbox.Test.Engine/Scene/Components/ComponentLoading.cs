@@ -83,6 +83,48 @@ public class ComponentLoadingTest : SceneTest
 		scene.Destroy();
 	}
 
+	/// <summary>
+	/// Loading a scene file into an editor scene only calls OnLoad on ExecuteInEditor components,
+	/// while a runtime scene calls it once on every component.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void OnLoadRespectsExecuteInEditorWhenLoadingSceneFile( bool editor )
+	{
+		SceneFile file;
+		var source = new Scene();
+		try
+		{
+			using var sourceScope = source.Push();
+			var go = source.CreateObject();
+			go.Components.Create<PlainOnLoadCounter>();
+			go.Components.Create<EditorOnLoadCounter>();
+			file = source.CreateSceneFile();
+		}
+		finally
+		{
+			source.Destroy();
+		}
+
+		var loaded = editor ? Scene.CreateEditorScene() : new Scene();
+		try
+		{
+			using var loadedScope = loaded.Push();
+			Assert.IsTrue( loaded.Load( file ) );
+
+			var plain = loaded.GetAllComponents<PlainOnLoadCounter>().Single();
+			var inEditor = loaded.GetAllComponents<EditorOnLoadCounter>().Single();
+
+			Assert.AreEqual( editor ? 0 : 1, plain.LoadCalls );
+			Assert.AreEqual( 1, inEditor.LoadCalls );
+		}
+		finally
+		{
+			loaded.Destroy();
+		}
+	}
+
 	private const string InnerLoadPrefabPath = "___load_probe_inner.prefab";
 	private const string OuterLoadPrefabPath = "___load_probe_outer.prefab";
 
@@ -240,4 +282,32 @@ public sealed class LoadProbe : Component
 		LoadLog?.Add( (GameObject.Name, Scene) );
 		return FailImmediately ? System.Threading.Tasks.Task.FromException( Failure ) : Completion.Task;
 	}
+}
+
+/// <summary>
+/// Counts OnLoad calls.
+/// </summary>
+public abstract class OnLoadCounter : Component
+{
+	public int LoadCalls;
+
+	protected override Task OnLoad()
+	{
+		LoadCalls++;
+		return base.OnLoad();
+	}
+}
+
+/// <summary>
+/// Load counter without ExecuteInEditor - editor scenes shouldn't load it.
+/// </summary>
+public sealed class PlainOnLoadCounter : OnLoadCounter
+{
+}
+
+/// <summary>
+/// Load counter that opts into running in the editor.
+/// </summary>
+public sealed class EditorOnLoadCounter : OnLoadCounter, Component.ExecuteInEditor
+{
 }

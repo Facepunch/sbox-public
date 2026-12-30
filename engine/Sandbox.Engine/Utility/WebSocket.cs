@@ -148,7 +148,8 @@ public sealed class WebSocket : IDisposable
 			_socket?.Dispose();
 			_socket = null;
 
-			_outgoing.Writer.TryComplete();
+			// null if the constructor threw, the finalizer still runs then
+			_outgoing?.Writer.TryComplete();
 		}
 
 		GC.SuppressFinalize( this );

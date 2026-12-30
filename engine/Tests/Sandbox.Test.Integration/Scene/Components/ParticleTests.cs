@@ -311,6 +311,101 @@ public class ParticleEffectTest
 	}
 
 	/// <summary>
+	/// A local space effect inside a follower prefab is moved by its parent effect's particle update.
+	/// Its particles must follow that movement instead of staying where they were emitted.
+	/// </summary>
+	[TestMethod]
+	public void FollowerPrefab_LocalSpaceParticlesFollowFollower()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var followerSource = scene.CreateObject();
+		followerSource.Enabled = false;
+		var childEffect = followerSource.Components.Create<ParticleEffect>();
+		childEffect.Lifetime = 10.0f;
+		childEffect.LocalSpace = 1.0f;
+		var childEmitter = followerSource.Components.Create<ParticleBoxEmitter>();
+		childEmitter.Size = 0.0f;
+		childEmitter.Burst = 1.0f;
+		childEmitter.Rate = 0.0f;
+		childEmitter.Loop = false;
+
+		var go = scene.CreateObject();
+		var effect = go.Components.Create<ParticleEffect>();
+		effect.Lifetime = 10.0f;
+		effect.InitialVelocity = new Vector3( 300.0f, 0.0f, 0.0f );
+		effect.UsePrefabFeature = true;
+		effect.FollowerPrefab = [followerSource];
+		effect.FollowerPrefabChance = 1.0f;
+
+		var emitter = go.Components.Create<ParticleBoxEmitter>();
+		emitter.Size = 0.0f;
+		emitter.Burst = 1.0f;
+		emitter.Rate = 0.0f;
+		emitter.Loop = false;
+		emitter.ResetEmitter();
+
+		for ( int i = 0; i < 30; i++ ) scene.GameTick();
+
+		Assert.AreEqual( 1, effect.Particles.Count );
+		var follower = effect.Particles[0].Follower;
+		Assert.IsTrue( follower.IsValid(), "Particle should have spawned a follower" );
+		Assert.IsTrue( follower.WorldPosition.x > 100.0f, $"Follower should have moved with its particle, at {follower.WorldPosition}" );
+
+		var followerEffect = follower.Components.Get<ParticleEffect>();
+		Assert.AreEqual( 1, followerEffect.Particles.Count );
+
+		var distance = Vector3.DistanceBetween( followerEffect.Particles[0].Position, follower.WorldPosition );
+		Assert.IsTrue( distance < 30.0f, $"Local space particle should follow its follower, but is {distance} units away" );
+	}
+
+	/// <summary>
+	/// An OnPreStep callback moves the effect before its emitter emits a local space particle at the
+	/// new position. That move must only be applied once: the particle was born there, so it must
+	/// not be displaced again on the following step.
+	/// </summary>
+	[TestMethod]
+	public void LocalSpace_MoveInPreStepIsNotAppliedTwice()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		var effect = go.Components.Create<ParticleEffect>();
+		effect.Lifetime = 10.0f;
+		effect.LocalSpace = 1.0f;
+
+		// Registered before the emitter, so it runs first and the emitter emits at the moved position
+		bool moved = false;
+		effect.OnPreStep += _ =>
+		{
+			if ( moved ) return;
+			moved = true;
+			go.WorldPosition = new Vector3( 100.0f, 0.0f, 0.0f );
+		};
+
+		var emitter = go.Components.Create<ParticleBoxEmitter>();
+		emitter.Size = 0.0f;
+		emitter.Burst = 1.0f;
+		emitter.Rate = 0.0f;
+		emitter.Loop = false;
+		emitter.ResetEmitter();
+
+		scene.GameTick();
+
+		Assert.IsTrue( moved, "OnPreStep should have moved the effect" );
+		Assert.AreEqual( 1, effect.Particles.Count );
+		Assert.AreEqual( 100.0f, effect.Particles[0].Position.x, 0.01f, "Particle should be emitted at the moved position" );
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+
+		Assert.AreEqual( 1, effect.Particles.Count );
+		var position = effect.Particles[0].Position;
+		Assert.IsTrue( Vector3.DistanceBetween( position, go.WorldPosition ) < 0.01f, $"Particle should stay at the stationary effect, but is at {position}" );
+	}
+
+	/// <summary>
 	/// Particles die once their accumulated age reaches their evaluated Lifetime. With a 0.2
 	/// second lifetime and a 1/30s step the burst should still be fully alive after 3 ticks
 	/// but completely expired well before 21 ticks. An empty, finished effect reports itself

@@ -45,8 +45,24 @@ public class MultiSerializedObject : SerializedObject
 	{
 		PropertyList.Clear();
 
-		SerializedProperty[] childProperties = children.SelectMany( x => x ).ToArray();
-		var groupedProperties = childProperties.GroupBy( x => x.Name ).ToArray();
+		// A name is only ambiguous if a child overloads it. Otherwise same-named methods share one button.
+		var overloaded = children
+			.SelectMany( child => child.Where( x => x.IsMethod ).GroupBy( x => x.Name ).Where( x => x.Count() > 1 ) )
+			.Select( x => x.Key )
+			.ToHashSet();
+
+		// Match overloads by signature, as children can declare them in any order. Merging them would make a button
+		// inherit the required parameters of an unrelated overload. Keep buttons apart from plain methods, so clicking
+		// one never invokes a method that isn't a button itself. A method hidden with "new" has the same signature as
+		// its replacement, so number those within each child.
+		var groupedProperties = children
+			.SelectMany( child => child
+				.GroupBy( x => overloaded.Contains( x.Name )
+					? (x.Name, Signature: x.MethodSignature, IsButton: x.HasAttribute<ButtonAttribute>())
+					: (x.Name, Signature: null, IsButton: false) )
+				.SelectMany( same => same.Select( ( x, i ) => (Property: x, Key: (same.Key, Index: x.IsMethod ? i : 0)) ) ) )
+			.GroupBy( x => x.Key, x => x.Property )
+			.ToArray();
 
 		foreach ( var group in groupedProperties )
 		{
@@ -56,7 +72,7 @@ public class MultiSerializedObject : SerializedObject
 				continue;
 			}
 
-			var msp = new MultiSerializedProperty( this, group.Select( x => x ) );
+			var msp = new MultiSerializedProperty( this, group );
 			PropertyList.Add( msp );
 		}
 
@@ -98,6 +114,9 @@ class MultiSerializedProperty : SerializedProperty
 
 	/// <inheritdoc />
 	public override string RequiredParameterName => properties.Select( x => x.RequiredParameterName ).FirstOrDefault( x => x is not null );
+
+	/// <inheritdoc />
+	internal override string MethodSignature => properties.First().MethodSignature;
 
 	public override IEnumerable<Attribute> GetAttributes()
 	{

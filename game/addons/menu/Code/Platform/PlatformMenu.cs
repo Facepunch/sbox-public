@@ -663,6 +663,9 @@ public static class PlatformMenu
 	// own art on demand, so unopened shelves don't keep decoded thumbnails in RAM.
 	static Texture preloadedBackdrop;
 
+	/// <summary>Let go of the front's backdrop: in a game nothing shows it, and it's a full screen of video memory.</summary>
+	internal static void ReleaseBackdrop() => preloadedBackdrop = null;
+
 	static async Task PreloadArtAsync()
 	{
 		var url = BackdropArt;

@@ -1,5 +1,6 @@
 using Sandbox.Internal;
 using System;
+using System.Collections.Generic;
 
 namespace PackageTests;
 
@@ -34,6 +35,91 @@ public partial class PackageLoaderTest
 		};
 
 		return (library, packageLoader, enroller);
+	}
+
+	/// <summary>
+	/// A published package that counts how often its references are read.
+	/// </summary>
+	sealed class ReferenceCountingPackage : Package
+	{
+		public int ReferenceReads;
+
+		public override bool IsRemote => true;
+		public override IRevision Revision { get; } = new PackageRevision();
+
+		internal override IEnumerable<string> EnumeratePackageReferences()
+		{
+			ReferenceReads++;
+			return base.EnumeratePackageReferences();
+		}
+	}
+
+	/// <summary>
+	/// Enrolling a package adds its dependencies' assemblies before its own. When two dependencies share a third
+	/// (root -> left, right -> shared), the shared one is walked once, not once for each package that references it.
+	/// </summary>
+	[TestMethod]
+	public async Task EnrollingWalksSharedDependencyOnce()
+	{
+		// Dependencies first, the order they have to be enrolled in
+		(string Ident, string[] References, string Source)[] diamond =
+		[
+			("shared", [], "public class Shared { }"),
+			("left", ["diamond.shared"], "public class Left : Shared { }"),
+			("right", ["diamond.shared"], "public class Right : Shared { }"),
+			("root", ["diamond.left", "diamond.right"], "public class Root { public Left Left; public Right Right; }")
+		];
+
+		using var group = new CompileGroup( "Diamond" );
+		foreach ( var (ident, _, source) in diamond )
+		{
+			var archive = new CodeArchive { CompilerName = $"diamond.{ident}", Configuration = new Compiler.Configuration() };
+			archive.References.UnionWith( ["Sandbox.System", "Sandbox.Engine"] );
+			archive.References.UnionWith( group.Compilers.Select( x => $"package.{x.Name}" ) );
+			archive.SyntaxTrees.Add( Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText( source, path: $"{ident}.cs" ) );
+			group.GetOrCreateCompiler( archive.CompilerName ).UpdateFromArchive( new CodeArchive( archive.Serialize() ) );
+		}
+
+		Assert.IsTrue( await group.BuildAsync(), group.BuildResult.BuildDiagnosticsString() );
+
+		var packages = new List<ReferenceCountingPackage>();
+		foreach ( var (ident, references, _) in diamond )
+		{
+			var package = new ReferenceCountingPackage
+			{
+				Org = new Package.Organization { Ident = "diamond" },
+				Ident = ident,
+				TypeName = "library",
+				PackageReferences = references
+			};
+			packages.Add( package );
+
+			var installed = await PackageManager.InstallAsync( new PackageLoadOptions( package.FullIdent, "client" ) { Package = package } );
+
+			// Flat and in memory, like the dlls of an installed package's code archives
+			var dlls = new MemoryFileSystem();
+			dlls.WriteAllBytes( $"package.{package.FullIdent}.dll", group.Compilers.Single( x => x.Name == package.FullIdent ).Output.AssemblyData );
+			installed.AssemblyFileSystem.Mount( dlls );
+		}
+
+		var (_, packageLoader, first) = Preamble();
+		using ( packageLoader )
+		using ( first )
+		using ( var second = packageLoader.CreateEnroller( "second" ) )
+		{
+			// Loading reads the references too. Once the packages are loaded, another enroller only collects their assemblies.
+			first.LoadPackage( "diamond.root" );
+			foreach ( var package in packages ) package.ReferenceReads = 0;
+
+			var enrolled = new List<string>();
+			second.OnAssemblyAdded = x => enrolled.Add( x.Name );
+			second.LoadPackage( "diamond.root" );
+
+			CollectionAssert.AreEqual( diamond.Select( x => $"package.diamond.{x.Ident}" ).ToArray(), enrolled, "Each assembly is enrolled once, dependencies first" );
+
+			foreach ( var package in packages )
+				Assert.AreEqual( 1, package.ReferenceReads, $"Times {package.FullIdent} was walked to collect its assemblies" );
+		}
 	}
 
 	[TestMethod]

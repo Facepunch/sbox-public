@@ -50,6 +50,123 @@ public class ScenePanelTest
 	}
 
 	/// <summary>
+	/// A panel window without its OS window and swap chain: a frame simulates its UI, as <see cref="SurfaceWindow"/>'s does
+	/// before it draws.
+	/// </summary>
+	sealed class UndrawnWindow : SurfaceWindow, IPanelWindow
+	{
+		bool IPanelWindow.Frame()
+		{
+			Surface.Simulate();
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// A frame of the panel windows ticks the scene panels in them, and an animation event there can close its own panel. That
+	/// destroys the scene while native is still dispatching from the model's animation instance, so the instance has to last
+	/// until the dispatch is done, through every event left in it. The frame is <see cref="PanelWindows.FrameAll"/>, as client
+	/// output and the panel apps run it: client output itself also sets the process's shader time, which can't be put back.
+	/// </summary>
+	[TestMethod]
+	public void WindowFrameKeepsTheInstanceOfAPanelItsAnimationEventCloses()
+	{
+		using var skeleton = Sandbox.Animation.Skeleton.Builder.AddBone( "root", Transform.Zero ).Create();
+		var clipBuilder = Sandbox.Animation.Clip.Builder;
+		clipBuilder.Skeleton = skeleton;
+		clipBuilder.AddFrame( [Transform.Zero], Transform.Zero );
+		clipBuilder.AddFrame( [Transform.Zero], Transform.Zero );
+		using var clip = clipBuilder.Create();
+
+		// The clip raises its tag from the first update
+		var builder = Sandbox.Animation.Graph.Builder.WithSkeleton( skeleton );
+		using var graph = builder.Create( builder.Clip( clip, new Sandbox.Animation.GraphBuilder.ClipSettings { GraphEvents = ["close"] } ) );
+
+		using var surface = new UISurface { Size = new Vector2( 100, 100 ) };
+		using var window = new UndrawnWindow();
+		window.Attach( surface );
+		var panel = window.Root.AddChild<ScenePanel>();
+		var scene = panel.RenderScene;
+
+		var renderer = scene.CreateObject().Components.Create<SkinnedModelRenderer>();
+		renderer.Model = Model.Builder.AddBone( "root", Vector3.Zero, Rotation.Identity ).Create();
+		renderer.Animation.Graph = graph;
+
+		SceneModel model = null;
+		bool sceneLeft = true;
+		bool hadInstance = false;
+		renderer.OnAnimTagEvent = _ =>
+		{
+			if ( model is not null ) return;
+
+			model = renderer.SceneModel;
+			panel.Delete( true );
+			sceneLeft = scene.IsValid;
+			hadInstance = model.animNative.HasInstance;
+		};
+
+		for ( int frame = 0; frame < 5 && model is null; frame++ ) PanelWindows.FrameAll();
+
+		Assert.IsNotNull( model, "the windows' frame ticks the panel's scene, which raises the clip's tag" );
+		Assert.IsFalse( sceneLeft, "the handler's close destroys the scene" );
+		Assert.IsTrue( hadInstance, "the instance is kept while native dispatches from it" );
+		Assert.IsFalse( model.animNative.HasInstance, "the instance is destroyed once the dispatch is done" );
+
+		// Native reads a sequence's events from the instance between handlers and clears them on it after the last, so a panel
+		// closed on the first has it read again. This comes second: native doesn't touch the instance after the tag's handler,
+		// so one destroyed too early fails an assert above and isn't read here once freed.
+		var jumpPanel = window.Root.AddChild<ScenePanel>();
+		var jumpScene = jumpPanel.RenderScene;
+		SkinnedModelRenderer jumpRenderer;
+		using ( jumpScene.Push() )
+		{
+			jumpRenderer = jumpScene.CreateObject().Components.Create<SkinnedModelRenderer>();
+			jumpRenderer.Model = Model.Load( "models/citizen_human/human.vmdl" );
+			jumpRenderer.UseAnimGraph = false;
+			jumpRenderer.Sequence.Name = "Jump_Standing";
+			jumpRenderer.Sequence.Looping = true;
+		}
+
+		// Both of the jump's footsteps wait on the instance for the frame that dispatches them, as after a long frame
+		var jumper = jumpRenderer.SceneModel;
+		for ( int i = 0; i < 60 && jumper.animNative.PendingAnimationEvents() < 2; i++ ) jumper.Update( 1f / 30 );
+		var pending = jumper.animNative.PendingAnimationEvents();
+		Assert.IsTrue( pending >= 2, "the jump's two footsteps wait to be run together" );
+
+		int footsteps = 0;
+		int withInstance = 0;
+		jumpRenderer.OnFootstepEvent = _ =>
+		{
+			if ( footsteps++ == 0 ) jumpPanel.Delete( true );
+			if ( jumper.animNative.HasInstance ) withInstance++;
+		};
+
+		// The scene logs what its animation update throws
+		string failure = null;
+		void OnMessage( LogEvent e )
+		{
+			if ( e.Message?.Contains( "UpdateAnimation" ) == true ) failure ??= e.Message;
+		}
+
+		Sandbox.Diagnostics.Logging.OnMessage += OnMessage;
+		try
+		{
+			for ( int frame = 0; frame < 5 && footsteps == 0; frame++ ) PanelWindows.FrameAll();
+		}
+		finally
+		{
+			Sandbox.Diagnostics.Logging.OnMessage -= OnMessage;
+		}
+
+		// The frame's own update can add another footstep to the ones that waited
+		Assert.IsFalse( jumpScene.IsValid, "the first footstep's close destroys the scene" );
+		Assert.IsTrue( footsteps >= pending, $"native reads the rest of the events after the close: {footsteps} of {pending}" );
+		Assert.AreEqual( footsteps, withInstance, "the instance is kept for every event" );
+		Assert.IsFalse( jumper.animNative.HasInstance, "the instance is destroyed once its events have run" );
+		Assert.IsNull( failure, "the renderer the close destroyed isn't dispatched from again" );
+	}
+
+	/// <summary>
 	/// A resize replaces the panel's target; the old one is disposed at the frame's end, not while the frame (on the render
 	/// thread too) may still draw the panel with it, and so is the last one when the panel's deleted. Resized again and again,
 	/// each old one goes at its frame's end while the new one renders.

@@ -19,7 +19,9 @@ internal sealed partial class GraphDocument
 
 	public void SetParameterStep( GraphNode model, float step )
 	{
-		NumericWidth( model );
+		if ( model.Kind != "SubgraphInput" ) NumericWidth( model );
+		else if ( FunctionGraph.Kind( model.Declaration.Type ) != NumberKind.Float || model.HasInvalidUi )
+			throw GraphCompileException.At( model.Id, "Step", "Choose a floating-point function input." );
 		if ( !float.IsFinite( step ) || step < 0 )
 			throw GraphCompileException.At( model.Id, "Step", "Enter a positive editing step, or zero for the default." );
 		if ( model.ParameterStep != step ) model.SetStyle( this, model.Style with { Step = step } );
@@ -270,6 +272,7 @@ internal sealed partial class GraphDocument
 	{
 		if ( kind == null ) return null;
 		if ( kind is "Branch" or "Boolean" ) return "g_b";
+		if ( kind == "MultiSwitch" ) return "F_";
 		return NodeCatalog.Find( kind )?.ConstantWidth switch { 1 => "g_fl", > 1 => "g_v", _ => null };
 	}
 
@@ -468,6 +471,7 @@ internal sealed partial class GraphDocument
 			model.SetTextureBinding( this, model.TextureName, attribute, model.SrgbRead == null ? SurfaceCompiler.TextureProcessor.Name : null );
 			return;
 		}
+		if ( model.Kind == "MultiSwitch" && attribute ) throw new ArgumentException( "Multi Switch is a material feature." );
 		if ( model.UsesRenderAttribute == attribute ) return;
 		var prefix = ParameterPrefix( model.Kind );
 		ValidateParameterKey( model, model.ParameterKey( prefix ), prefix, attribute );
@@ -481,7 +485,8 @@ internal sealed partial class GraphDocument
 			SetTextureName( model, name, attribute, batch );
 			return;
 		}
-		var prefix = ParameterPrefix( model.Kind ) ?? throw new ArgumentException( "Choose a numeric constant, texture or Branch node." );
+		if ( model.Kind == "MultiSwitch" && attribute ) throw new ArgumentException( "Multi Switch is a material feature." );
+		var prefix = ParameterPrefix( model.Kind ) ?? throw new ArgumentException( "Choose a numeric constant, texture or switch node." );
 		if ( MaterialOutput?.Kind == "FunctionResult" )
 			throw new ArgumentException( "Expose a function input and bind the material parameter in its calling graph." );
 		if ( string.IsNullOrWhiteSpace( name ) ) name = null;

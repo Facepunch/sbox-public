@@ -249,18 +249,24 @@ sealed class VmdlWriter
 					if ( buffers.BonePalette is { } palette ) SelectMeshBones( skeleton.FindMember( "m_bones" ), palette );
 				}
 				var objects = metadata.FindMember( "m_sceneObjects" );
+				var starts = buffers.DrawStreamStarts;
+				var index = 0;
 				for ( int o = 0; streams is not null && o < objects.GetArrayLength(); ++o )
 				{
 					var draws = objects.GetArrayElement( o ).FindMember( "m_drawCalls" );
-					for ( int d = 0; d < draws.GetArrayLength(); ++d )
+					for ( int d = 0; d < draws.GetArrayLength(); ++d, ++index )
 					{
-						var bindings = draws.GetArrayElement( d ).FindMember( "m_vertexBuffers" );
+						var draw = draws.GetArrayElement( d );
+						var bindings = draw.FindMember( "m_vertexBuffers" );
+
+						// The base vertex moves every stream, so a draw's own start is bound relative to it
+						var start = starts is null ? 0 : starts[index] - draw.FindMember( "m_nBaseVertex" ).GetValueInt();
 						for ( int i = 0; i < streams.Count; ++i )
 						{
 							var binding = bindings.ArrayAddToTail();
 							binding.SetToEmptyTable();
 							binding.SetMemberInt( "m_hBuffer", i + 1 );
-							binding.SetMemberInt( "m_nBindOffsetBytes", 0 );
+							binding.SetMemberInt( "m_nBindOffsetBytes", start * streams[i].ElementSize );
 						}
 					}
 				}

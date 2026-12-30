@@ -165,6 +165,77 @@ public class ProceduralMeshBufferTests
 		return (Model.Builder.AddMesh( mesh ).Create(), new WeakReference( mesh ));
 	}
 
+	/// <summary>
+	/// A model lists the materials it was built with, in native handles that don't keep them alive. One its mesh has since
+	/// replaced keeps its native binding as long as the model does: freed, the binding goes to the next resource made in
+	/// code, and an object given the listed material reads that resource as a material.
+	/// </summary>
+	[TestMethod]
+	public void ModelKeepsTheListedMaterialItsMeshReplaced()
+	{
+		// What earlier tests let go of is freed first, so few bindings are free besides this one's
+		FreeUnreferenced();
+		var (mesh, model, binding) = BuildAndReplaceMaterial();
+		FreeUnreferenced();
+
+		// The binding freed last is used first. Checked before the list is read, which would go through a freed binding
+		var others = Enumerable.Range( 0, 64 ).Select( _ => White.CreateCopy() ).ToArray();
+		Assert.IsFalse( others.Any( m => Binding( m ) == binding ), "The binding the model lists was freed, and another material has it" );
+
+		var listed = model.Materials[0];
+		Assert.AreEqual( binding, Binding( listed ) );
+		Assert.AreNotEqual( 0, listed.native.GetIntAttributeOrDefault( "translucent", 0 ), "The listed material's own attributes" );
+
+		var world = new SceneWorld();
+		try
+		{
+			// Its draw has the material the mesh has now. The list's comes to a draw when it's given to the object, which
+			// reads the draw's flags from it
+			var so = new SceneObject( world, model );
+			var draws = new System.Collections.Generic.List<SceneObjectDraw>();
+			so.GetDraws( draws );
+			Assert.AreSame( White, draws.Single().Material );
+
+			so.SetMaterialOverride( listed );
+			so.GetDraws( draws );
+			Assert.AreSame( listed, draws.Single().Material );
+			Assert.IsTrue( draws.Single().Translucent );
+		}
+		finally
+		{
+			world.Delete();
+		}
+
+		GC.KeepAlive( mesh );
+		GC.KeepAlive( others );
+	}
+
+	static long Binding( Material material ) => material.native.GetBindingPtr().ToInt64();
+
+	// Collects what nothing holds, past the resource cache's short retention, and has native free it as a frame's end does
+	static void FreeUnreferenced()
+	{
+		NativeResourceCache.ClearCache();
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+		MainThread.RunQueues();
+		NativeEngine.g_pResourceSystem.UpdateSimple();
+	}
+
+	// Out of line, so nothing in the test keeps the replaced material alive once it returns: only its binding's address
+	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.NoInlining )]
+	static (Mesh, Model, long) BuildAndReplaceMaterial()
+	{
+		var mesh = MeshOf( Strip( 3 ), [0, 1, 2] );
+		var replaced = Material.Load( "models/citizen_human/heads/citizen_human_femalehead01/eyelashes_01_opacity.vmat" ).CreateCopy();
+		Assert.IsNotNull( replaced );
+		mesh.Material = replaced;
+		var model = Model.Builder.AddMesh( mesh ).Create();
+		mesh.Material = White;
+		return (mesh, model, Binding( replaced ));
+	}
+
 	/// <summary>A mesh the game keeps and writes to after building its model: the model reads what it wrote.</summary>
 	[TestMethod]
 	public void EditsAfterBuildingReachTheModel()

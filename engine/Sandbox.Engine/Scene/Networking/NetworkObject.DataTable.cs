@@ -29,6 +29,7 @@ internal sealed partial class NetworkObject
 	internal void RegisterPropertiesRecursive( GameObject go = null, bool gameObjects = true, bool components = true )
 	{
 		go ??= GameObject;
+		go.RegisteredNetworkObject = this;
 
 		if ( gameObjects )
 		{

@@ -143,6 +143,7 @@ partial class FaceTool
 				row2.Spacing = 4;
 
 				CreateButton( "Find / Replace Material", "find_replace", "mesh.find-replace-material-tool", OpenFindReplaceMaterialTool, true, row2 );
+				this.AddProjectMeshButton( tool, _faces.Length > 0, row2 );
 
 				row2.AddStretchCell();
 

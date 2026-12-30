@@ -659,6 +659,11 @@ internal sealed partial class GraphPage
 			}
 			return;
 		}
+		if ( edit.LayoutOnly && edit.Port == GraphNode.SwitchOrderField )
+		{
+			SyncNodes( SelectedIds(), node => node.Id == edit.ValueNode );
+			return;
+		}
 		if ( edit.Port == GraphNode.GroupPortsField )
 		{
 			SyncNodes( SelectedIds() );
@@ -701,7 +706,27 @@ internal sealed partial class GraphPage
 		}
 		if ( edit.ValueNode is {} id && nodes.TryGetValue( id, out var item ) )
 		{
-			if ( edit.Port is "Slang" or "FunctionOutputs" or "InputType" or "OutputLabel" or "OutputType" ||
+			if ( edit.Port == "InputNames" && item.Model.Kind == "MultiSwitch" )
+				SyncNodes( SelectedIds(), node => node == item.Model || node.ParameterSource == id );
+			else if ( edit.Port == "Default" && item.Model.Kind == "MultiSwitch" )
+			{
+				item.RefreshSetting( edit.Port );
+				if ( IsInspected( item ) ) Inspector.Refresh();
+			}
+			else if ( edit.Port == "Channels" && item.Model.Kind == "ComponentMask" )
+			{
+				outputs[(id, "Result")].RefreshWidth( document.Describe( item.Model ) );
+				item.Panel?.Descendants.OfType<ComponentMaskControl>().FirstOrDefault()?.Refresh( item.Model );
+				if ( IsInspected( item ) ) Inspector.Descendants.OfType<ComponentMaskControl>().FirstOrDefault()?.Refresh( item.Model );
+				RefreshReroutes();
+				if ( groupOutput?.Panel is { } panel )
+				{
+					foreach ( var handle in panel.Descendants.OfType<SocketPanel>() )
+						if ( handle.Socket is InterfaceSocket { Child: { } child } pin )
+							pin.SetType( (child.TypeName, child.Tint) );
+				}
+			}
+			else if ( edit.Port is "Slang" or "FunctionOutputs" or "InputType" or "OutputLabel" or "OutputType" ||
 				(edit.Port == "Name" && item.Model.Kind is "SubgraphInput" or "Branch") )
 				RefreshSockets( item.Model );
 			else if ( RefreshField( id, edit.Port, edit.RepairsValue ) ) Inspector.Refresh();
@@ -739,6 +764,7 @@ internal sealed partial class GraphPage
 		RefreshInlineValue( id, port );
 		// Numeric drags and their undo steps never change the node heading.
 		bool inspect = repair || port is "Name" or "IsAttribute" or "Image" or "InputLabel" or "PreviewChannel" or "Control" or "UI";
+		if ( port == "Step" && nodes.GetValueOrDefault( id ) is { Model.Kind: "SubgraphInput" } input ) return IsInspected( input );
 		if ( !inspect && port != "Comment" ) return false;
 
 		if ( !nodes.TryGetValue( id, out var item ) ) return false;
@@ -868,7 +894,9 @@ internal sealed partial class GraphPage
 			if ( error != null ) item.Tooltip = error;
 			foreach ( var name in type?.Outputs ?? [] )
 				Socket( model, name, type.PortLabel( name, true ), type.PortWidth( name, true ), true, type.OutputTip( name ) );
-			foreach ( var name in type?.Inputs ?? model.SavedInputs() )
+			var inputs = model.IsMultiSwitch && type != null
+				? model.SwitchRows( type.Inputs ) : type?.Inputs ?? model.SavedInputs();
+			foreach ( var name in inputs )
 				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ), type?.Parameter( name )?.Section );
 			if ( type == null ) item.EstimateRows( item.Sockets.Count );
 
@@ -885,8 +913,9 @@ internal sealed partial class GraphPage
 
 	private void RefreshInlineValue( string id, string port )
 	{
-		if ( port is null or "Control" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
-		else inputSockets.GetValueOrDefault( (id, port) )?.Value?.Refresh();
+		if ( port != null && inputSockets.TryGetValue( (id, port), out var socket ) ) socket.Value?.Refresh();
+		else if ( port is null or "Control" or "Step" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
+		else nodes.GetValueOrDefault( id )?.RefreshSetting( port );
 	}
 
 	// Follow the document rather than just the visible wires so group boundaries are transparent.

@@ -43,8 +43,10 @@ public sealed partial class SceneModel : SceneObject
 
 	internal override void Destroyed()
 	{
-		DestroyAnimationInstance();
-		animNative = default;
+		// An event handler can get here (loading a scene does) while native still raises events from the instance
+		if ( _eventDispatches > 0 ) _destroyAfterEvents = true;
+		else DestroyAnimationInstance();
+
 		base.Destroyed();
 	}
 

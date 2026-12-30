@@ -540,7 +540,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 				foreach ( var (node, port) in edit.PreviewBindings.Keys ) RefreshBinding( preview, node, port );
 			}
 			else if ( edit.IsParameterRename || edit.Port is "InputLabel" or "OutputLabel" ) preview.RefreshTargetLabel();
-			else if ( edit.RepairsValue || edit.Port is "Slang" or "Name" or "IsAttribute" or "InputType" or "FunctionOutputs" or "OutputType" or "PreviewChannel" ) preview.RefreshGraph();
+			else if ( edit.RepairsValue || edit.Port is "Slang" or "Name" or "IsAttribute" or "InputType" or "InputNames" or "FunctionOutputs" or "OutputType" or "PreviewChannel" ) preview.RefreshGraph();
 			else if ( edit.ValueNode != null && document.FindNodeOrDefault( edit.ValueNode ) is {} model )
 				RefreshBinding( preview, model, edit.Port );
 			else preview.RefreshAfterEdit( edit );
@@ -556,6 +556,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 	private void RefreshBinding( SurfacePreview preview, GraphNode model, string port )
 	{
 		if ( port == "Comment" && model.Kind == "Reroute" ) return;
+		if ( port == "Step" && model.Kind == "SubgraphInput" ) return;
 		if ( port is "MaterialGroup" or "FileSuffix" or "Control" or "Step" or "Range" && model.SupportsMaterialSettings ) return;
 		var id = model.Id;
 		var definition = document.Describe( model );

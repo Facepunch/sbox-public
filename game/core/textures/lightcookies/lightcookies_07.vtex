@@ -11,7 +11,7 @@
     }
   ],
   "InputColorSpace": "SRGB",
-  "OutputFormat": "RGBA16161616F",
+  "OutputFormat": "BC7",
   "OutputColorSpace": "Linear",
   "OutputMipAlgorithm": "None",
   "OutputTypeString": "2D"

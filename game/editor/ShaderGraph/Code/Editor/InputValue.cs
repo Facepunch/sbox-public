@@ -15,6 +15,18 @@ namespace Editor.ShaderGraph;
 		background-color: #1c1e22; cursor: ew-resize; pointer-events: all; text-align: center;
 		align-items: center; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
 	.shadergraph-input > .value:hover { outline: 1px solid #82baff; }
+	.shadergraph-input > .stepper { width: 64px; padding: 0; }
+	.shadergraph-input .number { flex-grow: 1; height: 100%; align-items: center; text-align: center;
+		pointer-events: all; cursor: ew-resize; white-space: nowrap; text-overflow: ellipsis; }
+	.shadergraph-input .arrow { width: 14px; flex-shrink: 0; height: 100%; align-items: center; text-align: center;
+		font-size: 15px; color: transparent; border-radius: 3px; pointer-events: all; cursor: pointer; }
+	.shadergraph-input .stepper:hover > .arrow { color: #b6bdc9; }
+	.shadergraph-input .stepper > .arrow:hover { color: white; background-color: #ffffff20; }
+	.shadergraph-input .stepper > .arrow:active { background-color: #4776b4; }
+	.shadergraph-input > .checkbox { margin-left: auto; height: 100%; pointer-events: all; }
+	.shadergraph-input > .checkbox .checkmark { width: 16px; height: 16px; margin: 0; padding: 0; }
+	.shadergraph-input > .checkbox:hover .checkmark { border-color: #82baff; }
+	.shadergraph-input > .checkbox.mixed .checkmark { color: #bfc7c9; }
 	.shadergraph-input > .swatch { min-width: 52px; cursor: pointer; }
 	.shadergraph-input > .textentry { min-width: 0; min-height: 0; height: 100%; padding: 0 4px;
 		border-radius: 3px; background-color: #171a1b; border: 1px solid #82baff; font-size: 11px; }
@@ -26,6 +38,10 @@ internal sealed class InputValue : Panel
 	private readonly GraphNumericField field;
 	private readonly string valueName;
 	private readonly NumberDrag[] parts;
+	private readonly UI.Checkbox checkbox;
+	private readonly bool stepped;
+	private bool ShowArrows => !this.field.IsColor && this.field.DragStep > 0;
+	internal bool NeedsRebuild => stepped != ShowArrows;
 
 	internal InputValue( GraphPage page, GraphNumericField field, int component = -1, string label = null )
 	{
@@ -34,21 +50,69 @@ internal sealed class InputValue : Panel
 		valueName = component < 0 ? field.Label : label;
 		AddClass( "shadergraph-input" );
 
+		if ( field.IsBoolean )
+		{
+			checkbox = AddChild<UI.Checkbox>();
+			checkbox.ValueChanged = value => page.EditValue( null, field.Node, field.Input.Name, () => field.Set( [value ? 1 : 0] ) );
+			Refresh();
+			return;
+		}
+
 		// Vector constants already have a row per channel. A vector input shares a single row.
 		parts = new NumberDrag[component >= 0 || field.IsColor ? 1 : field.Width];
+		stepped = ShowArrows;
 		for ( int i = 0; i < parts.Length; i++ )
 		{
-			var part = parts[i] = AddChild( new NumberDrag( field, component < 0 ? i : component ) );
-			part.AddClass( "value" );
+			var part = parts[i] = new NumberDrag( field, component < 0 ? i : component ) { Input = this };
+			if ( !stepped )
+			{
+				AddChild( part ).AddClass( "value" );
+				continue;
+			}
+
+			var row = AddChild<Panel>();
+			row.AddClass( "value stepper" );
+			row.AddChild( new StepArrow( part, -1 ) );
+			row.AddChild( part ).AddClass( "number" );
+			row.AddChild( new StepArrow( part, 1 ) );
 		}
 		Refresh();
+	}
+
+	private sealed class StepArrow : UI.IconPanel
+	{
+		private readonly NumberDrag part;
+		public int Direction { get; }
+
+		public StepArrow( NumberDrag part, int direction ) : base( direction < 0 ? "arrow_left" : "arrow_right", "arrow" )
+		{
+			ElementName = "iconpanel";
+			this.part = part;
+			Direction = direction;
+		}
+
+		protected override void OnMouseDown( MousePanelEvent e )
+		{
+			if ( e.Button == "mouseleft" ) e.StopPropagation();
+		}
+
+		protected override void OnDoubleClick( MousePanelEvent e ) => e.StopPropagation();
+
+		protected override void OnClick( MousePanelEvent e )
+		{
+			e.StopPropagation();
+			var input = part.Input;
+			if ( input.BeginEdit( part ) is not {} property ) return;
+			var value = property.As.Float + Direction * input.field.DragStep;
+			if ( float.IsFinite( value ) ) property.As.Float = value;
+		}
 	}
 
 	public override void OnLayout( ref Rect rect )
 	{
 		base.OnLayout( ref rect );
 		// Input rows stretch to the snapped edge after flex layout. Header and output values keep their own alignment.
-		if ( field.Input != null ) rect.Position = rect.Position.WithX( Parent.Box.Rect.Right - rect.Width );
+		if ( field.Input != null ) rect.Position = rect.Position.WithX( Parent.Box.RectInner.Right - rect.Width );
 	}
 
 	internal void Refresh()
@@ -58,6 +122,12 @@ internal sealed class InputValue : Panel
 			if ( field.Missing ) { ShowMessage( "Required" ); return; }
 			Span<float> values = stackalloc float[field.Width];
 			field.ReadValues( values );
+			if ( checkbox != null )
+			{
+				checkbox.Tooltip = field.Input.Description;
+				checkbox.SetCheckStateWithoutNotify( values[0] != 0 );
+				return;
+			}
 			if ( field.IsColor )
 			{
 				parts[0].AddClass( "swatch" );
@@ -75,6 +145,12 @@ internal sealed class InputValue : Panel
 
 	private void ShowMessage( string message )
 	{
+		if ( checkbox != null )
+		{
+			checkbox.Tooltip = message;
+			checkbox.SetCheckStateWithoutNotify( null );
+			return;
+		}
 		parts[0].ShowMessage( message );
 		parts[0].Style.BackgroundColor = null;
 		for ( int i = 1; i < parts.Length; i++ ) parts[i].ShowMessage( "-" );
@@ -84,6 +160,11 @@ internal sealed class InputValue : Panel
 	{
 		try
 		{
+			if ( e.Target is StepArrow arrow )
+			{
+				Tooltip = $"{(arrow.Direction < 0 ? "Decrease" : "Increase")} by {GraphNumbers.FormatComponents( [field.DragStep] )}";
+				return;
+			}
 			if ( e.Target is not NumberDrag part ) return;
 			var help = field.Input?.Description;
 			if ( field.Missing ) Tooltip = $"{valueName} requires a connection.\n{help}";
@@ -137,15 +218,16 @@ internal sealed class InputValue : Panel
 	internal void TypeNumber( NumberDrag part, SerializedProperty property )
 	{
 		// Replace only this channel. Keep its measured width so adjacent values stay put.
-		var entry = AddChild( new InlineNumber( page, part ) { Property = property, NumberFormat = "R" } );
-		entry.Style.Width = part.Box.Rect.Width * ScaleFromScreen;
-		SetChildIndex( entry, GetChildIndex( part ) );
-		part.Style.Display = DisplayMode.None;
+		var cell = stepped ? part.Parent : part;
+		var entry = AddChild( new InlineNumber( page, cell ) { Property = property, NumberFormat = "R" } );
+		entry.Style.Width = cell.Box.Rect.Width * ScaleFromScreen;
+		SetChildIndex( entry, GetChildIndex( cell ) );
+		cell.Style.Display = DisplayMode.None;
 		entry.Text = GraphNumbers.FormatComponents( [property.As.Float] );
 		entry.Focus();
 	}
 
-	private sealed class InlineNumber( GraphPage page, NumberDrag part ) : UI.NumberEntry
+	private sealed class InlineNumber( GraphPage page, Panel cell ) : UI.NumberEntry
 	{
 		// The label creates its text block during its first layout.
 		private bool selectAll = true;
@@ -168,7 +250,7 @@ internal sealed class InputValue : Panel
 		protected override void OnBlur( PanelEvent e )
 		{
 			base.OnBlur( e );
-			part.Style.Display = null;
+			cell.Style.Display = null;
 			Delete( true );
 		}
 	}
@@ -188,6 +270,7 @@ internal sealed class NumberDrag : UI.Label
 	private bool dragging;
 
 	internal int Axis { get; }
+	internal InputValue Input { get; init; }
 
 	internal NumberDrag( GraphNumericField field, int axis = 0, UI.NumberEntry entry = null )
 	{
@@ -230,7 +313,7 @@ internal sealed class NumberDrag : UI.Label
 		if ( e.Button != "mouseleft" ) return;
 		e.StopPropagation();
 		entry?.Blur();
-		property = entry?.Property ?? (Parent as InputValue)?.BeginEdit( this );
+		property = entry?.Property ?? Input?.BeginEdit( this );
 		if ( property == null ) return;
 
 		start = property.As.Float;
@@ -261,7 +344,7 @@ internal sealed class NumberDrag : UI.Label
 		SetMouseCapture( false );
 		if ( !dragging )
 		{
-			if ( Parent is InputValue input ) input.TypeNumber( this, property );
+			if ( Input != null ) Input.TypeNumber( this, property );
 			else
 			{
 				entry.Focus();

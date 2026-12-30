@@ -19,16 +19,16 @@ internal static class WorkshopThumbnail
 			&& workshopItemId is not (0 or ulong.MaxValue);
 	}
 
-	internal static Texture Load( string path, bool warnOnMissing )
+	internal static Texture Load( string path, bool warnOnMissing, bool compress = false )
 	{
 		if ( !TryParse( path, out var workshopItemId ) ) return null;
 
 		var texture = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
-		_ = texture.ReplacementAsync( LoadAsync( workshopItemId, warnOnMissing ) );
+		_ = texture.ReplacementAsync( LoadAsync( workshopItemId, warnOnMissing, compress ) );
 		return texture;
 	}
 
-	static async Task<Texture> LoadAsync( ulong workshopItemId, bool warnOnMissing )
+	static async Task<Texture> LoadAsync( ulong workshopItemId, bool warnOnMissing, bool compress )
 	{
 		try
 		{
@@ -44,7 +44,7 @@ internal static class WorkshopThumbnail
 				return await Task.Run( () =>
 				{
 					using var stream = File.OpenRead( path );
-					return Image.Load( stream, path );
+					return Image.Load( stream, path, compress );
 				} );
 			}
 
@@ -54,7 +54,7 @@ internal static class WorkshopThumbnail
 			return await Task.Run( () =>
 			{
 				using var stream = new MemoryStream( bytes, writable: false );
-				var image = Image.Load( stream, path );
+				var image = Image.Load( stream, path, compress );
 				if ( image is not null ) CacheImage( folder, path, bytes );
 				return image;
 			} );
