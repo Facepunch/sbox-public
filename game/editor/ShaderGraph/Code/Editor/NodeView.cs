@@ -17,13 +17,19 @@ internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port,
 	{
 		var kind = type?.PortKind( port, output ) ?? NumberKind.Float;
 		if ( kind == NumberKind.Bool ) return ("bool", GraphPortColors.Bool);
-		var texture = output ? type?.TextureOutput( port ) : type?.Parameter( port )?.TextureKind;
+		if ( kind == NumberKind.Int ) return (kind.SlangType( width ), GraphPortColors.Int);
+
+		var input = output ? null : type?.Parameter( port );
+		if ( input?.IsInteger == true )
+			return ($"{NumberKind.Int.SlangType( width )} ({kind.SlangType( width )} when wired)", GraphPortColors.Int);
+
+		var texture = output ? type?.TextureOutput( port ) : input?.TextureKind;
 		if ( texture != null ) return (texture == "TextureSampler" ? "Texture2D" : texture, GenericColor);
 		return width switch
 		{
-			1 => (kind.SlangType( width ), GraphPortColors.Float),
-			2 => (kind.SlangType( width ), GraphPortColors.Vector2),
-			3 => (kind.SlangType( width ), GraphPortColors.Vector3),
+			1 => ("float", GraphPortColors.Float),
+			2 => ("float2", GraphPortColors.Vector2),
+			3 => ("float3", GraphPortColors.Vector3),
 			4 => ("float4", GraphPortColors.Vector4),
 			_ => ("Scalar or vector", GenericColor)
 		};
