@@ -105,6 +105,27 @@ public class TextureStreamingTests : GpuTest
 	}
 
 	/// <summary>
+	/// While <see cref="BackendDevice.LoadTexturesWhole"/> is set a material's texture has every mip at once and still
+	/// streams; those loaded after start from their tails again.
+	/// </summary>
+	[TestMethod]
+	public void AWholeLoadHasEveryMipAndStillStreams()
+	{
+		var paths = StreamingTextures( 2 );
+		if ( paths.Count < 2 ) Missing.Content( "Needs two streaming textures" );
+		using var backend = new BackendDevice( Device ) { StreamTextures = true, LoadTexturesWhole = true };
+		var whole = (BackendTexture)backend.MaterialTextureFile( paths[0] );
+		Assert.IsNotNull( whole.Stream );
+		Assert.AreEqual( 0, whole.Stream.ResidentTop );
+		Assert.AreEqual( whole.Width, Device.InfoOf( whole.Handle ).Width );
+
+		backend.LoadTexturesWhole = false;
+		var tail = (BackendTexture)backend.MaterialTextureFile( paths[1] );
+		Assert.AreEqual( tail.Stream.TailTop, tail.Stream.ResidentTop );
+		Device.WaitIdle();
+	}
+
+	/// <summary>
 	/// A streamed material texture starts as its tail; a draw asking for every mip gets a new image of them all under the same
 	/// handle, its materials' versions as they were; a budget too small for it gives them back, a mip a build, down to the tail.
 	/// </summary>

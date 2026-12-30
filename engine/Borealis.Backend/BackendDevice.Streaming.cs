@@ -159,6 +159,12 @@ public sealed partial class BackendDevice
 	/// </summary>
 	public bool StreamTextures { get; set; }
 
+	/// <summary>
+	/// While set, streamed textures are made with every mip rather than from their tails, for a render that can't wait for
+	/// them. They still stream: mips nothing asks for go back later.
+	/// </summary>
+	internal bool LoadTexturesWhole { get; set; }
+
 	/// <summary>A budget in bytes for streamed textures, or 0 for as much as video memory has room for.</summary>
 	public long TextureBudgetBytes
 	{

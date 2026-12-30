@@ -602,10 +602,9 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Force textures to load fully when loading a model etc.. The drawing device loads every texture whole, so there's
-	/// nothing to turn off (Source 2's empty device streams nothing).
+	/// Force textures to load fully when loading a model etc, until disposed. Ones loaded before keep the mips they have.
 	/// </summary>
-	public static IDisposable DisableTextureStreaming() => new DisposeAction( () => { } );
+	public static IDisposable DisableTextureStreaming() => Sandbox.Rendering.TextureStreaming.Disable();
 
 	/// <summary>
 	/// Quit the whole engine
