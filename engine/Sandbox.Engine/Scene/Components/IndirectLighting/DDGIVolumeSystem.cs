@@ -13,6 +13,7 @@ sealed class DDGIVolumeSystem : GameObjectSystem<DDGIVolumeSystem>
 {
 	private GpuBuffer<IndirectLightVolume.DDGIVolumeGpuData> GpuBuffer;
 	private bool _dirty = true;
+	private int _textureIndices;
 
 	public DDGIVolumeSystem( Scene scene ) : base( scene )
 	{
@@ -45,6 +46,8 @@ sealed class DDGIVolumeSystem : GameObjectSystem<DDGIVolumeSystem>
 		if ( Scene?.RenderAttributes is null )
 			return;
 
+		var textureIndices = new HashCode();
+
 		// Bindless use does not go through an ordinary material texture binding.
 		foreach ( var volume in Scene.Query<IndirectLightVolume>() )
 		{
@@ -54,12 +57,19 @@ sealed class DDGIVolumeSystem : GameObjectSystem<DDGIVolumeSystem>
 			volume.IrradianceTexture?.MarkUsed();
 			volume.DistanceTexture?.MarkUsed();
 			volume.RelocationTexture?.MarkUsed();
+
+			textureIndices.Add( volume.IrradianceTexture?.Index ?? 0 );
+			textureIndices.Add( volume.DistanceTexture?.Index ?? 0 );
+			textureIndices.Add( volume.RelocationTexture?.Index ?? 0 );
 		}
 
-		if ( !_dirty )
+		// A texture reloaded in place, as a new bake's files are hotloaded, moves to another bindless index
+		var indices = textureIndices.ToHashCode();
+		if ( !_dirty && indices == _textureIndices )
 			return;
 
 		_dirty = false;
+		_textureIndices = indices;
 
 		var orderedVolumes = Scene
 			.GetAll<IndirectLightVolume>()
