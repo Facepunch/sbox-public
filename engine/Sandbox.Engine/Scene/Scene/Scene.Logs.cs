@@ -9,6 +9,7 @@ public partial class Scene
 	private readonly List<LogEvent> _logBatch = new();
 	private readonly List<Component.ILogListener> _logListeners = new();
 	private static readonly AsyncLocal<bool> deliveringLogs = new();
+	private bool _dispatchingLogs;
 
 	internal static void CaptureLogEvent( LogEvent entry )
 	{
@@ -43,7 +44,7 @@ public partial class Scene
 
 	internal void DispatchLogEvents()
 	{
-		var useShared = !deliveringLogs.Value;
+		bool useShared;
 		List<LogEvent> batch;
 		lock ( logSync )
 		{
@@ -58,18 +59,24 @@ public partial class Scene
 				return;
 			}
 
+			useShared = !_dispatchingLogs;
 			batch = useShared ? _logBatch : new List<LogEvent>( pendingLogs.Count );
 			while ( pendingLogs.TryDequeue( out var e ) )
 			{
 				batch.Add( e );
 			}
+
+			if ( useShared )
+			{
+				_dispatchingLogs = true;
+			}
 		}
 
 		var listeners = useShared ? _logListeners : new List<Component.ILogListener>();
 		var prevDelivering = deliveringLogs.Value;
-		deliveringLogs.Value = true;
 		try
 		{
+			deliveringLogs.Value = true;
 			GetAll( listeners );
 
 			foreach ( var entry in batch )
@@ -96,8 +103,12 @@ public partial class Scene
 		{
 			if ( useShared )
 			{
-				_logBatch.Clear();
 				_logListeners.Clear();
+				lock ( logSync )
+				{
+					_logBatch.Clear();
+					_dispatchingLogs = false;
+				}
 			}
 
 			deliveringLogs.Value = prevDelivering;
