@@ -152,6 +152,16 @@ partial class DeformTool
 				Gizmo.Draw.Line( previous, next );
 				previous = next;
 			}
+
+			if ( _layer is BendDeformer bend )
+			{
+				var pivot = Vector3.Forward * ((bend.Pivot - 0.5f) * bend.Size.x);
+				var axis = bend.Axis == BendDeformer.BendAxis.Y ? Vector3.Left : Vector3.Up;
+				var extent = axis * bend.Size * 0.5f;
+				Gizmo.Draw.Color = Color.Yellow;
+				Gizmo.Draw.Line( World( pivot - extent ), World( pivot + extent ) );
+				Gizmo.Draw.Sprite( World( pivot ), 10, null, false );
+			}
 			return;
 		}
 
