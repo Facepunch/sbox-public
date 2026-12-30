@@ -265,7 +265,9 @@ public static class CreateAsset
 				string destPath = Path.Combine( folder.FullName, destName );
 				if ( File.Exists( destPath ) ) return;
 
-				var asset = AssetSystem.CreateResource( gameResource.Extension, destPath );
+				var asset = gameResource.Extension == "scene"
+					? SceneEditorSession.CreateDefaultAsset( destPath )
+					: AssetSystem.CreateResource( gameResource.Extension, destPath );
 				MainAssetBrowser.Instance?.Local.OnAssetCreated( asset, destPath );
 			} );
 	}
