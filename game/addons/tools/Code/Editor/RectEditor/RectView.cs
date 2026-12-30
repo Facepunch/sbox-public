@@ -628,7 +628,8 @@ public class RectView : AssetCanvas
 		if ( material is not null )
 		{
 			// The camera needs at least two pixels per axis, even for a one-pixel texture.
-			RenderMaterial( material, Vector2.Max( ImageSize, new Vector2( 2 ) ) );
+			var size = Vector2.Max( ImageSize, new Vector2( 2 ) );
+			EditorUtility.WithPreloadedTextures( material, preview => RenderMaterial( preview, size ) );
 		}
 
 		DrawRect = GetDrawRect();
