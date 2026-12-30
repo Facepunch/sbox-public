@@ -1108,6 +1108,50 @@ public partial class LightComponentTest
 	}
 
 	/// <summary>
+	/// A volume texture reloaded in place, as the editor hotloads a new bake's files, moves to another bindless slot without
+	/// a property changing: the uploaded volume must follow it.
+	/// </summary>
+	[TestMethod]
+	public void IndirectLightVolumeFollowsReloadedTextures()
+	{
+		TestGraphics.Require();
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		using var irradiance = Texture.CreateVolume( 1, 1, 1 ).Finish();
+		using var distance = Texture.CreateVolume( 1, 1, 1 ).Finish();
+		using var relocation = Texture.CreateVolume( 1, 1, 1 ).Finish();
+		var go = scene.CreateObject();
+		var volume = go.Components.Create<IndirectLightVolume>();
+		volume.IrradianceTexture = irradiance;
+		volume.DistanceTexture = distance;
+		volume.RelocationTexture = relocation;
+		scene.GameTick();
+
+		var system = scene.GetSystem<DDGIVolumeSystem>();
+		var bufferField = typeof( DDGIVolumeSystem ).GetField( "GpuBuffer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
+		int Uploaded()
+		{
+			var data = new IndirectLightVolume.DDGIVolumeGpuData[1];
+			((GpuBuffer<IndirectLightVolume.DDGIVolumeGpuData>)bufferField.GetValue( system )).GetData( data.AsSpan() );
+			return data[0].IrradianceTextureIndex;
+		}
+
+		var before = irradiance.Index;
+		Assert.AreEqual( before, Uploaded() );
+
+		irradiance.RefreshNativeDescription();
+		using var other = Texture.CreateVolume( 1, 1, 1 ).Finish();
+		_ = other.Index; // Takes the old slot if it's free already
+		Assert.AreNotEqual( before, irradiance.Index, "The reload should have moved the texture for this test to mean anything" );
+
+		scene.GameTick();
+		Assert.AreEqual( irradiance.Index, Uploaded() );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
 	/// GPU grid transforms must match capture positions, including world-space relocation
 	/// offsets on rotated and nonuniformly scaled volumes.
 	/// </summary>
