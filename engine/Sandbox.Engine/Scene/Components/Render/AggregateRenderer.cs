@@ -15,7 +15,19 @@ public readonly record struct AggregateFragmentInfo( BBox Bounds )
 	/// <summary>
 	/// Original fragment transform relative to this renderer.
 	/// </summary>
+	[JsonIgnore]
 	public Transform LocalTransform { get; init; } = Transform.Zero;
+
+	/// <summary>
+	/// <see cref="LocalTransform"/> as saved: left out when it's exactly identity, which nearly every fragment's is.
+	/// A large scene has hundreds of thousands of them, all sent to joining clients. Not ==, which is approximate.
+	/// </summary>
+	[JsonInclude, JsonPropertyName( nameof( LocalTransform ) ), JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingNull )]
+	internal Transform? SavedLocalTransform
+	{
+		get => LocalTransform.Equals( Transform.Zero ) ? null : LocalTransform;
+		init => LocalTransform = value ?? Transform.Zero;
+	}
 }
 
 /// <summary>

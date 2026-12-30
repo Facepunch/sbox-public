@@ -265,7 +265,45 @@ public partial class SceneViewportWidget
 			State.CameraPosition = center - forward * distance;
 		}
 
+		StopCameraMovement();
+	}
+
+	internal void Capture( SavedCamera camera )
+	{
+		camera.Position = State.CameraPosition;
+		camera.Rotation = State.CameraRotation;
+		camera.View = State.View;
+		camera.Ortho = _gizmoOrthoActive;
+		camera.Height = State.CameraOrthoHeight;
+	}
+
+	internal void Restore( SavedCamera camera )
+	{
+		StopCameraMovement();
+		EnterPerspectiveView();
+		if ( State.View != camera.View )
+			State.View = camera.View;
+		State.CameraPosition = camera.Position;
+		State.CameraRotation = camera.Rotation;
+		State.CameraOrthoHeight = camera.Height;
+		_gizmoOrthoActive = camera.Ortho;
+		_gizmoOrthoSnap = WantOrtho;
+		if ( _gizmoOrthoActive )
+		{
+			_lastGridAxis = State.GridAxis;
+			State.GridAxis = ViewportState.GridAxisForDirection( Session.WorkPlane.NormalToLocal( camera.Rotation.Forward ) );
+		}
+		else if ( !WantOrtho )
+		{
+			TransitionBlend = 0;
+			CurrentFOV = EditorPreferences.CameraFieldOfView;
+		}
+	}
+
+	void StopCameraMovement()
+	{
 		cameraTargetPosition = null;
+		cameraVelocity = Vector3.Zero;
 		GizmoInstance.SetValue<Vector3?>( "CameraTarget", null );
 		GizmoInstance.SetValue<Vector3>( "CameraVelocity", Vector3.Zero );
 	}

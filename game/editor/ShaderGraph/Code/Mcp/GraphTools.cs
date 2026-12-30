@@ -350,7 +350,7 @@ public static partial class GraphTools
 	public static Task<string> RepairMaterialSettings( string path, string revision, string node ) =>
 		EditAsync( path, revision, doc => doc.RepairMaterialSettings( doc.FindNode( node ) ), node, "UI" );
 
-	/// <summary>Set the editing increment for a numeric constant. Zero restores the default increment.</summary>
+	/// <summary>Set the editing increment for a numeric constant or floating-point function input. Zero restores the default increment.</summary>
 	[McpTool( "shadergraph_set_parameter_step" )]
 	public static Task<string> SetParameterStep( string path, string revision, string node, float step ) =>
 		EditAsync( path, revision, doc => doc.SetParameterStep( doc.FindNode( node ), step ), node, "Step" );

@@ -11,7 +11,8 @@ public static partial class Game
 	public static bool IsPlaying { get; internal set; } = true;
 
 	/// <summary>
-	/// Indicates whether the game is currently paused.
+	/// Indicates whether the game is currently paused. While paused, scene updates and fixed updates
+	/// don't run, but networking keeps running, so <c>[Sync]</c> changes still replicate.
 	/// </summary>
 	public static bool IsPaused { get; set; }
 

@@ -19,7 +19,7 @@ internal sealed partial class SurfaceCompiler
 
 	private readonly FunctionSlots slots;
 
-	private sealed record Function( string Name, string Output, int Width, SurfaceCompiler Body )
+	private sealed record Function( string Name, string Output, int Width, NumberKind Kind, SurfaceCompiler Body )
 	{
 		public bool ForwardsArgument => Name == null;
 		public OrderedDictionary<string, ShaderInput> Arguments => Body.arguments;
@@ -32,7 +32,7 @@ internal sealed partial class SurfaceCompiler
 		public readonly Dictionary<string, IShaderGraph> Documents = documents ?? new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<(IShaderGraph, string, bool), Function> Outputs = new();
 		// Different public outputs may expose the same typed socket inside a function.
-		public Dictionary<(IShaderGraph Graph, OutputSocket Source, int Width, bool Vertex), Function> SharedReturns;
+		public Dictionary<(IShaderGraph Graph, OutputSocket Source, int Width, NumberKind Kind, bool Vertex), Function> SharedReturns;
 		public readonly HashSet<IShaderGraph> Active = new();
 		public readonly StringBuilder Methods = new();
 		// Aliases and passthroughs emit no method and must not renumber later calls.
@@ -183,7 +183,7 @@ internal sealed partial class SurfaceCompiler
 			if ( result.Returns.Find( output ) is not {} port ) yield break;
 			var (wire, width) = ReturnSocket( result, port );
 			wire = TraceSource( document, wire ).Wire;
-			var source = (document, wire.Source, width, vertexStage);
+			var source = (document, wire.Source, width, port.Kind, vertexStage);
 			var returns = result.Returns.HasMultiple ? library.SharedReturns ??= new() : null;
 			if ( returns != null && returns.TryGetValue( source, out var shared ) )
 			{
@@ -194,16 +194,16 @@ internal sealed partial class SurfaceCompiler
 			var compiler = new SurfaceCompiler( document, this, asset );
 			foreach ( var dependency in compiler.EmitDependencies( wire ) ) yield return dependency;
 			var value = compiler.Read( wire );
-			compiler.Program?.Return( value, width );
+			compiler.Program?.Return( value, width, port.Kind );
 			string name = null;
 			// Identity returns can pass through nested calls and reroutes. A width conversion still needs its expression.
-			if ( compiler.arguments.Count != 1 || compiler.body.Length != 0 || value != new Value( "arg0", width ) )
+			if ( port.Kind != NumberKind.Float || compiler.arguments.Count != 1 || compiler.body.Length != 0 || value != new Value( "arg0", width ) )
 			{
 				name = $"sg_external_{library.MethodCount++}";
 				var context = PostProcess ? "PostInput" : vertexStage ? "WorldVertexInput" : "SurfaceInput<Varyings>";
 				var varyings = vertexStage ? ", Varyings varyings" : "";
 				var methods = library.Methods;
-				methods.Append( $"    {FloatType( width )} {name}( {context} i{varyings}" );
+				methods.Append( $"    {port.Kind.SlangType( width )} {name}( {context} i{varyings}" );
 				if ( compiler.lightingInput == MaterialInputs.Light ) methods.Append( ", LightSample light" );
 				if ( compiler.lightingInput == MaterialInputs.Composite ) methods.Append( ", float4 shaded" );
 				int index = 0;
@@ -214,9 +214,9 @@ internal sealed partial class SurfaceCompiler
 					index++;
 				}
 				methods.Append( " )\n    {\n" ).Append( compiler.body );
-				methods.AppendLine( $"        return {value.As( width )};\n    }}" );
+				methods.AppendLine( $"        return {port.Kind.Argument( value.As( width ), width )};\n    }}" );
 			}
-			var function = new Function( name, output, width, compiler );
+			var function = new Function( name, output, width, port.Kind, compiler );
 			returns?.Add( source, function );
 			library.Outputs.Add( key, function );
 		}
@@ -256,7 +256,7 @@ internal sealed partial class SurfaceCompiler
 	private Value FunctionReturn( GraphNode result, FunctionOutput port )
 	{
 		var (wire, width) = ReturnSocket( result, port );
-		return Cast( Read( wire ), width );
+		return Cast( Read( wire ), width, port.Kind );
 	}
 
 	private static (Wire Wire, int Width) ReturnSocket( GraphNode result, FunctionOutput port )
@@ -326,12 +326,12 @@ internal sealed partial class SurfaceCompiler
 				var texture = TextureArgument( model, input, function.Body );
 				return PreviewProcessor ? $"{texture.Resource}, {texture.Processor}" : texture.Resource;
 			}
-			if ( Link( model, name ) is {} socket ) return Read( socket ).As( input.Width );
+			if ( Link( model, name ) is {} socket ) return input.Kind.Argument( Read( socket ).As( input.Width ), input.Width );
 			var value = UnwiredOperand( model, input );
 			// Local overrides can change without recompiling. Nested overrides belong to the compiled snapshot.
 			if ( function.Slots != null && (this == surface || !model.HasOverride( input )) )
 				(function.Slots.Defaults ??= new())[value.Expression] = (this == surface ? model.Id : null, input);
-			return value.Code;
+			return input.Kind.Argument( value.Code, input.Width );
 		}
 		if ( function.ForwardsArgument )
 		{
@@ -345,7 +345,7 @@ internal sealed partial class SurfaceCompiler
 		if ( function.Body.lightingInput == MaterialInputs.Light ) expression.Append( ", light" );
 		if ( function.Body.lightingInput == MaterialInputs.Composite ) expression.Append( ", shaded" );
 		foreach ( var (name, argument) in function.Arguments ) expression.Append( ", " ).Append( Bind( name, argument ) );
-		return new( expression.Append( " )" ).ToString(), function.Width );
+		return new( function.Kind.AsFloat( expression.Append( " )" ).ToString(), function.Width ), function.Width );
 	}
 
 	internal static string FloatType( int width ) => width switch

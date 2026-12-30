@@ -80,7 +80,7 @@ internal sealed partial class SurfaceCompiler
 		{ Description = "Use the second set of mesh UVs. Only available for pixel shading.", VertexRestriction = "Secondary UVs are only available in the pixel stage. Use primary UVs for Position Offset." };
 	internal static readonly NodeDefinition TextureCoordinateNode = new( "TextureCoord", [], ["Result"], (c, n, _) => c.TextureCoordinates( n ),
 		ResultWidth: 2, Parameters: [Tiling], Category: "Input", Aliases: ["Texture Coordinate", "UV Map"], Toggle: Secondary )
-		{ Description = "Choose a UV set and scale its texture coordinates with Tiling." };
+		{ InlineSetting = Tiling, Description = "Choose a UV set and scale its texture coordinates with Tiling." };
 
 	private Value TextureCoordinates( GraphNode node )
 	{

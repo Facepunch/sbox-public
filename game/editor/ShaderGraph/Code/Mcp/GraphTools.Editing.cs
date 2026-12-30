@@ -7,7 +7,7 @@ namespace Editor.ShaderGraph;
 
 public static partial class GraphTools
 {
-	/// <summary>Create a Textured Surface, Rim Light, Weathered Metal or Screen Tint graph.</summary>
+	/// <summary>Create a Textured Surface, Rim Light, Weathered Metal, Line, Sprite or Screen Tint graph.</summary>
 	[McpTool( "shadergraph_create_from_template" )]
 	public static Task<string> CreateFromTemplate( string path, string template )
 	{

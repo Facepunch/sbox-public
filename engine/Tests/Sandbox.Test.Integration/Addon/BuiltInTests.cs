@@ -48,6 +48,92 @@ namespace AddonTests
 			}
 		}
 
+		/// <summary>
+		/// The editor's Settings/Mute option must not be what a client launched afterwards loads as its own mute.
+		/// </summary>
+		[TestMethod]
+		public async Task EditorMuteDoesNotMuteTheClient()
+		{
+			const string clientMute = "snd_mute";
+			var previousTypes = Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary;
+			var previousMute = ConVarSystem.Find( clientMute )?.Value;
+			Assert.IsNotNull( previousMute, "The engine's convars weren't registered" );
+
+			// The editor's own convars, as ManagedTools.InitStart registers them, saved in memory
+			var toolsAssembly = typeof( ToolsDll ).Assembly;
+			ConVarSystem.CookieContainers.TryGetValue( "editor", out var previousCookies );
+			var editorCookies = new CookieContainer( "editor", true, new MemoryFileSystem() );
+			editorCookies.StopTimer();
+			ConVarSystem.CookieContainers["editor"] = editorCookies;
+
+			try
+			{
+				ConVarSystem.AddAssembly( toolsAssembly, "editor" );
+				ConVarSystem.SetValue( clientMute, "0", true );
+
+				ToolsDll.CreateEditorTypeLibrary();
+				using var loader = new PackageLoader( "editor_mute_test", GetType().Assembly ) { ToolsMode = true };
+				using var enroller = loader.CreateEnroller( "editor_mute_test" );
+				Project.Clear();
+				var tools = Project.AddFromFile( "addons/tools/.sbproj" );
+				await Project.SyncWithPackageManager();
+				Assert.IsTrue( await Project.CompileAsync(), "The tools addon failed to compile" );
+
+				enroller.LoadPackage( tools.Package.FullIdent );
+				foreach ( var loaded in enroller.GetLoadedAssemblies() )
+					Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary.AddAssembly( loaded.Assembly, true );
+
+				// Found and set as the editor's menu bar does when the option is clicked
+				var mute = Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary.GetMembersWithAttribute<Editor.MenuAttribute>()
+					.Where( x => x.Attribute.Target == "Editor" && x.Attribute.Path == "Settings/Mute" )
+					.Select( x => x.Member )
+					.OfType<PropertyDescription>()
+					.Single();
+
+				try
+				{
+					Assert.AreEqual( false, mute.GetValue( null ), "The editor started muted" );
+					mute.SetValue( null, true );
+					Assert.AreEqual( true, mute.GetValue( null ), "The option didn't mute the editor" );
+
+					// Closing the editor saves every convar, then the client reads its saved value
+					ConVarSystem.Find( clientMute ).Save();
+					Assert.AreNotEqual( "True", ConVarSystem.GetValueBeforeLoad( clientMute, "engine" ), "Muting the editor muted the client" );
+
+					// A client the editor muted before they were separate is unmuted from the same option
+					ConVarSystem.SetValue( clientMute, "1", true );
+					Assert.AreEqual( true, mute.GetValue( null ) );
+					mute.SetValue( null, false );
+					Assert.AreEqual( false, mute.GetValue( null ) );
+					Assert.AreNotEqual( "True", ConVarSystem.GetValueBeforeLoad( clientMute, "engine" ), "Unmuting the editor left the client muted" );
+
+					// The same with the editor's own mute off, as it is the first time it's opened since: the option read as
+					// off above, so only the client's saved mute can tick it here
+					ConVarSystem.SetValue( clientMute, "1", true );
+					Assert.AreEqual( "True", ConVarSystem.GetValueBeforeLoad( clientMute, "engine" ), "The client's mute wasn't saved" );
+					Assert.AreEqual( true, mute.GetValue( null ), "The option didn't show the client's saved mute" );
+					mute.SetValue( null, false );
+					Assert.AreEqual( false, mute.GetValue( null ), "The option stayed ticked" );
+					Assert.AreEqual( "False", ConVarSystem.GetValueBeforeLoad( clientMute, "engine" ), "Unticking the option didn't clear the client's saved mute" );
+				}
+				finally
+				{
+					mute.SetValue( null, false );
+				}
+			}
+			finally
+			{
+				ConVarSystem.SetValue( clientMute, previousMute, true );
+				ConVarSystem.RemoveAssembly( toolsAssembly );
+				if ( previousCookies is null ) ConVarSystem.CookieContainers.Remove( "editor" );
+				else ConVarSystem.CookieContainers["editor"] = previousCookies;
+
+				Sandbox.Internal.GlobalToolsNamespace.EditorTypeLibrary = previousTypes;
+				Sandbox.Internal.TypeLibrary.Editor = previousTypes;
+				Project.Clear();
+			}
+		}
+
 		// IValid re-implemented explicitly, which the IValid.IsValid() extension would dispatch to
 		sealed class ValidProbePanel : Panel, IValid
 		{

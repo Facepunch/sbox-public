@@ -1,8 +1,11 @@
 # ShaderGraph
 
-Double-click a graph or function in the Asset Browser, or choose **Tools > ShaderGraph**. The start screen offers blank graphs, reusable functions and four editable templates. Recent files show project-relative paths so you can distinguish graphs with the same name. You can also drop one or more `.shdrgrph` or `.shdrfunc` files onto the canvas. Each file opens in its own tab. Dropping an open file selects its existing tab and preserves unsaved edits.
+Double-click a graph or function in the Asset Browser, or choose **Tools > ShaderGraph**. The start screen offers blank graphs, reusable functions and six editable templates. Recent files show project-relative paths so you can distinguish graphs with the same name. You can also drop one or more `.shdrgrph` or `.shdrfunc` files onto the canvas. Each file opens in its own tab. Dropping an open file selects its existing tab and preserves unsaved edits.
 
-**File > New From Template** creates an editable Textured Surface, Rim Light, Weathered Metal or Screen Tint graph. MCP clients can pass the same names to `shadergraph_create_from_template`.
+**File > New From Template** creates an editable Textured Surface, Rim Light, Weathered Metal, Line, Sprite or Screen Tint graph. MCP clients can pass the same names to `shadergraph_create_from_template`.
+
+- **Line** uses the Line Renderer's color and alpha gradient. Set **Line Texture** on the material and assign it under **Texturing** on the Line Renderer. Use **Texturing > Scroll** to move the texture along the line.
+- **Sprite** draws a texture on a quad using the model tint and texture alpha. For a sprite sheet, set **Columns** and **Rows** on Flipbook and choose a zero-based **Frame** on the material. The Sprite Renderer component uses its own shader.
 
 Right-click empty space to open the node picker. With nodes selected, right-click empty space to see actions for the selection. **Shift+A** opens the picker either way.
 
@@ -50,7 +53,7 @@ Early shader functions used named constants as inputs. ShaderGraph restores thes
 
 **Ctrl+Tab** and **Ctrl+Shift+Tab** cycle through open documents. **Ctrl+W** closes the active tab. **Ctrl+G** groups the selection. Double-click a group or press **Alt+Down** to enter it. **Alt+Up** returns to its parent. **Ctrl+Shift+G** ungroups the selection. **Edit > Extract Selection to Function** creates a reusable `.shdrfunc` and connects a call in the original graph. To replace an existing function, select its file and confirm replacement. Save or discard any unsaved edits to that function first. Extraction keeps the group's pin names, order and shared inputs. An unplugged input can become a function argument when all its destinations have the same numeric default. Connect it first if they need different defaults or implicit coordinates.
 
-**File > Recover Unsaved Graph** lists local copies from interrupted sessions, newest first. The first save of a recovered tab asks where to keep it, including when saving all tabs or closing the tab. The tab keeps its undo history and the original recovery file stays untouched. Every five seconds, ShaderGraph snapshots tabs with completed, unsaved edits under the project's `.sbox/ShaderGraph/Recovery` folder. Saving, undoing to the saved state or explicitly discarding a tab clears its current session checkpoint. If the folder is temporarily unavailable, the next checkpoint retries the write. A recovery copy preserves the graph, including groups and wiring. Undo history belongs to the editing session.
+**File > Recover Unsaved Graph** lists local copies from interrupted sessions, newest first. **Clear Unsaved Graphs...** permanently deletes the listed copies after confirmation. Open tabs and their current checkpoints are unaffected. The first save of a recovered tab asks where to keep it, including when saving all tabs or closing the tab. The tab keeps its undo history and the original recovery file stays untouched. Every five seconds, ShaderGraph snapshots tabs with completed, unsaved edits under the project's `.sbox/ShaderGraph/Recovery` folder. Saving, undoing to the saved state or explicitly discarding a tab clears its current session checkpoint. If the folder is temporarily unavailable, the next checkpoint retries the write. A recovery copy preserves the graph, including groups and wiring. Undo history belongs to the editing session.
 
 Press **Ctrl+F** to find a node by title, type, group path or parameter key. **Tab** switches between all nodes and parameters. Use **Up** and **Down** to choose a result, **Enter** to focus it and **Escape** to cancel. Click an ancestor in the toolbar to jump back. Each group remembers its own view and selection while the tab is open. Reopening an unchanged graph restores the last group and canvas view, along with the preview camera.
 
@@ -127,6 +130,10 @@ Read `gradient` with `shadergraph_inspect_node` and pass it to `shadergraph_set_
 
 In a function, press **Shift+A** and choose **Function Input** to add an argument. Drag from an input socket into empty space and choose **Function Input** to match the socket width and connect it. Drag from an output into empty space and choose **Function Output** to return its value. These actions are available at the top level of a function.
 
+Choose **Float** through **Float4**, **Bool**, **Int**, **Int2** or **Int3** on function inputs and outputs. Integer ports truncate fractions toward zero. Boolean ports treat any nonzero value as true. Arithmetic uses floating-point values between nodes.
+
+Set **Step** on a floating-point function input to control the increment for its default and each caller. Zero uses the default precision.
+
 Select a **Function Input** and set **Section** in Properties to group it on the calling node. Give related inputs the same section name. Leave it empty for inputs that should always be visible. MCP clients can use `shadergraph_set_function_input_section`.
 
 Select an input to edit its name, type and shared default in Properties. Select Function Result or clear the selection to rename, resize, map or remove outputs. Renaming preserves existing connections in callers.
@@ -135,7 +142,7 @@ A function output can preview as Albedo, Roughness or another material channel. 
 
 MCP clients can use `shadergraph_set_function_preview_channel` with the stable output key and a channel from `availablePreviewChannels`. Omit the channel to clear the assignment.
 
-To resize a socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both take a width from 1 through 4.
+To resize a socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both keep the existing port type unless you pass `kind`. Use `Float` with width 1-4, `Int` with width 1-3 or `Bool` with width 1. For example, `kind: "Int", width: 2` gives Int2. Creation and add-input tools default to Float. Added outputs inherit the source type.
 
 Editing a reusable function updates open caller previews before you save, including nested calls. Changing a texture's **Default color** updates previews without regenerating the shader. An assigned image still takes priority. Changing a public default updates calls that inherit it. Wires and explicit overrides keep their values.
 
@@ -203,7 +210,7 @@ Use Graph output in the Preview dock to see these branches. You can use **Light 
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 
-Return `float`, `float2`, `float3` or `float4` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
+Return `float` through `float4` or `int` through `int3` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
 
 ```hlsl
 void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask )
@@ -322,7 +329,7 @@ public static ShaderFunction MixColor() => new( 3,
 
 Use `ShaderInput.Uv()` for a coordinate input that defaults to the primary UVs. Use `ShaderInput.Description` to explain an input's units or expected range. Outputs use the node summary by default. For a node with several outputs, use `OutputDescriptions = new() { ["X"] = "Radius from the center.", ["Y"] = "Angle in turns." }` to describe each one. The canvas, group pins and MCP share these descriptions. See **Polar Coordinates** in [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
 
-Each socket declares its component count and unplugged default. A numeric default supplies the inspector control and its live preview value. Set `DragStep = 1` for whole steps when dragging a frame index or count. Typed values and wired expressions retain full precision. Use `new ShaderInput( "Axis", [0, 0, 1] )` to declare a three-component socket pointing along Z. A function socket can also use a Slang expression such as `i.Uv` for an unplugged coordinate input. The compiler emits one helper per reachable function type, even when several nodes use it. See [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
+Each socket declares its component count and unplugged default. A numeric default supplies the inspector control and its live preview value. Set `IsIndex = true` for non-negative whole numbers such as a frame index or cell count. Set `DragStep` for a drag increment that still permits fractional typed values. Both keep wired expressions at full precision. Use `new ShaderInput( "Axis", [0, 0, 1] )` to declare a three-component socket pointing along Z. A function socket can also use a Slang expression such as `i.Uv` for an unplugged coordinate input. The compiler emits one helper per reachable function type, even when several nodes use it. See [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
 
 Use `ShaderInput.Rgb( "Tint", "1" )` for a white RGB input with an HDR color picker. For a colored default, use `new ShaderInput( "Tint", [1, 0.5f, 0] ) { IsRgb = true }`. Both forms expose the color semantics to MCP.
 

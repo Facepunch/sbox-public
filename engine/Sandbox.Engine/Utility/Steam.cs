@@ -20,9 +20,14 @@ public static class Steam
 	public static SteamId SteamId { get; private set; } = new SteamId( 710013 ); // default number so can search the code and find it hasn't been initialized
 
 	/// <summary>
-	/// The current user's persona name (Steam name)
+	/// The current user's persona name (Steam name), or their anonymous alias in Streamer Mode.
 	/// </summary>
-	public static string PersonaName { get; private set; } = "Unnammed Player";
+	public static string PersonaName => Preferences.StreamerMode ? GetAnonymousName( SteamId ) : RawPersonaName;
+
+	/// <summary>
+	/// The current user's real persona name, even in Streamer Mode. This is what we tell servers, don't show it.
+	/// </summary>
+	internal static string RawPersonaName { get; private set; } = "Unnammed Player";
 
 	private static readonly string[] LocalInstanceNames =
 	[
@@ -56,7 +61,7 @@ public static class Steam
 		if ( Application.IsJoinLocal && Application.LocalInstanceId > 0 )
 		{
 			SteamId = BaseFakeSteamId + (ulong)Application.LocalInstanceId;
-			PersonaName = Random.Shared.FromArray( LocalInstanceNames );
+			RawPersonaName = Random.Shared.FromArray( LocalInstanceNames );
 		}
 		else if ( SteamNative.User.IsAvailable() )
 		{
@@ -65,7 +70,7 @@ public static class Steam
 
 		if ( SteamNative.Friends.IsAvailable() && !Application.IsJoinLocal )
 		{
-			PersonaName = SteamNative.Friends.GetPersonaName();
+			RawPersonaName = SteamNative.Friends.GetPersonaName();
 		}
 
 		SteamNative.Utils.InitFilterText();

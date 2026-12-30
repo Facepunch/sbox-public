@@ -5,7 +5,7 @@ namespace Editor.MeshEditor;
 /// Mesh tools mode for creating and editing meshes.
 /// </summary>
 [EditorTool( "tools.mesh-tool" )]
-[Title( "Mapping" )]
+[Title( "Hammer" )]
 [Icon( "hardware" )]
 [Alias( "mesh" )]
 public partial class MeshTool : EditorTool

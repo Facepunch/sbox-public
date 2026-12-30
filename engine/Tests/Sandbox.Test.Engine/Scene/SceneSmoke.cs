@@ -35,6 +35,19 @@ public class SceneSmokeTest : SceneTest
 	}
 
 	/// <summary>
+	/// Binding interop doesn't count as booting the engine. Native physics isn't connected in this host, and this flag is what
+	/// a 3D physics world checks before its native call. No world is made here: without that check it would end the process.
+	/// </summary>
+	[TestMethod]
+	public void BoundInteropLeavesEngineUninitialized()
+	{
+		// Throws if interop isn't bound
+		_ = NativeEngine.EngineGlobal.IsRetail();
+
+		Assert.IsFalse( Application.IsInitialized );
+	}
+
+	/// <summary>
 	/// The game tick should run without rendering or physics existing.
 	/// </summary>
 	[TestMethod]

@@ -65,7 +65,54 @@ public class SceneInstanceMeshTests
 	}
 
 	[TestMethod]
-	public void OnlyTheOutermostInstanceCapturesViewportSelection()
+	public void GizmoSelectionSkipsTheOpenInstanceRoot()
+	{
+		var root = CreateMeshInstance();
+		var child = Mesh( root ).GameObject;
+		_session.EditingInstance = root;
+		_session.Selection.Clear();
+
+		using var view = new GizmoInputTests.View();
+		view.Gizmo.Settings.GizmosEnabled = false;
+		view.Gizmo.Selection = _session.Selection;
+
+		void Click( GameObject target )
+		{
+			view.Pointer( 0, true );
+			view.Pointer( 0, false );
+			view.Gizmo.Input = view.Input( 0, false );
+			using var frame = view.Gizmo.PushScope();
+			using ( Gizmo.ObjectScope( target, target.WorldTransform ) )
+			{
+				Gizmo.Hitbox.TrySetHovered( 1000 );
+				Assert.IsTrue( Gizmo.WasClicked );
+			}
+			_scene.DrawGizmos();
+		}
+
+		Click( root );
+		Assert.AreEqual( 0, _session.Selection.Count );
+		Click( child );
+		Assert.IsTrue( _session.Selection.Contains( child ) );
+	}
+
+	[TestMethod]
+	public void BoxSelectionSkipsTheOpenInstanceRoot()
+	{
+		var root = CreateMeshInstance();
+		root.AddComponent<BoxSelectionBounds>().LocalBounds = BBox.FromPositionAndSize( 0, 20 );
+		var outside = CreateMeshInstance();
+		var region = new Frustum( new Plane( Vector3.Right, -100 ), new Plane( Vector3.Left, -100 ),
+			new Plane( Vector3.Down, -100 ), new Plane( Vector3.Up, -100 ),
+			new Plane( Vector3.Forward, -100 ), new Plane( Vector3.Backward, -100 ) );
+
+		Assert.IsTrue( BoxSelection.Find( _scene, region ).SetEquals( [root, outside] ) );
+		_session.EditingInstance = root;
+		Assert.IsTrue( BoxSelection.Find( _scene, region ).SetEquals( [Mesh( root ).GameObject] ) );
+	}
+
+	[TestMethod]
+	public void OnlyTheOutermostUnopenedInstanceCapturesViewportSelection()
 	{
 		var inner = CreateMeshInstance();
 		Assert.IsTrue( inner.IsSelectionBase );
@@ -74,6 +121,17 @@ public class SceneInstanceMeshTests
 		_session.Selection.Set( inner );
 		_session.Selection.Add( new GameObject( _scene, true, "Holder" ) );
 		var outer = _session.CreateInstance();
+		Assert.IsTrue( outer.IsSelectionBase );
+		Assert.IsFalse( inner.IsSelectionBase );
+
+		_session.EditingInstance = outer;
+		Assert.IsFalse( outer.IsSelectionBase );
+		Assert.IsTrue( inner.IsSelectionBase );
+
+		_session.EditingInstance = inner;
+		Assert.IsFalse( inner.IsSelectionBase );
+
+		_session.EditingInstance = null;
 		Assert.IsTrue( outer.IsSelectionBase );
 		Assert.IsFalse( inner.IsSelectionBase );
 	}

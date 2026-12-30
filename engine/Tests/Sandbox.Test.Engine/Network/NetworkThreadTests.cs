@@ -50,4 +50,59 @@ public class NetworkThreadTests
 			Networking.System = previousSystem;
 		}
 	}
+
+	/// <summary>
+	/// Each step takes two seconds, all in memory.
+	/// </summary>
+	private sealed class SlowSocket : NetworkSocket
+	{
+		internal volatile bool Entered;
+		internal volatile bool Finished;
+
+		internal override void ProcessMessagesInThread()
+		{
+			Entered = true;
+			Thread.Sleep( 2000 );
+			Finished = true;
+		}
+
+		internal override void GetIncomingMessages( NetworkSystem.MessageHandler handler ) { }
+		internal override void Dispose() { }
+	}
+
+	/// <summary>
+	/// Exiting stops the thread, then shuts Steam down. Giving up on a slow step left the thread calling Steam as it went.
+	/// </summary>
+	[TestMethod]
+	public void StopThread_StepStillRunning_WaitsForIt()
+	{
+		// Arrange
+		var previousSystem = Networking.System;
+		var system = new NetworkSystem( "thread-stop-test", SharedTypeLibrary.ScriptingWithSystem );
+		var slow = new SlowSocket();
+		system.AddSocket( slow );
+
+		try
+		{
+			Networking.System = system;
+			Networking.StartThread();
+			var entered = SpinWait.SpinUntil( () => slow.Entered, TimeSpan.FromSeconds( 5 ) );
+			Assert.IsTrue( entered, "The thread never started a step" );
+
+			// Act
+			Networking.StopThread();
+			var finished = slow.Finished;
+
+			// Assert
+			Assert.IsTrue( finished, "StopThread returned with the thread still inside a step" );
+		}
+		finally
+		{
+			Networking.StopThread();
+
+			// If it wasn't waited for, let the step end before another test starts a thread
+			SpinWait.SpinUntil( () => slow.Finished, TimeSpan.FromSeconds( 5 ) );
+			Networking.System = previousSystem;
+		}
+	}
 }

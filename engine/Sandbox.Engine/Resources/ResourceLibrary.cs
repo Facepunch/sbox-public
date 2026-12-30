@@ -22,9 +22,15 @@ public partial class ResourceSystem
 	private Dictionary<Guid, Resource> GuidIndex { get; } = new();
 
 	// Weak references to native resources (Model, Material, Texture, Shader, etc.) — GC-friendly.
-	private Dictionary<int, WeakReference<Resource>> WeakIndex { get; } = new();
-	private Dictionary<ulong, WeakReference<Resource>> WeakIndexLong { get; } = new();
-	private Dictionary<Guid, WeakReference<Resource>> WeakGuidIndex { get; } = new();
+	// Concurrent: the render thread registers the named render targets it makes while the main thread runs the next frame,
+	// registering and looking up its own. The render thread passes AssertIsMainThread, so that can't guard these.
+	private ConcurrentDictionary<int, WeakReference<Resource>> WeakIndex { get; } = new();
+	private ConcurrentDictionary<ulong, WeakReference<Resource>> WeakIndexLong { get; } = new();
+	private ConcurrentDictionary<Guid, WeakReference<Resource>> WeakGuidIndex { get; } = new();
+
+	// Kept enumerators for PruneWeakIndex (main thread only), reset each time: the dictionaries' own allocate one per sweep
+	IEnumerator<KeyValuePair<int, WeakReference<Resource>>> _weakSweeper;
+	IEnumerator<KeyValuePair<ulong, WeakReference<Resource>>> _weakLongSweeper;
 
 	/// Maps ResourceIdLong → path for all resources that exist on disk.
 	/// Populated at startup without loading anything; used as on-demand load fallback during
@@ -113,6 +119,7 @@ public partial class ResourceSystem
 
 	/// <summary>
 	/// Register a resource with a weak reference, allowing GC to collect it when no longer in use.
+	/// The main thread and the render thread can both be in here at once.
 	/// </summary>
 	internal void RegisterWeak( Resource resource )
 	{
@@ -170,23 +177,26 @@ public partial class ResourceSystem
 		return index.Remove( key );
 	}
 
-	private static bool RemoveIndexedWeak<TKey>( Dictionary<TKey, WeakReference<Resource>> index, TKey key, Resource resource )
+	private static bool RemoveIndexedWeak<TKey>( ConcurrentDictionary<TKey, WeakReference<Resource>> index, TKey key, Resource resource )
 	{
 		if ( !index.TryGetValue( key, out var weakRef ) )
 			return false;
+
+		// Remove exactly the entry looked at, never one another thread has registered under the key since
+		var entry = KeyValuePair.Create( key, weakRef );
 
 		if ( !weakRef.TryGetTarget( out var target ) )
 		{
 			// A dead entry can't be this resource - we hold a live reference to it.
 			// Prune it, but it doesn't count as unregistering this resource.
-			index.Remove( key );
+			index.TryRemove( entry );
 			return false;
 		}
 
 		if ( target != resource )
 			return false;
 
-		return index.Remove( key );
+		return index.TryRemove( entry );
 	}
 
 	/// <summary>
@@ -309,16 +319,22 @@ public partial class ResourceSystem
 
 		_lastWeakPrune = 0;
 
-		// Dictionary allows removing the current entry while enumerating, so the sweep allocates nothing
-		foreach ( var (key, weak) in WeakIndex )
+		RemoveDead( WeakIndex, _weakSweeper ??= WeakIndex.GetEnumerator() );
+		RemoveDead( WeakIndexLong, _weakLongSweeper ??= WeakIndexLong.GetEnumerator() );
+	}
+
+	static void RemoveDead<TKey>( ConcurrentDictionary<TKey, WeakReference<Resource>> index, IEnumerator<KeyValuePair<TKey, WeakReference<Resource>>> sweep )
+	{
+		sweep.Reset();
+		while ( sweep.MoveNext() )
 		{
-			if ( !weak.TryGetTarget( out _ ) ) WeakIndex.Remove( key );
+			// The exact entry, so one registered again meanwhile stays
+			var entry = sweep.Current;
+			if ( !entry.Value.TryGetTarget( out _ ) ) index.TryRemove( entry );
 		}
 
-		foreach ( var (key, weak) in WeakIndexLong )
-		{
-			if ( !weak.TryGetTarget( out _ ) ) WeakIndexLong.Remove( key );
-		}
+		// Let go of the last entry it read
+		sweep.Reset();
 	}
 
 	internal void Clear()

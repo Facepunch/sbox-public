@@ -82,16 +82,19 @@ public static partial class Input
 	}
 
 	/// <summary>
+	/// Degrees turned per mouse count at a sensitivity of 1. Independent of the window's size, and matches how a
+	/// 1920 pixel wide window felt when look was scaled by it.
+	/// </summary>
+	const float MouseLookDegrees = 10.0f / 960.0f;
+
+	/// <summary>
 	/// Computes AnalogLook from mouse delta and user preferences.
 	/// </summary>
 	private static void ComputeAnalogLook()
 	{
-		// this is all kind of how it did it in CInputService::HandleAnalogValueChange
-		var mouseSensitivity = Preferences.Sensitivity * 10.0f;
-		var halfDim = MathF.Max( Screen.Width, Screen.Height ) * 0.5f;
-		if ( halfDim < 1.0f ) halfDim = 1.0f;
+		var scale = Preferences.Sensitivity * MouseLookDegrees;
 
-		AnalogLook = new( (MouseDelta.y / halfDim) * mouseSensitivity, (-MouseDelta.x / halfDim) * mouseSensitivity, 0 );
+		AnalogLook = new( MouseDelta.y * scale, -MouseDelta.x * scale, 0 );
 
 		if ( MouseCursorVisible )
 			AnalogLook = default;

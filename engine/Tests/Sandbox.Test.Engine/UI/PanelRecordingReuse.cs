@@ -115,6 +115,32 @@ public class PanelRecordingReuseTest
 		return result.ToArray();
 	}
 
+	/// <summary>
+	/// A root that stops changing lets go of the textures it drew before: a loading screen's art went on being held by the
+	/// recording before the one without it, for as long as nothing changed.
+	/// </summary>
+	[TestMethod]
+	public void AKeptRecordingLetsGoOfTheTexturesBeforeIt()
+	{
+		var root = Root();
+		var art = Child( root, "width: 100px; height: 50px;" );
+		art.Style.BackgroundImage = Texture.White;
+		Frame( root );
+		var batcher = root.PanelCommandList.FindResource<Painter.Context>().Batcher;
+
+		art.Style.BackgroundImage = null;
+		art.Style.Dirty();
+		Frame( root );
+		Assert.IsTrue( batcher.PreviousTextures > 0, "the render thread may still draw the recording with the art" );
+
+		AssertFrame( root, replayed: true );
+		var replays = root.RecordingReplays;
+		Frame( root );
+		Frame( root );
+		Assert.IsTrue( root.RecordingReplays > replays );
+		Assert.AreEqual( 0, batcher.PreviousTextures );
+	}
+
 	[TestMethod]
 	public void UnchangedRootReplays()
 	{

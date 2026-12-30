@@ -77,7 +77,9 @@ internal sealed partial class NetworkObject
 			_mixedStep = true;
 
 		if ( from.Position != to.Position ) _stepFrom.Position = to.Position;
-		if ( from.Rotation != to.Rotation ) _stepFrom.Rotation = to.Rotation;
+
+		// Exact, or many tiny turns in one step would be sent as a pose we've already left
+		if ( !from.Rotation.Equals( to.Rotation ) ) _stepFrom.Rotation = to.Rotation;
 		if ( from.Scale != to.Scale ) _stepFrom.Scale = to.Scale;
 	}
 

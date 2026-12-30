@@ -814,21 +814,21 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 		_maxDistance = 15;
 		_maxSize = 1;
 		_timeDelta = Paused ? 0.0f : GetSimulationDelta( timeDelta * TimeScale );
+		_spin = !AngularVelocity.IsNearlyZero();
+
+		PrimeBoneTargets();
+
+		OnPreStep?.Invoke( _timeDelta );
+
+		// Snapshot the transform after OnPreStep, which can move the effect before emitting at the new position.
+		// Particle updates and the next step's movement delta must both use this same transform.
 		_worldTx = WorldTransform;
 
 		if ( ForceSpace == SimulationSpace.Local )
 			_worldForce = _worldTx.Rotation * ForceDirection;
 
-		_spin = !AngularVelocity.IsNearlyZero();
-
-		Vector3 lastPos = lastTransform.Position;
 		Transform deltaTransform = _worldTx.ToLocal( lastTransform );
-
 		_parentMoved = deltaTransform != global::Transform.Zero;
-
-		PrimeBoneTargets();
-
-		OnPreStep?.Invoke( _timeDelta );
 
 		_trace = Scene.Trace.WithoutTags( CollisionIgnore );
 
@@ -887,7 +887,9 @@ public partial class ParticleEffect : Component, Component.ExecuteInEditor, Comp
 
 		OnPostStep?.Invoke( _timeDelta );
 
-		lastTransform = WorldTransform;
+		// Remember the transform this step simulated in, not the current one. Another effect's parallel
+		// update can move us mid-frame (follower prefabs), and that movement must still be seen next step.
+		lastTransform = _worldTx;
 	}
 
 	[Obsolete( "Pass in a delta" )]

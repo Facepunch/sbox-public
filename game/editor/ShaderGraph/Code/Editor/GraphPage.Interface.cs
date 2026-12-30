@@ -60,8 +60,8 @@ internal sealed partial class GraphPage
 		NodeItem PanelFor( string name, string icon )
 		{
 			var item = new NodeItem( name, icon, Color.FromBytes( 53, 103, 91 ) ) { Selectable = false };
-			item.Tooltip = "Select to edit this group's pins in Properties.";
 			view.AddNode( item, Vector2.Zero );
+			item.Panel.OnTooltip = panel => GraphTooltip.Show( panel, name, "Select to edit this group's pins in Properties." );
 			item.Panel.AddEventListener( "onclick", () => view.Select( null ) );
 			return item;
 		}
@@ -69,10 +69,14 @@ internal sealed partial class GraphPage
 		InterfaceSocket Socket( NodeItem item, bool output, string title, string help, ShaderSocket child = null )
 		{
 			var socket = new InterfaceSocket( item, output, child ) { Tooltip = help };
-			var handle = new SocketPanel( socket );
+			var handle = new SocketPanel( socket )
+			{
+				Tooltip = null,
+				OnTooltip = panel => GraphTooltip.Show( panel, title, help, socket.TypeName, color: socket.Tint.Hex )
+			};
 			var movable = child != null && (output ? inputs.Length : results.Length) > 1;
 			var label = item.Panel.AddSocket( handle, title, movable ? MovePort : null );
-			label.Tooltip = $"{title}\n{handle.Tooltip}";
+			label.OnTooltip = handle.OnTooltip;
 			if ( child == null )
 			{
 				handle.Style.BackgroundColor = Color.Transparent;

@@ -89,6 +89,9 @@ public static partial class TextRendering
 		/// <summary>Size of the rendered text including effect margins and glyph overhang - the texture's size.</summary>
 		internal Vector2 Size;
 
+		/// <summary><see cref="Size"/> without the room left around the text for its outlines and shadows.</summary>
+		internal Vector2 TextSize => Size - _effectMargin.EdgeSize;
+
 		/// <summary>Where the block's (0,0) sits inside that size.</summary>
 		internal Vector2 BlockOrigin;
 

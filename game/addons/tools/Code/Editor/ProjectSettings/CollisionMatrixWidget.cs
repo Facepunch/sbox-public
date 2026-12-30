@@ -41,12 +41,7 @@ public partial class CollisionMatrixWidget : Widget
 
 		current = from;
 
-		var tagBuilder = new List<string>();
-		tagBuilder.Add( "solid" );
-		tagBuilder.Add( "trigger" );
-		tagBuilder.AddRange( from.Defaults.Select( x => x.Key ) );
-
-		tags = tagBuilder.Distinct().ToArray();
+		tags = EditorUtility.GetCollisionMatrixTags( from );
 
 		Layout.AddSpacingCell( labelMargin );
 
@@ -233,7 +228,7 @@ public partial class CollisionMatrixWidget : Widget
 		if ( current is null || left is null || right is null )
 			return CollisionRules.Result.Unset;
 
-		return current.Pairs.GetValueOrDefault( (left, right) );
+		return EditorUtility.GetCollisionPair( current, left, right );
 	}
 
 	public void SetPair( string left, string right, CollisionRules.Result rule )
@@ -244,7 +239,7 @@ public partial class CollisionMatrixWidget : Widget
 		}
 		else
 		{
-			current.Pairs[(left, right)] = rule;
+			EditorUtility.SetCollisionPair( current, left, right, rule );
 		}
 
 		Update();
@@ -253,16 +248,7 @@ public partial class CollisionMatrixWidget : Widget
 
 	private void DeleteTag( string layer )
 	{
-		var toRemove = current.Pairs.Keys
-			.Where( x => x.Contains( layer ) )
-			.ToArray();
-
-		foreach ( var pair in toRemove )
-		{
-			current.Pairs.Remove( pair );
-		}
-
-		current.Defaults.Remove( layer );
+		EditorUtility.RemoveCollisionTag( current, layer );
 
 		Rebuild( current );
 		ValueChanged?.Invoke();

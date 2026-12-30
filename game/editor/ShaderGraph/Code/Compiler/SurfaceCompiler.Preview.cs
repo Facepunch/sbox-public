@@ -176,12 +176,16 @@ internal sealed partial class SurfaceCompiler
 		public void Parameter( Value parameter, ShaderInput argument ) =>
 			registers[parameter.Expression] = Local( new( null, argument.Width, [], argument ) );
 
-		public void Return( Value value, int width ) => returnSlot = Convert( value, width );
+		public void Return( Value value, int width, NumberKind kind ) => returnSlot = Convert( value, width, kind );
 
-		private int Convert( Value value, int width ) =>
-			value.Width == width ? Register( value ) : Emit( "Cast", width, [Register( value )] );
+		private int Convert( Value value, int width, NumberKind kind = NumberKind.Float )
+		{
+			if ( kind == NumberKind.Float && value.Width == width ) return Register( value );
+			var op = kind switch { NumberKind.Bool => "CastBool", NumberKind.Int => "CastInt", _ => "Cast" };
+			return Emit( op, width, [Register( value )] );
+		}
 
-		public void Cast( Value from, Value to ) => registers[to.Expression] = Convert( from, to.Width );
+		public void Cast( Value from, Value to, NumberKind kind ) => registers[to.Expression] = Convert( from, to.Width, kind );
 
 		private int Inline( PreviewProgram function, SurfaceCompiler compiler, GraphNode call )
 		{
@@ -193,7 +197,7 @@ internal sealed partial class SurfaceCompiler
 				var step = function.body[i];
 				if ( step.Argument is {} argument )
 				{
-					locals[i] = Convert( compiler.Operand( call, argument ), argument.Width );
+					locals[i] = Convert( compiler.Operand( call, argument ), argument.Width, argument.Kind );
 					continue;
 				}
 				for ( int j = 0; j < step.Inputs.Length; ++j )

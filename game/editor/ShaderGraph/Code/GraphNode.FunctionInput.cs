@@ -47,6 +47,7 @@ internal sealed partial class GraphNode
 		}
 
 		var values = components[..next.Width];
+		next.Kind.ConvertDefault( values );
 		Dictionary<string, float[]> resized = overrides == null ? new() : new( overrides );
 		if ( previous != null && HasOverride( previous ) ) resized[previous.StorageKey] = null;
 		resized[next.StorageKey] = next.MatchesDefault( values ) ? null : values.ToArray();
@@ -151,6 +152,7 @@ internal sealed partial class GraphNode
 		return new ShaderInput( name, fallback.Width, fallback.Default )
 		{
 			Label = Declaration.DisplayName, Section = Declaration.Section, IsFunctionArgument = true, IsRequired = required,
+			Kind = fallback.Kind, DragStep = fallback.Kind == NumberKind.Float ? ParameterStep : 0,
 			DefaultComponents = components, DefaultError = error
 		};
 	}

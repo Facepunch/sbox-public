@@ -441,7 +441,7 @@ public sealed partial class MaterialSheet : Panel
 	{
 		var box = _body.AddChild<Panel>( "shader" );
 		var property = Property<string>( "shader", "Shader", "The shader the material is drawn with",
-			() => ShaderSource( Session.Document.Shader ), value => { if ( !string.IsNullOrWhiteSpace( value ) ) Session.Document.Shader = value; },
+			() => Session.ResolvedShader ?? ShaderSource( Session.Document.Shader ), value => { if ( !string.IsNullOrWhiteSpace( value ) ) Session.Document.Shader = value; },
 			new ShaderAssetPathAttribute() );
 
 		if ( BaseControl.CreateFor( property ) is { } control ) box.AddChild( control );
@@ -559,8 +559,8 @@ public sealed partial class MaterialSheet : Panel
 	}
 
 	/// <summary>
-	/// A shader's source file for its picker: a material can name the compiled file (<c>shaders/standard.shader_c</c>), which
-	/// is the same shader.
+	/// The source file, for the picker, of a shader that wasn't found (<see cref="MaterialSession.ResolvedShader"/>): a material
+	/// can name the compiled file (<c>shaders/standard.shader_c</c>), which is the same shader.
 	/// </summary>
 	static string ShaderSource( string shader )
 		=> shader is { Length: > 2 } && shader.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ? shader[..^2] : shader;

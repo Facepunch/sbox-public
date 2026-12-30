@@ -1,6 +1,7 @@
 using Sandbox.Mounting;
 using Sandbox.Tasks;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 
@@ -48,6 +49,19 @@ public class LoadAsyncTests
 
 		return task.GetAwaiter().GetResult();
 	}
+
+	/// <summary>
+	/// Runs frames until the resource system has nothing left to load.
+	/// </summary>
+	static void RunUntilIdle() => RunFrames( async () =>
+	{
+		do
+		{
+			await Task.Yield();
+		} while ( NativeEngine.g_pResourceSystem.HasPendingWork() );
+
+		return true;
+	} );
 
 	/// <summary>
 	/// Mounts the test game with a broken resource at <paramref name="path"/>, runs <paramref name="test"/>, then unmounts it.
@@ -162,5 +176,113 @@ public class LoadAsyncTests
 			Assert.IsNull( RunFrames( () => Material.LoadAsync( "mount://testgame/materials/broken.vmat" ) ) );
 			Assert.AreEqual( 1, broken.Loads, "A mounted material that failed isn't loaded again" );
 		} );
+	}
+
+	/// <summary>
+	/// A project registers all of its resources at once, and the engine can only have so many loading, so registering one
+	/// doesn't start loading what it depends on. The first wait for it does. Only the editor waits for one, so this runs in
+	/// its host, but it holds in either.
+	/// </summary>
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void RegisteredGameResourceLoadsWhenFirstWaitedFor()
+	{
+		var resource = GameResource.GetPromise( typeof( SceneFile ), "load_async_registered.scene" );
+
+		try
+		{
+			Assert.IsNull( resource.Manifest, "Registering a resource started loading everything it depends on" );
+
+			RunFrames( async () =>
+			{
+				await resource.WaitForLoadAsync();
+				return true;
+			} );
+
+			Assert.IsNotNull( resource.Manifest, "Waiting for a resource didn't load it" );
+		}
+		finally
+		{
+			resource.Manifest?.Dispose();
+			Game.Resources.Unregister( resource );
+		}
+	}
+
+	/// <summary>
+	/// Registering a scene in the editor loads nothing it depends on: a project registers everything at once, and the engine
+	/// can't have more than 65535 resources loading. The first wait for the scene loads what it depends on, and keeps it.
+	/// </summary>
+	[TestMethod]
+	[TestCategory( ResourceHostMode.ToolsMode )]
+	public void SceneRegisteredInEditorLoadsDependenciesWhenFirstWaitedFor()
+	{
+		const string path = "scenes/glass_test.scene";
+		const string dependency = "materials/dev/reflectivity_50b.vmat";
+
+		var assets = EngineFileSystem.Root.CreateSubSystem( "unittest/addons/glass_test/Assets" );
+		var wasEditor = Application.IsEditor;
+		var onLoaded = ResourceServices.Loaded;
+		var loaded = new List<string>();
+		SceneFile scene = null;
+
+		try
+		{
+			// The engine calls this for every file it loads
+			ResourceServices.Loaded = ( name, header, size ) =>
+			{
+				loaded.Add( name );
+				onLoaded( name, header, size );
+			};
+
+			// So the engine can find the scene too: a link in its file system, nothing on disk
+			NativeEngine.FullFileSystem.AddSymLink( $"{path}_c", "GAME", assets.GetFullPath( $"{path}_c" ) );
+
+			// An earlier test may have left a copy of the scene registered. Registering this one would find that by its GUID.
+			NativeEngine.g_pResourceSystem.ResolvePathToGuid( $"{path}_c", out var guid );
+			if ( Game.Resources.Get<SceneFile>( guid ) is { } copy ) Game.Resources.Unregister( copy );
+
+			// It may have left some of the scene's dependencies loaded, too
+			NativeResourceCache.ClearCache();
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			MainThread.RunQueues();
+			RunUntilIdle();
+			loaded.Clear();
+
+			// The default test host runs as the game does
+			Application.EnterToolsModeForTests();
+			Assert.IsTrue( Application.IsEditor );
+
+			scene = Game.Resources.LoadGameResource<SceneFile>( path, assets );
+			Assert.IsNotNull( scene );
+
+			RunUntilIdle();
+			Assert.IsFalse( loaded.Contains( dependency ), $"Registering the scene loaded {loaded.Count} files: {string.Join( ", ", loaded )}" );
+
+			RunFrames( async () =>
+			{
+				await scene.WaitForLoadAsync();
+				return true;
+			} );
+
+			Assert.IsTrue( loaded.Contains( dependency ), "Waiting for the scene didn't load what it depends on" );
+			Assert.IsFalse( Material.Load( dependency ).native.IsError() );
+			Assert.AreEqual( 1, loaded.Count( x => x == dependency ), "Waiting for the scene didn't keep what it depends on loaded" );
+		}
+		finally
+		{
+			ResourceServices.Loaded = onLoaded;
+			scene?.Manifest?.Dispose();
+			if ( scene is not null ) Game.Resources.Unregister( scene );
+
+			NativeEngine.FullFileSystem.RemoveSymLink( $"{path}_c", "GAME" );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+			if ( !wasEditor )
+			{
+				Application.Shutdown();
+				Application.Initialize( Application.IsDedicatedServer, Application.IsHeadless, toolsMode: false, testMode: true, isRetail: Application.IsRetail );
+			}
+		}
 	}
 }

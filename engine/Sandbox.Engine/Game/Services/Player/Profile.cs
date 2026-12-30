@@ -27,7 +27,7 @@ public sealed class Profile
 			return new Profile
 			{
 				Id = Steam.SteamId,
-				Name = Steam.PersonaName,
+				Name = Steam.RawPersonaName,
 				Url = "",
 				Online = true,
 				Private = false,
