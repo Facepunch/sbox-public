@@ -92,6 +92,13 @@ internal abstract class GraphViewport : Panel
 		}
 	}
 
+	protected void PanTo( Vector2 center )
+	{
+		_centerTarget = ViewCenter = center;
+		_zoomTarget = Zoom;
+		_zoomAnchor = null;
+	}
+
 	/// <summary>Snap straight to a remembered view - used when a page reopens.</summary>
 	internal void RestoreView( Vector2 center, float zoom ) => FrameView( center, zoom );
 
@@ -175,9 +182,7 @@ internal abstract class GraphViewport : Panel
 		if ( FlipY ) delta.y = -delta.y;
 		if ( LockY ) delta.y = 0;
 
-		_centerTarget = ViewCenter -= delta;
-		_zoomTarget = Zoom;
-		_zoomAnchor = null;
+		PanTo( ViewCenter - delta );
 		e.StopPropagation();
 	}
 

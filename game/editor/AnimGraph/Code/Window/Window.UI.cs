@@ -158,6 +158,7 @@ public partial class Window
 				default: return false;
 			}
 		}
+		else if ( e.HasAlt && e.Button == "m" ) AnimGraphWindow.Minimap.Toggle();
 		else if ( e.HasAlt && e.Button == "left" ) GoBack();
 		else if ( e.HasAlt && e.Button == "right" ) GoForward();
 		else if ( e.HasAlt && e.Button == "up" ) GoUp();

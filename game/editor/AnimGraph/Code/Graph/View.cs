@@ -52,6 +52,7 @@ public sealed partial class View : GraphCanvas
 		AcceptsFocus = true;
 		SnapNodes = true;
 		GridWires = EnableGridAlignedWires;
+		EnableMinimap( AnimGraphWindow.Minimap );
 		SelectionChanged += NotifySelection;
 		HoverConnection += HoverSocket;
 		ConnectRequested += Connect;

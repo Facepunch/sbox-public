@@ -220,7 +220,11 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	public override void OnDeleted()
 	{
 		EditorEvent.Unregister( this );
-		if ( instance == this ) instance = null;
+		if ( instance == this )
+		{
+			Minimap.DetachControls();
+			instance = null;
+		}
 		CloseDocuments();
 		PreviewPrimitive.ReleaseGeometry();
 		desktop.Dispose();

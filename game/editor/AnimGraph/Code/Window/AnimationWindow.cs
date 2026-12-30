@@ -152,7 +152,7 @@ public abstract class AnimationWindow : AnimationPanel
 		owner.Activate( name );
 	}
 
-	private void PopulateViewMenu( UI.Menu menu )
+	protected virtual void PopulateViewMenu( UI.Menu menu )
 	{
 		menu.Clear();
 		menu.AddOption( "Restore Default Layout", "restart_alt", DefaultLayout );

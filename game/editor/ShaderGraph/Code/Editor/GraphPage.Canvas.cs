@@ -117,6 +117,7 @@ internal sealed partial class GraphPage
 		owner = host;
 		view = parent.AddChild( new ShaderCanvas( this ) );
 		ApplyGridSettings();
+		view.EnableMinimap( ShaderGraphWindow.Minimap );
 		view.Style.Display = DisplayMode.None;
 		BindClipboard();
 		view.AddEventListener( "ondrop", DropAssets );

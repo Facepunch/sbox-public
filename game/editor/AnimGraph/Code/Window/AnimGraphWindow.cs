@@ -1,3 +1,4 @@
+using Editor.Graphs;
 using Sandbox.UI;
 using Sandbox.UI.Construct;
 using UI = Sandbox.UI;
@@ -27,6 +28,13 @@ namespace Editor.AnimGraph;
 public sealed class AnimGraphWindow : AnimationWindow
 {
 	private static AnimGraphWindow instance;
+	private static GraphMinimapSettings minimap;
+	internal static GraphMinimapSettings Minimap => minimap ??= new( "Editor/animgraph.json" );
+
+	[Event( "editor.preferences" )]
+	private static void AddPreferences( NavigationView preferences )
+		=> Minimap.AddPreferences( preferences, "AnimGraph" );
+
 	private readonly UI.TabBar tabs;
 	private readonly UI.Button compile, variation, undo, redo;
 	private readonly Dictionary<UI.Tab, Window> documents = new();
@@ -97,6 +105,9 @@ public sealed class AnimGraphWindow : AnimationWindow
 		variation = bar.AddMenu( "", "call_split", variations );
 		variation.Tooltip = "Choose the model and node overrides to preview";
 
+		bar.AddSpacer();
+		Minimap.AddButton( bar, ( anchor, width ) => new AnimationPopup( anchor, width, UI.Popup.PositionMode.BelowRight ) );
+
 		var strip = Add.Panel( "documents" );
 		tabs = strip.AddChild( new UI.TabBar { AllowReorder = true, AutoHideText = false } );
 		tabs.SelectionChanged += Activate;
@@ -104,6 +115,13 @@ public sealed class AnimGraphWindow : AnimationWindow
 		tabs.TabRemoved += RemoveDocument;
 		strip.AddChild( new UI.Button( "", "add", "iconbutton compact", NewGraph ) ).Tooltip = "New graph (Ctrl+N)";
 		BuildDocks();
+	}
+
+	protected override void PopulateViewMenu( UI.Menu menu )
+	{
+		base.PopulateViewMenu( menu );
+		menu.AddSeparator();
+		Minimap.AddMenuItems( menu );
 	}
 
 	protected override void RegisterDocks()
@@ -318,7 +336,11 @@ public sealed class AnimGraphWindow : AnimationWindow
 	public override void OnDeleted()
 	{
 		closing = true;
-		if ( instance == this ) instance = null;
+		if ( instance == this )
+		{
+			Minimap.DetachControls();
+			instance = null;
+		}
 		documents.Clear();
 		current = null;
 		base.OnDeleted();

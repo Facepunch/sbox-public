@@ -15,6 +15,13 @@ public sealed partial class ShaderGraphWindow
 {
 	internal static bool SnapNodes = EditorCookie.Get( "ShaderGraph.SnapNodes", false );
 	internal static bool GridWires = EditorCookie.Get( "ShaderGraph.GridWires", false );
+	private static GraphMinimapSettings minimap;
+	internal static GraphMinimapSettings Minimap => minimap ??= new( "Editor/shadergraph.json" );
+
+	[Event( "editor.preferences" )]
+	private static void AddPreferences( NavigationView preferences )
+		=> Minimap.AddPreferences( preferences, "ShaderGraph" );
+
 	private Panel confirmation;
 	private UI.Button saveButton, undoButton, redoButton, addButton, groupButton, findButton, frameButton, blackboardButton;
 	private UI.Button targetButton;
@@ -141,6 +148,7 @@ public sealed partial class ShaderGraphWindow
 			EditorCookie.Set( "ShaderGraph.GridWires", enabled );
 			foreach ( var page in documents.Values ) page.ApplyGridSettings();
 		} ).Checked = GridWires;
+		Minimap.AddMenuItems( view );
 		var dotGrid = view.AddOption( "Dot Grid", value => GraphCanvas.DotGrid = value );
 		view.AboutToShow += _ => dotGrid.Checked = GraphCanvas.DotGrid;
 		var simplify = view.AddOption( "Simplify Nodes When Zoomed Out", value => GraphCanvas.SimplifyNodes = value );
@@ -173,6 +181,7 @@ public sealed partial class ShaderGraphWindow
 		blackboardButton.Tooltip = "Open the blackboard to edit parameters and add references.";
 		findButton = bar.AddButton( "", "search", Find );
 		findButton.Tooltip = "Find nodes and parameters in this graph (Ctrl+F)";
+		Minimap.AddButton( bar, ( anchor, width ) => new GraphPopup( anchor, width, alignRight: true ) );
 		frameButton = bar.AddButton( "", "center_focus_strong", () => Current?.Frame() );
 		frameButton.Tooltip = "Frame selection or entire graph (F)";
 
@@ -899,6 +908,7 @@ public sealed partial class ShaderGraphWindow
 				default: base.OnButtonTyped( e ); return;
 			}
 		}
+		else if ( e.HasAlt && e.Button == "m" ) Minimap.Toggle();
 		else if ( e.HasAlt && e.Button == "p" ) Current?.RemoveFromComment();
 		else if ( e.HasAlt && e.Button == "up" ) Current?.Leave();
 		else if ( e.HasAlt && e.Button == "down" ) Current?.EnterSelection();

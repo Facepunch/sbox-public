@@ -54,7 +54,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	// Wheel zoom preserves the socket's mouse capture. Starting a separate
 	// middle-button drag would move focus away from the socket and cancel it.
-	protected override bool CanNavigate => origin != null || !IsEditing;
+	protected override bool CanNavigate => minimap?.IsDragging != true && (origin != null || !IsEditing);
 	protected override bool IsPanButton( string button ) => origin == null && base.IsPanButton( button );
 
 	// Match the Qt graph editors. Frame All can go wider for a large graph.
@@ -238,6 +238,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	public void ClearGraph()
 	{
+		minimap?.CancelDrag();
 		gesture = null;
 		ClearSnap();
 		wires.Clear();
