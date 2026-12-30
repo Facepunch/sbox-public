@@ -190,8 +190,19 @@ internal class StringTable
 	{
 		var removed = bs.Read<int>();
 		var changed = bs.Read<int>();
-		if ( removed < 0 || removed > bs.ReadRemaining || changed < 0 || changed > bs.ReadRemaining )
+		if ( removed < 0 || changed < 0 || 4L * removed + 8L * changed > bs.ReadRemaining )
 			throw new System.IO.InvalidDataException( $"Invalid StringTable update counts ({removed} removed, {changed} changed)" );
+
+		// Validate all keys and payloads before mutating so truncated or null-key updates fail atomically.
+		var lookahead = bs;
+		for ( var i = 0; i < removed; i++ )
+			lookahead.ReadArraySpan<byte>( Connection.MaxDecompressedByteSize );
+
+		for ( var i = 0; i < changed; i++ )
+		{
+			lookahead.ReadArraySpan<byte>( Connection.MaxDecompressedByteSize );
+			lookahead.ReadArraySpan<byte>( Connection.MaxDecompressedByteSize );
+		}
 
 		for ( var i = 0; i < removed; i++ )
 		{
@@ -205,7 +216,7 @@ internal class StringTable
 		for ( var i = 0; i < changed; i++ )
 		{
 			var key = bs.Read<string>();
-			var data = bs.ReadArraySpan<byte>( 1024 * 1024 * MaxSnapshotEntrySize );
+			var data = bs.ReadArraySpan<byte>( Connection.MaxDecompressedByteSize );
 			var e = Set( key, data.Length == 0 ? [] : data.ToArray() );
 			if ( e is not null )
 			{

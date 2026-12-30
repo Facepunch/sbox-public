@@ -23,7 +23,7 @@ public abstract partial class Connection
 	/// Upper bound on decompressed payload size. Any compressed packet claiming a
 	/// larger original length is treated as corrupt/malicious and rejected.
 	/// </summary>
-	private protected const int MaxDecompressedByteSize = 256 * 1024 * 1024;
+	internal const int MaxDecompressedByteSize = 256 * 1024 * 1024;
 
 	// Static decode buffer — all decoding is synchronous on the network tick thread,
 	// so a single shared buffer with grow-to-high-water-mark is safe and zero-GC after warmup.
