@@ -38,6 +38,7 @@ struct PixelInput
 
 #include "sbox/post/common.slangh"
 #include "sbox/procedural.slangh"
+#include "sbox/output_dither.slangh"
 
 // The effects drawn (UberPostEffect in PostProcessLayers.Uber.cs)
 #define UBER_SHARPEN        1
@@ -701,9 +702,13 @@ bool FlipY < Attribute( "FlipY" ); >;
     #if ( D_OVER )
         float flCoverage = saturate( color.a );
         if ( flCoverage <= 0.0 ) color = 0.0;
-        else if ( Has( UBER_ENCODE ) ) color = float4( SrgbLinearToGamma( color.rgb / flCoverage ) * flCoverage, flCoverage );
+        else if ( Has( UBER_ENCODE ) )
+        {
+            color = float4( SrgbLinearToGamma( color.rgb / flCoverage ) * flCoverage, flCoverage );
+            color.rgb += OutputDitherOver( i.vPositionSs.xy, color );
+        }
     #else
-        if ( Has( UBER_ENCODE ) ) color = float4( SrgbLinearToGamma( color.rgb ), 1.0 );
+        if ( Has( UBER_ENCODE ) ) color = float4( SrgbLinearToGamma( color.rgb ) + OutputDither( i.vPositionSs.xy ), 1.0 );
     #endif
 
     return color;
