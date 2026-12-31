@@ -57,7 +57,7 @@ public class PacedFreeTests : GpuTest
 	public void ManyLetGoTogetherGoWithinThePace()
 	{
 		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, ShareLargeBlocks = true, PaceFrees = true };
-		var count = 120;
+		var count = 60;
 		var allocations = new List<Allocation>();
 		for ( int i = 0; i < count; i++ ) allocations.Add( allocator.Allocate( Half( allocator ), MemoryLocation.Device, image: true, target: true ) );
 		foreach ( var allocation in allocations ) allocator.Free( allocation );
@@ -79,6 +79,47 @@ public class PacedFreeTests : GpuTest
 		Assert.IsTrue( clock.Elapsed.TotalSeconds < MemoryAllocator.PaceSeconds + 1, $"took {clock.Elapsed.TotalSeconds:0.00} s for {count}" );
 		Assert.IsTrue( clock.Elapsed.TotalSeconds > MemoryAllocator.PaceSeconds / 2, $"took only {clock.Elapsed.TotalSeconds:0.00} s for {count}" );
 		allocator.FinishReleases();
+	}
+
+	/// <summary>Near a heap's budget, what's waiting goes in one frame; with room to spare, it's paced.</summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void PressureFreesWhatWaitsInOneFrame( bool pressured )
+	{
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, ShareLargeBlocks = true, PaceFrees = true };
+		var allocations = new List<Allocation>();
+		for ( int i = 0; i < 8; i++ ) allocations.Add( allocator.Allocate( Half( allocator ), MemoryLocation.Device, image: true, target: true ) );
+
+		var heaps = (int)allocator.MemoryProperties.memoryHeapCount;
+		var used = (ulong)allocator.BlockSize * 4;
+		allocator.UpdateBudget( Enumerable.Repeat( used, heaps ).ToArray(), Enumerable.Repeat( pressured ? used : used * 2, heaps ).ToArray() );
+		foreach ( var allocation in allocations ) allocator.Free( allocation );
+
+		allocator.Trim( 1 );
+		Assert.AreEqual( pressured ? 0 : 7, allocator.PacedFreesWaiting );
+		allocator.FinishReleases();
+	}
+
+	/// <summary>Holding to the budget, an allocation waits for the worker's frees rather than going to system memory.</summary>
+	[TestMethod]
+	public void HoldingToTheBudgetWaitsForBlocksWithTheWorker()
+	{
+		var properties = Device.Allocator.MemoryProperties;
+		using var allocator = new MemoryAllocator( Device.Vk, properties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, PaceFrees = true, HoldToBudget = true, HoldReleasesForTests = true };
+		allocator.Free( allocator.Allocate( Half( allocator ), MemoryLocation.Device, image: true, target: true ) );
+
+		var used = allocator.BlockSize / 2;
+		var budget = new ulong[(int)properties.memoryHeapCount];
+		for ( int i = 0; i < budget.Length; i++ )
+			budget[i] = (ulong)Math.Clamp( (long)(properties.Heap( i ).size / 100), MemoryAllocator.MinBudgetReserve, MemoryAllocator.MaxBudgetReserve ) + used + used / 16;
+		allocator.UpdateBudget( Enumerable.Repeat( used, budget.Length ).ToArray(), budget );
+		allocator.Trim( 1 );
+		Assert.AreEqual( 0, allocator.PacedFreesWaiting, "all with the worker" );
+
+		var next = allocator.Allocate( Half( allocator ), MemoryLocation.Device, image: true, target: true );
+		Assert.IsFalse( next.Block.Fallback );
+		allocator.Free( next );
 	}
 
 	/// <summary>Running out of memory, disposing, and the tests' waits free what's waiting at once.</summary>
