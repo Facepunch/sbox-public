@@ -41,12 +41,29 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 		}
 	}
 
-	string BlobPath( FileInfo info ) => Path.Combine( folder, $"{server}-{info.Size:X}-{info.CRC:X16}.bin" );
+	internal static string ExtensionOf( string name )
+	{
+		if ( !string.IsNullOrEmpty( name ) && AssetDownloadCache.IsLegalDownload( name ) )
+		{
+			var ext = Path.GetExtension( name );
+			if ( ext.Length is >= 3 and <= 32 && ext.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) )
+				return ext.ToLowerInvariant();
+		}
 
-	internal string Resolve( FileInfo info, CancellationToken token = default )
+		return ".bin";
+	}
+
+	static bool IsBlobExtension( string ext ) =>
+		ext.Equals( ".bin", StringComparison.OrdinalIgnoreCase ) || ext.EndsWith( "_c", StringComparison.OrdinalIgnoreCase );
+
+	string BlobPath( FileInfo info, string name = null ) => Path.Combine( folder, $"{server}-{info.Size:X}-{info.CRC:X16}{ExtensionOf( name )}" );
+
+	internal string Resolve( FileInfo info, CancellationToken token = default ) => Resolve( info, null, token );
+
+	internal string Resolve( FileInfo info, string name, CancellationToken token = default )
 	{
 		if ( folder is null ) return null;
-		var path = BlobPath( info );
+		var path = BlobPath( info, name );
 		if ( !File.Exists( path ) ) return null;
 		// A verified blob is immutable for this session.
 		lock ( used )
@@ -66,10 +83,12 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 	}
 
 	// Keep one part in memory. Only publish the completed file after verifying its CRC.
-	internal async Task<string> Store( FileInfo info, Func<long, Task<byte[]>> read, CancellationToken token = default )
+	internal Task<string> Store( FileInfo info, Func<long, Task<byte[]>> read, CancellationToken token = default ) => Store( info, read, null, token );
+
+	internal async Task<string> Store( FileInfo info, Func<long, Task<byte[]>> read, string name, CancellationToken token = default )
 	{
 		if ( folder is null ) throw new IOException( "Asset download cache is unavailable." );
-		var path = BlobPath( info );
+		var path = BlobPath( info, name );
 		Directory.CreateDirectory( folder );
 		var temp = path + "." + Guid.NewGuid().ToString( "N" );
 		try
@@ -94,7 +113,7 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 			try { Pin( path, temp ); }
 			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
 			{
-				if ( await Task.Run( () => Resolve( info, token ), token ) is null ) throw;
+				if ( await Task.Run( () => Resolve( info, name, token ), token ) is null ) throw;
 			}
 			return path;
 		}
@@ -111,9 +130,9 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 		try
 		{
 			var cutoff = DateTime.UtcNow.AddDays( -1 );
-			foreach ( var file in new DirectoryInfo( folder ).EnumerateFiles( "*.bin*" ) )
+			foreach ( var file in new DirectoryInfo( folder ).EnumerateFiles() )
 			{
-				if ( file.Extension == ".bin" || file.LastWriteTimeUtc >= cutoff ) continue;
+				if ( IsBlobExtension( file.Extension ) || file.LastWriteTimeUtc >= cutoff ) continue;
 				try { file.Delete(); }
 				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { }
 			}

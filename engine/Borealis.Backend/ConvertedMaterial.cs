@@ -432,7 +432,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	internal static FeatureRules RulesFor( CompiledShader compiled, string shader )
 	{
 		var index = compiled.Material.Fields.FirstOrDefault( f => f.ShaderNames is not null ) is { ShaderNames: { } names } ? Math.Max( 0, ShaderIndex( names, shader ) ) : 0;
-		if ( compiled.Metadata is { Rules.Length: > 0 } metadata ) return metadata.Rules[Math.Min( index, metadata.Rules.Length - 1 )];
+		if ( compiled.Metadata is { } metadata ) return metadata.Rules.Length > 0 ? metadata.Rules[Math.Min( index, metadata.Rules.Length - 1 )] : FeatureRules.None;
 		return ModuleOf( compiled.Path ) is { } module ? FeatureRuleCompiler.Read( module, index ) : FeatureRules.None;
 	}
 

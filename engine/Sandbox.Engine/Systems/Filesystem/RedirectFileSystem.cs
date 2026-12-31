@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using Zio;
@@ -35,6 +35,8 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 			{
 				NativeEngine.FullFileSystem.RemoveSymLink( local.FullName[1..], "GAME" );
 			}
+
+			if ( !files.IsEmpty ) BaseFileSystem.NotifyMountChanged();
 		}
 
 		base.Dispose( disposing );
@@ -59,6 +61,7 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 
 		// The engine wants a local path with no initial slash (which we normalize to), and an absolute path to map it to
 		NativeEngine.FullFileSystem.AddSymLink( localPath[1..], "GAME", absoluteTargetFile );
+		BaseFileSystem.NotifyMountChanged();
 	}
 
 	internal void RemoveRedirect( string localPath )
@@ -66,7 +69,10 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 		localPath = localPath.NormalizeFilename( true );
 		using var mounts = BaseFileSystem.KeepMountsStable();
 		if ( files.TryRemove( localPath, out _ ) )
+		{
 			NativeEngine.FullFileSystem.RemoveSymLink( localPath[1..], "GAME" );
+			BaseFileSystem.NotifyMountChanged();
+		}
 	}
 
 	/// <summary>

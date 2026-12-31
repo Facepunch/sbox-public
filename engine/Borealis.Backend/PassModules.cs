@@ -54,7 +54,9 @@ public sealed partial class PassModules : IShaderModules
 		if ( !File.Exists( path ) )
 		{
 			var older = Path.ChangeExtension( path, ".slang" );
-			var alone = ShaderFormat.IsSlangCompiledFile( SlangOutput.PathOf( path ) ) ? path : File.Exists( SlangOutput.PathOf( older ) ) ? older : null;
+			var alone = ShaderFormat.IsSlangCompiledFile( compiledPath ) ? compiledPath
+				: ShaderFormat.IsSlangCompiledFile( SlangOutput.PathOf( path ) ) ? path
+				: File.Exists( SlangOutput.PathOf( older ) ) ? older : null;
 			if ( alone is not null ) path = CompiledAlone.SourceFor( alone, Path.GetDirectoryName( Core ), Error ) ?? path;
 		}
 

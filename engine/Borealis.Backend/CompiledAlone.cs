@@ -17,7 +17,8 @@ internal static class CompiledAlone
 	/// </summary>
 	public static string SourceFor( string source, string game, Action<string> error, string package = null )
 	{
-		var compiled = SlangOutput.PathOf( Path.GetFullPath( source ) );
+		var full = Path.GetFullPath( source );
+		var compiled = ShaderFormat.IsSlangCompiledFile( full ) ? full : SlangOutput.PathOf( full );
 		if ( !File.Exists( compiled ) ) return null;
 
 		string path, problem;

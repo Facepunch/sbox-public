@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.IO.Enumeration;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -770,6 +770,11 @@ public class BaseFileSystem
 	/// it changes.
 	/// </summary>
 	internal static int MountChanges => System.Threading.Volatile.Read( ref mountChanges );
+
+	/// <summary>
+	/// Records an in-place change to mounted redirects so mount-dependent resource caches re-evaluate.
+	/// </summary>
+	internal static void NotifyMountChanged() => System.Threading.Interlocked.Increment( ref mountChanges );
 
 	/// <summary>
 	/// Mount this path on the filesystem
