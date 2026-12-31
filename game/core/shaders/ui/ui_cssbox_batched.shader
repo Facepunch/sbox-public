@@ -860,7 +860,7 @@ float4 RenderInstance( PixelInput i, out float flCoverage )
 				inst.BorderColorL, inst.BorderColorT,
 				inst.BorderColorR, inst.BorderColorB );
 			vBoxBorder.xyz = UIDecodeColor( vBoxBorder.xyz );
-			vBoxBorder.a = saturate( vBoxBorder.a ) * ( 1.0 - SdfCoverage( dInner ) );
+			vBoxBorder.a = saturate( vBoxBorder.a ) * BoxBorderCoverage( pos, boxSize, inst.BorderRadius, inst.BorderRadiusV, borderWidth, dOuter, dInner );
 			col = AlphaBlend( vBoxBorder, col );
 			flMask = max( flMask, vBoxBorder.a );
 		}
