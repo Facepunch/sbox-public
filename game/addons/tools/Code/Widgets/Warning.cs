@@ -2,17 +2,21 @@
 
 namespace Editor;
 
+/// <summary>
+/// A note with an icon beside its first line. The text is like any other, and the color says how much it matters.
+/// </summary>
 public class WarningBox : Widget
 {
-	Color _bgColor;
-
+	/// <summary>
+	/// The color of the icon, with a little of it behind the text.
+	/// </summary>
 	public Color BackgroundColor
 	{
-		get => _bgColor;
+		get;
 		set
 		{
-			_bgColor = value;
-			Label.Color = _bgColor;
+			field = value;
+			Update();
 		}
 	}
 
@@ -26,12 +30,12 @@ public class WarningBox : Widget
 		{
 			_icon = value;
 			SetProperty( "hasIcon", string.IsNullOrEmpty( _icon ) ? "1" : "0" );
-			Layout.Margin = new Margin( 32, 8, 8, 8 );
+			Layout.Margin = new Margin( Padding + IconSize + Padding, Padding, Padding, Padding );
 		}
 	}
 
-	private const float IconMargin = 32;
-	private const float IconSize = 24;
+	private const float Padding = 8;
+	private const float IconSize = 16;
 
 	public WarningBox( Widget parent = null ) : this( null, parent ) { }
 
@@ -53,28 +57,18 @@ public class WarningBox : Widget
 	{
 		base.OnPaint();
 
+		Paint.Antialiasing = true;
 		Paint.ClearPen();
+		Paint.SetBrush( BackgroundColor.WithAlpha( 0.1f ) );
+		Paint.DrawRect( LocalRect, Theme.ControlRadius );
 
-		var gradientCenter = LocalRect.TopLeft + new Vector2( IconMargin, Height * 0.5f );
+		if ( string.IsNullOrEmpty( _icon ) ) return;
 
-		Paint.SetBrushRadial( gradientCenter, 400, BackgroundColor.Darken( 0.6f ), BackgroundColor.Darken( 0.7f ) );
-		Paint.DrawRect( LocalRect, 2 );
+		Paint.SetDefaultFont();
+		var line = Paint.MeasureText( "X" ).y;
 
-		Paint.SetBrushRadial( gradientCenter, 400, BackgroundColor.Darken( 0.7f ), BackgroundColor.Darken( 0.8f ) );
-		Paint.DrawRect( LocalRect.Shrink( 1 ), 2 );
-
-		if ( !string.IsNullOrEmpty( _icon ) )
-		{
-			var iconRect = new Rect(
-				LocalRect.Left + (IconMargin - IconSize) * 0.5f,
-				LocalRect.Top + (Height - IconSize) * 0.5f,
-				IconSize,
-				IconSize
-			);
-
-			Paint.SetPen( BackgroundColor );
-			Paint.DrawIcon( iconRect, _icon, 18, TextFlag.Center );
-		}
+		Paint.SetPen( BackgroundColor );
+		Paint.DrawIcon( new Rect( Padding, Label.Position.y + (line - IconSize) * 0.5f, IconSize, IconSize ), _icon, IconSize );
 	}
 }
 
@@ -84,7 +78,7 @@ public class InformationBox : WarningBox
 
 	public InformationBox( string title, Widget parent = null ) : base( title, parent )
 	{
-		BackgroundColor = Theme.Green.Lighten( 0.33f );
+		BackgroundColor = Theme.Blue;
 		Icon = "info";
 	}
 }

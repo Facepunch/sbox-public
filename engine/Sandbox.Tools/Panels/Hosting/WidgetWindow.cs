@@ -74,7 +74,7 @@ internal sealed class WidgetWindow : PanelWindow, IWidgetWindow, ISurfaceInputHa
 	internal Widget Widget => _host.Window;
 
 	/// <summary>
-	/// It's over other windows and never has the keyboard: what's typed goes to the active window, and from there to the popup.
+	/// Floating windows open without taking focus. Clicking a popup can still give it OS focus.
 	/// </summary>
 	static bool IsFloating( Widget widget ) => widget.WindowType is WindowFlags.Popup or WindowFlags.ToolTip;
 
@@ -405,18 +405,7 @@ internal sealed class WidgetWindow : PanelWindow, IWidgetWindow, ISurfaceInputHa
 
 	void ISurfaceInputHandler.FocusChanged( bool focused )
 	{
-		if ( focused )
-		{
-			WidgetInput.SetActiveWindow( Widget );
-			if ( WidgetInput.IsBlocked( Widget ) ) WidgetInput.ActivateModal( Widget );
-		}
-		else if ( WidgetInput.ActiveWindow == Widget )
-		{
-			WidgetInput.CloseAllPopups();
-			WidgetInput.ReleaseGrab();
-			WidgetInput.SetActiveWindow( null );
-		}
-
+		WidgetInput.WindowFocusChanged( Widget, focused );
 		PostedEvents.Flush();
 	}
 

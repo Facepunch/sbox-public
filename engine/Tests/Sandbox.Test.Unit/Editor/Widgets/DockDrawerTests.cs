@@ -25,6 +25,27 @@ public class DockDrawerTests : DockTest
 	}
 
 	[TestMethod]
+	public void StatusMessagesKeepTheConsoleCommandInPlace()
+	{
+		Open();
+		var bar = Main.Layout.Add( new StatusBar( Main ) );
+		bar.AddWidgetStart( new DockDrawerBar( Manager ) );
+		var command = new StatusBarCommand( bar );
+		bar.AddWidgetStart( command );
+		bar.AddWidgetLeft( new Widget(), 2 );
+		PostedEvents.Flush();
+
+		var x = command.Position.x;
+		bar.ShowMessage( "assets/test.scene", 0 );
+		PostedEvents.Flush();
+		Assert.AreEqual( x, command.Position.x );
+
+		bar.ShowMessage( "", 0 );
+		PostedEvents.Flush();
+		Assert.AreEqual( x, command.Position.x );
+	}
+
+	[TestMethod]
 	public void ItsButtonIsInTheBarAndNotAtTheSide()
 	{
 		var b = OpenWithDrawer();

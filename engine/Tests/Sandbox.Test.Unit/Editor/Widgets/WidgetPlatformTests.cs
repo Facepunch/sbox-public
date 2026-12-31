@@ -40,6 +40,32 @@ public class WidgetPlatformTests : WidgetTest
 		Assert.AreEqual( null, Lines( "<b>One</b><br>\nTwo" ), "HTML has its own." );
 	}
 
+	sealed class TipList : ListView
+	{
+		protected override string GetTooltip( object item ) => item as string;
+	}
+
+	[TestMethod]
+	public void EachItemInAListHasItsOwnTooltip()
+	{
+		var list = Window( new TipList { Size = 100 } );
+		using var surface = new Sandbox.UI.UISurface();
+		list.AttachPanel( surface.Root );
+		surface.Tooltips.Delay = 0;
+
+		string Hover( string item )
+		{
+			list.InternalHoverChange( item is null ? null : new VirtualWidget { Object = item } );
+			surface.Tooltips.SetHovered( list.DrawnBy );
+			surface.Tooltips.Frame( default, true );
+			return surface.Tooltips.Current?.Children.OfType<Sandbox.UI.Label>().Single().Text;
+		}
+
+		Assert.AreEqual( "One", Hover( "One" ) );
+		Assert.AreEqual( "Two", Hover( "Two" ) );
+		Assert.IsNull( Hover( null ) );
+	}
+
 	[TestMethod]
 	public void MacMessagesAreQuoted()
 	{

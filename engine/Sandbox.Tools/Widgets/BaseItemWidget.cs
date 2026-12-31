@@ -345,7 +345,7 @@ public partial class BaseItemWidget : BaseScrollWidget
 		InternalHoverChange( default );
 	}
 
-	private void InternalHoverChange( VirtualWidget item )
+	internal void InternalHoverChange( VirtualWidget item )
 	{
 		if ( item == hovered ) return;
 
@@ -364,7 +364,11 @@ public partial class BaseItemWidget : BaseScrollWidget
 			hovered.Hovered = true;
 		}
 
+		var oldToolTip = ToolTip;
 		OnHoverChanged( oldHover, hovered?.Object ?? null );
+
+		// All the items are in one widget, so the last one's would stay up
+		if ( ToolTip != oldToolTip ) DrawnBy?.RestartTooltip();
 
 		Update(); // redraw
 	}

@@ -24,8 +24,6 @@ public partial class AssetBrowser : Widget
 			toolbar.Add( new ToolbarButton( "Save All", "save" ) { ToolTip = "Save everything that has changes", MouseLeftPress = EditorScene.SaveAllSessions } );
 		}
 
-		toolbar.AddSpacingCell( 4 );
-
 		var history = toolbar.Add( new Widget() );
 		history.Layout = Layout.Row();
 		history.OnPaintOverride = () =>
@@ -73,8 +71,6 @@ public partial class AssetBrowser : Widget
 		} );
 
 		history.Layout.AddSpacingCell( 8.0f );
-
-		toolbar.AddSpacingCell( 6.0f );
 
 		var location = toolbar.Add( new Widget() );
 		location.Layout = Layout.Row();
@@ -175,6 +171,11 @@ file sealed class ToolbarButton : Widget
 {
 	const float IconSize = 16;
 
+	// Icons have space of their own around them, so there's less before one than after the text
+	const float Start = 6;
+	const float AfterIcon = 5;
+	const float End = 8;
+
 	readonly string _icon;
 	readonly string _text;
 
@@ -190,18 +191,23 @@ file sealed class ToolbarButton : Widget
 	protected override Vector2 SizeHint()
 	{
 		Paint.SetDefaultFont();
-		return new Vector2( MathF.Ceiling( Paint.MeasureText( _text ).x ) + IconSize + 22, Theme.ControlHeight );
+		return new Vector2( MathF.Ceiling( Paint.MeasureText( _text ).x ) + Start + IconSize + AfterIcon + End, Theme.ControlHeight );
 	}
 
 	protected override void OnPaint()
 	{
+		Paint.Antialiasing = true;
+		Paint.ClearPen();
+		Paint.SetBrush( Theme.ControlBackground );
+		Paint.DrawRect( LocalRect, Theme.ControlRadius );
+
 		if ( Enabled ) Theme.DrawHover( LocalRect );
 
-		var rect = LocalRect.Shrink( 8, 0 );
+		var rect = LocalRect.Shrink( Start, 0, End, 0 );
 		Paint.SetPen( Enabled ? IconColor ?? Theme.TextControl : Theme.TextDisabled );
 		Paint.DrawIcon( rect with { Width = IconSize }, _icon, IconSize, TextFlag.Center );
 
-		rect.Left += IconSize + 6;
+		rect.Left += IconSize + AfterIcon;
 		Paint.SetPen( Enabled ? Theme.TextControl : Theme.TextDisabled );
 		Paint.SetDefaultFont();
 		Paint.DrawText( rect, _text, TextFlag.LeftCenter | TextFlag.SingleLine );

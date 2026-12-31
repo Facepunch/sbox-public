@@ -17,6 +17,11 @@ internal sealed class DockTab : Widget
 	const int BeforeClose = 7;
 	const int End = 8;
 
+	/// <summary>
+	/// The heading font has more space under its letters than over them, so they're only in the middle this much further down.
+	/// </summary>
+	public const int TextDrop = 1;
+
 	readonly DockTitleBar _bar;
 	readonly DockButton _close;
 
@@ -278,19 +283,29 @@ internal sealed class DockTab : Widget
 		Paint.DrawRect( LocalRect.Shrink( 0, radius, 0, 0 ) );
 
 		var color = current ? Theme.Text : Color.Lerp( Theme.TextLight, Theme.Text, hover );
-		var rect = LocalRect.Shrink( Start, 0, 0, 0 );
 
-		if ( HasIcon )
+		// The icon of the one being used lights up
+		var inUse = Paint.Fade( Paint.FadeSlot.Active, current && Dock == DockWidget.InUse );
+		DrawTitle( LocalRect, Dock, color, Color.Lerp( color, Theme.Blue, inUse ), TextFlag.DontClip );
+	}
+
+	/// <summary>
+	/// Draw a dock's icon and name where they go in a tab. A pinned dock's title bar has them in the same place.
+	/// </summary>
+	public static void DrawTitle( Rect rect, DockWidget dock, Color color, Color iconColor, TextFlag flags = default )
+	{
+		rect.Left += Start;
+
+		if ( !string.IsNullOrEmpty( dock.Icon ) )
 		{
-			// The icon of the one being used lights up
-			var inUse = Paint.Fade( Paint.FadeSlot.Active, current && Dock == DockWidget.InUse );
-			Paint.SetPen( Color.Lerp( color, Theme.Blue, inUse ) );
-			Paint.DrawIcon( rect with { Width = IconSize }, Dock.Icon, IconSize );
+			Paint.SetPen( iconColor );
+			Paint.DrawIcon( rect with { Width = IconSize }, dock.Icon, IconSize );
 			rect.Left += IconSize + AfterIcon;
 		}
 
 		SetFont();
+		rect.Position += new Vector2( 0, TextDrop );
 		Paint.SetPen( color );
-		Paint.DrawText( rect, Dock.WindowTitle, TextFlag.LeftCenter | TextFlag.SingleLine | TextFlag.DontClip );
+		Paint.DrawText( rect, dock.WindowTitle, TextFlag.LeftCenter | TextFlag.SingleLine | flags );
 	}
 }

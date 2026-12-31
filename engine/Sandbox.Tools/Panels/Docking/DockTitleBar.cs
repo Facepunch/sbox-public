@@ -262,9 +262,7 @@ internal sealed class DockTitleBar : Widget
 
 		if ( pinned is null ) return;
 
-		Paint.SetPen( Theme.Text );
-		Paint.SetDefaultFont( weight: 500 );
-		Paint.DrawText( LocalRect.Shrink( 4, 0, (ButtonSize + ButtonSpacing) * 2, 0 ), pinned.Dock.WindowTitle, TextFlag.LeftCenter | TextFlag.SingleLine );
+		DockTab.DrawTitle( LocalRect.Shrink( 0, 0, (ButtonSize + ButtonSpacing) * 2, 0 ), pinned.Dock, Theme.Text, Theme.Text );
 	}
 
 	/// <summary>

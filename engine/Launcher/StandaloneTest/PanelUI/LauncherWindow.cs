@@ -373,11 +373,6 @@ class LauncherWindow : Panel
 		var projectColumn = body.AddChild<Panel>();
 		projectColumn.AddClass( "project-column" );
 
-		var projectLabel = projectColumn.AddChild<Panel>();
-		projectLabel.AddClass( "sectionlabel" );
-		projectLabel.Add.Label( page == Page.Samples ? "SAMPLES" : "LOCAL PROJECTS", "text" );
-		projectLabel.AddChild<Panel>().AddClass( "rule" );
-
 		projectsPanel = projectColumn.AddChild<Panel>();
 		projectsPanel.AddClass( "projects" );
 
@@ -541,7 +536,7 @@ class LauncherWindow : Panel
 			countLabel.Text = samples.Count.ToString();
 			topHit = samples.FirstOrDefault();
 
-			AddGroup( null, samples );
+			AddGroup( "Samples", samples );
 		}
 		else
 		{
@@ -549,7 +544,7 @@ class LauncherWindow : Panel
 			topHit = local.OrderByDescending( x => x.Pinned ).FirstOrDefault();
 
 			AddGroup( "Pinned", local.Where( x => x.Pinned ) );
-			AddGroup( null, local.Where( x => !x.Pinned ) );
+			AddGroup( "Local Projects", local.Where( x => !x.Pinned ) );
 		}
 
 		if ( projectsPanel.ChildrenCount == 0 )
@@ -589,14 +584,11 @@ class LauncherWindow : Panel
 		var list = projects.ToList();
 		if ( list.Count == 0 ) return;
 
-		if ( title is not null )
-		{
-			var label = projectsPanel.AddChild<Panel>();
-			label.AddClass( "sectionlabel" );
-			label.Add.Label( title.ToUpperInvariant(), "text" );
-			label.AddChild<Panel>().AddClass( "rule" );
-			Stagger( label );
-		}
+		var label = projectsPanel.AddChild<Panel>();
+		label.AddClass( "sectionlabel" );
+		label.Add.Label( title.ToUpperInvariant(), "text" );
+		label.AddChild<Panel>().AddClass( "rule" );
+		Stagger( label );
 
 		foreach ( var project in list )
 		{

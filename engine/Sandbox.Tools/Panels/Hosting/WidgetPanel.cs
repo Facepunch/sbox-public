@@ -111,7 +111,10 @@ internal class WidgetPanel : Panel
 	protected override Panel CreateTooltipPanel()
 	{
 		// Asked for as it's shown: a widget may well only have its text when somebody wants it
-		Tooltip = BreakParagraphs( _widget.ShownToolTip );
+		Tooltip = _widget.ShownToolTip;
+		var html = Tooltip is not null && TooltipHtml.IsHtml( Tooltip );
+		if ( html ) Tooltip = TooltipHtml.Flatten( Tooltip );
+
 		var panel = base.CreateTooltipPanel();
 
 		if ( panel is null ) return null;
@@ -128,9 +131,9 @@ internal class WidgetPanel : Panel
 		panel.Style.FontWeight = 400;
 
 		// Tooltips can have simple HTML in them
-		if ( IsHtml( Tooltip ) && panel.Children.FirstOrDefault() is Sandbox.UI.Label label )
+		if ( html && panel.Children.FirstOrDefault() is Sandbox.UI.Label label )
 		{
-			panel.StyleSheet.Parse( "b { font-weight: 700; } i { font-style: italic; }" );
+			panel.StyleSheet.Parse( TooltipHtml.Styles );
 			label.IsRich = true;
 		}
 		else
@@ -140,29 +143,5 @@ internal class WidgetPanel : Panel
 		}
 
 		return panel;
-	}
-
-	/// <summary>
-	/// Rich labels don't put paragraphs on their own lines, so have line breaks between them instead.
-	/// </summary>
-	static string BreakParagraphs( string html )
-	{
-		if ( html is null || !html.Contains( "<p>" ) ) return html;
-
-		var parts = html.Replace( "</p>", "" ).Split( "<p>", StringSplitOptions.RemoveEmptyEntries );
-		return string.Join( "<br>", parts );
-	}
-
-	/// <summary>
-	/// Whether text has a tag in it, rather than just something that's less than something else.
-	/// </summary>
-	static bool IsHtml( string text )
-	{
-		for ( var i = text.IndexOf( '<' ); i >= 0 && i + 1 < text.Length; i = text.IndexOf( '<', i + 1 ) )
-		{
-			if ( (char.IsAsciiLetter( text[i + 1] ) || text[i + 1] == '/') && text.IndexOf( '>', i ) > 0 ) return true;
-		}
-
-		return false;
 	}
 }

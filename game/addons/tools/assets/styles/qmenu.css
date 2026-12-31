@@ -64,7 +64,7 @@ QMenu::item:disabled:selected {
 
 QMenu::separator {
     height: 1px;
-    background: $SurfaceLightBackground;
+    background: $BorderLight;
     margin: 5px 0px;
 }
 

@@ -12,7 +12,7 @@ static class AssetTile
 	/// <summary>
 	/// How high a tile this wide is.
 	/// </summary>
-	public static float HeightOf( float width ) => width + (width < 90 ? 40 : 56);
+	public static float HeightOf( float width ) => width + 40;
 
 	/// <summary>
 	/// Where the thumbnail goes in a tile.
@@ -60,7 +60,7 @@ static class AssetTile
 	}
 
 	/// <summary>
-	/// The name at the top, on two lines if it needs them and there's room, and the type at the bottom.
+	/// One line for the name and one for the type.
 	/// </summary>
 	public static void DrawText( Rect rect, string name, string type, Color typeColor )
 	{
@@ -68,16 +68,6 @@ static class AssetTile
 		Paint.SetPen( Paint.HasSelected ? Theme.TextSelected : Theme.Text );
 
 		var line = rect with { Height = LineHeight };
-
-		if ( rect.Height >= LineHeight * 3 && Paint.MeasureText( name ).x > rect.Width )
-		{
-			var split = FirstLineLength( name, rect.Width );
-			Paint.DrawText( line, name[..split], TextFlag.LeftCenter | TextFlag.SingleLine );
-
-			line.Position += new Vector2( 0, LineHeight );
-			name = name[split..].TrimStart();
-		}
-
 		Paint.DrawText( line, Paint.GetElidedText( name, rect.Width, ElideMode.Middle ), TextFlag.LeftCenter | TextFlag.SingleLine );
 
 		rect.Top = rect.Bottom - 12;
@@ -90,21 +80,5 @@ static class AssetTile
 		Paint.SetDefaultFont( 7 );
 		Paint.SetPen( Paint.HasSelected ? Theme.TextSelected.WithAlpha( 0.8f ) : Theme.TextLight );
 		Paint.DrawText( rect, Paint.GetElidedText( type ?? "", rect.Width ), TextFlag.LeftCenter | TextFlag.SingleLine );
-	}
-
-	/// <summary>
-	/// How much of a name that's too long goes on its first line. It's broken between words if there's a break near the end.
-	/// </summary>
-	static int FirstLineLength( string name, float width )
-	{
-		var fits = Math.Clamp( (int)(name.Length * width / Paint.MeasureText( name ).x), 1, name.Length - 1 );
-		while ( fits > 1 && Paint.MeasureText( name[..fits] ).x > width ) fits--;
-
-		for ( var i = fits; i > fits / 2; i-- )
-		{
-			if ( name[i - 1] is '_' or '-' or ' ' or '.' ) return i;
-		}
-
-		return fits;
 	}
 }

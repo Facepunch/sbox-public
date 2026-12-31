@@ -295,12 +295,12 @@ sealed class SceneTab : Widget
 
 		Paint.SetPen( color );
 		Paint.SetHeadingFont( 11, 500, sizeInPixels: true );
-		Paint.DrawText( new Rect( 29, 0, Width - 52, Height ), Title, TextFlag.LeftCenter );
+		Paint.DrawText( new Rect( 29, DockTab.TextDrop, Width - 52, Height ), Title, TextFlag.LeftCenter );
 	}
 
 	protected override void OnResize()
 	{
-		_close.Position = new Vector2( Width - 20, (Height - _close.Height) * 0.5f + 1 );
+		_close.Position = new Vector2( Width - 20, (Height - _close.Height) * 0.5f );
 	}
 
 	protected override void OnMouseEnter()

@@ -9,17 +9,8 @@ namespace Editor;
 /// </summary>
 static class NetworkMenu
 {
-	class LobbySettings
+	class SimulationSettings
 	{
-		/// <summary>
-		/// Who can join this lobby?
-		/// </summary>
-		public LobbyPrivacy LobbyPrivacy
-		{
-			get => EditorUtility.Network.HostPrivacy;
-			set => EditorUtility.Network.HostPrivacy = value;
-		}
-
 		/// <summary>
 		/// Simulate lag by overriding latency to the specified value in ms.
 		/// </summary>
@@ -48,29 +39,13 @@ static class NetworkMenu
 	{
 		var menu = new ContextMenu( source );
 
-		{
-			var widget = new Widget( menu );
-			widget.OnPaintOverride = () =>
-			{
-				Paint.SetBrushAndPen( Theme.WidgetBackground.WithAlpha( 0.5f ) );
-				Paint.DrawRect( widget.LocalRect.Shrink( 2f ), 2f );
-				return true;
-			};
+		AddPrivacyMenu( menu );
 
-			var cs = new ControlSheet();
-			var settings = new LobbySettings();
-			var settingsSo = settings.GetSerialized();
+		menu.AddSeparator();
 
-			cs.AddRow( settingsSo.GetProperty( nameof( LobbySettings.LobbyPrivacy ) ) );
-			cs.AddRow( settingsSo.GetProperty( nameof( LobbySettings.SimulateLag ) ) );
-			cs.AddRow( settingsSo.GetProperty( nameof( LobbySettings.SimulatePacketLoss ) ) );
-
-			widget.Layout = cs;
-			widget.Layout.Margin = 8;
-			widget.FixedWidth = 500;
-
-			menu.AddWidget( widget );
-		}
+		var simulation = new SimulationSettings().GetSerialized();
+		menu.AddWidget( new SettingRow( menu, "Lag (ms)", simulation.GetProperty( nameof( SimulationSettings.SimulateLag ) ) ) );
+		menu.AddWidget( new SettingRow( menu, "Packet loss (%)", simulation.GetProperty( nameof( SimulationSettings.SimulatePacketLoss ) ) ) );
 
 		menu.AddSeparator();
 
@@ -93,6 +68,57 @@ static class NetworkMenu
 		menu.AddOption( new( "Preferences", "tune", OpenPreferences ) );
 
 		menu.OpenAt( source.ScreenRect.BottomLeft + new Vector2( 0, 4 ), false );
+	}
+
+	/// <summary>
+	/// Who can join. The menu's title says which it is now.
+	/// </summary>
+	static void AddPrivacyMenu( Menu menu )
+	{
+		var current = EditorUtility.Network.HostPrivacy;
+		var choices = EditorTypeLibrary.GetEnumDescription( typeof( LobbyPrivacy ) );
+		var entry = choices.GetEntry( (long)current );
+		var submenu = menu.AddMenu( $"Lobby: {entry.Title}", entry.Icon );
+		submenu.ToolTipsVisible = true;
+
+		foreach ( var choice in choices )
+		{
+			var privacy = (LobbyPrivacy)choice.IntegerValue;
+			var option = submenu.AddOption( choice.Title, choice.Icon, () => EditorUtility.Network.HostPrivacy = privacy );
+			option.ToolTip = choice.Description;
+			option.Checkable = true;
+			option.Checked = privacy == current;
+		}
+	}
+
+	/// <summary>
+	/// A setting that's changed without leaving the menu. Its name lines up with the text of the menu's options.
+	/// </summary>
+	sealed class SettingRow : Widget
+	{
+		// Where qmenu.css has an option's text start (its margin, its padding and the icon) and its box end
+		const int TextLeft = 41;
+		const int BoxRight = 10;
+
+		public SettingRow( Widget parent, string title, SerializedProperty property ) : base( parent )
+		{
+			ToolTip = property.Description;
+			FixedWidth = 340;
+
+			Layout = Layout.Row();
+			Layout.Margin = new Sandbox.UI.Margin( TextLeft, 2, BoxRight, 2 );
+			Layout.Add( new Label( title ) { FixedWidth = 90 } );
+			Layout.Add( ControlWidget.Create( property ), 1 );
+		}
+
+		/// <summary>
+		/// A release the control doesn't use would reach the menu and close it.
+		/// </summary>
+		protected override void OnMouseReleased( MouseEvent e )
+		{
+			base.OnMouseReleased( e );
+			e.Accepted = true;
+		}
 	}
 
 	static void OpenPreferences()

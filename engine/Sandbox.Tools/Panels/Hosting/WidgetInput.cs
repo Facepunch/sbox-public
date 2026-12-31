@@ -147,6 +147,30 @@ internal static partial class WidgetInput
 	}
 
 	/// <summary>
+	/// A click can move OS focus between a window and its popups. They share the same active window
+	/// until focus leaves them all, so the popup still gets the release that chooses the item.
+	/// </summary>
+	public static void WindowFocusChanged( Widget window, bool focused )
+	{
+		if ( focused )
+		{
+			if ( window.WindowType == WindowFlags.Popup ) return;
+
+			SetActiveWindow( window );
+			if ( IsBlocked( window ) ) ActivateModal( window );
+			return;
+		}
+
+		if ( HasKeyboard( ActiveWindow ) || _popups.Exists( HasKeyboard ) ) return;
+
+		CloseAllPopups();
+		ReleaseGrab();
+		SetActiveWindow( null );
+	}
+
+	static bool HasKeyboard( Widget window ) => window?.Host?.Native is { IsFocused: true };
+
+	/// <summary>
 	/// A window took the keyboard, or with null none of ours has it.
 	/// </summary>
 	public static void SetActiveWindow( Widget window )

@@ -34,6 +34,11 @@ internal interface IWidgetWindow : IDisposable
 	/// </summary>
 	bool HasAppeared { get; }
 
+	/// <summary>
+	/// Whether the operating system is sending the keyboard to this window.
+	/// </summary>
+	bool IsFocused { get; }
+
 	void SetSizeLimits( LayoutSize min, LayoutSize max );
 
 	/// <summary>

@@ -106,7 +106,7 @@ public class SceneOverlayWidget : Widget
 	bool paintedOverGame;
 
 	/// <summary>
-	/// The color of the line round the viewport the game's in: green while it plays and yellow while it's paused.
+	/// The color of the line along the top of the viewport the game's in: green while it plays and yellow while it's paused.
 	/// </summary>
 	Color? PlayColor
 	{
@@ -156,8 +156,8 @@ public class SceneOverlayWidget : Widget
 		if ( PlayColor is not { } color ) return;
 
 		Paint.Antialiasing = false;
-		Paint.ClearBrush();
-		Paint.SetPen( color, 2 );
-		Paint.DrawRect( LocalRect.Shrink( 1 ) );
+		Paint.ClearPen();
+		Paint.SetBrush( color.WithAlpha( 0.7f ) );
+		Paint.DrawRect( new Rect( 0, 0, Width, 2 ) );
 	}
 }

@@ -596,12 +596,14 @@ public partial class LineEdit : Widget
 		if ( _document.Width == 0 && PlaceholderText.Length > 0 )
 		{
 			var font = TextFont.Of( style );
-			var flags = (Alignment & (TextFlag.Right | TextFlag.CenterHorizontally)) | TextFlag.CenterVertically | TextFlag.SingleLine;
+			var flags = (Alignment & (TextFlag.Right | TextFlag.CenterHorizontally)) | TextFlag.Top | TextFlag.SingleLine | TextFlag.DontClip;
 			if ( (Alignment & (TextFlag.Right | TextFlag.CenterHorizontally)) == 0 ) flags |= TextFlag.Left;
 
 			Paint.SetPen( PartStyle( "placeholder", StyleState ).Color ?? Theme.TextLight );
 			Paint.SetFont( font.Family, font.Pixels, font.Weight, font.Italic, sizeInPixels: true );
-			Paint.DrawText( rect, Paint.GetElidedText( PlaceholderText, rect.Width ), flags );
+
+			// On the line that's typed on. A character from another font can make its own line higher, which would move it up if it was centered
+			Paint.DrawText( rect with { Top = origin.y }, Paint.GetElidedText( PlaceholderText, rect.Width ), flags );
 		}
 
 		_document.Draw( origin, LocalRect, _input.SelectionStart, _input.SelectionEnd, style.SelectionBackgroundColor ?? Theme.Highlight );

@@ -90,7 +90,7 @@ public class FilePathStringControlWidget : ControlWidget
 
 			Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
 			Paint.SetDefaultFont( 8, 450 );
-			var t = Paint.DrawText( textRect, $"{fileName}", TextFlag.LeftTop );
+			var t = Paint.DrawText( textRect, $"{fileName}", TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );

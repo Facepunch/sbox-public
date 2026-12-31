@@ -103,6 +103,7 @@ internal static class ManagedTools
 	{
 		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/core/tools/images" ) );
 		ToolImages.AddFolder( FileSystem.Root.GetFullPath( "/addons/tools/assets" ) );
+		ToolImages.FindProjectFolder = ident => Project.FindByIdent( ident )?.GetRootPath();
 
 		stylesWatcher = FileSystem.Root.Watch( "/addons/tools/assets/styles/*" );
 		stylesWatcher.OnChangedFile += ( x ) => Application.ReloadStyles();

@@ -81,6 +81,7 @@ file class ProjectTitleButton : Widget
 		menu.AddOption( $"Open in {CodeEditor.Title}", "integration_instructions", CodeEditor.OpenSolution );
 		menu.AddOption( $"Open in {(OperatingSystem.IsMacOS() ? "Finder" : "Explorer")}", "folder", () => EditorUtility.OpenFolder( Project.GetRootPath() ) );
 		menu.AddSeparator();
+		menu.AddOption( "Project Settings", "settings", OpenProjectSettings );
 
 		if ( ProjectPublisher.CanPublish( Project ) )
 		{
@@ -99,7 +100,7 @@ file class ProjectTitleButton : Widget
 
 		titleBarButtons.Add( new SceneCompileButton() );
 
-		var network = new TitleBarTool( "group" ) { ToolTip = "Network Settings" };
+		var network = new TitleBarTool( "wifi" ) { ToolTip = "Network Settings" };
 		network.Action = () => NetworkMenu.Open( network );
 		titleBarButtons.Add( network );
 

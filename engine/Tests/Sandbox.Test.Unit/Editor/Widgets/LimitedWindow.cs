@@ -21,6 +21,7 @@ internal class LimitedWindow : IWidgetWindow
 	public float Opacity { set { } }
 	public WidgetWindowState State { get; set; }
 	public bool HasAppeared => true;
+	public bool IsFocused { get; set; }
 
 	public void SetSizeLimits( LayoutSize min, LayoutSize max ) => (_min, _max) = (min, max);
 	public void UpdateIcon() { }

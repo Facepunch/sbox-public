@@ -1,6 +1,6 @@
 ﻿namespace Editor.ProjectSettingPages;
 
-[Title( "Multiplayer" ), Icon( "group" )]
+[Title( "Multiplayer" ), Icon( "wifi" )]
 internal sealed class MultiplayerCategory : ProjectSettingsWindow.Category
 {
 	PlayerSettings players;

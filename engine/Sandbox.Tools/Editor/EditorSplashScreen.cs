@@ -190,7 +190,7 @@ internal sealed class EditorSplashScreen : PanelWindow
 			if ( !splash.IsVisible && splash.IsShown ) return;
 
 			var projectTitle = Project.Current?.Config?.Title;
-			splash.TitleLabel.Text = string.IsNullOrEmpty( projectTitle ) ? "s&box Editor" : $"s&box Editor — {projectTitle}";
+			splash.TitleLabel.Text = string.IsNullOrEmpty( projectTitle ) ? "s&box Editor" : $"s&box Editor - {projectTitle}";
 			if ( splash.Frame() ) PanelWindows.FrameEnd();
 			RestoreStallMonitor();
 			splash.LastFrame = Stopwatch.GetTimestamp();

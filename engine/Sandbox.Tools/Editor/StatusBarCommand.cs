@@ -8,6 +8,7 @@ internal sealed class StatusBarCommand : LineEdit
 	public StatusBarCommand( Widget parent ) : base( parent )
 	{
 		PlaceholderText = "Enter Console Command";
+		HorizontalSizeMode = SizeMode.Default;
 		FixedWidth = 240;
 		FixedHeight = Theme.ControlHeight;
 		MaxHistoryItems = 20;

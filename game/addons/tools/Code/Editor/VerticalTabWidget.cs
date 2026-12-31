@@ -201,15 +201,21 @@ public class VerticalTab : Button
 			return;
 		}
 
+		var box = LocalRect.Shrink( 2 );
+
 		if ( IsActive )
 		{
+			Paint.Antialiasing = true;
 			Paint.ClearPen();
 			Paint.SetBrush( Theme.SurfaceBackground );
-			Paint.DrawRect( LocalRect );
+			Paint.DrawRect( box, Theme.ControlRadius );
+
+			// Square on the left, where the line is
+			Paint.DrawRect( box with { Width = Theme.ControlRadius } );
 			Paint.SetBrush( Theme.Active );
-			Paint.DrawRect( LocalRect with { Width = 2 } );
+			Paint.DrawRect( box with { Width = 2 } );
 		}
-		else Theme.DrawHover( LocalRect.Shrink( 2 ) );
+		else Theme.DrawHover( box );
 
 		Paint.ClearBrush();
 		Paint.SetPen( IsActive ? Theme.TextSelected : Theme.TextControl );

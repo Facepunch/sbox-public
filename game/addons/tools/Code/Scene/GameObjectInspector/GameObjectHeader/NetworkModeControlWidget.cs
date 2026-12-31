@@ -49,7 +49,7 @@ class NetworkModeControlWidget : Widget
 			NetworkMode.Never => Theme.TextLight,
 			_ => Theme.TextControl,
 		} );
-		Paint.DrawIcon( LocalRect, mode == NetworkMode.Never ? "group_off" : "group", 16 );
+		Paint.DrawIcon( LocalRect, mode == NetworkMode.Never ? "wifi_off" : "wifi", 16 );
 	}
 
 	NetworkMode Mode => (NetworkMode)ModeProperty.As.Int;

@@ -28,10 +28,6 @@ internal class ConsoleWidget : Widget
 	MessageCategory Warning;
 	MessageCategory Error;
 
-	// Copied from addons Theme.cs
-	static readonly Color MessageButtonColor = Color.Parse( "#cccdcd" ) ?? default;
-	static readonly Color FilterButtonColor = Color.Parse( "#cccdcd" ) ?? default;
-
 	Widget Inspector;
 	StackTraceProperty CurrentStackTrace;
 
@@ -133,23 +129,9 @@ internal class ConsoleWidget : Widget
 		Filter.PlaceholderText = "Filter..";
 		Filter.TextEdited += _ => OnFilter();
 
-		Message.Button = new Button( "0", "comment", this )
-		{
-			Clicked = () => { Message.Toggle(); OnFilter(); },
-			OnPaintOverride = () => DrawToggleButton( Message.Button, MessageButtonColor, "comment", Message.Disabled, TextFlag.Center ),
-		};
-
-		Warning.Button = new Button( "0", "warning", this )
-		{
-			Clicked = () => { Warning.Toggle(); OnFilter(); },
-			OnPaintOverride = () => DrawToggleButton( Warning.Button, Theme.Yellow, "warning", Warning.Disabled, TextFlag.Center ),
-		};
-
-		Error.Button = new Button( "0", "error", this )
-		{
-			Clicked = () => { Error.Toggle(); OnFilter(); },
-			OnPaintOverride = () => DrawToggleButton( Error.Button, Theme.Red, "error", Error.Disabled, TextFlag.Center ),
-		};
+		Message.Button = new ConsoleButton( "comment", "Show messages", OnFilter, Theme.TextControl );
+		Warning.Button = new ConsoleButton( "warning", "Show warnings", OnFilter, Theme.Yellow );
+		Error.Button = new ConsoleButton( "error", "Show errors", OnFilter, Theme.Red );
 
 		Output = new ConsoleOutput( this );
 		Layout = Layout.Row();
@@ -168,30 +150,14 @@ internal class ConsoleWidget : Widget
 
 			var hLayout = mainWidget.Layout.AddRow();
 			{
-				var clear = new Button.Clear( "" )
-				{
-					Icon = "delete",
-					Clicked = Clear,
-					ToolTip = "Clear the console log"
-				};
-
-				var bottom = new Button.Clear( "" )
-				{
-					Icon = "vertical_align_bottom",
-					Clicked = Output.ScrollToBottom,
-					ToolTip = "Scroll to bottom of console log"
-				};
-
+				hLayout.Spacing = 4;
 				hLayout.Add( Input, 3 );
-				hLayout.AddSpacingCell( 4 );
 				hLayout.Add( Filter, 1 );
-				hLayout.AddSpacingCell( 4 );
 				hLayout.Add( Message.Button );
 				hLayout.Add( Warning.Button );
 				hLayout.Add( Error.Button );
-				hLayout.AddSpacingCell( 4 );
-				hLayout.Add( clear );
-				hLayout.Add( bottom );
+				hLayout.Add( new ConsoleButton( "delete", "Clear the console log", Clear ) );
+				hLayout.Add( new ConsoleButton( "vertical_align_bottom", "Scroll to bottom of console log", Output.ScrollToBottom ) );
 			}
 
 			splitter.AddWidget( mainWidget );
@@ -440,33 +406,37 @@ internal class ConsoleWidget : Widget
 		}
 	}
 
-	static bool DrawToggleButton( Button button, Color color, string icon, bool disabled, TextFlag align = TextFlag.Center )
+	sealed class ConsoleButton : Button
 	{
-		Paint.Antialiasing = true;
-		Paint.ClearPen();
+		const int IconSize = 16;
+		const int Gap = 4;
+		readonly Color _color;
 
-		var rect = button.LocalRect;
-
-		if ( Paint.HasMouseOver )
+		public ConsoleButton( string icon, string toolTip, Action clicked, Color? countColor = null ) : base( "", icon )
 		{
-			Paint.SetBrush( Color.White.WithAlpha( 0.1f ) );
-			Paint.DrawRect( rect );
+			ToolTip = toolTip;
+			Clicked = clicked;
+			_color = countColor ?? Theme.TextLight;
+			IsToggle = countColor.HasValue;
+			IsChecked = IsToggle;
+			Text = IsToggle ? "0" : "";
+
+			Paint.SetDefaultFont();
+			var width = IsToggle ? IconSize + Gap + MathF.Ceiling( Paint.MeasureText( "999+" ).x ) + 12 : Theme.ControlHeight;
+			FixedSize = new Vector2( width, Theme.ControlHeight );
 		}
 
-		rect = rect.Shrink( 4, 4 );
-
-		// If disabled make everything transparent and shit
-		Paint.SetPen( disabled ? color.WithAlpha( 0.5f ) : color );
-		Paint.ClearBrush();
-
-		var iconRect = rect;
-		iconRect.Width = 16;
-		Paint.DrawIcon( iconRect, icon, 16, align );
-
-		Paint.SetDefaultFont();
-		Paint.DrawText( rect.Shrink( iconRect.Right + 2, 0, 0, 0 ), button.Text, align );
-
-		return true;
+		protected override void OnPaint()
+		{
+			Theme.DrawHover( LocalRect );
+			Theme.DrawFieldLine( LocalRect, ShowsFocus && IsFocused, Enabled, Theme.ControlRadius );
+			Paint.SetPen( IsToggle && !IsChecked ? _color.WithAlpha( 0.5f ) : _color );
+			Paint.SetDefaultFont();
+			var textWidth = IsToggle ? Paint.MeasureText( Text ).x + Gap : 0;
+			var left = MathF.Round( (Width - IconSize - textWidth) / 2 );
+			Paint.DrawIcon( new Rect( left, 0, IconSize, Height ), Icon, IconSize );
+			if ( IsToggle ) Paint.DrawText( LocalRect.Shrink( left + IconSize + Gap, 0, 0, 0 ), Text, TextFlag.LeftCenter );
+		}
 	}
 
 	struct MessageCategory
@@ -474,13 +444,7 @@ internal class ConsoleWidget : Widget
 		public Button Button;
 
 		public int Count;
-		public bool Disabled;
-
-		public void Toggle()
-		{
-			Disabled = !Disabled;
-			Button?.Update();
-		}
+		public bool Disabled => !Button.IsChecked;
 
 		public void Clear()
 		{

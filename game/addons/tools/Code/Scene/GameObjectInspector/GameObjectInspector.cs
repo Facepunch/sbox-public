@@ -11,6 +11,7 @@ public class GameObjectInspector : InspectorWidget
 	ComponentListWidget componentList;
 	ComponentSheet transformSheet;
 	InspectorFilterBar filterBar;
+	ScrollArea scroller;
 
 	public GameObjectInspector( SerializedObject so ) : base( so )
 	{
@@ -73,7 +74,8 @@ public class GameObjectInspector : InspectorWidget
 	/// </summary>
 	void UpdateShown()
 	{
-		using var _ = SuspendUpdates.For( this );
+		// Not the whole inspector: that hides what's being typed in, which takes the focus off it
+		using var _ = SuspendUpdates.For( scroller );
 
 		var search = filterBar.Search;
 		bool IsShown( ComponentSheet sheet ) => filterBar.Shows( sheet ) && (search.Length == 0 || sheet.Matches( search ));
@@ -124,7 +126,7 @@ public class GameObjectInspector : InspectorWidget
 
 	void BuildComponentList()
 	{
-		var scroller = Layout.Add( new ScrollArea( this ) );
+		scroller = Layout.Add( new ScrollArea( this ) );
 		scroller.Canvas = new Widget( scroller );
 		scroller.Canvas.HorizontalSizeMode = SizeMode.Flexible;
 		scroller.Canvas.Layout = Layout.Column();

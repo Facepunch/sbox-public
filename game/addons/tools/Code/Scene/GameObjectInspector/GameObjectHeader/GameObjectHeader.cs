@@ -27,7 +27,7 @@ class GameObjectHeader : Widget
 
 		var top = Layout.AddRow();
 		top.Spacing = 4;
-		top.Add( new GameObjectIconButton( this ) );
+		top.Add( new GameObjectIcon( this ) );
 		top.Add( new GameObjectEnabledWidget( targetObject.GetProperty( nameof( GameObject.Enabled ) ) ) );
 		var name = top.Add( ControlWidget.Create( targetObject.GetProperty( nameof( GameObject.Name ) ) ), 1 );
 		name.HorizontalSizeMode = SizeMode.Flexible;
@@ -70,25 +70,28 @@ class GameObjectHeader : Widget
 }
 
 /// <summary>
-/// The icon of the object's main component. It can be dragged to where an object's wanted.
+/// The icon of the object's main component. It can be dragged to where an object's wanted, and clicking it does nothing, so
+/// it doesn't look like a button.
 /// </summary>
-file sealed class GameObjectIconButton : IconButton
+file sealed class GameObjectIcon : Widget
 {
 	private readonly GameObjectHeader _parent;
 
 	private Drag _drag;
+	private string _icon = "layers";
+	private Color _color = Theme.TextControl;
 
-	public GameObjectIconButton( GameObjectHeader parent )
-		: base( "layers" )
+	public GameObjectIcon( GameObjectHeader parent )
 	{
 		_parent = parent;
 
-		FixedHeight = Theme.RowHeight;
-		FixedWidth = Theme.RowHeight;
-		IconSize = 18;
-		Background = Color.Transparent;
+		FixedSize = Theme.RowHeight;
 
 		IsDraggable = !parent.Target.IsMultipleTargets;
+		if ( !IsDraggable ) return;
+
+		Cursor = CursorShape.OpenHand;
+		ToolTip = "Drag to use this object somewhere else";
 	}
 
 	protected override void OnDragStart()
@@ -109,22 +112,26 @@ file sealed class GameObjectIconButton : IconButton
 
 	protected override void OnPaint()
 	{
-		Background = _drag.IsValid() ? Theme.Pink.WithAlpha( 0.6f ) : Color.Transparent;
-
-		base.OnPaint();
-
 		if ( _drag.IsValid() )
 		{
+			Paint.Antialiasing = true;
+			Paint.ClearPen();
+			Paint.SetBrush( Theme.Pink.WithAlpha( 0.6f ) );
+			Paint.DrawRect( LocalRect, Theme.ControlRadius );
 			Update();
 		}
+
+		Paint.ClearBrush();
+		Paint.SetPen( _color );
+		Paint.DrawIcon( LocalRect, _icon, 18 );
 	}
 
 	[EditorEvent.Frame]
 	void Frame()
 	{
 		var component = _parent.Target.IsMultipleTargets ? null : _parent.Target.Targets.OfType<GameObject>().FirstOrDefault() is { IsValid: true } target ? HierarchyTree.MainComponentOf( target ) : null;
-		(Icon, Foreground) = component is null ? ("layers", Theme.TextControl) : HierarchyTree.IconOf( component );
-		SetContentHash( HashCode.Combine( Icon, Foreground ), 0.1f );
+		(_icon, _color) = component is null ? ("layers", Theme.TextControl) : HierarchyTree.IconOf( component );
+		SetContentHash( HashCode.Combine( _icon, _color ), 0.1f );
 	}
 }
 

@@ -104,7 +104,7 @@ public class ResourceStringControlWidget : ControlWidget
 
 			Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
 			Paint.SetDefaultFont( 8, 450 );
-			var t = Paint.DrawText( textRect, $"{asset.Name}", TextFlag.LeftTop );
+			var t = Paint.DrawText( textRect, $"{asset.Name}", TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );
@@ -133,7 +133,7 @@ public class ResourceStringControlWidget : ControlWidget
 			if ( isWorkshopMap ) title = _workshopTitle ?? $"Workshop {pickerName}";
 			else if ( isPackage ) title = Package.TryGetCached( resource, out Package package ) ? $"{package.Title} ☁️" : $"Cloud {pickerName}";
 
-			var t = Paint.DrawText( textRect, title, TextFlag.LeftTop );
+			var t = Paint.DrawText( textRect, title, TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );

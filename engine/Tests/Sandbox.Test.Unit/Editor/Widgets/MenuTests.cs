@@ -127,6 +127,97 @@ public class MenuTests : MenuTest
 		Assert.AreEqual( "toggled:False triggered:False", string.Join( ' ', _log ) );
 	}
 
+	Widget FocusedWindow()
+	{
+		WidgetHost.CreateWindow = _ => new LimitedWindow();
+		var window = Window();
+		window.Visible = true;
+		MoveFocus( null, window );
+		return window;
+	}
+
+	static void MoveFocus( Widget from, Widget to )
+	{
+		if ( from is not null ) ((LimitedWindow)from.Host.Native).IsFocused = false;
+		if ( to is not null ) ((LimitedWindow)to.Host.Native).IsFocused = true;
+		if ( from is not null ) WidgetInput.WindowFocusChanged( from, false );
+		if ( to is not null ) WidgetInput.WindowFocusChanged( to, true );
+	}
+
+	[TestMethod]
+	public void ClickingAPopupKeepsItsOwnerActiveUntilRelease()
+	{
+		var window = FocusedWindow();
+		var menu = Window( new ContextMenu( window ) );
+		var item = menu.AddOption( "List View", action: Log( "list" ) );
+		Open( menu );
+		Point( menu, item );
+		var at = Middle( menu, item );
+
+		MoveFocus( window, menu );
+		Press( menu, at );
+		Assert.AreSame( window, WidgetInput.ActiveWindow );
+		Assert.AreSame( menu, WidgetInput.Grabbed );
+		Assert.IsTrue( menu.Visible );
+		Assert.AreEqual( 0, _log.Count );
+
+		MoveFocus( menu, window );
+		Release( menu, at );
+		Assert.AreEqual( "list", string.Join( ' ', _log ) );
+		Assert.IsNull( WidgetInput.ActivePopup );
+	}
+
+	[TestMethod]
+	public void ParentMenuCanHaveFocusWhileASubmenuTakesKeys()
+	{
+		var window = FocusedWindow();
+		var menu = NewMenu();
+		var sub = menu.AddMenu( "More" );
+		sub.AddOption( "Copy", action: Log( "copy" ) );
+		Open( menu );
+		Point( menu, sub.Item );
+		MoveFocus( window, menu );
+		Assert.AreSame( sub, WidgetInput.ActivePopup );
+		Key( menu, KeyCode.Down );
+		Key( menu, KeyCode.Enter );
+		Assert.AreEqual( "copy", string.Join( ' ', _log ) );
+	}
+
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void LosingFocusCancelsTheClick( bool focusPopup )
+	{
+		var window = FocusedWindow();
+		var menu = NewMenu();
+		var item = menu.AddOption( "Show Assets Only", action: Log( "toggle" ) );
+		Open( menu );
+		Point( menu, item );
+		if ( focusPopup ) MoveFocus( window, menu );
+		Press( menu, Middle( menu, item ) );
+
+		MoveFocus( focusPopup ? menu : window, null );
+		Assert.IsFalse( menu.Visible );
+		Assert.IsNull( WidgetInput.ActiveWindow );
+		Assert.IsNull( WidgetInput.Grabbed );
+		Assert.AreEqual( 0, _log.Count );
+	}
+
+	[TestMethod]
+	public void AClosedPopupCanBeTheLastWindowToLoseFocus()
+	{
+		var window = FocusedWindow();
+		var menu = NewMenu();
+		menu.AddOption( "Copy" );
+		Open( menu );
+		MoveFocus( window, menu );
+		menu.Close();
+		Assert.IsNull( WidgetInput.ActivePopup );
+
+		MoveFocus( menu, null );
+		Assert.IsNull( WidgetInput.ActiveWindow );
+	}
+
 	[TestMethod]
 	public void PressOutsideCloses()
 	{

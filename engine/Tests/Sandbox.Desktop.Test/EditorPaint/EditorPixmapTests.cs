@@ -128,6 +128,31 @@ public class EditorPixmapTests
 	}
 
 	/// <summary>
+	/// A project's own images, such as its thumbnail, are found in its folder and not outside it.
+	/// </summary>
+	[TestMethod]
+	public void FindsProjectImages()
+	{
+		var folder = FindToolImages();
+		ToolImages.FindProjectFolder = ident => ident == "local.game" ? Path.Combine( folder, "cursors" ) : null;
+
+		try
+		{
+			var image = Pixmap.FromFile( "project:local.game/eyedropper_centered.png" );
+			AssertSame( Pixmap.FromFile( Path.Combine( folder, "cursors", "eyedropper_centered.png" ) ), image );
+			Assert.AreNotEqual( Vector2.Zero, image.Size );
+
+			Assert.AreEqual( Vector2.Zero, Pixmap.FromFile( "project:local.game/nothing.png" ).Size );
+			Assert.AreEqual( Vector2.Zero, Pixmap.FromFile( "project:local.other/eyedropper_centered.png" ).Size );
+			Assert.AreEqual( Vector2.Zero, Pixmap.FromFile( "project:local.game/../cursors/eyedropper_centered.png" ).Size );
+		}
+		finally
+		{
+			ToolImages.FindProjectFolder = null;
+		}
+	}
+
+	/// <summary>
 	/// Every image the tools ship loads.
 	/// </summary>
 	[TestMethod]
