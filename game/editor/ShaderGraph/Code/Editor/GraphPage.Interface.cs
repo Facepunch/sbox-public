@@ -159,6 +159,12 @@ internal sealed partial class GraphPage
 		static ShaderSocket Socket( GraphSocket socket ) => socket is InterfaceSocket pin ? pin.Child : (ShaderSocket)socket;
 		var from = Socket( source );
 		var to = Socket( target );
+		if ( source.Node is NodeView { Model.Kind: "FunctionResult" } )
+		{
+			Run( () => Edit( "Reorder Function Outputs", () =>
+				document.History.SetOutputs( document, from.Model, from.Model.Returns.Move( from.Port, to.Port ) ), from.NodeId, "FunctionOutputs" ) );
+			return;
+		}
 		if ( source.Node is NodeView { Model.IsMultiSwitch: true } )
 		{
 			Run( () => Edit( "Reorder Switch Inputs", () => from.Model.MoveSwitchRow( document, from.Port, to.Port ),

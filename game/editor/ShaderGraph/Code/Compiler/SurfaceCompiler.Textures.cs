@@ -209,6 +209,27 @@ internal sealed partial class SurfaceCompiler
 	}
 	private bool PreviewProcessor => preview && !PostProcess;
 
+	private string InspectTexture( GraphNode node, string kind, BoundTexture texture )
+	{
+		Program = null;
+		var coords = kind switch
+		{
+			"TextureCube" => CubeDirection(),
+			"Texture3D" => "float3( i.Uv, 0.5 )",
+			"Texture2DArray" => "float3( i.Uv, 0 )",
+			_ => "i.Uv"
+		};
+		var sample = $"{texture.Resource}.SampleLevel( {TextureSampler( node )}, {coords}, 0 )";
+		return InspectChannels( new( ProcessPreviewSample( texture.Processor, sample ), 4 ) );
+	}
+
+	private BoundTexture TextureParameter( ShaderInput input )
+	{
+		arguments.TryAdd( input.Name, input );
+		var field = $"arg{arguments.IndexOf( input.Name )}";
+		return new( field, true, PreviewProcessor ? field + "_processor" : null );
+	}
+
 	private BoundTexture BindTexture( GraphNode node, bool fallback = false )
 	{
 		if ( arguments != null && node.Kind is not ("Texture3D" or "Texture2DArray") && !fallback )
@@ -216,10 +237,7 @@ internal sealed partial class SurfaceCompiler
 			var source = (TextureSource)SourceChoice.Read( node );
 			if ( source == TextureSource.Input )
 			{
-				var input = FunctionGraph.TextureArgument( node );
-				arguments.TryAdd( input.Name, input );
-				var field = $"arg{arguments.IndexOf( input.Name )}";
-				return new( field, true, PreviewProcessor ? field + "_processor" : null );
+				return TextureParameter( FunctionGraph.TextureArgument( node ) );
 			}
 			if ( source == TextureSource.Caller && graph != surface.graph && surface.CallerTexture( node ) is {} owner )
 				return surface.BindTexture( owner );

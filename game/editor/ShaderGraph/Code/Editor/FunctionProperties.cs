@@ -13,8 +13,8 @@ public sealed partial class ShaderGraphWindow
 		var document = page.Document;
 		PortFields( form, () => node.Declaration.DisplayName, () => node.Declaration.Type,
 			label => page.Run( () => page.Edit( "Rename Input", () => document.RenameFunctionInput( node, label ), node.Id, "InputLabel" ) ),
-			(width, kind) => page.Run( () => page.Edit( "Change Input Type", () => document.SetFunctionInputWidth( node, width, kind ), node.Id, "InputType" ) ) );
-		if ( FunctionGraph.Kind( node.Declaration.Type ) == NumberKind.Float )
+			type => page.Run( () => page.Edit( "Change Input Type", () => document.SetFunctionInputType( node, type ), node.Id, "InputType" ) ) );
+		if ( FunctionGraph.Kind( node.Declaration.Type ) == NumberKind.Float && node.FunctionSockets.ResultWidth > 0 )
 			AddRow( form, EditorTypeLibrary.CreateProperty( "Step", () => node.ParameterStep,
 				value => page.Run( () => page.Edit( "Change Input Step", () => document.SetParameterStep( node, value ), node.Id, "Step" ) ),
 				[new MinMaxAttribute( 0, float.MaxValue ), new DescriptionAttribute( "Increment when dragging the default or a caller's value. Zero allows continuous adjustment." )] ) );
@@ -68,7 +68,8 @@ public sealed partial class ShaderGraphWindow
 
 			PortFields( form, () => Port().DisplayName, () => Port().Type,
 				label => Edit( "Rename Output", "OutputLabel", () => document.RenameFunctionOutput( key, label ) ),
-				(width, kind) => Edit( "Change Output Type", "OutputType", () => document.SetFunctionOutputWidth( key, width, kind ) ) );
+				type => Edit( "Change Output Type", "OutputType", () => document.SetFunctionOutputType( Port(), type ) ) );
+			if ( FunctionGraph.TextureKind( Port().Type ) != null ) continue;
 
 			var channel = new UI.DropDown();
 			channel.Options.Add( new( "Unassigned", null, "" ) );
@@ -82,24 +83,21 @@ public sealed partial class ShaderGraphWindow
 		}
 	}
 
-	private enum Components { Float = 1, Float2, Float3, Float4, Bool, Int, Int2, Int3 }
+	private enum Components { Float = 1, Float2, Float3, Float4, Bool, Int, Int2, Int3, Texture2D, TextureCube, Texture3D, Texture2DArray }
 
-	private static void PortFields( UI.Form form, Func<string> name, Func<string> type, Action<string> rename, Action<int, NumberKind> resize )
+	private static void PortFields( UI.Form form, Func<string> name, Func<string> type, Action<string> rename, Action<string> resize )
 	{
 		AddRow( form, EditorTypeLibrary.CreateProperty( "Name", name, rename,
 			[new DescriptionAttribute( "Rename this socket without breaking existing connections." )] ) );
-		Components Read() => FunctionGraph.Kind( type() ) switch
+		Components Read() => type() switch
 		{
-			NumberKind.Bool => Components.Bool,
-			NumberKind.Int => Components.Int + (FunctionGraph.PortWidth( type() ) - 1),
-			_ => (Components)FunctionGraph.PortWidth( type() )
+			"Single" or "float" => Components.Float,
+			"Vector2" => Components.Float2,
+			"Vector3" => Components.Float3,
+			"Color" or "Vector4" => Components.Float4,
+			var name => Enum.TryParse<Components>( name, out var value ) ? value : default
 		};
-		void Write( Components value )
-		{
-			if ( value == Components.Bool ) resize( 1, NumberKind.Bool );
-			else if ( value >= Components.Int ) resize( value - Components.Int + 1, NumberKind.Int );
-			else resize( (int)value, NumberKind.Float );
-		}
+		void Write( Components value ) => resize( value == Components.Float4 ? "Color" : value.ToString() );
 		AddRow( form, EditorTypeLibrary.CreateProperty( "Type", Read, Write,
 			[new DescriptionAttribute( "Type passed between this function and its callers." )] ), compact: true );
 	}

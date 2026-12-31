@@ -19,6 +19,7 @@ internal sealed partial class SurfaceCompiler
 
 	private sealed record Function( string Name, string Output, int Width, NumberKind Kind, SurfaceCompiler Body )
 	{
+		public BoundTexture? Texture { get; init; }
 		public bool ForwardsArgument => Name == null;
 		public OrderedDictionary<string, ShaderInput> Arguments => Body.arguments;
 		public FunctionSlots Slots => Body.slots;
@@ -179,6 +180,13 @@ internal sealed partial class SurfaceCompiler
 				throw new InvalidDataException( "The shader function needs a Function Result node." );
 			// A removed output leaves a broken wire in the caller. Let that graph report its input.
 			if ( result.Returns.Find( output ) is not {} port ) yield break;
+			if ( FunctionGraph.TextureKind( port.Type ) != null )
+			{
+				var body = new SurfaceCompiler( document, this, asset );
+				var resource = body.TextureArgument( result, result.FunctionSockets.Parameter( output ), body );
+				library.Outputs.Add( key, new Function( null, output, 0, default, body ) { Texture = resource } );
+				yield break;
+			}
 			var (wire, width) = ReturnSocket( result, port );
 			wire = TraceSource( document, wire ).Wire;
 			var source = (document, wire.Source, width, port.Kind, vertexStage);
@@ -208,7 +216,7 @@ internal sealed partial class SurfaceCompiler
 				foreach ( var argument in compiler.arguments.Values )
 				{
 					methods.Append( $", {argument.SlangType} arg{index}" );
-					if ( argument.TextureInput != null && PreviewProcessor ) methods.Append( $", float arg{index}_processor" );
+					if ( argument.TextureKind != null && PreviewProcessor ) methods.Append( $", float arg{index}_processor" );
 					index++;
 				}
 				methods.Append( " )\n    {\n" ).Append( compiler.body );
@@ -246,7 +254,10 @@ internal sealed partial class SurfaceCompiler
 		ShaderInput ValidateReturn( FunctionOutput output )
 		{
 			var compiler = new SurfaceCompiler( graph, this );
-			compiler.FunctionReturn( result, output );
+			if ( FunctionGraph.TextureKind( output.Type ) != null )
+				compiler.TextureArgument( result, result.FunctionSockets.Parameter( output.Name ), compiler );
+			else
+				compiler.FunctionReturn( result, output );
 			return compiler.lightingInput;
 		}
 	}
@@ -267,6 +278,33 @@ internal sealed partial class SurfaceCompiler
 		return (wire, width);
 	}
 
+	// A texture return is either an image owned by the function or a forwarded input.
+	// Keep that binding at the call site instead of emitting a shader that returns a resource.
+	private HashSet<OutputSocket> resolvingTextures;
+
+	private BoundTexture FunctionTexture( GraphNode call, string output, string expected )
+	{
+		var socket = new OutputSocket( call.Id, output );
+		if ( !(resolvingTextures ??= new()).Add( socket ) ) throw FeedbackLoop( socket );
+		try
+		{
+			if ( call.Kind == "SubgraphInput" )
+				return TextureArgument( call, call.FunctionSockets.Parameter( "PreviewInput" ), this );
+
+			ResolveFunction( call, output );
+			if ( !TryGetFunction( call, output, out var function ) || function.Texture is not {} texture ||
+				FunctionGraph.TextureKind( function.Body.graph.MaterialOutput.Returns.Find( output )?.Type ) != expected )
+				throw GraphCompileException.At( call.Id, output, $"Expected a {FunctionGraph.TextureType( expected )} output." );
+
+			if ( function.Arguments.Count == 0 ) return texture;
+			return TextureArgument( call, function.Arguments.GetAt( 0 ).Value, function.Body );
+		}
+		finally
+		{
+			resolvingTextures.Remove( socket );
+		}
+	}
+
 	// Passing a resource never evaluates the source node's UVs or emits a redundant sample.
 	private BoundTexture TextureArgument( GraphNode call, ShaderInput input, SurfaceCompiler body )
 	{
@@ -276,10 +314,18 @@ internal sealed partial class SurfaceCompiler
 			return body.BindTexture( input.TextureInput, fallback: true );
 		}
 		var (wire, node) = TraceSource( graph, source, ReferencedNodes );
-		var type = node?.Kind == null ? null : NodeCatalog.Find( node.Kind );
+		if ( node?.Kind == "SubgraphNode" )
+		{
+			ReferencedNodes?.Add( node.Id );
+			return FunctionTexture( node, wire.Source.Output, input.TextureKind );
+		}
+
+		var type = node?.Kind == null ? null : FunctionGraph.Describe( node, node.Kind );
 		if ( type?.TextureOutput( wire.Source.Output ) != input.TextureKind )
 			throw GraphCompileException.At( call.Id, input.Name, $"Connect a {input.SlangType} to '{input.Label ?? input.Name}'." );
 		ReferencedNodes?.Add( node.Id );
+		if ( node.Kind == "SubgraphInput" )
+			return arguments != null ? TextureParameter( node.FunctionArgument() ) : FunctionTexture( node, wire.Source.Output, input.TextureKind );
 		if ( type.ReferenceKind != null )
 		{
 			if ( node.ParameterSource == null || graph.FindNodeOrDefault( node.ParameterSource ) is not {} owner || owner.Kind != type.ReferenceKind )
@@ -319,10 +365,10 @@ internal sealed partial class SurfaceCompiler
 		if ( model.OverrideError is {} error ) throw GraphCompileException.At( model.Id, "DefaultValues", error );
 		string Bind( string name, ShaderInput input )
 		{
-			if ( input.TextureInput != null )
+			if ( input.TextureKind != null )
 			{
 				var texture = TextureArgument( model, input, function.Body );
-				return PreviewProcessor ? $"{texture.Resource}, {texture.Processor}" : texture.Resource;
+				return PreviewProcessor ? $"{texture.Resource}, {texture.Processor ?? Number( NoProcessor )}" : texture.Resource;
 			}
 			if ( Link( model, name ) is {} socket ) return input.Kind.Argument( Read( socket ).As( input.Width ), input.Width );
 			var value = UnwiredOperand( model, input );

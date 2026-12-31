@@ -94,9 +94,11 @@ and line), `console_command`.
 **`graph`** — use `shadergraph_create` with `domain` set to `Surface`, `Sky` or `PostProcess`.
 Use `shadergraph_inspect` for the current revision. Duplicating a local group links its contents.
 `shadergraph_set_slang` accepts a named function with optional quoted includes above it.
-Function tools accept `kind` and `width`. Use Float (1-4), Int (1-3) or Bool (1).
-Creating a function or adding an input defaults to Float. New outputs inherit the source type.
-Omit `kind` when resizing to preserve the existing type.
+When creating a function or adding an input, choose Float (default, width 1-4), Int (1-3) or Bool (1).
+Declare texture inputs in the editor. `shadergraph_add_function_output` inherits the source type
+when you omit `width` and `kind`. Always omit both for texture sources.
+The width tools preserve the numeric type unless you pass `kind`. To convert a texture port
+to a numeric type, specify both `kind` and `width`.
 Use `shadergraph_create_material` for saved surface and sky graphs.
 
 **`ui`** — live Razor/CSS UI inspection: `ui_panel_dump`, `ui_matched_rules`, `ui_hit_test`,

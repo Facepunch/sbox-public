@@ -103,13 +103,12 @@ internal sealed partial class GraphDocument
 	internal static bool ReservedPortName( string name ) => name is "_class" or "Identifier" or "Position" or "Title" or "GroupId" or "SharedId"
 		or GraphNode.WireLayoutField or "SubgraphPath" or "DefaultValues" or "FunctionOutputs";
 
-	private static void CheckPort( string name, int width )
+	private static void CheckPort( string name )
 	{
 		if ( string.IsNullOrWhiteSpace( name ) || name != name.Trim() )
 			throw new ArgumentException( "Enter a socket name without leading or trailing whitespace." );
 		if ( ReservedPortName( name ) )
 			throw new ArgumentException( $"'{name}' is reserved by the graph format." );
-		if ( width is < 1 or > 4 ) throw new ArgumentOutOfRangeException( nameof(width), "Choose one to four components." );
 	}
 
 	private IEnumerable<GraphNode> FunctionInputs => NodeModels.Where( n => n.Kind == "SubgraphInput" );
@@ -118,10 +117,12 @@ internal sealed partial class GraphDocument
 	internal string NextInputName() => UniqueName( "Input", FunctionInputs.Select( n => n.Declaration.DisplayName ).ToHashSet() );
 	internal string NextOutputName() => UniqueName( "Result", FunctionResult().Returns.Declared.Select( p => p.DisplayName ).ToHashSet() );
 
-	public GraphNode AddFunctionInput( string name, int width, float[] defaults, NumberKind kind = NumberKind.Float )
+	public GraphNode AddFunctionInput( string name, int width, float[] defaults, NumberKind kind = NumberKind.Float, string textureKind = null )
 	{
 		FunctionResult();
-		CheckPort( name, width );
+		CheckPort( name );
+		if ( textureKind != null && (defaults != null || FunctionGraph.TextureKind( FunctionGraph.TextureType( textureKind ) ) != textureKind) )
+			throw new ArgumentException( "Choose a texture type without a numeric default." );
 		bool keyInUse = false;
 		int count = 0, lastOrder = int.MinValue;
 		foreach ( var existing in nodes )
@@ -137,7 +138,7 @@ internal sealed partial class GraphDocument
 		if ( defaults != null && (defaults.Length != width || !defaults.All( float.IsFinite )) )
 			throw new ArgumentException( $"Supply {width} finite default components." );
 
-		var type = InputType( width, kind );
+		var type = FunctionGraph.TextureType( textureKind ) ?? InputType( width, kind );
 		if ( defaults != null && kind == NumberKind.Int && !ShaderInput.ValidIntegers( defaults ) )
 			throw new ArgumentException( "Supply whole numbers for integer defaults." );
 		if ( defaults != null && kind == NumberKind.Bool && defaults[0] != 0 && defaults[0] != 1 )
@@ -173,8 +174,16 @@ internal sealed partial class GraphDocument
 		if ( node.Kind != "SubgraphInput" ) throw new ArgumentException( "Choose a function input." );
 		var currentKind = FunctionGraph.Kind( node.Declaration.Type );
 		var current = node.FunctionSockets.ResultWidth;
+		if ( kind == null && FunctionGraph.TextureKind( node.Declaration.Type ) != null )
+			throw new ArgumentException( "Texture inputs have no numeric width. Choose a numeric type first." );
 		if ( current == width && (kind == null || currentKind == kind) ) return;
-		var type = InputType( width, kind ?? currentKind );
+		SetFunctionInputType( node, InputType( width, kind ?? currentKind ) );
+	}
+
+	internal void SetFunctionInputType( GraphNode node, string type )
+	{
+		var width = FunctionGraph.PortWidth( type );
+		var current = node.FunctionSockets.ResultWidth;
 		if ( width > current && appends is { Count: > 0 } ) Widths.CheckResize( node.Id, current, width );
 		node.ResizeInput( this, type );
 	}
@@ -279,15 +288,17 @@ internal sealed partial class GraphDocument
 		var result = FunctionResult();
 		if ( ResolveOutput( FindNode( source ), ref socket, allowDefault: true, out var definition ) is {} error )
 			throw new ArgumentException( error );
-		var components = width ?? FunctionPortWidth( source, socket, definition );
-		CheckPort( name, components );
+		var texture = SourceTextureKind( FindNode( source ), socket );
+		if ( texture != null && (width != null || kind != null) )
+			throw new ArgumentException( "Texture outputs inherit the source type. Omit width and kind." );
+		CheckPort( name );
 		var existing = result.Returns.Declared;
 		if ( existing.Any( p => p.DisplayName == name ) )
 			throw new ArgumentException( $"The function already uses '{name}'." );
 
 		var key = UniqueName( name, existing.Select( p => p.Name ).Concat( result.FieldNames ).ToHashSet() );
 		var priority = NextOrder( existing.Select( p => p.Priority ).DefaultIfEmpty( -1 ).Max() );
-		var type = OutputType( components, kind ?? definition.PortKind( socket, true ) );
+		var type = FunctionGraph.TextureType( texture ) ?? OutputType( width ?? FunctionPortWidth( source, socket, definition ), kind ?? definition.PortKind( socket, true ) );
 		var port = new FunctionOutput( key, type, key == name ? null : name,
 			Channel: null, priority, Index: -1, NewId: Guid.NewGuid().ToString() );
 		History.SetOutputs( this, result, result.AddReturn( port ) );
@@ -317,6 +328,8 @@ internal sealed partial class GraphDocument
 		var result = FunctionResult();
 		if ( result.Returns.Find( key ) == null )
 			throw GraphCompileException.At( result.Id, key, $"Unknown function output '{key}'." );
+		if ( channel != null && result.FunctionSockets.Parameter( key )?.TextureKind != null )
+			throw GraphCompileException.At( result.Id, key, "Sample the texture before mapping it to a material channel." );
 		if ( channel != null && !PreviewMaterial.Inputs.Contains( channel ) )
 			throw GraphCompileException.At( result.Id, key, $"Choose a preview channel from {string.Join( ", ", PreviewMaterial.Inputs )}." );
 
@@ -338,8 +351,22 @@ internal sealed partial class GraphDocument
 		var result = FunctionResult();
 		if ( result.Returns.Find( key ) is not {} port )
 			throw GraphCompileException.At( result.Id, key, $"Unknown function output '{key}'." );
+		if ( kind == null && FunctionGraph.TextureKind( port.Type ) != null )
+			throw new ArgumentException( "Texture outputs have no numeric width. Choose a numeric type first." );
 		if ( port.Width == width && (kind == null || port.Kind == kind) ) return; // Keep legacy spellings such as Color.
 		History.SetOutputs( this, result, result.Returns.Replace( port with { Type = OutputType( width, kind ?? port.Kind ) } ) );
+	}
+
+	internal void SetFunctionOutputType( FunctionOutput port, string type )
+	{
+		if ( FunctionGraph.TextureKind( type ) == null )
+		{
+			SetFunctionOutputWidth( port.Name, FunctionGraph.PortWidth( type ), FunctionGraph.Kind( type ) );
+			return;
+		}
+
+		var result = FunctionResult();
+		History.SetOutputs( this, result, result.Returns.Replace( port with { Type = type, Channel = null } ) );
 	}
 
 	public void RenameFunctionOutput( string key, string label )
@@ -418,6 +445,11 @@ internal sealed partial class GraphDocument
 			return next != previous || cached.Error != signature.Error ? SignatureChange.Ports : SignatureChange.None;
 		if ( previous.Title != next.Title || !previous.Inputs.SequenceEqual( next.Inputs ) || !previous.Outputs.SequenceEqual( next.Outputs ) )
 			return SignatureChange.Ports;
+		if ( previous.TextureOutputs != null || next.TextureOutputs != null )
+			foreach ( var output in next.Outputs )
+				if ( previous.TextureOutput( output ) != next.TextureOutput( output ) ) return SignatureChange.Ports;
+		for ( int i = 0; i < next.Parameters.Length; i++ )
+			if ( previous.Parameters[i].TextureKind != next.Parameters[i].TextureKind ) return SignatureChange.Ports;
 		if ( !previous.InputWidths.SequenceEqual( next.InputWidths ) || !previous.OutputWidths.SequenceEqual( next.OutputWidths ) )
 			return SignatureChange.Widths;
 

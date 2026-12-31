@@ -130,6 +130,7 @@ internal sealed partial class GraphNode
 
 					var entry = item.DeepClone().AsObject();
 					if ( port.Name != before.Name ) entry["Name"] = port.Name;
+					if ( port.Priority != before.Priority ) entry["Priority"] = port.Priority;
 					if ( port.Type != before.Type ) entry["Type"] = port.Type;
 					if ( port.Label != before.Label ) Set( entry, "Label", port.Label );
 					if ( port.Channel != before.Channel ) Set( entry, "Preview", port.Channel );
@@ -165,7 +166,7 @@ internal sealed partial class GraphNode
 		for ( int i = 0; i < outputs.Count; i++ )
 		{
 			ref readonly var port = ref outputs[i];
-			if ( port.Name is not {} name || Source( name ) == null ) continue;
+			if ( port.Name is not {} name || FunctionGraph.TextureKind( port.Type ) != null || Source( name ) == null ) continue;
 			first ??= port;
 			if ( port.Channel is {} channel && material.Inputs.Contains( channel ) ) channels[channel] = port;
 		}

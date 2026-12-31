@@ -111,8 +111,11 @@ internal sealed partial class GraphDocument
 		if ( ResolveOutput( sourceNode, ref output, !restoreExisting, out var origin ) is {} sourceError )
 			return sourceError;
 
+		var resource = SourceTextureKind( sourceNode, output );
 		var texture = destination.Parameter( input );
-		var resource = origin.TextureOutput( output );
+		if ( model.Kind == "Reroute" && !RerouteDestinations.TryGetValue( model, out texture ) )
+			return SourceError( sourceNode, output, model, input );
+
 		if ( texture?.TextureKind != null && resource != texture.TextureKind )
 			return $"Connect the Texture output of a {texture.SlangType} node.";
 		if ( resource != null && texture?.TextureKind == null ) return "Use Result for sampled colors. Texture connects to texture inputs.";
@@ -126,6 +129,48 @@ internal sealed partial class GraphDocument
 				_ => "Append Vector would exceed four components. Choose an output with at most three components."
 			};
 		return SourceError( sourceNode, output, model, input );
+	}
+
+	internal string InputTextureKind( GraphNode node, string input ) =>
+		node.Kind == "Reroute" ? RerouteDestinations.GetValueOrDefault( node )?.TextureKind : Describe( node )?.Parameter( input )?.TextureKind;
+
+	internal string SourceTextureKind( GraphNode node, string output )
+	{
+		// A damaged asset can contain a cycle.
+		for ( int i = 0; node?.Kind == "Reroute" && i < byId.Count; i++ )
+		{
+			if ( node.Source( "Input" ) is not {} wire ) return null;
+			node = FindNodeOrDefault( wire.Node );
+			output = wire.Output;
+		}
+
+		return node != null && (output == "Texture" || node.Kind is "SubgraphNode" or "SubgraphInput")
+			? Describe( node )?.TextureOutput( output ) : null;
+	}
+
+	// Replacing a reroute's input must still satisfy the sockets at the end of the chain.
+	// Build once for hover and drop. An entry with no texture constraint is a numeric input.
+	private Dictionary<GraphNode, ShaderInput> rerouteDestinations;
+	private Dictionary<GraphNode, ShaderInput> RerouteDestinations
+	{
+		get
+		{
+			if ( rerouteDestinations != null ) return rerouteDestinations;
+			rerouteDestinations = new();
+			foreach ( var target in nodes )
+			{
+				if ( target.Kind == "Reroute" ) continue;
+				foreach ( var (port, source) in target.Inputs )
+				{
+					var node = FindNodeOrDefault( source.Node );
+					if ( node?.Kind != "Reroute" ) continue;
+					var input = Describe( target )?.Parameter( port );
+					while ( node?.Kind == "Reroute" && rerouteDestinations.TryAdd( node, input ) && node.Source( "Input" ) is {} wire )
+						node = FindNodeOrDefault( wire.Node );
+				}
+			}
+			return rerouteDestinations;
+		}
 	}
 
 	// A picker opened from an output has no destination yet. Validate its source once,
@@ -169,6 +214,7 @@ internal sealed partial class GraphDocument
 	private void InvalidateConnectionTypes( bool widthsChanged = true )
 	{
 		if ( widthsChanged && constraints != null ) constraints.Dirty = true;
+		rerouteDestinations = null;
 		vertexInputs = null;
 		lightingBranches = null;
 		checkedSource = default;
@@ -259,6 +305,7 @@ internal sealed partial class GraphDocument
 		functionChecks.Clear();
 		stagePaths = null;
 		stageDocuments = null;
+		rerouteDestinations = null;
 		vertexInputs = null;
 		lightingBranches = null;
 		checkedSource = default;
@@ -414,6 +461,8 @@ internal sealed partial class GraphDocument
 				return new( "Warning", $"{definition.DomainError} Disconnect it or change the surface settings.", step.Node, step.Output );
 			if ( vertex && inputs == null && definition.RequiresPixel( step.Output ) )
 				return new( "Warning", $"{definition.DisplayName}.{step.Output} is available in the pixel stage and cannot feed Position Offset.", step.Node, step.Output );
+			// A resource wire doesn't evaluate the sampler, its coordinates or a numeric function return.
+			if ( definition.TextureOutput( step.Output ) != null ) continue;
 			var lighting = definition.LightingInput == null ? null : definition;
 			var derivative = definition.RequiresUniformFlow ? definition : null;
 			var reads = definition.ReadsFor( step.Output );

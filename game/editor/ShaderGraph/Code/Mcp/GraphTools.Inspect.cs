@@ -100,7 +100,7 @@ public static partial class GraphTools
 		{
 			var width = definition?.PortWidth( name, true ) ?? 0;
 			return new { name, label = definition?.PortLabel( name, true ) ?? name, description = definition?.PortDescription( name, true ), width,
-				textureKind = definition?.TextureOutput( name ), boolean = definition?.IsBoolean( name, true ) == true, integer = definition?.PortKind( name, true ) == NumberKind.Int, resolvedWidth = definition == null ? 0 : graph.Document.ConnectionWidth( node, name, width ),
+				textureKind = doc.SourceTextureKind( model, name ), boolean = definition?.IsBoolean( name, true ) == true, integer = definition?.PortKind( name, true ) == NumberKind.Int, resolvedWidth = definition == null ? 0 : graph.Document.ConnectionWidth( node, name, width ),
 				consumers = consumers[name].Select( wire => new { node = wire.Target, input = wire.Input } ).ToArray() };
 		} ).ToArray();
 		if ( definition == null )

@@ -46,11 +46,14 @@ internal sealed partial class GraphNode
 			if ( previous.Width == 1 ) components.Fill( components[0] );
 		}
 
-		var values = components[..next.Width];
-		next.Kind.ConvertDefault( values );
 		Dictionary<string, float[]> resized = overrides == null ? new() : new( overrides );
 		if ( previous != null && HasOverride( previous ) ) resized[previous.StorageKey] = null;
-		resized[next.StorageKey] = next.MatchesDefault( values ) ? null : values.ToArray();
+		if ( next != null )
+		{
+			var values = components[..next.Width];
+			next.Kind.ConvertDefault( values );
+			resized[next.StorageKey] = next.MatchesDefault( values ) ? null : values.ToArray();
+		}
 		SetDeclaration( document, new( Declaration with { Type = type }, resized ) );
 	}
 
@@ -137,6 +140,8 @@ internal sealed partial class GraphNode
 			throw GraphCompileException.At( Id, "InputName", index < 0 ? "Function input needs a socket name." : $"Function input {index + 1} needs a socket name." );
 		if ( FunctionSockets.Parameters is not [var fallback] )
 			throw GraphCompileException.At( Id, "InputType", $"Unsupported function input type '{Declaration.Type}'." );
+		if ( fallback.TextureKind != null )
+			return fallback with { Name = name, Label = Declaration.DisplayName, Section = Declaration.Section, IsFunctionArgument = true, IsRequired = true };
 		if ( Declaration.Required is not {} required )
 			throw GraphCompileException.At( Id, "IsRequired", "Set IsRequired to true or false on this function input." );
 

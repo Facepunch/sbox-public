@@ -54,11 +54,6 @@ internal sealed partial class GraphPage
 
 	private void Picker( Vector2 position, ShaderSocket source = null, Panel anchor = null, GraphNode replace = null )
 	{
-		if ( source is { IsOutput: true, Port: "Texture" } && document.Describe( source.Model )?.TextureOutput( source.Port ) != null )
-		{
-			owner.Hint( "Connect Texture to a texture input on a function or Custom Slang node. Use Result for sampled color." );
-			return;
-		}
 		var point = view.PanelPositionToScreenPosition( view.CanvasToScreen( position ) );
 		var popup = new GraphPopup( anchor ?? view, 308, cursor: anchor == null ? point : null );
 
@@ -162,8 +157,10 @@ internal sealed partial class GraphPage
 
 		Insert( "Add Function Input", () =>
 		{
-			var kind = source == null ? NumberKind.Float : document.Describe( source.Model ).PortKind( source.Port, false );
-			var input = document.AddFunctionInput( document.NextInputName(), source is { Width: > 0 } ? source.Width : 1, null, kind );
+			var type = source == null ? null : document.Describe( source.Model );
+			var kind = type?.PortKind( source.Port, false ) ?? NumberKind.Float;
+			var input = document.AddFunctionInput( document.NextInputName(), source is { Width: > 0 } ? source.Width : 1,
+				null, kind, source == null ? null : document.InputTextureKind( source.Model, source.Port ) );
 			input.Position = position;
 			return input;
 		}, source, "Result" );

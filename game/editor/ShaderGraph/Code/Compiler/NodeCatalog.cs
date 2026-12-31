@@ -148,8 +148,17 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	public bool ReadsSceneColor { get; init; }
 	public bool HasImage { get; init; }
 
-	internal string TextureOutput( string port ) =>
-		port == "Texture" && (ReferenceKind ?? Name) is "TextureSampler" or "TextureCube" or "Texture3D" or "Texture2DArray" ? ReferenceKind ?? Name : null;
+	internal ShaderInput[] TextureOutputs { get; init; }
+	internal string TextureOutput( string port )
+	{
+		if ( port == "Texture" && (ReferenceKind ?? Name) is "TextureSampler" or "TextureCube" or "Texture3D" or "Texture2DArray" )
+			return ReferenceKind ?? Name;
+
+		if ( TextureOutputs != null )
+			foreach ( var output in TextureOutputs )
+				if ( output.Name == port ) return output.TextureKind;
+		return null;
+	}
 
 	internal NumberKind[] ReturnKinds { get; init; }
 

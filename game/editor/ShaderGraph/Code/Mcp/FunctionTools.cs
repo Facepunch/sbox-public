@@ -21,7 +21,8 @@ public static partial class GraphTools
 		_ => throw new ArgumentException( "Choose Float, Int or Bool." )
 	};
 
-	/// <summary>Resize a function output by stable socket key. Omit kind to keep the current type. Float supports widths 1-4, Int 1-3 and Bool 1.
+	/// <summary>Resize a function output by stable socket key. Omit kind to keep the current numeric type. Converting a texture to a numeric port requires kind.
+	/// Float supports widths 1-4, Int 1-3 and Bool 1.
 	/// A narrower return keeps the leading components. Widening repeats a scalar or pads a vector with zeros.</summary>
 	[McpTool( "shadergraph_set_function_output_width" )]
 	public static Task<string> SetFunctionOutputWidth( string path, string revision, string output, int width, string kind = null ) =>
@@ -32,7 +33,8 @@ public static partial class GraphTools
 	public static Task<string> RenameFunctionOutput( string path, string revision, string output, string name ) =>
 		EditAsync( path, revision, doc => doc.RenameFunctionOutput( output, name ), port: "OutputLabel" );
 
-	/// <summary>Resize a SubgraphInput. Omit kind to keep the current type. Float supports widths 1-4, Int 1-3 and Bool 1.
+	/// <summary>Resize a SubgraphInput. Omit kind to keep the current numeric type. Converting a texture to a numeric port requires kind.
+	/// Float supports widths 1-4, Int 1-3 and Bool 1.
 	/// Existing caller wires and overrides stay on the same socket. Narrowing keeps the first channels, widening repeats a scalar or pads a vector with zeros.</summary>
 	[McpTool( "shadergraph_set_function_input_width" )]
 	public static Task<string> SetFunctionInputWidth( string path, string revision, string node, int width, string kind = null ) =>
@@ -77,7 +79,8 @@ public static partial class GraphTools
 		return GraphDocument.CreateFunction( input, output, width, defaults, out inputNode, PortKind( kind ) ?? NumberKind.Float );
 	}
 
-	/// <summary>Declare a function input and return its node ID. Choose kind Float (default, width 1-4), Int (1-3) or Bool (1). Set exposeAs to wire it to a named output in the same edit, including the first output of an empty function.</summary>
+	/// <summary>Declare a numeric function input and return its node ID. Choose kind Float (default, width 1-4), Int (1-3) or Bool (1). Use the editor for texture inputs.
+	/// Set exposeAs to wire it to a named output in the same edit, including the first output of an empty function.</summary>
 	[McpTool( "shadergraph_add_function_input" )]
 	public static async Task<object> AddFunctionInput( string path, string revision, string name, int width = 1, float[] defaults = null, string exposeAs = null, string kind = null )
 	{
@@ -106,7 +109,7 @@ public static partial class GraphTools
 		EditAsync( path, revision, doc => doc.RepairFunctionOverrides( doc.FindNode( node ) ), node, "DefaultValues" );
 
 	/// <summary>Expose a node output on a reusable function. Width and kind default to the source. Float supports widths 1-4, Int 1-3 and Bool 1.
-	/// Omit output to use the node's only socket or its Result socket.</summary>
+	/// For a texture socket, omit both width and kind. Omit output to use the node's only socket or its Result socket.</summary>
 	[McpTool( "shadergraph_add_function_output" )]
 	public static Task<string> AddFunctionOutput( string path, string revision, string name, string fromNode, int? width = null, string output = null, string kind = null ) =>
 		EditAsync( path, revision, doc => doc.AddFunctionOutput( name, width, fromNode, output, PortKind( kind ) ) );

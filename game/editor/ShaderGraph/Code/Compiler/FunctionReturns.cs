@@ -58,6 +58,26 @@ internal sealed record FunctionReturns
 		return this with { Declared = ports };
 	}
 
+	internal bool CanReorder => HasMultiple && !HasUnnamed && !HasInvalidEntries && duplicates == null;
+
+	internal FunctionReturns Move( string from, string to )
+	{
+		if ( !CanReorder || from == to || !byName.ContainsKey( from ) || !byName.ContainsKey( to ) ) return this;
+
+		var order = Enumerable.Range( 0, Count ).Select( i => this[i].Name ).ToList();
+		var target = order.IndexOf( to );
+		order.Remove( from );
+		order.Insert( target, from );
+
+		var ports = (FunctionOutput[])Declared.Clone();
+		for ( int i = 0; i < order.Count; i++ )
+		{
+			var index = byName[order[i]];
+			ports[index] = ports[index] with { Priority = i };
+		}
+		return new( nodeId, ports, invalidEntry );
+	}
+
 	internal FunctionReturns MapChannel( string key, string channel )
 	{
 		FunctionOutput[] changed = null;

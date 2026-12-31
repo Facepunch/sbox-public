@@ -496,6 +496,15 @@ internal sealed partial class SurfaceCompiler
 		if ( !preview ) return Read( source ).As( 3 );
 
 		var (wire, node) = TraceSource( graph, source, ReferencedNodes );
+		if ( node?.Kind == "SubgraphNode" )
+		{
+			var result = (library ??= new()).Document( node.FunctionPath, ReadFunction ).MaterialOutput;
+			if ( FunctionGraph.TextureKind( result?.Returns.Find( wire.Source.Output )?.Type ) is {} texture )
+				return InspectTexture( node, texture, FunctionTexture( node, wire.Source.Output, texture ) );
+		}
+		if ( node?.Kind == "SubgraphInput" && node.FunctionSockets.Parameter( "PreviewInput" ) is { TextureKind: {} kind } previewInput )
+			return InspectTexture( node, kind, TextureArgument( node, previewInput, this ) );
+
 		var definition = node == null ? null : NodeCatalog.Find( node.RequireKind() );
 		if ( definition?.TextureOutput( wire.Source.Output ) != null )
 			wire = new Wire( new( node.Id, "Result" ) );
@@ -531,6 +540,8 @@ internal sealed partial class SurfaceCompiler
 
 			var output = node.Returns.Find( socket.Output )
 				?? throw GraphCompileException.At( node.Id, socket.Output, $"Unknown function output '{socket.Output}'." );
+			if ( FunctionGraph.TextureKind( output.Type ) is {} kind )
+				return InspectTexture( node, kind, TextureArgument( node, node.FunctionSockets.Parameter( output.Name ), this ) );
 			var result = FunctionReturn( node, output );
 			Program?.Inspect( result );
 			return result.As( port.Width );
@@ -866,6 +877,8 @@ internal sealed partial class SurfaceCompiler
 					if ( !TryGetFunction( model, socket.Output, out function ) )
 						throw item.Wire.MissingOutput( model.CustomTitle ?? "Function" );
 				}
+				if ( function.Texture != null )
+					throw GraphCompileException.At( model.Id, socket.Output, "Connect this texture to a texture input." );
 				if ( function.Body.lightingDependency is {} lighting ) RequireLighting( model, socket.Output, lighting );
 				if ( function.Body.uniformDependency is {} dependency ) RequireUniformFlow( model, socket.Output, dependency );
 				pending.Push( (item.Wire, model, null, function) );
@@ -877,7 +890,7 @@ internal sealed partial class SurfaceCompiler
 				for ( int i = 0; i < function.Arguments.Count; ++i )
 				{
 					var (port, input) = function.Arguments.GetAt( legacyTextureKeys ? function.Arguments.Count - 1 - i : i );
-					if ( input.TextureInput != null ) continue;
+					if ( input.TextureKind != null ) continue;
 					if ( Link( model, port ) is {} source ) pending.Push( (source, null, null, null) );
 				}
 				continue;

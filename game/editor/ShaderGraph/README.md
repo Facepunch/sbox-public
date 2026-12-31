@@ -144,7 +144,9 @@ A function output can preview as Albedo, Roughness or another material channel. 
 
 MCP clients can use `shadergraph_set_function_preview_channel` with the stable output key and a channel from `availablePreviewChannels`. Omit the channel to clear the assignment.
 
-To resize a socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both keep the existing port type unless you pass `kind`. Use `Float` with width 1-4, `Int` with width 1-3 or `Bool` with width 1. For example, `kind: "Int", width: 2` gives Int2. Creation and add-input tools default to Float. Added outputs inherit the source type.
+To resize a numeric socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both keep the existing numeric type unless you pass `kind`. Use `Float` with width 1-4, `Int` with width 1-3 or `Bool` with width 1. For example, `kind: "Int", width: 2` gives Int2. Converting a texture port to a numeric type requires an explicit `kind`.
+
+The MCP creation and add-input tools accept numeric types and default to Float. Declare texture inputs in the editor. The `shadergraph_add_function_output` tool inherits the source type when you omit `width` and `kind`. Always omit both for texture sources.
 
 Editing a reusable function updates open caller previews before you save, including nested calls. Changing a texture's **Default color** updates previews without regenerating the shader. An assigned image still takes priority. Changing a public default updates calls that inherit it. Wires and explicit overrides keep their values.
 
@@ -171,6 +173,14 @@ Drag a parameter name onto the graph, click its link button or copy and paste th
 - A named surface Branch or Boolean with **Render attribute** off offers **Switch Mode**. **Dynamic** keeps the choice uniform. **Static** generates Borealis `[Specialize]` so the pixel pipeline can fold the unused branch. Use it for expensive alternatives with few combinations. Each combination can require another pipeline. The editing preview always uses a live switch.
 
 Click the chart in the status bar or choose **View > Shader Statistics** to check the current shader without saving. Function graphs report their preview. The **Switch combinations** count gives the upper bound for independent static switches per pixel pass. Each additional static switch doubles that bound. The counts describe generated source before GPU optimization. Material samples exclude scene buffers and count each site once per emitted function body. The Borealis timer includes queueing and cache lookup. It measures compilation, not GPU draw time.
+
+### Texture wires and function ports
+
+Drag **Texture** into empty space and choose **Reroute** to route the image without sampling it. **Result** carries the sampled color.
+
+In a shader function, drop a texture wire on empty space and choose **Function Output**. Drag from a texture input to create a **Function Input**, or choose **Texture2D**, **TextureCube**, **Texture3D** or **Texture2DArray** in Properties. Connect **Preview Input** to test a texture inside the function. Each caller supplies its own matching texture.
+
+Drag the handles on **Function Output** to reorder the sockets. Existing connections follow the socket names.
 
 ### Pass a different texture to each function call
 

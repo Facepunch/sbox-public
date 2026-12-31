@@ -158,9 +158,9 @@ internal sealed partial class GraphDocument
 			return Parameter( label, input.Width, values, kind );
 		}
 
-		GraphNode Parameter( string label, int width, float[] defaults, NumberKind kind )
+		GraphNode Parameter( string label, int width, float[] defaults, NumberKind kind, string texture = null )
 		{
-			var parameter = function.AddFunctionInput( Name( label, inputNames ), width, defaults, kind );
+			var parameter = function.AddFunctionInput( Name( label, inputNames ), width, defaults, kind, texture );
 			parameter.Position = new( left, top + (inputNames.Count - 1) * 128 );
 			return parameter;
 		}
@@ -168,7 +168,7 @@ internal sealed partial class GraphDocument
 		GraphNode AddArgument( OutputSocket source, string label )
 		{
 			var (title, width, kind) = Socket( source.Node, source.Output );
-			var parameter = Parameter( label ?? title, width, null, kind );
+			var parameter = Parameter( label ?? title, width, null, kind, SourceTextureKind( FindNode( source.Node ), source.Output ) );
 			inputs.Add( parameter.Declaration.Name, source );
 			return parameter;
 		}
@@ -185,7 +185,7 @@ internal sealed partial class GraphDocument
 			if ( ResolveOutput( node, ref port, allowDefault: false, out var definition ) is {} error )
 				throw GraphCompileException.At( source, port, error );
 			var label = node.GroupPortLabel( definition, port, true );
-			return (string.IsNullOrWhiteSpace( label ) ? port : label, FunctionPortWidth( source, port, definition ), definition.PortKind( port, true ));
+			return (string.IsNullOrWhiteSpace( label ) ? port : label, SourceTextureKind( node, port ) != null ? 0 : FunctionPortWidth( source, port, definition ), definition.PortKind( port, true ));
 		}
 
 		string ExposeOutput( string source, string port, string label = null )
@@ -193,7 +193,10 @@ internal sealed partial class GraphDocument
 			if ( pins.TryGetValue( (source, port, true), out var existing ) ) return existing;
 			var (title, width, kind) = Socket( source, port );
 			var name = Name( label ?? title, outputNames );
-			function.AddFunctionOutput( name, width, source, port, kind );
+			if ( width == 0 ) // Texture outputs inherit their type from the wire.
+				function.AddFunctionOutput( name, null, source, port );
+			else
+				function.AddFunctionOutput( name, width, source, port, kind );
 			pins.Add( (source, port, true), name );
 			return name;
 		}

@@ -139,7 +139,7 @@ internal sealed class NodeView : NodeItem
 		if ( page.ShowsPreview( Model ) ) page.AddThumbnail( panel, Model, page.Document.Describe( Model ) );
 		var group = Model.Kind == GraphDocument.GroupType;
 		var inputs = group ? Sockets.Count( s => !s.IsOutput ) : 0;
-		var moveInputs = inputs > 1 || Model.IsMultiSwitch;
+		var moveInputs = inputs > 1 || Model.IsMultiSwitch || (Model.Kind == "FunctionResult" && Model.Returns.CanReorder);
 		var moveOutputs = group && Sockets.Count - inputs > 1;
 		foreach ( var socket in Sockets )
 			BuildSocket( panel, socket, socket.IsOutput ? moveOutputs : moveInputs );
