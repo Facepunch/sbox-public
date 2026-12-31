@@ -1,6 +1,7 @@
 
 include "resourcesystem/iresourcesystem.h"
 include "resourcesystem/resourcedatabase.h"
+include "tier0/splitstring.h"
 
 native accessor g_pResourceSystem as NativeEngine.g_pResourceSystem
 {
@@ -32,6 +33,35 @@ native accessor g_pResourceSystem as NativeEngine.g_pResourceSystem
 	{
 		g_pResourceSystem->BlockingReloadResources( 1, &name, RESOURCE_MANIFEST_LOAD_STREAMING_DATA, "Managed ReloadResource" );
 	}
+
+	// Reload several resources together, one name per line, so each is reloaded once
+	inline void ReloadResources( string names )
+	{
+		CSplitString split( names, "\n" );
+		CUtlVector< const char * > pointers;
+		for ( int i = 0; i < split.Count(); ++i )
+			pointers.AddToTail( split[i] );
+
+		if ( pointers.Count() )
+			g_pResourceSystem->BlockingReloadResources( pointers.Count(), pointers.Base(), RESOURCE_MANIFEST_LOAD_STREAMING_DATA, "Managed ReloadResources" );
+	}
+
+	// Loaded, loading, or kept after its last reference went, which a load would get back
+	inline bool IsResourceLoaded( string name )
+	{
+		ResourceHandle_t hResource = g_pResourceSystem->FindExistingResourceByName( CResourceName( name ) );
+		return hResource && ( ( hResource->m_nFlags & RESOURCE_BINDING_LOADED ) || hResource->m_nLoadingResource != LOADING_RESOURCE_INDEX_INVALID );
+	}
+
+	// What loads of a resource read instead of its compiled file. Null goes back to the file.
+	inline void SetReplacementData( string name, void* data, int size )
+	{
+		g_pResourceSystem->SetReplacementData( CResourceName( name ), data, size );
+	}
+
+	void DrainUnreferencedResources();
+	bool IsInFrameUpdate();
+	void NotifyCompiledFileChanged( string compiledFilePath, bool fileExists );
 
 	void DestroyResourceManifest( HResourceManifest manifest );
 	bool IsManifestLoaded( HResourceManifest manifest );

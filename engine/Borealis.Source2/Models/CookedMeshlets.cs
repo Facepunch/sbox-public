@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 namespace Borealis.Source2.Models;
 
 /// <summary>
-/// The meshlets the resource compiler cooked into a mesh (its <c>MSHL</c> block, <c>compilemeshlets.h</c>): per draw's
+/// The meshlets cooked into a mesh of a compiled map (its <c>MSHL</c> block): per draw's
 /// index range, the 32-byte records Borealis culls by (box centre, first triangle, half extents, triangle count), the
 /// range's indices already stored in meshlet order; from version 2, also the range's generated LOD levels, each with its
 /// error and its own meshlets (<see cref="CookedLevels"/>). Each index buffer holds the ranges of its own

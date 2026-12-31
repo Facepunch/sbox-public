@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Text.Json.Serialization;
+using Sandbox.ModelDoc.Document;
+using Sandbox.ModelDoc.Editing;
 
 namespace Editor;
 
@@ -94,7 +96,7 @@ public class CreateModelFromMeshDialog : Widget
 		public string GlobalMaterial { get; set; }
 	}
 
-	internal static void ApplyMaterialOverride( ImportOptions options, CModelDoc document )
+	internal static void ApplyMaterialOverride( ImportOptions options, ModelDocDocument document )
 	{
 		// generated materials write their own non-global material group
 		if ( options.GenerateMaterials )
@@ -103,7 +105,7 @@ public class CreateModelFromMeshDialog : Widget
 		if ( !options.GlobalMaterialOverride )
 			return;
 
-		document.AddDefaultMaterialGroup( options.GlobalMaterial );
+		ModelDocImport.SetMaterial( document, options.GlobalMaterial );
 	}
 
 	/// <summary>
@@ -148,41 +150,49 @@ public class CreateModelFromMeshDialog : Widget
 	/// Generate a material for each of the model's material slots that has matching textures, and
 	/// remap the slot to it. Slots with no match are left empty, user should fix them themselves
 	/// </summary>
-	internal static void ApplyGeneratedMaterials( MaterialGenerationPlan plan, CModelDoc document, string outputPath )
+	internal static void ApplyGeneratedMaterials( MaterialGenerationPlan plan, ModelDocDocument document, string outputPath )
 	{
 		if ( plan is null )
 			return;
 
-		var slots = document.GetInputMaterials()
-			?.Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
-
-		if ( slots is null || slots.Length == 0 )
+		var slots = ModelDocImport.MaterialsUsed( document, EditorUtility.TryReadSourceFile, x => AssetCompilers.Mounts.Find( x ) is not null );
+		if ( slots.Count == 0 )
 			return;
-
-		// attach the group upfront so the model always has one to autofill into
-		var materialGroup = document.FindOrCreateDefaultMaterialGroup();
-		if ( !materialGroup.IsValid )
-			return;
-
-		// explicit remaps and a global override are mutually exclusive
-		materialGroup.SetHasGlobalDefault( false );
 
 		var sets = plan.SetsFor( Path.GetDirectoryName( outputPath ) );
-
+		var generated = new List<(string From, string To)>();
 		foreach ( var slot in slots )
 		{
-			if ( materialGroup.FindReplacementIndex( slot ) != -1 )
-				continue;
-
 			var set = MaterialGenerator.FindSetForSlot( sets, slot );
 			if ( set is null )
 				continue;
 
 			var materialPath = MaterialGenerator.GetOrCreateMaterial( set, plan.ShaderPath, plan.SuffixMap );
-			if ( materialPath is null )
-				continue;
+			if ( materialPath is not null )
+				generated.Add( (slot, materialPath) );
+		}
 
-			materialGroup.AddRemap( slot, materialPath );
+		// Even when nothing matches, so there's a group to fill in by hand
+		ModelDocImport.SetMaterials( document, generated );
+	}
+
+	internal static void ApplyImportScale( ImportOptions options, ModelDocDocument document )
+	{
+		if ( options.ImportScale > 0.0f && !options.ImportScale.AlmostEqual( 1.0f ) )
+			ModelDocImport.SetImportScale( document, options.ImportScale );
+	}
+
+	/// <summary>Makes the collision that was asked for from what's drawn.</summary>
+	internal static void ApplyCollision( ImportOptions options, ModelDocDocument document )
+	{
+		switch ( options.Collision )
+		{
+			case CollisionMode.Hull:
+				ModelDocImport.AddPhysicsHullFromRender( document );
+				break;
+			case CollisionMode.Mesh:
+				ModelDocImport.AddPhysicsMeshFromRender( document );
+				break;
 		}
 	}
 
@@ -433,35 +443,12 @@ public class CreateModelFromMeshDialog : Widget
 
 	void CreateModel( Asset mesh, string outputPath, MaterialGenerationPlan plan )
 	{
-		if ( !EditorUtility.EnsureModelDocService() )
-			return;
-
-		var document = CModelDoc.Create();
-
-		g_pModelDocUtils.InitFromMesh( document, mesh.Path );
-
+		var document = ModelDocDocument.CreateEmpty();
+		ModelDocEditorOperations.AddMeshNodes( document, mesh.Path, EditorUtility.GetSourceMeshNames( mesh.Path ) );
 		ApplyMaterialOverride( _options, document );
 		ApplyGeneratedMaterials( plan, document, outputPath );
-
-		if ( _options.ImportScale > 0.0f && !_options.ImportScale.AlmostEqual( 1.0f ) )
-		{
-			document.SetImportScale( _options.ImportScale );
-		}
-
-		switch ( _options.Collision )
-		{
-			case CollisionMode.Hull:
-				document.AddPhysicsHullFromRender();
-				break;
-			case CollisionMode.Mesh:
-				document.AddPhysicsMeshFromRender();
-				break;
-		}
-
-		document.SaveToFile( outputPath );
-		document.DeleteThis();
-
-		var asset = AssetSystem.RegisterFile( outputPath );
-		asset?.Compile( true );
+		ApplyImportScale( _options, document );
+		ApplyCollision( _options, document );
+		EditorUtility.SaveNewModel( document, outputPath );
 	}
 }

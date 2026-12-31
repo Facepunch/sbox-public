@@ -1834,35 +1834,19 @@ public class ContentBuilderTests
 		AssertJobs( fx.Build() );
 	}
 
-	/// <summary>The special dependencies beside a report read with the inputs they stand for; one it can't read fails the job.</summary>
+	/// <summary>A special dependency can stand for a file the compile read, which the report has at the end of its line.</summary>
 	[TestMethod]
-	public void SpecialDependenciesBesideAReportRead()
+	public void SpecialDependenciesStandForFiles()
 	{
 		var dependency = new SpecialDependency( "SlangMaterialCompiler", 7, "a%7Cb|0000002a|F=1|c:/root", 0x2a );
-		var parsed = BuildReportParser.Parse( ["buildreport\t1", "input\t2\t00000001\tc:/root/shader.shader", "result\t1"], true, "" );
-		var result = BuildReportParser.WithSpecial( parsed, [BuildReportParser.SpecialLine( dependency, "c:/root/shader.shader" )] );
+		var result = BuildReportParser.Parse( ["buildreport\t1", "input\t2\t00000001\tc:/root/shader.shader",
+			"special\tSlangMaterialCompiler\t7\t0000002a\ta%7Cb|0000002a|F=1|c:/root\tc:/root/shader.shader", "result\t1"], true, "" );
 		Assert.IsTrue( result.Success );
 		CollectionAssert.AreEqual( new[] { dependency }, result.Special.ToArray() );
 		CollectionAssert.AreEqual( new[] { Path.GetFullPath( "c:/root/shader.shader" ) }, result.Covered.ToArray() );
 		Assert.AreEqual( 1, result.Inputs.Count, "the report's input stays" );
 
-		Assert.IsFalse( BuildReportParser.WithSpecial( parsed, ["special\tx\t1"] ).Success, "malformed" );
-	}
-
-	/// <summary>A child declared beside a report is a source of its own and a read of the built one, as a native declaration is.</summary>
-	[TestMethod]
-	public void DeclaredChildBesideAReportRead()
-	{
-		var source = Path.GetFullPath( "c:/root/t_abcd1234.generated.vtex" );
-		var child = new ChildSource( source, 0x2a, [1, 2, 0xff] );
-		var parsed = BuildReportParser.Parse( ["buildreport\t1", "result\t1"], true, "" );
-		var result = BuildReportParser.WithSpecial( parsed, [BuildReportParser.SourceLine( child )] );
-		Assert.IsTrue( result.Success );
-		Assert.AreEqual( 1, result.Sources.Count );
-		Assert.AreEqual( source, result.Sources[0].Source );
-		Assert.AreEqual( 0x2au, result.Sources[0].Fingerprint );
-		CollectionAssert.AreEqual( child.Bytes, result.Sources[0].Bytes );
-		CollectionAssert.AreEqual( new[] { new PrerequisiteRead( source, null ) }, result.Prerequisites.ToArray() );
+		Assert.IsFalse( BuildReportParser.Parse( ["buildreport\t1", "special\tx\t1", "result\t1"], true, "" ).Success, "malformed" );
 	}
 
 	[TestMethod]

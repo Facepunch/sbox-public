@@ -1,4 +1,5 @@
-﻿using NativeEngine;
+using NativeEngine;
+using Sandbox.AssetCompiler;
 using Sandbox.Resources;
 using System;
 
@@ -7,20 +8,12 @@ namespace Editor;
 public static partial class AssetSystem
 {
 	/// <summary>
-	/// A compile of a type managed code compiles. On the main thread, where the type library changes (a hotload), as are
-	/// managed compiles of build jobs running on threads of their own (<see cref="ContentCompilerHost.CompileOnMainThread"/>).
+	/// Compiles an asset whose type code here has a compiler for. False if there's none, or it leaves the rest to the type's
+	/// own. On the main thread, where the type library changes (<see cref="ContentCompilerHost.CompileOnMainThread"/>).
 	/// </summary>
-	internal static bool TryManagedCompile( IResourceCompilerContext context ) => ContentCompilerHost.CompileOnMainThread( () => ManagedCompile( context ) );
-
-	/// <summary>
-	/// A compile asked for while the editor's content build holds the roots: whether the build let go of them.
-	/// </summary>
-	internal static bool YieldContentBuild() => EditorContentBuild.Yield();
-
-	static async Task<bool> ManagedCompile( IResourceCompilerContext _context )
+	internal static async Task<bool> ManagedCompile( CompileContext compile )
 	{
-		using var context = new ResourceCompileContextImp( _context );
-
+		var context = new ResourceCompileContextImp( compile );
 		var filename = context.AbsolutePath;
 		var extension = System.IO.Path.GetExtension( filename ).Trim( '.' );
 
@@ -61,6 +54,11 @@ public static partial class AssetSystem
 	}
 
 	static volatile HashSet<string> _gameResourceExtensions;
+
+	/// <summary>
+	/// Only code compiles sources with this extension: a game resource's, or one a compiler here is registered for.
+	/// </summary>
+	internal static bool IsManagedType( string extension ) => IsGameResource( extension ) || FindCompilerForExtension( extension ) is not null;
 
 	/// <summary>
 	/// For a content build: each source type managed code takes part in (a game resource, or a compiler registered for
@@ -271,20 +269,17 @@ public static partial class AssetSystem
 		if ( string.IsNullOrWhiteSpace( text ) )
 			return false;
 
-		return IResourceCompilerSystem.GenerateResourceFile( path, text );
+		return CompileResource( path, System.Text.Encoding.UTF8.GetBytes( text ) );
 	}
 
 	/// <summary>
 	/// Compile a resource from binary data.
 	/// </summary>
-	public static unsafe bool CompileResource( string path, ReadOnlySpan<byte> data )
+	public static bool CompileResource( string path, ReadOnlySpan<byte> data )
 	{
 		if ( data.Length == 0 )
 			return false;
 
-		fixed ( byte* dataPtr = data )
-		{
-			return IResourceCompilerSystem.GenerateResourceFile( path, (IntPtr)dataPtr, data.Length );
-		}
+		return AssetCompilers.Compile( path, data.ToArray() ) != BuildOutcome.Failed;
 	}
 }

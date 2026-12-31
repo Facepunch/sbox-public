@@ -57,7 +57,9 @@ public sealed partial class FolderWatcher
 
 		public void OnEvent( WatcherChangeTypes type, string fullPath, string oldFullPath ) => owner.OnLinuxEvent( this, type, fullPath, oldFullPath );
 
-		// FileSystemWatcher's errors never reached anyone through here before either
-		public void OnError( Exception exception ) { }
+		public void OnError( Exception exception )
+		{
+			if ( exception is InternalBufferOverflowException && this == owner.listener ) owner.Overflowed?.Invoke();
+		}
 	}
 }

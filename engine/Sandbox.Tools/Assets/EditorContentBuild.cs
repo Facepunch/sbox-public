@@ -134,7 +134,7 @@ internal static class EditorContentBuild
 	static void Published( IReadOnlyList<string> paths )
 	{
 		publishing = true;
-		try { IAssetSystem.RegisterBuildOutputs( string.Join( "\n", paths ) ); }
+		try { AssetDatabase.RegisterOutputs( paths ); }
 		finally { publishing = false; }
 	}
 
@@ -155,7 +155,7 @@ internal static class EditorContentBuild
 			AssetSystem.DeleteOrphans();
 		}
 
-		var epoch = IAssetSystem.GetContentChangeEpoch();
+		var epoch = AssetDatabase.ContentChanges;
 		if ( epoch != seenEpoch )
 		{
 			seenEpoch = epoch;
@@ -184,14 +184,14 @@ internal static class EditorContentBuild
 		cancellation = new CancellationTokenSource();
 		var generation = codeGeneration;
 		var cloud = cloudEpoch;
-		IAssetSystem.SuspendOnDemandCompiles( true );
+		AssetDatabase.SuspendCompilesOnLoad( true );
 
 		try
 		{
 			// Changes made before this build (the .meta files asset registration writes) are ones it sees, so count
 			// them now rather than when the watcher next delivers them
-			IAssetSystem.RunFrame();
-			var epoch = IAssetSystem.GetContentChangeEpoch();
+			AssetDatabase.RunFrame();
+			var epoch = AssetDatabase.ContentChanges;
 
 			var roots = Roots( project );
 			IReadOnlyList<ContentRoot> cloudRoots = roots;
@@ -202,7 +202,7 @@ internal static class EditorContentBuild
 			}
 
 			// A single asset compiled by the asset system holds the roots' locks, as this build does
-			IAssetSystem.SetContentRootLocks( string.Join( "\n", roots.Select( ContentBuilder.LockFile ) ) );
+			AssetDatabase.RootLocks = [.. roots.Select( ContentBuilder.LockFile )];
 
 			var readOnlyMounts = new List<(string Mod, string Path)> { ("cloud", FileSystem.Cloud.GetFullPath( "/" )) };
 			readOnlyMounts.AddRange( roots.Where( x => x.CloudAssetsDirectory is not null )
@@ -286,7 +286,7 @@ internal static class EditorContentBuild
 
 			cancellation.Dispose();
 			cancellation = null;
-			IAssetSystem.SuspendOnDemandCompiles( false );
+			AssetDatabase.SuspendCompilesOnLoad( false );
 			building = false;
 		}
 	}
@@ -330,11 +330,11 @@ internal static class EditorContentBuild
 	{
 		// Only what's current is the build's to say; why anything else isn't is for a compile of it to find out
 		foreach ( var source in report.Current )
-			IAssetSystem.SetAssetBuiltAt( source, epoch );
+			AssetDatabase.SetBuiltAt( source, epoch );
 
 		// No longer current: failed now, gone, or not built here any more (a root was unmounted)
 		foreach ( var source in current.Where( x => !report.Current.Contains( x ) ) )
-			IAssetSystem.SetAssetBuiltAt( source, -1 );
+			AssetDatabase.SetBuiltAt( source, null );
 
 		current = report.Current;
 		sharedOutputs = report.CanCleanSharedOutputs ? report.SharedOutputs : null;
@@ -380,11 +380,15 @@ internal static class EditorContentBuild
 		return roots.FirstOrDefault( x => x.CloudAssetsDirectory is not null && string.Equals( x.Path, path, StringComparison.OrdinalIgnoreCase ) );
 	}
 
-	internal static IEnumerable<string> BuildCloudPaths( Project project )
+	/// <summary>
+	/// The downloaded packages each root compiles with, which are mounted under the roots.
+	/// </summary>
+	internal static IEnumerable<(string Mod, string Path)> BuildClouds( Project project )
 	{
 		if ( project is null ) yield break;
-		foreach ( var path in Roots( project ).Select( x => x.CloudAssetsDirectory ).OfType<string>() )
+		foreach ( var root in Roots( project ) )
 		{
+			if ( root.CloudAssetsDirectory is not { } path ) continue;
 			try
 			{
 				// Mount the empty directory now so startup can refill a cleared cache in place.
@@ -395,7 +399,7 @@ internal static class EditorContentBuild
 				Log.Warning( $"Could not mount cloud cache {path}: {e.Message}" );
 				continue;
 			}
-			yield return path;
+			yield return ($"build_cloud_{root.Mod}", path);
 		}
 	}
 

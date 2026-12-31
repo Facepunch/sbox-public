@@ -120,7 +120,7 @@ public class TextureResourceCompiler : ResourceCompiler
 			else
 				writer.CalculateFormat();
 
-			// Encoding owns only the captured bitmaps. Native compiler writes stay on the caller.
+			// Encoding owns only the captured bitmaps. The compile context is only written to by the caller.
 			var streamingData = await Task.Run( writer.GetStreamingData );
 
 			Context.Data.Write( writer.GetData() );

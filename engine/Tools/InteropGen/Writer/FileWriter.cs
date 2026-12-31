@@ -29,12 +29,13 @@ internal static class FileWriter
 	}
 
 	/// <summary>
-	/// Delete managed bindings beside <paramref name="outputs"/> that no definition writes any more. Projects
-	/// compile every .cs file in their folder, so bindings left by a removed definition would break the build.
+	/// Delete managed bindings beside <paramref name="outputs"/>, or in any of <paramref name="folders"/> with a project, that
+	/// no definition writes any more. Projects compile every .cs file in their folder, so these would break the build.
 	/// </summary>
-	public static void CleanRemovedDefinitions( IReadOnlyCollection<string> outputs )
+	public static void CleanRemovedDefinitions( IReadOnlyCollection<string> outputs, string[] folders )
 	{
-		foreach ( string folder in outputs.Select( Path.GetDirectoryName ).Distinct( StringComparer.OrdinalIgnoreCase ) )
+		var projects = folders.Where( x => Directory.EnumerateFiles( x, "*.csproj" ).Any() );
+		foreach ( string folder in outputs.Select( Path.GetDirectoryName ).Union( projects, StringComparer.OrdinalIgnoreCase ) )
 		{
 			foreach ( string file in Directory.EnumerateFiles( folder, "Interop.*.cs" ) )
 			{

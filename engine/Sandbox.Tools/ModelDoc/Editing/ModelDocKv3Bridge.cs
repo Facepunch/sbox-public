@@ -580,7 +580,7 @@ public static class ModelDocSerializedValue
 /// <summary>One value of a native enum attribute: its C++ name, the label native shows, and the KV3 value it saves as.</summary>
 public sealed record ModelDocEnumChoice( string Constant, string Label, Kv3Value Value );
 
-/// <summary>Mirrors the KV3TRANSFER_ENUM_HELPERS tables in src/public/modeldoc_lib.</summary>
+/// <summary>What attributes that are enums can be.</summary>
 public static class ModelDocEnumChoices
 {
 	// Keyed by the native choice function, or by member for the LOD settings native edits in its own panel.

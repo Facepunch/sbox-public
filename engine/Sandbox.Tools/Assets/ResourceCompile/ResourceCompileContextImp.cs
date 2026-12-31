@@ -1,59 +1,56 @@
-﻿using Sandbox.Resources;
+using Sandbox.AssetCompiler;
+using Sandbox.Resources;
 using System;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Editor;
 
-unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
+/// <summary>A compile as the editor's and projects' compilers see it.</summary>
+class ResourceCompileContextImp : ResourceCompileContext
 {
-	IResourceCompilerContext _context;
+	/// <summary>The compile itself.</summary>
+	internal CompileContext Compile { get; }
 
-	public ResourceCompileContextImp( IResourceCompilerContext context )
+	public ResourceCompileContextImp( CompileContext compile )
 	{
-		_context = context;
-
-		Data = new DataStreamImp { _stream = _context.Data() };
-		StreamingData = new DataStreamImp { _stream = _context.StreamingData() };
+		Compile = compile;
+		Data = new StreamWriter( x => compile.Data.Write( x ) );
+		StreamingData = new StreamWriter( x => compile.Streaming.Write( x ) );
 	}
 
-	public void Dispose()
-	{
-		_context = default;
+	/// <summary>Whoever runs the compile makes the resources that can be shared.</summary>
+	internal bool SharesChildren => Compile.Session.Options.DeclareChildren;
 
-		if ( Data is DataStreamImp a ) a.Dispose();
-		if ( StreamingData is DataStreamImp b ) b.Dispose();
+	/// <summary>Whoever runs the compile keeps what it depends on that its compiled file doesn't say.</summary>
+	internal bool KeepsCovered => Compile.Session.Options.KeepsCovered;
 
-		Data = default;
-		StreamingData = default;
-	}
-
-	public override string AbsolutePath => _context.FullPath();
-	public override string RelativePath => _context.RelativePath();
-
-	int _resourceVersion;
+	public override string AbsolutePath => Compile.Source.FullPath;
+	public override string RelativePath => Compile.Source.RelativePath;
 
 	/// <summary>
 	/// The resource version can be important
 	/// </summary>
 	public override int ResourceVersion
 	{
-		get => _resourceVersion;
-		set
-		{
-			_resourceVersion = value;
-			_context.SpecifyResourceVersion( value );
-		}
+		get => Compile.ResourceVersion;
+		set => Compile.ResourceVersion = value;
 	}
 
-	internal override int WriteBlock( string blockName, IntPtr data, int count )
-	{
-		return _context.WriteBlock( blockName, data, count );
-	}
+	internal override unsafe int WriteBlock( string blockName, IntPtr data, int count ) =>
+		Compile.WriteBlock( blockName, new ReadOnlySpan<byte>( (void*)data, count ).ToArray() );
 
 	public override void AddRuntimeReference( string path )
 	{
-		_context.RegisterReference( path );
+		try
+		{
+			Compile.AddReference( path );
+		}
+		catch ( ArgumentException )
+		{
+			// It isn't a resource's name (a full path)
+		}
 	}
 
 	/// <summary>
@@ -61,9 +58,17 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 	/// </summary>
 	public override void AddCompileReference( string path, bool optional = false )
 	{
-		// INPUT_FILE_DEPENDENCY_OPTIONAL - a missing optional file doesn't fail the
-		// compile, but still recompiles us if it appears or changes later
-		_context.RegisterInputFileDependency( path, optional ? 1 : 0 );
+		if ( Describing || string.IsNullOrWhiteSpace( path ) ) return;
+
+		// A missing optional file doesn't fail the compile, but compiles it again if it appears
+		try
+		{
+			Compile.AddInput( path, optional );
+		}
+		catch ( CompileException exception )
+		{
+			Fail( exception.Message );
+		}
 	}
 
 	/// <summary>
@@ -72,80 +77,46 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 	/// </summary>
 	public override void AddGameFileReference( string path )
 	{
-		if ( !string.IsNullOrWhiteSpace( path ) )
-		{
-			_context.RegisterAdditionalRelatedFile_Game( path );
-		}
+		if ( !string.IsNullOrWhiteSpace( path ) ) Compile.AddRelatedGameFile( path );
 	}
 
 	public override void AddCompiledReference( string path )
 	{
-		_context.ReportBuildPrerequisite( path );
+		if ( !string.IsNullOrWhiteSpace( path ) ) Compile.AddCompiledRead( path );
 	}
 
-	public override bool Describing => _context.IsDescribeOnly();
+	public override bool Describing => Compile.Describing;
 
-	internal override void AddEditData( string name, string value )
-	{
-		_context.AddEditData_Str( name, value );
-	}
+	internal override void AddEditData( string name, string value ) => Compile.SetEditData( name, value );
 
 	internal override void Fail( string error )
 	{
 		if ( System.IO.Path.GetExtension( AbsolutePath ).Equals( ".vmat", StringComparison.OrdinalIgnoreCase ) ) MaterialSession.ReportCompileError( AbsolutePath, error );
-		Log.Error( $"{AbsolutePath}: {error}" );
-		_context.MarkErrorDuringCompile( error );
+		Compile.Error( error );
 	}
 
-
-	public override Child CreateChild( string path )
-	{
-		var childContext = _context.CreateChildContext( path );
-
-		return new ChildImplementation( childContext );
-	}
+	public override Child CreateChild( string path ) => new ChildImplementation( Compile, path );
 
 	/// <summary>
 	/// Read the source, either from in memory, or from disk
 	/// </summary>
 	public override byte[] ReadSource()
 	{
-		// read from in memory, if we have an override
-		var overrideData = _context.GetOverrideData( true );
-		if ( overrideData != null )
-			return overrideData;
-
-		for ( int i = 0; i < 10; i++ )
+		try
 		{
-			try
-			{
-				var filename = AbsolutePath;
-				return System.IO.File.ReadAllBytes( filename );
-			}
-			catch ( System.IO.DirectoryNotFoundException )
-			{
-				Log.Warning( $"Couldn't find source file: [{AbsolutePath}] (directory not found)" );
-				return null;
-			}
-			catch ( System.IO.FileNotFoundException )
-			{
-				Log.Warning( $"Couldn't find source file: [{AbsolutePath}] (file not found)" );
-				return null;
-			}
-			catch { }
-
-			// retry
-			System.Threading.Thread.Sleep( 10 );
+			return Compile.ReadSource();
 		}
-
-		Log.Warning( $"Couldn't read source file: [{AbsolutePath}]" );
-		return null;
+		catch ( Exception exception ) when ( exception is CompileException or System.IO.IOException or UnauthorizedAccessException )
+		{
+			Compile.Warning( $"Couldn't read it: {exception.Message}" );
+			return null;
+		}
 	}
 
 	internal bool TryReadOverrideInput( out byte[] data )
 	{
-		data = _context.GetOverrideData( false );
-		return data != null;
+		data = Compile.HasInput ? Compile.ReadSource() : null;
+		return data is not null;
 	}
 
 	/// <summary>
@@ -279,7 +250,7 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 			var type = extension[1..];
 			if ( type.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) type = type[..^2];
 			if ( !_assetTypes.TryGetValue( type, out var main ) )
-				_assetTypes[type] = main = AssetSystem.IsGameResource( type ) ? type : IResourceCompilerSystem.FindAssetTypeExtension( type );
+				_assetTypes[type] = main = AssetSystem.IsGameResource( type ) ? type : AssetTypeInfo.ForExtension( type )?.Extension;
 			if ( main is null )
 				return;
 
@@ -293,7 +264,7 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 				// If we use AddRuntimeReference it's going to try to load it when this
 				// resource loads. But if it's an image etc, it won'#t be able to, you'll end
 				// up with loads of Error loading resource file "textures/sprites/zombie_elite/zombie_elite_00.jpg_c"
-				if ( IResourceCompilerSystem.IsImageExtension( type ) )
+				if ( AssetTypeInfo.ForExtension( type )?.IsImage == true )
 				{
 					AddCompileReference( str );
 					Log.Trace( $"AddCompileReference: {str}" );
@@ -310,8 +281,7 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 			{
 				// A value like "prop:models/wheel.vmdl" is a spawn ident, even though it ends in a model extension.
 				// A missing file is taken for an asset by its type's main extension only (a .vmdl, not a .png or .wav)
-				// the c++ asset system supports refs to currently unrecognized assets where, if/when that asset is registered,
-				// our dependency tree will be rebuilt, and include proper refs to those assets - so lets make sure we use that, otherwise this is all order dependent
+				// the asset system finds the asset once there is one, so this doesn't depend on which of them compiles first
 				// (we're really just guessing this is an asset path, is there a better way to do this?)
 				AddRuntimeReference( str );
 				Log.Trace( $"RegisterUnrecognizedReference: {str} (Type: {main})" );
@@ -340,51 +310,19 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 		return FileSystem.Mounted?.FileExists( path ) == true ? path.TrimStart( '/', '\\' ) : null;
 	}
 
-	class ChildImplementation : ResourceCompileContext.Child
+	class ChildImplementation( CompileContext parent, string path ) : Child
 	{
-		private IResourceCompilerContextChild _context;
+		byte[] input;
 
-		public ChildImplementation( IResourceCompilerContextChild childContext )
-		{
-			_context = childContext;
-		}
-
-		public override bool Compile()
-		{
-			return _context.CompileImmediately();
-		}
+		public override bool Compile() => parent.CompileChild( path, input ?? throw new InvalidOperationException( $"{path} was given nothing to compile" ) ) is not null;
 
 		internal override Task<bool> CompileAsync() => ContentCompilerHost.CompileChild( Compile );
 
-		public override void SetInputData( string data )
-		{
-			_context.SetOverrideInputData( data );
-		}
+		public override void SetInputData( string data ) => input = Encoding.UTF8.GetBytes( data );
 	}
 
-	public class DataStreamImp : DataStream
+	sealed class StreamWriter( Action<byte[]> write ) : DataStream
 	{
-		internal CResourceStream _stream;
-
-		public void Dispose()
-		{
-			_stream = default;
-		}
-
-		/// <summary>
-		/// Write data to the resource
-		/// </summary>
-		public override void Write( byte[] bytes )
-		{
-			fixed ( void* ptr = bytes )
-			{
-				_stream.WriteBytes( (IntPtr)ptr, bytes.Length );
-			}
-		}
-
-		//public override void SetAlignment( int bytes )
-		//{
-		//	_stream.Align( bytes, 0 );
-		//}
+		public override void Write( byte[] bytes ) => write( bytes );
 	}
 }

@@ -10,7 +10,6 @@ using Sandbox.ModelDoc.Document;
 
 namespace Sandbox.ModelDoc.Compile;
 
-// Managed produces and validates the source buffer; native still owns finalize, import, hull and LOD generation.
 public static class ModelDocCompiler
 {
 	private const string SourceExtension = ".vmdl";
@@ -81,7 +80,7 @@ public static class ModelDocCompiler
 				if ( !artifact.Success )
 					throw new InvalidDataException( "Could not compile the preview." );
 
-				var create = VmdlImporter.Prepare( "", artifact.CompiledData, path => content?.TryRead( path ), path => Material.Load( path ) );
+				var create = VmdlImporter.Prepare( "", artifact.CompiledData, path => artifact.Find( path ) ?? content?.TryRead( path ), path => Material.Load( path ) );
 				result.SetResult( create );
 			}
 			catch ( OperationCanceledException ) when ( cancellation.IsCancellationRequested )
@@ -118,32 +117,20 @@ public static class ModelDocCompiler
 	}
 
 	// In-memory compile for byte-for-byte baselines.
-	public static unsafe ModelDocCompileArtifact CompileToBytes( string sourcePath, string sourceText )
+	public static ModelDocCompileArtifact CompileToBytes( string sourcePath, string sourceText )
 	{
 		ArgumentException.ThrowIfNullOrEmpty( sourcePath );
 		ArgumentNullException.ThrowIfNull( sourceText );
 
-		var bytes = s_utf8NoBom.GetBytes( sourceText );
-		var nativeSourcePath = ResolveNativeSourcePath( sourcePath );
-		fixed ( byte* dataPtr = bytes )
-		{
-			var compiledData = IResourceCompilerSystem.GenerateResourceBytes( nativeSourcePath, (IntPtr)dataPtr, bytes.Length );
-			return ModelDocCompileArtifact.FromBytes( compiledData );
-		}
+		return ModelDocCompileArtifact.FromOutputs( global::Editor.AssetCompilers.CompileInMemory( ResolveSourcePath( sourcePath ), s_utf8NoBom.GetBytes( sourceText ) ) );
 	}
 
-	private static ModelDocCompileArtifact DefaultCompileFunction( string sourcePath, string sourceText, bool force )
+	private static ModelDocCompileArtifact DefaultCompileFunction( string sourcePath, string sourceText, bool force ) => new()
 	{
-		var nativeSourcePath = ResolveNativeSourcePath( sourcePath );
-		return new()
-		{
-			Success = force
-				? IResourceCompilerSystem.GenerateResourceFileForced( nativeSourcePath, sourceText, forceChildren: true )
-				: Editor.AssetSystem.CompileResource( nativeSourcePath, sourceText )
-		};
-	}
+		Success = global::Editor.AssetCompilers.Compile( ResolveSourcePath( sourcePath ), s_utf8NoBom.GetBytes( sourceText ), children: force ) != Sandbox.AssetCompiler.BuildOutcome.Failed
+	};
 
-	private static string ResolveNativeSourcePath( string sourcePath )
+	private static string ResolveSourcePath( string sourcePath )
 	{
 		if ( Path.IsPathFullyQualified( sourcePath ) )
 			return Path.GetFullPath( sourcePath );

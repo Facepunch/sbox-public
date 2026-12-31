@@ -26,8 +26,8 @@ public unsafe class CompiledResourceReaderTests
 	{
 		[".vmat_c"] = ["core/materials/default/white.vmat_c", "core/materials/error.vmat_c", "core/materials/dev/depth_only.vmat_c"],
 		[".vmdl_c"] = ["core/models/dev/box.vmdl_c", "core/models/dev/plane.vmdl_c", "core/models/editor/scripted_sequence.vmdl_c"],
-		[".vmesh_c"] = ["core/models/dev/error.vmesh_c", "core/models/editor/scripted_sequence_mesh.vmesh_c"],
-		[".vphys_c"] = ["core/models/editor/scripted_sequence.vphys_c"],
+		[".vmesh_c"] = ["core/models/dev/error.vmesh_c"],
+		[".vphys_c"] = ["addons/flatgrass/Assets/maps/flatgrass/flatgrass_scene_data/compiled/collision_0.vphys_c"],
 		[".vtex_c"] = ["core/dev/env_cubemap_black.vtex_c", "core/materials/dev/color_test_image.vtex_c", "core/materials/dev/flat_normal.vtex_c", "core/materials/dev/primary_white_color.vtex_c"],
 		[".vsnd_c"] = ["core/sounds/common/null.vsnd_c", "core/sounds/kenney/ui/click_002.vsnd_c"],
 	};

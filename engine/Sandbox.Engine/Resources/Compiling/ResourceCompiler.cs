@@ -49,7 +49,7 @@ public abstract partial class ResourceCompiler
 		}
 		catch ( System.Exception e )
 		{
-			// Failed rather than not handled: what the compiler did so far mustn't be finished by the native compiler
+			// Failed rather than not handled: what the compiler did so far mustn't be finished by the built-in compiler
 			Context.Fail( $"Exception when compiling resource: {e}" );
 			return true;
 		}

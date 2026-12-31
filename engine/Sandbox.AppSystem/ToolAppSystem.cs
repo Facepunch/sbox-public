@@ -68,8 +68,6 @@ public class ToolAppSystem : AppSystem, IDisposable
 			throw new System.Exception( "SourceEnginePreInit failed" );
 		}
 
-		_appSystem.AddSystem( "resourcecompiler", "ResourceCompilerSystem001" );
-
 		Bootstrap.InitApplication( _appSystem );
 		PreInit();
 

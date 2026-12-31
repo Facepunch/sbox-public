@@ -1,13 +1,19 @@
 ﻿namespace Editor;
 
 /// <summary>
-/// Lets all native and managed tools know about any engine / game entities.
+/// Lets all tools know about any engine / game entities.
 /// </summary>
 public static partial class GameData
 {
-	internal static Native.CGameData NativeGameData;
+	/// <summary>
+	/// The classes the engine's .fgd files define. A managed class of the same name replaces one.
+	/// </summary>
+	static List<MapClass> EngineClasses { get; set; } = [];
 
-	internal static List<MapClass> InternalEntityClasses { get; set; } = new();
+	/// <summary>
+	/// Replaced rather than changed, so that model compiles can read it on their own threads.
+	/// </summary>
+	internal static List<MapClass> InternalEntityClasses { get; set; } = [];
 
 	/// <summary>
 	/// A list of all entity classes exposed to tools.
@@ -15,86 +21,37 @@ public static partial class GameData
 	public static IReadOnlyList<MapClass> EntityClasses => InternalEntityClasses;
 
 	/// <summary>
-	/// This is called one time only when tools are first initialized.
-	/// The passed CGameData is kept around for the entirety of the application session and is accessible
-	/// across all tools.
-	///
-	/// This is called just after the native engine loads whatever is left in .fgd files.
-	/// We copy them to C# so we can access them from managed.
+	/// This is called one time only when tools are first initialized. It reads the entities and model events left in
+	/// .fgd files.
 	/// </summary>
-	internal static void Initialize( Native.CGameData gameData )
+	internal static void Initialize()
 	{
-		NativeGameData = gameData;
+		EngineClasses = DefinitionFile.Read(
+			EngineFileSystem.CoreContent.GetFullPath( "/fgd/s&box.fgd" ),
+			EngineFileSystem.CoreContent.GetFullPath( "/fgd/models_base.fgd" ) );
 
-		CopyNativeEntities();
+		foreach ( var mapClass in EngineClasses )
+		{
+			mapClass.DisplayName = mapClass.Name switch
+			{
+				"worldspawn" => "World",
+				"path_model" => "Model Path",
+				"path_trajectory" => "Trajectory Path",
+				"cable_static" => "Static Cable",
+				"cable_dynamic" => "Dynamic Cable",
+				_ => mapClass.Name
+			};
+		}
+
+		InternalEntityClasses = [.. EngineClasses.Where( x => x.IsPointClass || x.IsSolidClass || x.IsPathClass || x.IsCableClass )];
 	}
 
 	/// <summary>
-	/// Copies the native gamedata for access from C#.
+	/// The class models use for their game data, break commands or animation events of this name, or null.
 	/// </summary>
-	internal static void CopyNativeEntities()
-	{
-		var count = NativeGameData.GetClassCount();
-		for ( int i = 0; i < count; i++ )
-		{
-			var gdclass = NativeGameData.GetClass( i );
+	internal static MapClass FindClass( string name ) =>
+		InternalEntityClasses.FirstOrDefault( x => x.Name == name ) ?? EngineClasses.FirstOrDefault( x => x.Name == name );
 
-			if ( gdclass.GetClassType() != GameDataClassType.GenericPointClass &&
-				gdclass.GetClassType() != GameDataClassType.GenericSolidClass &&
-				gdclass.GetClassType() != GameDataClassType.PathClass &&
-				gdclass.GetClassType() != GameDataClassType.CableClass )
-				continue;
-
-			var mapClass = MapClass.FromNative( gdclass );
-			InternalEntityClasses.Add( mapClass );
-		}
-	}
-
-	public static IReadOnlyList<MapClass> ModelDataClasses
-	{
-		get
-		{
-			var count = NativeGameData.IsValid ? NativeGameData.GetClassCount() : 0;
-
-			// Managed classes first: they keep the metadata and property types that the native round trip drops.
-			var classes = InternalEntityClasses
-				.Where( x => x.ClassType == GameDataClassType.ModelGameData )
-				.ToList();
-
-			for ( int i = 0; i < count; i++ )
-			{
-				var gdclass = NativeGameData.GetClass( i );
-
-				if ( gdclass.GetClassType() != GameDataClassType.ModelGameData )
-					continue;
-
-				if ( classes.Any( x => x.Name == gdclass.GetName() ) )
-					continue;
-
-				var mapClass = new MapClass( gdclass.GetName() )
-				{
-					Description = gdclass.GetDescription(),
-					ClassType = GameDataClassType.ModelGameData
-				};
-
-				var variables = gdclass.GetVariableCount();
-				for ( int v = 0; v < variables; v++ )
-				{
-					var gdvar = gdclass.GetVariableAt( v );
-
-					mapClass.Variables.Add( new MapClassVariable
-					{
-						Name = gdvar.GetName(),
-						LongName = gdvar.GetLongName(),
-						Description = gdvar.GetDescription(),
-						GroupName = gdvar.GetGroupName()
-					} );
-				}
-
-				classes.Add( mapClass );
-			}
-
-			return classes;
-		}
-	}
+	public static IReadOnlyList<MapClass> ModelDataClasses =>
+		[.. InternalEntityClasses.Where( x => x.ClassType == GameDataClassType.ModelGameData )];
 }

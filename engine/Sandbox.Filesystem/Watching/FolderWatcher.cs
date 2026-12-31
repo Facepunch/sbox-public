@@ -22,6 +22,12 @@ public sealed partial class FolderWatcher : IDisposable
 	public event FileSystemEventHandler Deleted;
 	public event RenamedEventHandler Renamed;
 
+	/// <summary>
+	/// More changed at once than could be reported: only looking through the folder again says what. macOS reports a
+	/// change of the folder instead.
+	/// </summary>
+	internal event Action Overflowed;
+
 	string path;
 	bool includeSubdirectories;
 	bool enabled;
@@ -100,11 +106,12 @@ public sealed partial class FolderWatcher : IDisposable
 			return;
 		}
 
-		stock = new FileSystemWatcher( path ) { IncludeSubdirectories = includeSubdirectories };
+		stock = new FileSystemWatcher( path ) { IncludeSubdirectories = includeSubdirectories, InternalBufferSize = 64 << 10 };
 		stock.Changed += ( s, e ) => Changed?.Invoke( this, e );
 		stock.Created += ( s, e ) => Created?.Invoke( this, e );
 		stock.Deleted += ( s, e ) => Deleted?.Invoke( this, e );
 		stock.Renamed += ( s, e ) => Renamed?.Invoke( this, e );
+		stock.Error += ( s, e ) => { if ( e.GetException() is InternalBufferOverflowException ) Overflowed?.Invoke(); };
 
 		try
 		{

@@ -12,10 +12,9 @@ public class ModelDocSchemaDataTests
 	[TestMethod]
 	public void HasExpectedNodeAndAttributeCounts()
 	{
-		// Guards the checked-in schema against accidental edits. If native modeldoc_lib gains or loses
-		// a class or attribute, update the schema data and these counts together.
-		Assert.AreEqual( 162, Schema.Nodes.Count );
-		Assert.AreEqual( 239, Schema.Nodes.Sum( n => n.Attributes.Count ) );
+		// Guards the schema against accidental edits. Change these with it.
+		Assert.AreEqual( 161, Schema.Nodes.Count );
+		Assert.AreEqual( 238, Schema.Nodes.Sum( n => n.Attributes.Count ) );
 	}
 
 	[TestMethod]

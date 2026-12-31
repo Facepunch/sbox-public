@@ -1,4 +1,6 @@
 using NativeEngine;
+using Sandbox.AssetCompiler;
+using Sandbox.ContentBuild;
 using Sandbox.Diagnostics;
 using Sandbox.Engine;
 using Sandbox.Tasks;
@@ -11,20 +13,12 @@ using System.Threading;
 namespace Editor;
 
 /// <summary>
-/// The editor's resource compilers in a content build worker: game resources and managed compilers compile there
+/// The editor's resource compilers in a content build worker: game resources and materials compile there
 /// the way they do in the editor, through the same type libraries and compile context, without its windows or its
 /// asset registry (a compile's references are found in the mounts, see ResourceCompileContextImp.ScanJson).
 /// </summary>
 internal static class ContentCompilerHost
 {
-	/// <summary>
-	/// Before the native asset system loads: the resource compiler reaches managed compilers through it.
-	/// </summary>
-	internal static void InitializeInterop()
-	{
-		Managed.SourceAssetSytem.NativeInterop.Initialize();
-	}
-
 	static IReadOnlyList<Assembly> deferredCompilerAssemblies;
 	static bool typeLibrariesInitialized;
 
@@ -55,6 +49,8 @@ internal static class ContentCompilerHost
 		}
 		FileSystem.Content = content;
 		GlobalContext.Current.FileMount = mounted;
+		AssetCompilers.Mounts = new ContentMounts( [new( "core", EngineFileSystem.Root.GetFullPath( "core" ) ), .. mounts.Select( x => new ContentMount( x.Mod, x.Path ) )],
+			CaseInsensitivePhysicalFileSystem.ResolveNativeCasing );
 
 		deferredCompilerAssemblies = assemblies;
 		typeLibrariesInitialized = false;
@@ -85,14 +81,14 @@ internal static class ContentCompilerHost
 		}
 
 		// A model's game data compiles with the classes the editor has, the tools' and the engine's first
-		GameData.InitializeForCompiles( IResourceCompilerSystem.ModelGameData(), [typeof( ContentCompilerHost ).Assembly, typeof( Model ).Assembly, .. assemblies] );
+		GameData.InitializeForCompiles( [typeof( ContentCompilerHost ).Assembly, typeof( Model ).Assembly, .. assemblies] );
 		typeLibrariesInitialized = true;
 	}
 
 	/// <summary>
 	/// Says it's ready, then answers jobs from standard input until it ends, one per line:
 	/// <c>id \t compile|describe|adopt|fingerprints|types \t source \t staging \t report \t input \t fingerprint \t count [\t published]... [\t compiler argument]...</c>,
-	/// where input and fingerprint are a child source's (empty and 0 otherwise, see <see cref="Sandbox.ContentBuild.JobInput"/>)
+	/// where input and fingerprint are a child source's (empty and 0 otherwise, see <see cref="JobInput"/>)
 	/// and published are the count outputs published since the last request (see <see cref="Admit"/>). Jobs run at once
 	/// (<see cref="RunJob"/>) while the main thread does what they need of it; whenever none runs, it lets go of what
 	/// they loaded. Once a job's report and its log (<c>report.log</c>) are written, one line answers it:
@@ -132,7 +128,7 @@ internal static class ContentCompilerHost
 				{
 					try
 					{
-						var outcome = RunJobCore( fields[1], fields[2], Sandbox.ContentBuild.JobInput.Parse( fields[5], fields[6] ), fields[3], fields[4], fields[(8 + count)..], onJobThread: true, checkAdmit: true );
+						var outcome = RunJobCore( fields[1], fields[2], JobInput.Parse( fields[5], fields[6] ), fields[3], fields[4], fields[(8 + count)..], onJobThread: true, checkAdmit: true );
 						Reply( fields[0], outcome switch
 						{
 							JobOutcome.Refused => "refused\tit has an older output loaded",
@@ -166,15 +162,14 @@ internal static class ContentCompilerHost
 	enum JobOutcome { Succeeded, Failed, Refused }
 
 	/// <summary>
-	/// Runs a build job in this process and waits for it: on a thread of its own, while others run, its staging mounted
-	/// for it on the main thread from before it starts until after it ends (see <see cref="Pump"/>). A worker lets go of
+	/// Runs a build job in this process and waits for it: on a thread of its own, while others run. A worker lets go of
 	/// what jobs loaded whenever none runs. A question (<see cref="Answer"/>) is answered on the main thread, as a job of
 	/// its own so it reads the files as they are now.
 	/// </summary>
-	internal static bool RunJob( string mode, string source, Sandbox.ContentBuild.JobInput input, string staging, string report, IReadOnlyList<string> compilerArgs ) =>
+	internal static bool RunJob( string mode, string source, JobInput input, string staging, string report, IReadOnlyList<string> compilerArgs ) =>
 		RunJobCore( mode, source, input, staging, report, compilerArgs, onJobThread: false, checkAdmit: false ) == JobOutcome.Succeeded;
 
-	static JobOutcome RunJobCore( string mode, string source, Sandbox.ContentBuild.JobInput input, string staging, string report, IReadOnlyList<string> compilerArgs, bool onJobThread, bool checkAdmit )
+	static JobOutcome RunJobCore( string mode, string source, JobInput input, string staging, string report, IReadOnlyList<string> compilerArgs, bool onJobThread, bool checkAdmit )
 	{
 		// What a material reads of its shader, includes and all, is only known by compiling it: its compiled file's edit info
 		// names the shader alone, so a material adopted into a new build would never see a header change. It compiles once
@@ -197,23 +192,10 @@ internal static class ContentCompilerHost
 		Logging.Capture ??= JobLog;
 		PackageLoader.HoldHotload ??= () => !compiles.IsEmpty;
 
-		// Adopt only inspects existing compiled outputs and never writes to staging, so skip search-path mount/unmount churn.
-		var mountStaging = mode != "adopt";
 		var admitted = RunOnMainThread( null, () =>
 		{
 			if ( checkAdmit && !Admit() ) return false;
 			EnsureTypeLibrariesInitialized();
-			if ( mountStaging )
-			{
-				IResourceCompilerSystem.MountBuildJobStaging( staging, true );
-				compilersInitialized = true;
-			}
-			else if ( !compilersInitialized )
-			{
-				// Ensure native compilers are initialized on the main thread before any worker thread looks them up.
-				IResourceCompilerSystem.MountBuildJobStaging( staging, false );
-				compilersInitialized = true;
-			}
 			running++;
 			return true;
 		} );
@@ -223,26 +205,33 @@ internal static class ContentCompilerHost
 		var result = false;
 		try
 		{
-			var args = string.Join( '\t', compilerArgs );
-			var inputFile = input?.File ?? "";
-			var inputFingerprint = input?.Fingerprint ?? 0;
+			void Run()
+			{
+				ThreadJob.Begin( job.Name );
+				try { result = Compile( mode, source, input, staging, report, compilerArgs ); }
+				finally { ThreadJob.End(); }
+			}
+
 			if ( onJobThread && !ThreadSafe.IsMainThread )
 			{
-				result = IResourceCompilerSystem.RunBuildJob( mode, source, inputFile, inputFingerprint, staging, report, args );
+				Run();
 			}
 			else
 			{
-				var thread = new Thread( () => result = IResourceCompilerSystem.RunBuildJob( mode, source, inputFile, inputFingerprint, staging, report, args ), JobStackSize )
+				Exception error = null;
+				var thread = new Thread( () =>
+				{
+					try { Run(); }
+					catch ( Exception e ) { error = e; }
+				}, JobStackSize )
 				{
 					IsBackground = true,
 					Name = $"build job {System.IO.Path.GetFileName( source )}",
 				};
 				thread.Start();
 				while ( !thread.Join( ThreadSafe.IsMainThread ? 0 : Timeout.Infinite ) ) Pump( MainThreadWorkPoll );
+				if ( error is not null ) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw( error );
 			}
-
-			// Beside the report, which is native's and holds the inputs they stand for as it read them
-			if ( !job.Special.IsEmpty ) System.IO.File.WriteAllLines( Sandbox.ContentBuild.BuildReportParser.SpecialPath( report ), job.Special.Distinct() );
 
 			if ( job.Log.Length > 0 )
 				System.IO.File.WriteAllText( $"{report}.log", job.Log.ToString() );
@@ -252,16 +241,75 @@ internal static class ContentCompilerHost
 			jobs.TryRemove( staging, out _ );
 			RunOnMainThread( null, () =>
 			{
-				if ( mountStaging ) IResourceCompilerSystem.MountBuildJobStaging( staging, false );
-				if ( --running == 0 && unloadWhenIdle ) IResourceCompilerSystem.UnloadBuildJobs();
+				if ( --running > 0 || !unloadWhenIdle ) return;
+				g_pResourceSystem.UpdateSimple();
+				g_pResourceSystem.DrainUnreferencedResources();
 			} );
 		}
 		return result ? JobOutcome.Succeeded : JobOutcome.Failed;
 	}
 
 	/// <summary>
-	/// Does what jobs in this process wait for the main thread to do: mount and unmount their staging, run a managed
-	/// compile, load a resource. On the main thread, whenever it can, waiting up to <paramref name="wait"/> milliseconds
+	/// A job's compile, its outputs written to <c>staging/mod/path</c>, or with "adopt" a look at whether the source's
+	/// compiled file is what compiling it would make. The report says what it made and read (<see cref="Sandbox.AssetCompiler.BuildReport"/>).
+	/// </summary>
+	static bool Compile( string mode, string source, JobInput input, string staging, string report, IReadOnlyList<string> compilerArgs )
+	{
+		var data = input is null ? null : System.IO.File.ReadAllBytes( input.File );
+		var options = AssetCompilers.Options with
+		{
+			DeclareChildren = true,
+			KeepsCovered = true,
+			KeepCurrentChildren = false,
+			Describing = mode == "describe",
+			Arguments = Arguments( compilerArgs ),
+		};
+
+		List<string> lines;
+		bool compiled;
+		if ( mode == "adopt" )
+		{
+			var check = CurrentCheck.Check( options, source, data is not null, input?.Fingerprint ?? 0 );
+			lines = check.Current ? Sandbox.AssetCompiler.BuildReport.Of( options, check, data is not null ) : null;
+			compiled = lines is not null;
+			lines ??= Sandbox.AssetCompiler.BuildReport.Failed();
+		}
+		else
+		{
+			string Staged( CompiledOutput output ) => System.IO.Path.Combine( staging, output.Mod, output.Path );
+
+			var session = new CompileSession( options );
+			compiled = session.Compile( source, data, input?.Fingerprint ?? 0, asChild: data is not null );
+			AssetCompilers.LogMessages( session.Messages );
+			if ( compiled && !options.Describing )
+			{
+				foreach ( var output in session.Outputs )
+				{
+					System.IO.Directory.CreateDirectory( System.IO.Path.GetDirectoryName( Staged( output ) ) );
+					System.IO.File.WriteAllBytes( Staged( output ), output.Data );
+				}
+			}
+			lines = Sandbox.AssetCompiler.BuildReport.Of( session, compiled, Staged );
+		}
+		System.IO.File.WriteAllLines( report, lines );
+		return compiled;
+	}
+
+	/// <summary>Compile settings as a command line has them: "-maxcompiledtextureres", "4". One without a value is on.</summary>
+	static Dictionary<string, string> Arguments( IReadOnlyList<string> args )
+	{
+		var arguments = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		for ( var i = 0; i < args.Count; i++ )
+		{
+			if ( !args[i].StartsWith( '-' ) ) continue;
+			var name = args[i][1..];
+			arguments[name] = i + 1 < args.Count && !args[i + 1].StartsWith( '-' ) ? args[++i] : "1";
+		}
+		return arguments;
+	}
+
+	/// <summary>
+	/// Does what jobs in this process wait for the main thread to do: run a managed compile, load a resource. On the main thread, whenever it can, waiting up to <paramref name="wait"/> milliseconds
 	/// for work if there's none.
 	/// </summary>
 	internal static void Pump( int wait = 0 )
@@ -271,8 +319,6 @@ internal static class ContentCompilerHost
 		pumping = true;
 		try
 		{
-			IResourceCompilerSystem.RunMainThreadWork();
-
 			// Only what's queued now: a compile that keeps awaiting lets the frame run between its steps
 			var queued = mainThread.Count;
 			if ( !mainThread.TryTake( out var work, wait ) ) return;
@@ -305,7 +351,7 @@ internal static class ContentCompilerHost
 			outputs = [.. published];
 			published.Clear();
 		}
-		retired |= outputs.Any( IResourceCompilerSystem.HasLoadedCompiledFile );
+		retired |= outputs.Any( IsLoaded );
 		if ( retired ) return false;
 
 		foreach ( var output in outputs )
@@ -315,6 +361,12 @@ internal static class ContentCompilerHost
 		}
 		return true;
 	}
+
+	/// <summary>
+	/// Whether the resource system has read a compiled file, or is: loading the resource would get what was read then.
+	/// </summary>
+	static bool IsLoaded( string compiled ) =>
+		compiled.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) && MountedPath( compiled ) is { } path && g_pResourceSystem.IsResourceLoaded( path[..^2] );
 
 	/// <summary>
 	/// A file's path in the mounts (<see cref="InitializeCompilers"/>), from the innermost root it's in, or null for one
@@ -348,15 +400,6 @@ internal static class ContentCompilerHost
 	static bool retired;
 
 	/// <summary>
-	/// Awaited on the main thread, until no job runs in this process. None starts before the main thread does their work
-	/// again, so what follows can change what jobs read (the tools' game data) without one reading it.
-	/// </summary>
-	internal static async Task NoJobsRunning()
-	{
-		while ( running > 0 ) await Task.Yield();
-	}
-
-	/// <summary>
 	/// On the main thread, until no job runs in this process: before it shuts down what they use. A job whose managed
 	/// compile is waiting for something is abandoned rather than waited for: once what it awaited is done (work it runs
 	/// elsewhere, a native encode), the compile goes no further, and the job waits for it until the process ends, so
@@ -380,8 +423,8 @@ internal static class ContentCompilerHost
 
 	/// <summary>
 	/// Runs a managed compile on the main thread, where resources load and the type library changes, while the build job
-	/// it's for waits: native compiles run on the jobs' threads at once, managed ones on the main thread. It runs as the
-	/// job (<see cref="ThreadJob"/>): what it logs and sees (its staging) is the job's. While it awaits something the main thread
+	/// it's for waits: the engine's compilers run on the jobs' threads at once, these on the main thread. It runs as the
+	/// job (<see cref="ThreadJob"/>): what it logs is the job's. While it awaits something the main thread
 	/// is free (the editor ticks), and no hotload happens until it ends. The job's thread meanwhile compiles the children
 	/// it awaits (embedded resources, <see cref="BuildJob.CompileChild"/>). Off a job's thread it runs here, pumping only
 	/// its own continuations. It mustn't await work another job's compile started, which may need that compile to go on.
@@ -417,7 +460,7 @@ internal static class ContentCompilerHost
 	}
 
 	/// <summary>
-	/// Compiles a child (a native compile: an embedded resource), on the job's own thread if this is a build job's managed
+	/// Compiles a child (an embedded resource), on the job's own thread if this is a build job's managed
 	/// compile (<see cref="BuildJob.CompileChild"/>), so it's awaited rather than block the main thread; right away otherwise.
 	/// </summary>
 	internal static Task<bool> CompileChild( Func<bool> compile ) => SynchronizationContext.Current is JobContext context ? context.Job.CompileChild( compile ) : Task.FromResult( compile() );
@@ -431,12 +474,6 @@ internal static class ContentCompilerHost
 		public readonly string Name = name;
 		public readonly StringBuilder Log = new();
 
-		/// <summary>
-		/// The special dependencies its managed compiles registered (<see cref="AddSpecialDependency"/>), each with the input
-		/// it stands for, as lines of the file beside its report.
-		/// </summary>
-		public readonly ConcurrentQueue<string> Special = new();
-
 		public readonly BlockingCollection<Action> Work = new();
 
 		/// <summary>
@@ -445,8 +482,8 @@ internal static class ContentCompilerHost
 		public int Children;
 
 		/// <summary>
-		/// Compiles a child (a native compile: an embedded resource) on the job's own thread, in its scope, as the job's
-		/// other native work is: its managed compile awaits it there rather than block the main thread, one at a time.
+		/// Compiles a child (an embedded resource) on the job's own thread, in its scope, as the job's
+		/// rest of its work is: its managed compile awaits it there rather than block the main thread, one at a time.
 		/// </summary>
 		public Task<bool> CompileChild( Func<bool> compile )
 		{
@@ -473,28 +510,6 @@ internal static class ContentCompilerHost
 	/// </summary>
 	internal static bool Adoptable( string source ) => !string.Equals( System.IO.Path.GetExtension( source ), ".vmat", StringComparison.OrdinalIgnoreCase );
 
-	/// <summary>Whether this thread compiles for a build job, whose report takes special dependencies (<see cref="AddSpecialDependency"/>).</summary>
-	internal static bool InBuildJob => CurrentJob is not null;
-
-	/// <summary>
-	/// A special dependency of the build job this thread compiles for, which stands for its read of <paramref name="covers"/>
-	/// (the caller doesn't register that read as an input): the build checks the source against the fingerprint
-	/// (<see cref="Fingerprint(string)"/>), not the file's bytes, while a change to it during the compile still counts
-	/// (<see cref="Sandbox.ContentBuild.CompileResult.Covered"/>). Written beside the job's report
-	/// (<see cref="Sandbox.ContentBuild.BuildReportParser.SpecialPath"/>). Nothing outside a build job.
-	/// </summary>
-	internal static void AddSpecialDependency( string covers, string compiler, uint data, string name, uint fingerprint )
-		=> CurrentJob?.Special.Enqueue( Sandbox.ContentBuild.BuildReportParser.SpecialLine( new Sandbox.ContentBuild.SpecialDependency( compiler, data, name, fingerprint ), covers ) );
-
-	/// <summary>
-	/// Declares a child the build job this thread compiles for would make from <paramref name="bytes"/> (a material's
-	/// generated texture) rather than compiling it: the build compiles it once as a source of its own
-	/// (<see cref="Sandbox.ContentBuild.ChildSource"/>), before the job's compile, which reads the built one. Written beside the
-	/// job's report (<see cref="Sandbox.ContentBuild.BuildReportParser.SpecialPath"/>). Nothing outside a build job.
-	/// </summary>
-	internal static void DeclareChildSource( string path, byte[] bytes )
-		=> CurrentJob?.Special.Enqueue( Sandbox.ContentBuild.BuildReportParser.SourceLine( new Sandbox.ContentBuild.ChildSource( System.IO.Path.GetFullPath( path ), (uint)System.IO.Hashing.XxHash3.HashToUInt64( bytes ), bytes ) ) );
-
 	/// <summary>
 	/// The jobs running, by name (their staging).
 	/// </summary>
@@ -506,7 +521,7 @@ internal static class ContentCompilerHost
 	static BuildJob CurrentJob => ThreadJob.Name() is { } name && jobs.TryGetValue( name, out var job ) ? job : null;
 
 	/// <summary>
-	/// Children compiling on jobs' threads for managed compiles: closing waits for them, as they run native code.
+	/// Children compiling on jobs' threads for managed compiles: closing waits for them, as they can run native code.
 	/// </summary>
 	static int childCompiles;
 
@@ -596,14 +611,9 @@ internal static class ContentCompilerHost
 	static readonly BlockingCollection<Action> mainThread = new();
 
 	/// <summary>
-	/// Jobs in this process with their staging mounted. Main thread only.
+	/// Jobs running in this process. Main thread only.
 	/// </summary>
 	static int running;
-
-	/// <summary>
-	/// Native compilers have been initialized on the main thread (via MountBuildJobStaging). Main thread only.
-	/// </summary>
-	static bool compilersInitialized;
 
 	/// <summary>
 	/// Whether what jobs loaded is let go of whenever none runs: in a worker, not in the editor, whose resources are its
@@ -619,7 +629,7 @@ internal static class ContentCompilerHost
 	internal const int JobStackSize = 8 << 20;
 
 	/// <summary>
-	/// How often, in milliseconds, a worker's main thread looks for native work jobs wait for, when nothing else comes.
+	/// How often, in milliseconds, a worker's main thread looks for work jobs wait for, when nothing else comes.
 	/// </summary>
 	const int MainThreadWorkPoll = 5;
 
@@ -676,10 +686,7 @@ internal static class ContentCompilerHost
 		var parts = line.Split( '\t' );
 		if ( parts.Length != 3 || !uint.TryParse( parts[1], out var data ) ) return "-";
 		if ( parts[0] == "SlangArchive" ) return Shaders( parts[2] ).Fingerprint.ToString( "x8" );
-		if ( parts[0] == SlangMaterialCompiler.ShaderSpecial ) return SlangMaterialCompiler.ShaderFingerprint( data, parts[2] )?.ToString( "x8" ) ?? "-";
-
-		var fingerprint = IResourceCompilerSystem.SpecialDependencyFingerprint( parts[0], parts[2], data );
-		return fingerprint < 0 ? "-" : ((uint)fingerprint).ToString( "x8" );
+		return AssetCompilers.Options.Fingerprint( parts[0], parts[2], data )?.ToString( "x8" ) ?? "-";
 	}
 
 	/// <summary>
@@ -688,6 +695,6 @@ internal static class ContentCompilerHost
 	internal static bool Compile( string path )
 	{
 		EnsureTypeLibrariesInitialized();
-		return IResourceCompilerSystem.CompileFile( path );
+		return AssetCompilers.Compile( path ) != BuildOutcome.Failed;
 	}
 }

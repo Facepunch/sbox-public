@@ -1,131 +1,31 @@
-<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:generic:version{7412167c-06e9-4698-aff2-e63eb59037e7} -->
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
 {
-	m_meshList = 
-	{
-		m_meshList = 
-		[
+	rootNode = {
+		_class = "RootNode"
+		children = [
 			{
-				m_meshName = "scripted_sequence_mesh"
-				m_meshFile = "models/editor/dmx/mesh/scripted_sequence_mesh.dmx"
-				m_materialSearchPath = ""
-				m_bSkinParentedObjects = false
-				m_bLegacySkinParentedTransforms = false
-				m_bExpensiveTangents = false
-				m_bHighPrecisionTexCoords = false
-				m_bPerVertexCurvature = false
-				m_bBentNormals = false
-				m_bIgnoreCloth = false
-				m_bGetSkinningFromLod0 = false
-				m_pMorphInfo = null
+				_class = "RenderMeshList"
+				children = [
+					{
+						_class = "RenderMeshFile"
+						name = "scripted_sequence_mesh"
+						filename = "models/editor/dmx/mesh/scripted_sequence_mesh.dmx"
+						import_scale = 1.0
+					},
+				]
+			},
+			{
+				_class = "PhysicsShapeList"
+				children = [
+					{
+						_class = "PhysicsHullFile"
+						name = "scripted_sequence_mesh"
+						filename = "models/editor/dmx/mesh/scripted_sequence_mesh.dmx"
+						import_scale = 1.0
+						import_mode = "SingleHull"
+					},
+				]
 			},
 		]
 	}
-	m_clothProxyMeshList = 
-	{
-		_class = "CVClothProxyMeshList"
-		m_flClothEnableThreshold = 0.05
-		m_bCreateStaticBone = false
-		m_nMaxBonesPerVertex = 4
-		m_bRemoveUnusedBonesEnabled = false
-		m_bDriveMeshesWithBacksolvedJointsOnly = true
-		m_flMatchProxiesToMeshes = 1.0
-		m_flFallbackEnvelope = 1.0
-		m_nReservedInt = 0
-		m_bSoftSkinAnimation = false
-		m_bReservedBool2 = false
-		m_bReservedBool3 = false
-		m_bReservedBool4 = false
-		m_clothProxyMeshList = [  ]
-	}
-	m_physicsMeshList = 
-	{
-		m_meshList = 
-		[
-			{
-				m_meshName = "scripted_sequence_mesh"
-				m_meshFile = "models/editor/dmx/mesh/scripted_sequence_mesh.dmx"
-				m_bOneConvexPiece = true
-				m_flMaxError = 0.0
-				m_bUseExactGeometry = false
-				m_bAutoMass = true
-				m_flMassOverride = 100.0
-				m_bConcavePerJoint = false
-				m_bSelfCollisions = true
-				m_bForceKinematic = false
-				m_bIgnoreScale = false
-				m_bIgnoreSkeleton = false
-			},
-		]
-	}
-	m_pModelInfo = 
-	{
-		m_flEntityMass = 0.0
-		m_surfaceProperties = ""
-		m_contents = "solid"
-		m_flMaxEyeDeflection = 30.0
-		m_vEyePosition = [ 0.0, 0.0, 0.0 ]
-		m_bAutoBoundingBox = true
-		m_vBoundingBoxMin = [ 0.0, 0.0, 0.0 ]
-		m_vBoundingBoxMax = [ 0.0, 0.0, 0.0 ]
-		m_bAutoViewBoundingBox = true
-		m_vViewBoundingBoxMin = [ 0.0, 0.0, 0.0 ]
-		m_vViewBoundingBoxMax = [ 0.0, 0.0, 0.0 ]
-		m_bNoCastShadows = false
-		m_bDoNotFade = false
-		m_keywords = [  ]
-	}
-	m_pBoneFlagList = 
-	{
-		m_pObject = null
-	}
-	m_pHitBoxSetLists = [  ]
-	m_pAttachmentLists = [  ]
-	m_pAnimGroup = 
-	{
-		m_pObject = null
-	}
-	m_pMaterialGroupList = 
-	{
-		m_pObject = null
-	}
-	m_pMeshGroupList = 
-	{
-		m_pObject = null
-	}
-	m_pLodGroupList = 
-	{
-		m_pObject = null
-	}
-	m_pPropBreakableList = 
-	{
-		m_pObject = null
-	}
-	m_pPropDataList = 
-	{
-		m_pObject = null
-	}
-	m_pConstraintLists = [  ]
-	m_collision = ""
-	m_softbody = ""
-	m_sMDLFilename = ""
-	m_sOffsetHitboxSets = [  ]
-	m_vHitboxSetOffset = [ 0.0, 0.0, 0.0 ]
-	m_scriptFiles = [  ]
-	m_pMaterialRemapList = null
-	m_flFbxScale = 1.0
-	m_flQCScale = 1.0
-	m_vOrigin = [ 0.0, 0.0, 0.0 ]
-	m_pPsfList = null
-	m_keyValueText = ""
-	m_bStaticProp = false
-	m_bEnableClothProcessing = true
-	m_flClothEnableThreshold = 0.05
-	m_nMaxClothVertsPerMesh = 2048
-	m_bBuildClothBoneHierarchy = false
-	m_nNavType = "AUTH_NAV_MESH"
-	m_bMakeUniqueVMeshes = false
-	m_bMakeImplicitBindPoseSequence = false
-	m_bAdjustSkeletonFromBoneFlags = false
-	m_bHiddenAssetFlag = false
-	m_pAnimGroups = [  ]
 }

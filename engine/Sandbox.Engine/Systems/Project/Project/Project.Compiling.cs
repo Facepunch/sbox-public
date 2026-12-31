@@ -120,6 +120,7 @@ public partial class Project
 			{
 				Compiler.GeneratedCode.AppendLine( $"global using static Sandbox.Internal.GlobalToolsNamespace;" );
 				Compiler.AddReference( "Sandbox.Tools" );
+				Compiler.AddReference( "Sandbox.AssetCompiler" );
 				Compiler.AddReference( "Sandbox.Desktop" );
 				Compiler.AddReference( "Sandbox.Compiling" );
 				Compiler.AddReference( "System.Diagnostics.Process" );
@@ -232,6 +233,7 @@ public partial class Project
 		EditorCompiler.AddToolBaseReference();
 
 		EditorCompiler.AddReference( "Sandbox.Tools" );
+		EditorCompiler.AddReference( "Sandbox.AssetCompiler" );
 		EditorCompiler.AddReference( "Sandbox.Desktop" );
 		EditorCompiler.AddReference( "Sandbox.Compiling" );
 		EditorCompiler.AddReference( "System.Diagnostics.Process" );

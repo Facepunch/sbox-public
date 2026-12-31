@@ -801,7 +801,7 @@ public class ManagedContentBuild : ContentBuildScenarios
 			UseShellExecute = false,
 			CreateNoWindow = true,
 		};
-		foreach ( var arg in new[] { "-testmode", "-ignorecontentasserts", "-searchpaths", $"{fx.Mod}|{fx.Root}", "-compile", fx.Path( rel ) } )
+		foreach ( var arg in new[] { "-searchpaths", $"{fx.Mod}|{fx.Root}", "-compile", fx.Path( rel ) } )
 			info.ArgumentList.Add( arg );
 
 		using var process = System.Diagnostics.Process.Start( info );
@@ -896,6 +896,8 @@ public class ManagedContentBuild : ContentBuildScenarios
 			CollectionAssert.AreEqual( built, fx.Read( child ), $"{parent} compiled by itself" );
 		}
 
+		// Materials compiled by themselves say what shader they were made with, which the build's records do for its own
+		AssertSucceeded( Build( fx ) );
 		fx.AssertMatchesCleanBuild( Builder );
 		fx.AssertMatchesCleanBuild( new ManagedBuilder { MaxJobs = 1 } );
 	} );
@@ -969,31 +971,6 @@ public class ManagedContentBuild : ContentBuildScenarios
 
 		var log = CompileInPlace( fx, "models/b.vmdl" );
 		StringAssert.Contains( log, "read each other's compiled output", log );
-	}
-
-	[TestMethod]
-	public void OldFormatModelIsDescribedByCompilingIt()
-	{
-		// No describe pass exists for the pre-model-document format: its compile runs in describe mode and
-		// reports what it actually reads. Its mesh names core's material; the root's own copy of that
-		// material, never built yet, is the one it reads.
-		using var fx = new ContentFixture();
-		fx.CopyShipped( "core/models/editor/scripted_sequence.vmdl", "models/legacy.vmdl" );
-		MaterialWithTexture( fx, "materials/models/editor/scripted_sequence.vmat", "materials/legacy_color.tga", Sources.ImageA );
-
-		var run = fx.Build( Builder );
-
-		AssertSucceeded( run );
-		var jobs = run.Result.Jobs.ToList();
-		Assert.IsTrue( jobs.IndexOf( "materials/models/editor/scripted_sequence.vmat" ) < jobs.IndexOf( "models/legacy.vmdl" ), run.Result.Log );
-		AssertWroteExactly( fx.Build( Builder ) );
-
-		// It reads the material order only, so editing the material leaves it alone
-		fx.Write( "materials/models/editor/scripted_sequence.vmat", Sources.Material( "TextureColor", "materials/legacy_color.tga", "g_flMetalness", "0.5" ) );
-		run = fx.Build( Builder );
-
-		AssertSucceeded( run );
-		CollectionAssert.AreEqual( new[] { "materials/models/editor/scripted_sequence.vmat" }, run.Result.Jobs.ToArray(), run.Result.Log );
 	}
 
 	[TestMethod]

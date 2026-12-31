@@ -1,5 +1,5 @@
 using Borealis.Shaders;
-using NativeEngine;
+using Sandbox.AssetCompiler;
 using Sandbox.Resources;
 using Borealis.Slang;
 using System;
@@ -17,9 +17,9 @@ namespace Editor;
 /// <summary>
 /// Every material (<c>.vmat</c>). A shader's features, texture inputs and texture processing are read from its module
 /// (<see cref="MaterialInputs"/>): a Slang <c>.shader</c> is its own module, and a VFX one is read as the standalone module it
-/// converts to (<see cref="PassConverter.ConvertStandalone"/>). The material is written as the native compiler wrote one
-/// (<see cref="MaterialCompile"/>), its made textures compiled as children. There's no other material compiler: a material
-/// whose shader can't be found or converted fails, saying why.
+/// converts to (<see cref="PassConverter.ConvertStandalone"/>). The material is written by
+/// <see cref="MaterialCompile"/>, its made textures compiled as children. A material whose shader can't be found or
+/// converted fails, saying why.
 /// </summary>
 [Expose]
 [ResourceIdentity( "vmat" )]
@@ -61,11 +61,13 @@ internal class SlangMaterialCompiler : ResourceCompiler
 		// The build compiles the material again when what it reads of the shader changes, not whenever the shader's bytes
 		// do: an edit to its code alone makes the shader again, not every material using it (ShaderFingerprint). In a build
 		// job that dependency stands for this read, which is no input then: any other read of the file still is one. Outside
-		// one (the editor's own compiles) the shader's bytes are the dependency
-		if ( ContentCompilerHost.InBuildJob )
+		// one (the editor's own compiles) the shader's bytes are the dependency, as nothing else would remember it
+		var compile = ((ResourceCompileContextImp)Context).Compile;
+		var sharesTextures = ((ResourceCompileContextImp)Context).SharesChildren;
+		if ( ((ResourceCompileContextImp)Context).KeepsCovered )
 		{
 			var (name, fingerprint) = ShaderDependency( modulePath, roots, material.Features, out var sources );
-			ContentCompilerHost.AddSpecialDependency( modulePath, ShaderSpecial, sources, name, fingerprint );
+			compile.AddCovered( modulePath, ShaderSpecial, name, fingerprint, sources );
 		}
 		else
 		{
@@ -79,19 +81,18 @@ internal class SlangMaterialCompiler : ResourceCompiler
 
 		foreach ( var prerequisite in compiled.Prerequisites ) Context.AddCompiledReference( prerequisite );
 
-		// In a build job each generated texture is a source of its own, built once before every material declaring it and
-		// again only when what it's made from changes: a shader edit recompiles the material's data, not its textures
+		// Each generated texture is a source of its own, built once before every material declaring it and again only when
+		// what it's made from changes: a shader edit recompiles the material's data, not its textures
 		var root = roots[0];
-		var inBuildJob = ContentCompilerHost.InBuildJob;
-		if ( inBuildJob )
+		if ( sharesTextures )
 		{
-			foreach ( var texture in compiled.Generated ) ContentCompilerHost.DeclareChildSource( Path.Combine( root, texture.Path ), Encoding.UTF8.GetBytes( texture.Definition ) );
+			foreach ( var texture in compiled.Generated ) compile.ShareChild( Path.Combine( root, texture.Path ), Encoding.UTF8.GetBytes( texture.Definition ) );
 		}
 
 		if ( Context.Describing ) return true;
 
-		// A compiled texture the material names must be in the game tree by now (built first, as a prerequisite), as the
-		// native compiler requires: a material pointing at one that isn't fails rather than compiling without it
+		// A compiled texture the material names must be in the game tree by now (built first, as a prerequisite):
+		// a material pointing at one that isn't fails rather than compiling without it
 		foreach ( var prerequisite in compiled.Prerequisites )
 		{
 			var file = prerequisite + "_c";
@@ -102,11 +103,11 @@ internal class SlangMaterialCompiler : ResourceCompiler
 		}
 
 		// A compile of a material editor's unsaved edits (an in-memory replacement)
-		var inMemory = !inBuildJob && Context is ResourceCompileContextImp imp && imp.TryReadOverrideInput( out _ );
+		var inMemory = !sharesTextures && compile.HasInput;
 
-		// Outside a build job, every generated texture, even after one fails: a compile of the material makes them all
+		// Every generated texture it makes itself, even after one fails
 		var texturesCompiled = true;
-		foreach ( var texture in inBuildJob ? [] : compiled.Generated )
+		foreach ( var texture in sharesTextures ? [] : compiled.Generated )
 		{
 			// An in-memory compile's go to disk, as a saved one's would: the renderer reads textures from files. One there
 			// already is the same texture (its name is its definition's hash)
@@ -142,18 +143,13 @@ internal class SlangMaterialCompiler : ResourceCompiler
 
 		foreach ( var texture in compiled.Textures ) Context.AddRuntimeReference( texture );
 
-		var data = Kv3Binary( compiled.Data );
-		if ( data is null )
-		{
-			Context.Fail( $"Couldn't write the material's data for {shader}" );
-			return true;
-		}
+		var data = Kv3BinaryWriter.Write( Kv3TextSerializer.ParseValue( compiled.Data ), Kv3Format.Generic );
 
-		// The shader's vertex inputs, which the model compiler lays out the meshes of models using the material by (as the
-		// native compiler writes a .shader's): without them a model falls back to the error shader's, position alone
+		// The shader's vertex inputs, which the model compiler lays out the meshes of models using the material by: without
+		// them a model falls back to the error shader's, position alone
 		if ( compiled.VertexSignature is { } signature ) Context.AddEditData( "VSInputSignature", signature );
 
-		// What only tools read, as the native compiler wrote it: the mapping tools find a material's hotspot rectangles by
+		// What only tools read: the mapping tools find a material's hotspot rectangles by
 		// its SubrectDefinition
 		foreach ( var (key, value) in material.ToolAttributes ) Context.AddEditData( key, value );
 
@@ -457,20 +453,4 @@ internal class SlangMaterialCompiler : ResourceCompiler
 	}
 
 	static string FeatureKey( IReadOnlyDictionary<string, int> features ) => string.Join( ";", features.OrderBy( f => f.Key, StringComparer.Ordinal ).Select( f => $"{f.Key}={f.Value.ToString( CultureInfo.InvariantCulture )}" ) );
-
-	/// <summary>KV3 text as the binary KV3 native resources keep in their data block.</summary>
-	static byte[] Kv3Binary( string text )
-	{
-		var kv = EngineGlue.LoadKeyValues3( text );
-		if ( kv.IsNull ) return null;
-
-		try
-		{
-			return kv.Save();
-		}
-		finally
-		{
-			kv.DeleteThis();
-		}
-	}
 }

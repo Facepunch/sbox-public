@@ -175,31 +175,6 @@ public class CompilerWorkerTests
 	}
 
 	[TestMethod, TestCategory( "Slow" )]
-	public void OldFormatModelDescribedThenCompiledMatchesFresh()
-	{
-		// Describing it compiles it, children included, into staging; the compile after it must not see those
-		using var fx = new ContentFixture();
-		var root = Root( fx );
-		fx.CopyShipped( "core/models/editor/scripted_sequence.vmdl", "models/legacy.vmdl" );
-		WriteMaterial( fx, "materials/models/editor/scripted_sequence.vmat", "materials/legacy_color.tga" );
-		Build( fx, root );
-
-		var reused = Compiler( [root] );
-		try
-		{
-			AssertSame( Fresh( root, [root], "models/legacy.vmdl", JobMode.Describe ), Run( reused, root, [root], "models/legacy.vmdl", JobMode.Describe ), "describe" );
-			AssertSame( Fresh( root, [root], "models/legacy.vmdl" ), Run( reused, root, [root], "models/legacy.vmdl" ), "compile after describe" );
-
-			// Its collision takes the material's surface property, which a model compile reads once per material name
-			fx.Write( "materials/models/editor/scripted_sequence.vmat", Sources.Material( "shaders/complex.shader", ["TextureColor", "materials/legacy_color.tga", "PhysicsSurfaceProperties", "wood"] ) );
-			Build( fx, root );
-			AssertSame( Fresh( root, [root], "models/legacy.vmdl" ), Run( reused, root, [root], "models/legacy.vmdl" ), "compile after the material's surface changed" );
-			Assert.AreEqual( 1, reused.Launches );
-		}
-		finally { reused.Finished(); }
-	}
-
-	[TestMethod, TestCategory( "Slow" )]
 	public void ModelsWithMorphsInOneWorkerMatchFreshProcesses()
 	{
 		// Flex controller names are interned case-insensitively for one model compile, shared by its morph sets: one

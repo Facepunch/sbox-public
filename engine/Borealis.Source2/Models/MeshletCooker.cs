@@ -20,14 +20,13 @@ public delegate (uint[] Indices, byte[] Records)? MeshletCut( uint[] indices, Fu
 public delegate (uint[][] Levels, float[] Errors)? LevelCut( uint[] indices, MeshVertexBuffer vertices, VertexField position, int baseVertex );
 
 /// <summary>
-/// What the resource compiler writes for a mesh's meshlets (<c>compilemeshlets.cpp</c>), done to a <c>.vmesh_c</c> already
-/// compiled: for content whose source isn't at hand (a workshop map), to load it as a recompile would.
+/// Adds meshlets to a compiled <c>.vmesh_c</c>, for content whose source isn't at hand (a workshop map).
 /// </summary>
 public static class MeshletCooker
 {
 	/// <summary>
 	/// The bytes of <paramref name="vmesh"/> (an aggregate's mesh: every draw a fragment) with each draw's indices in meshlet
-	/// order (its index buffers stored decoded) and an <c>MSHL</c> block, as the compiler cooks them, with each range's levels
+	/// order (its index buffers stored decoded) and an <c>MSHL</c> block, with each range's levels
 	/// when <paramref name="levels"/> makes them. Null when there's nothing to cook: a skinned or morphed mesh, one already
 	/// cooked, or no range cut whole.
 	/// </summary>

@@ -38,7 +38,7 @@ namespace Sandbox.BorealisLab;
 /// <item><c>-package-load "a;b" [-package-load-embedded folder] [-package-load-check]</c> - time a package's shaders from mount to first draw, cold and warm, with an offline compile folder or none (<see cref="PackageLoadTime"/>).</item>
 /// <item><c>-convert-local folder -local-roots "a;b"</c> - make each local VFX .shader a standalone module and compile it (<see cref="LocalShaders"/>).</item>
 /// <item><c>-crowd</c> - SceneLab's Crowd Near, animated, on a Borealis.Vulkan device in a window, timed (<see cref="CrowdRun"/>).</item>
-/// <item><c>-cook-meshlets out</c> - copy a compiled map package with the meshlets the resource compiler cooks added to its meshes (<see cref="Maps.MeshletCook"/>).</item>
+/// <item><c>-cook-meshlets out</c> - copy a compiled map package with cooked meshlets added to its meshes (<see cref="Maps.MeshletCook"/>).</item>
 /// <item><c>-error-census ident,...</c> - what of each map doesn't draw as its content says: fallen-back materials, shaders that don't load or compile, error draws (<see cref="Maps.ErrorCensus"/>).</item>
 /// <item><c>-map ident</c>, <c>-construct</c> - read a compiled map with Borealis.Source2 and time drawing it on a Borealis.Vulkan device, with no Source 2 device (<see cref="Maps.MapRun"/>).</item>
 /// </list>

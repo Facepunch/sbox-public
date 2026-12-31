@@ -163,10 +163,13 @@
 		},
 		{
 			"Name": "meshoptimizer",
-			"Comment": "Mesh optimization and compression routines.",
+			"Comment": "Mesh optimization and compression routines. Its vertex and index codecs, triangle order and simplifier also have C# versions in Sandbox.AssetCompiler, derived from its source.",
 			"UsedBy": [
-				"resourcecompiler",
-				"modellib"
+				"Sandbox.AssetCompiler",
+				"modellib",
+				"meshsystem",
+				"animationsystem",
+				"engine2"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/zeux/meshoptimizer",
@@ -179,7 +182,7 @@
 			"Name": "DirectXTex",
 			"Comment": "DirectXTex texture processing and loading library (BC7 CPU decompression).",
 			"UsedBy": [
-				"resourcecompiler"
+				"bitmap"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/microsoft/DirectXTex/",
@@ -232,50 +235,9 @@
 			]
 		},
 		{
-			"Name": "ufbx",
-			"Comment": "Single source file FBX import library.",
-			"UsedBy": [
-				"resourcecompiler",
-				"modeldoc"
-			],
-			"License": "MIT",
-			"ProjectUrl": "https://github.com/ufbx/ufbx",
-			"Linkage": "static",
-			"Copyright": [
-				"2020 Samuli Raivio"
-			]
-		},
-		{
-			"Name": "ufbx-write",
-			"Comment": "FBX export library.",
-			"UsedBy": [
-				"assetsystem"
-			],
-			"License": "MIT",
-			"ProjectUrl": "https://github.com/ufbx/ufbx-write",
-			"Linkage": "static",
-			"Copyright": [
-				"2026 Samuli Raivio"
-			]
-		},
-		{
-			"Name": "VHACD",
-			"Comment": "Volumetric Hierarchical Approximate Convex Decomposition.",
-			"UsedBy": [
-				"quickhull"
-			],
-			"License": "BSD-3-Clause",
-			"ProjectUrl": "https://github.com/kmammou/v-hacd/",
-			"Linkage": "static",
-			"Copyright": [
-				"2011 Khaled Mamou"
-			]
-		},
-		{
 			"Name": "AMD Compressonator",
 			"Comment": "ATI/AMD Compressonator texture compression utilities/library.",
 			"UsedBy": [
-				"resourcecompiler",
 				"bitmap"
 			],
 			"License": "MIT",
@@ -287,46 +249,18 @@
 			]
 		},
 		{
-			"Name": "OpenEXR",
-			"Comment": "High dynamic-range image file format library (OpenEXR/IlmBase).",
-			"UsedBy": [
-				"alembic"
-			],
-			"License": "BSD-3-Clause",
-			"ProjectUrl": "https://github.com/AcademySoftwareFoundation/openexr/",
-			"Version": "2.2.1",
-			"Linkage": "dynamic",
-			"Copyright": [
-				"2006-2017 Industrial Light & Magic, a division of Lucasfilm Entertainment Company Ltd.",
-				"Portions contributed by others (see upstream repository)"
-			]
-		},
-		{
 			"Name": "libebur128",
-			"Comment": "EBU R128 loudness measurement library.",
+			"Comment": "EBU R128 loudness measurement library. The loudness measurement in Sandbox.AssetCompiler is C# derived from its source; no native library is required.",
 			"UsedBy": [
-				"resourcecompiler"
+				"Sandbox.AssetCompiler"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/jiixyj/libebur128/",
 			"Linkage": "static",
 			"Copyright": [
 				"2011 Jan Kokemüller"
-			]
-		},
-		{
-			"Name": "Alembic",
-			"Comment": "Open computer graphics interchange framework (geometry/cache data).",
-			"UsedBy": [
-				"modeldoc"
 			],
-			"License": "BSD-3-Clause",
-			"ProjectUrl": "https://github.com/alembic/alembic/",
-			"Linkage": "static",
-			"Copyright": [
-				"2009-2015 Lucasfilm Entertainment Company Ltd. or Lucasfilm Ltd.",
-				"2009-2015 Sony Pictures Imageworks Inc."
-			]
+			"Modified": true
 		},
 		{
 			"Name": "DirectX Shader Compiler",
@@ -361,7 +295,7 @@
 			"Name": "etc2comp",
 			"Comment": "ETC2 / EAC texture compression utilities.",
 			"UsedBy": [
-				"resourcecompiler"
+				"bitmap"
 			],
 			"License": "Apache-2.0",
 			"ProjectUrl": "https://github.com/google/etc2comp/",
@@ -374,7 +308,7 @@
 			"Name": "ISPCTextureCompressor",
 			"Comment": "Intel ISPC texture compressor (e.g. BC7).",
 			"UsedBy": [
-				"resourcecompiler"
+				"bitmap"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/GameTechDev/ISPCTextureCompressor/",
@@ -493,7 +427,7 @@
 			"Name": "stb",
 			"Comment": "Single-file public domain-ish libraries (image, truetype, etc.).",
 			"UsedBy": [
-				"resourcecompiler",
+				"bitmap",
 				"engine2"
 			],
 			"License": "Public-Domain",
@@ -520,7 +454,7 @@
 			"Name": "tinyexr",
 			"Comment": "Tiny OpenEXR loader/saver.",
 			"UsedBy": [
-				"resourcecompiler"
+				"bitmap"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/syoyo/tinyexr",
@@ -746,49 +680,16 @@
 		},
 		{
 			"Name": "bc7enc_rdo",
-			"Comment": "BC7 texture encoder (bc7enc_rdo) used via bc7enc.dll for texture compression, plus its statically linked entropy reduction transform for RDO texture encoding.",
+			"Comment": "BC7 texture encoder (bc7enc_rdo) used via bc7enc.dll. Its entropy reduction transform for RDO texture encoding is C# in Sandbox.AssetCompiler, derived from its source.",
 			"UsedBy": [
-				"resourcecompiler"
+				"bitmap",
+				"Sandbox.AssetCompiler"
 			],
 			"License": "MIT",
 			"ProjectUrl": "https://github.com/richgel999/bc7enc_rdo/",
 			"Linkage": "dynamic",
 			"Copyright": [
 				"2020-2021 Richard Geldreich, Jr."
-			]
-		},
-		{
-			"Name": "LAME",
-			"Comment": "LAME MP3 encoder (libmp3lame).",
-			"UsedBy": [
-				"soundssystem"
-			],
-			"License": "LGPL-2.1-or-later",
-			"ProjectUrl": "https://lame.sourceforge.io/",
-			"Linkage": "dynamic",
-			"Copyright": [
-				"Rogério Brito",
-				"Robert Hegemann",
-				"Alexander Leidinger",
-				"Gabriel Bouvigne",
-				"Mike Cheng",
-				"Frank Klemm",
-				"Naoki Shibata",
-				"Mark Taylor",
-				"Takehiro Tominaga",
-				"Roberto Amorim",
-				"Josep Maria Antolín Segura",
-				"John Dahlstrom",
-				"John Dee",
-				"Dominique Duvivier",
-				"Albert Faber",
-				"Joseph Flynn",
-				"Peter Gubanov",
-				"Guillaume Lessard",
-				"Steve Lhomme",
-				"Don Melton",
-				"Darin Morrison",
-				"Kyle VanderBeek"
 			]
 		},
 		{
@@ -912,9 +813,10 @@
 		},
 		{
 			"Name": "libopus",
-			"Comment": "Opus interactive audio codec library.",
+			"Comment": "Opus interactive audio codec library. Sandbox.AssetCompiler has C# versions of its encoder and decoder, derived from its source.",
 			"UsedBy": [
-				"engine2"
+				"engine2",
+				"Sandbox.AssetCompiler"
 			],
 			"License": "BSD-3-Clause",
 			"ProjectUrl": "https://opus-codec.org/",

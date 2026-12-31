@@ -425,10 +425,6 @@ public class AppSystem
 		// If we still hold references to native resources, we want it to crash here rather than on application exit.
 		Managed.SandboxEngine.NativeInterop.Free();
 
-		// No-ops if editor isn't loaded
-		Managed.SourceAssetSytem.NativeInterop.Free();
-		Managed.SourceModelDoc.NativeInterop.Free();
-
 		EngineFileSystem.Shutdown();
 		Application.Shutdown();
 	}

@@ -16,6 +16,7 @@
 
   <ItemGroup>
 		<ProjectReference Include="../Sandbox.Desktop/Sandbox.Desktop.csproj" />
+    <ProjectReference Include="../Sandbox.AssetCompiler/Sandbox.AssetCompiler.csproj" />
     <ProjectReference Include="../Sandbox.Bind/Sandbox.Bind.csproj" />
     <ProjectReference Include="../Sandbox.Compiling/Sandbox.Compiling.csproj" />
     <ProjectReference Include="../Sandbox.ContentBuild/Sandbox.ContentBuild.csproj" />

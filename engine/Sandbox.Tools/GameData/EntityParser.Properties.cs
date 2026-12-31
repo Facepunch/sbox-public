@@ -105,11 +105,6 @@ internal static partial class EntityParser
 					if ( !string.IsNullOrEmpty( fgdTypeAttr.Editor ) ) variable.Metadata["editor"] = fgdTypeAttr.Editor;
 				}
 
-				if ( prop.PropertyType.IsAssignableTo( typeof( IAsset ) ) )
-				{
-					var assetname = prop.PropertyType.GetCustomAttribute<LibraryAttribute>()?.Name ?? prop.PropertyType.Name;
-					variable.Metadata["editor"] = $"AssetBrowse({assetname.ToLower()})";
-				}
 			}
 
 			//

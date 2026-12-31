@@ -145,7 +145,7 @@ static partial class MapSceneImporter
 
 				// The asset index can point to a built-in VMAP with the same name as a project prefab.
 				// Follow the file the geometry reader uses, including its own nested references.
-				var children = indexed && asset is NativeAsset native && native.native.IsSourceUnchangedSinceCompile()
+				var children = indexed && asset is FileAsset file && file.IsSourceUnchangedSinceCompile()
 					? asset.GetReferences( false ).Where( child => child?.AssetType?.FileExtension == "vmap" ).Select( child => child.Path )
 					: SourceMapReferences( ReadMapFile( path, retainForConversion: true ) ).Distinct( StringComparer.OrdinalIgnoreCase );
 				foreach ( var child in children )

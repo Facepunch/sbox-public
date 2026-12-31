@@ -963,6 +963,27 @@ public class ModelBuilderTests
 		Assert.AreEqual( 1, body.Hulls.Count );
 	}
 
+	[DataTestMethod]
+	[DataRow( PhysicsBodyBuilder.SimplifyMethod.QEM )]
+	[DataRow( PhysicsBodyBuilder.SimplifyMethod.IVR )]
+	[DataRow( PhysicsBodyBuilder.SimplifyMethod.IFR )]
+	public void HullsAreSimplified( PhysicsBodyBuilder.SimplifyMethod method )
+	{
+		// Points spread evenly over a ball, whose hull has more edges than there can be
+		var points = Enumerable.Range( 0, 200 ).Select( i =>
+		{
+			var z = 1 - (2 * i + 1f) / 200;
+			var ring = MathF.Sqrt( 1 - z * z );
+			return new Vector3( 50 * ring * MathF.Cos( i * 2.3999632f ), 50 * ring * MathF.Sin( i * 2.3999632f ), 50 * z );
+		} ).ToArray();
+
+		var builder = Model.Builder;
+		builder.AddBody().AddHull( points, new Transform( new Vector3( 0, 0, 100 ) ), new() { Method = method, MaxVerts = 16 } );
+		var vertices = builder.Create().Physics.Parts.Single().Hulls.Single().GetPoints().ToArray();
+		Assert.IsTrue( vertices.Length is >= 4 and <= 16, $"{vertices.Length} vertices" );
+		Assert.AreEqual( 100, vertices.Average( x => x.z ), 15 );
+	}
+
 	[TestMethod]
 	public void PhysicsBoundsComputedFromCollision()
 	{

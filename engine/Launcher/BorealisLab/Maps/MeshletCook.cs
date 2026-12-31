@@ -14,13 +14,12 @@ namespace Sandbox.BorealisLab.Maps;
 
 /// <summary>
 /// <c>-cook-meshlets out [-map ident | -map-folder folder] [-meshlets VxT]</c>: a copy of a compiled map package whose
-/// meshes have the meshlets the resource compiler now cooks (<see cref="MeshletCooker"/>: each static draw's indices in
+/// meshes have cooked meshlets (<see cref="MeshletCooker"/>: each static draw's indices in
 /// meshlet order and an <c>MSHL</c> block), for maps whose source isn't at hand. Every <c>maps/*.vpk</c> is written again
 /// into <c>out/maps</c>, its <c>.vmesh_c</c> files cooked and the rest as they were; the package's other folders are linked
 /// (junctions), not copied. Load it with <c>-map-folder out</c>.
 /// <para>
-/// <c>-check-meshlets [-map ident | -map-folder folder]</c>: check the meshlets cooked into a package's aggregates (by the
-/// resource compiler or the above): each range's records a run over all its triangles, no meshlet over the config, each box
+/// <c>-check-meshlets [-map ident | -map-folder folder]</c>: check the meshlets cooked into a package's aggregates: each range's records a run over all its triangles, no meshlet over the config, each box
 /// its vertices' exact bounds; and count the ranges a build at load from the stored order would cut the same.
 /// </para>
 /// </summary>

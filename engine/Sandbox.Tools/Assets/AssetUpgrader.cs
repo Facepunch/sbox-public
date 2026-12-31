@@ -102,7 +102,7 @@ static class AssetUpgrader
 
 		// Direct source references are reusable while the source checksum matches its compiled version.
 		if ( upgraders.All( x => !string.IsNullOrEmpty( x.Attribute.SourceReference ) ) &&
-			asset is NativeAsset native && native.native.IsSourceUnchangedSinceCompile() )
+			asset is FileAsset file && file.IsSourceUnchangedSinceCompile() )
 		{
 			var references = asset.GetReferences( false ).Select( x => x?.Path )
 				.Concat( asset.GetUnrecognizedReferencePaths() );

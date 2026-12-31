@@ -58,35 +58,13 @@ public sealed class Win64 : NativePlatform
 
 		if ( !Paths.PublicOnly )
 			Solution.Write( SchemaCompilerSolution, Solution.WithDependencies( modules.Where( m => m.Name is SchemaCompiler.ToolChild or SchemaCompiler.Tool ) ) );
+		// The only one a build needs: modules that run the schema compiler depend on it here (SchemaCompiler.Order)
 		Solution.Write( EverythingSolution( options ), modules );
-
-		// Only the editors themselves: their dependencies were just built by the everything solution, and
-		// rebuilding those too doubled the cost of the rebuild.
-		if ( options.Retail && !Paths.PublicOnly )
-			Solution.Write( ToolsSolution, modules.Where( m => Tools.Contains( m.Name ) ) );
 
 		Log.Info( $"Generated {modules.Count} native projects." );
 	}
 
 	private const string SchemaCompilerSolution = "schemacompiler_all";
-
-	/// <summary>
-	/// The editors, which an incremental Retail build rebuilds on their own because their incremental
-	/// builds have come out corrupt. A clean build has nothing stale to rebuild, so it skips them.
-	/// </summary>
-	private static readonly string[] Tools = ["modeldoc_service"];
-
-	private string ToolsSolution => $"buildbot_tools_{Name}";
-
-	public override IEnumerable<(string Name, bool AlwaysRebuild)> Solutions( Options options )
-	{
-		// No separate schema compiler pass first: modules that run it depend on it in the everything solution
-		// (SchemaCompiler.Order), and building it on its own kept most of the machine idle while it did.
-		yield return (EverythingSolution( options ), false);
-
-		// Tools are never built incrementally in Retail.
-		if ( options.Retail && !Paths.PublicOnly ) yield return (ToolsSolution, true);
-	}
 
 	public override bool Build( string name, bool forceRebuild = false )
 	{

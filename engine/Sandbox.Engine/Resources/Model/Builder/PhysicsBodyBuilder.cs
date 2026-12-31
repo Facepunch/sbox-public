@@ -1,3 +1,5 @@
+using Sandbox.ConvexHulls;
+
 namespace Sandbox;
 
 /// <summary>
@@ -44,7 +46,47 @@ public sealed class PhysicsBodyBuilder
 	internal struct BoxShape { public Vector3 Extents; public Transform Transform; }
 	internal struct SphereShape { public Sphere Sphere; }
 	internal struct CapsuleShape { public Capsule Capsule; }
-	internal struct HullShape { public Vector3[] Points; public Transform Transform; public HullSimplify? Simplify; }
+	internal struct HullShape
+	{
+		public Vector3[] Points;
+		public Transform Transform;
+		public HullSimplify? Simplify;
+
+		/// <summary>The points to make the hull from once it's simplified, or null when they don't make one.</summary>
+		public readonly Vector3[] SimplifiedPoints()
+		{
+			if ( Simplify is not { } simplify )
+				return Points;
+
+			var method = simplify.Method switch
+			{
+				SimplifyMethod.QEM => HullSimplification.Quadric,
+				SimplifyMethod.IVR => HullSimplification.RemoveVertices,
+				SimplifyMethod.IFR => HullSimplification.MergeFaces,
+				_ => HullSimplification.None
+			};
+
+			// Points this close become one anyway when the hull is made
+			if ( method == HullSimplification.None && !(simplify.DistanceTolerance > HullBuilder.WeldTolerance) )
+				return Points;
+
+			// QEM counts edges, the others count both sides of each
+			var halfEdges = simplify.MaxEdges;
+			if ( method == HullSimplification.Quadric )
+				halfEdges = simplify.MaxEdges is >= 6 and < HullOptions.EngineLimit / 2 ? simplify.MaxEdges * 2 : 0;
+
+			return HullBuilder.Simplify( Points, new HullOptions
+			{
+				Simplification = method,
+				FaceMergeAngle = simplify.AngleTolerance,
+				Precision = simplify.DistanceTolerance,
+				MaxFaces = simplify.MaxFaces,
+				MaxHalfEdges = halfEdges,
+				MaxVertices = simplify.MaxVerts
+			} );
+		}
+	}
+
 	internal struct MeshShape { public Vector3[] Vertices; public uint[] Indices; public byte[] Materials; }
 
 	internal List<BoxShape> Boxes = [];

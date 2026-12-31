@@ -1,4 +1,8 @@
-using NativeEngine;
+using System;
+using System.IO;
+using Sandbox.AssetCompiler;
+using Sandbox.AssetCompiler.ModelTools;
+using Sandbox.AssetCompiler.Sources;
 
 namespace Editor;
 
@@ -16,92 +20,56 @@ public static partial class EditorUtility
 			(FileSystem.Content?.GetRelativePath( absolutePath ) ?? FileSystem.Mounted?.GetRelativePath( absolutePath ))?.TrimStart( '/' );
 	}
 
-	static bool modelDocServiceLoaded;
+	sealed record ReadSource( string Path, DateTime Written, WeakReference<SourceScene> Scene );
+
+	// ModelDoc asks several things about the same file in a row
+	static ReadSource lastSource;
 
 	/// <summary>
-	/// Load what the ModelDoc bindings need, the first time one's used.
+	/// Reads a model file, by its full path or its path in the content folders. Throws
+	/// <see cref="InvalidOperationException"/>, saying what's wrong with it, if that can't be done.
 	/// </summary>
-	internal static bool EnsureModelDocService() => modelDocServiceLoaded = modelDocServiceLoaded || IAssetSystem.LoadModelDocService();
-
-	internal static List<string> ReadStrings( CUtlVectorString list )
+	internal static SourceScene ReadSourceFile( string filename )
 	{
-		var strings = new List<string>( list.Count() );
-		for ( var index = 0; index < list.Count(); index++ )
-			strings.Add( list.Element( index ) );
-
-		return strings;
-	}
-
-	public static IReadOnlyList<string> GetSourceMeshNames( string filename )
-	{
-		if ( string.IsNullOrWhiteSpace( filename ) || !EnsureModelDocService() )
-			return [];
-
-		var list = CUtlVectorString.Create( 4, 4 );
+		if ( AssetCompilers.Mounts.Find( filename ) is not { } file ) throw new InvalidOperationException( $"{filename} isn't there" );
 		try
 		{
-			NativeEngine.ModelDoc.GetSourceMeshNames( filename, list );
-			return ReadStrings( list ).Where( x => !string.IsNullOrWhiteSpace( x ) ).ToList();
+			var written = File.GetLastWriteTimeUtc( file.FullPath );
+			if ( lastSource is { } last && last.Path == file.FullPath && last.Written == written && last.Scene.TryGetTarget( out var known ) ) return known;
+
+			var scene = SourceFile.Read( file.RelativePath, File.ReadAllBytes( file.FullPath ), x => AssetCompilers.Mounts.Find( x ) is { } other ? File.ReadAllBytes( other.FullPath ) : null );
+			lastSource = new( file.FullPath, written, new( scene ) );
+			return scene;
 		}
-		finally
+		catch ( Exception exception ) when ( exception is CompileException or IOException or UnauthorizedAccessException )
 		{
-			list.DeleteThis();
+			throw new InvalidOperationException( exception.Message, exception );
 		}
 	}
 
-	public static IReadOnlyList<string> GetSourceMeshStreams( string filename )
+	/// <summary>Reads a model file, or logs why it can't and gives null.</summary>
+	internal static SourceScene TryReadSourceFile( string filename )
 	{
-		if ( string.IsNullOrWhiteSpace( filename ) || !EnsureModelDocService() )
-			return [];
-
-		var list = CUtlVectorString.Create( 8, 8 );
+		if ( string.IsNullOrWhiteSpace( filename ) ) return null;
 		try
 		{
-			NativeEngine.ModelDoc.GetSourceMeshStreams( filename, list );
-			return ReadStrings( list ).Where( x => !string.IsNullOrWhiteSpace( x ) ).ToList();
+			return ReadSourceFile( filename );
 		}
-		finally
+		catch ( InvalidOperationException exception )
 		{
-			list.DeleteThis();
+			Log.Warning( exception.Message );
+			return null;
 		}
 	}
 
-	public static IReadOnlyList<SourceBone> GetSourceSkeleton( string filename )
-	{
-		if ( string.IsNullOrWhiteSpace( filename ) || !EnsureModelDocService() )
-			return [];
+	public static IReadOnlyList<string> GetSourceMeshNames( string filename ) =>
+		TryReadSourceFile( filename ) is { } scene ? ImportFilter.ShownNames( scene ) : [];
 
-		CUtlVectorString boneNames = default;
-		CUtlVectorString parentNames = default;
-		CUtlVectorVector positions = default;
-		CUtlVectorVector angles = default;
-		try
-		{
-			boneNames = CUtlVectorString.Create( 4, 4 );
-			parentNames = CUtlVectorString.Create( 4, 4 );
-			positions = CUtlVectorVector.Create( 4, 4 );
-			angles = CUtlVectorVector.Create( 4, 4 );
-			NativeEngine.ModelDoc.GetSourceSkeleton( filename, boneNames, parentNames, positions, angles );
+	public static IReadOnlyList<string> GetSourceMeshStreams( string filename ) =>
+		TryReadSourceFile( filename ) is { } scene ? ModelSource.StreamNames( scene ) : [];
 
-			var names = ReadStrings( boneNames );
-			var parents = ReadStrings( parentNames );
-			var bones = new List<SourceBone>( names.Count );
-			for ( var index = 0; index < names.Count; index++ )
-			{
-				var angle = angles.Element( index );
-				bones.Add( new SourceBone( names[index], parents[index], positions.Element( index ), new Angles( angle.x, angle.y, angle.z ) ) );
-			}
-
-			return bones;
-		}
-		finally
-		{
-			if ( !angles.IsNull ) angles.DeleteThis();
-			if ( !positions.IsNull ) positions.DeleteThis();
-			if ( !parentNames.IsNull ) parentNames.DeleteThis();
-			if ( !boneNames.IsNull ) boneNames.DeleteThis();
-		}
-	}
+	public static IReadOnlyList<SourceBone> GetSourceSkeleton( string filename ) =>
+		TryReadSourceFile( filename ) is { } scene ? ModelSource.Skeleton( scene ).ConvertAll( x => new SourceBone( x.Name, x.Parent, x.Local.Position, x.Local.Rotation.Angles() ) ) : [];
 
 	public record struct SourceMeshGeometry( Vector3[] Positions, uint[] Indices )
 	{
@@ -111,31 +79,37 @@ public static partial class EditorUtility
 	// An empty mesh name reads every mesh in the file.
 	public static SourceMeshGeometry GetSourceMeshGeometry( string filename, string meshName = "" )
 	{
-		if ( string.IsNullOrWhiteSpace( filename ) || !EnsureModelDocService() )
-			return new SourceMeshGeometry( [], [] );
+		var (positions, indices) = TryReadSourceFile( filename ) is { } scene ? ModelSource.Geometry( scene, meshName ) : ([], []);
+		return new( positions, indices );
+	}
 
-		CUtlVectorVector positions = default;
-		CUtlVectorUInt32 indices = default;
-		try
+	/// <summary>Makes a model of what's in a model file as it is, all in plain white. Null if there's nothing to see.</summary>
+	internal static Model CreateSourcePreview( string filename )
+	{
+		if ( TryReadSourceFile( filename ) is not { } scene ) return null;
+
+		var meshes = PreviewMesh.Create( scene );
+		if ( meshes.Count == 0 ) return null;
+
+		var material = Material.Load( "materials/dev/primary_white.vmat" );
+		var builder = Model.Builder.WithName( filename );
+		foreach ( var source in meshes )
 		{
-			positions = CUtlVectorVector.Create( 64, 64 );
-			indices = CUtlVectorUInt32.Create( 64, 64 );
-			NativeEngine.ModelDoc.GetSourceMeshGeometry( filename, meshName ?? "", positions, indices );
-
-			var vertices = new Vector3[positions.Count()];
-			for ( var index = 0; index < vertices.Length; index++ )
-				vertices[index] = positions.Element( index );
-
-			var triangles = new uint[indices.Count()];
-			for ( var index = 0; index < triangles.Length; index++ )
-				triangles[index] = indices.Element( index );
-
-			return new SourceMeshGeometry( vertices, triangles );
+			var vertices = new Vertex[source.Positions.Length];
+			for ( var i = 0; i < vertices.Length; i++ )
+			{
+				vertices[i] = new( source.Positions[i] )
+				{
+					Normal = source.Normals[i],
+					Tangent = source.Tangents[i],
+					TexCoord0 = new( source.TexCoords[i].x, source.TexCoords[i].y, 0, 0 ),
+				};
+			}
+			var mesh = new Mesh( source.Name, material ) { Bounds = BBox.FromPoints( source.Positions ) };
+			mesh.CreateVertexBuffer<Vertex>( vertices.Length, vertices );
+			mesh.CreateIndexBuffer( source.Indices.Length, source.Indices );
+			builder.AddMesh( mesh );
 		}
-		finally
-		{
-			if ( !indices.IsNull ) indices.DeleteThis();
-			if ( !positions.IsNull ) positions.DeleteThis();
-		}
+		return builder.Create();
 	}
 }

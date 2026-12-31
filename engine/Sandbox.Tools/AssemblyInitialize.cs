@@ -16,8 +16,8 @@ using System.Reflection;
 namespace Editor;
 
 /// <summary>
-/// Called before anything else. The only purpose of this is to load the native dlls
-/// and swap function pointers with them. We should not be doing anything else here.
+/// Called before anything else. The only purpose of this is to give the engine the editor's tools.
+/// We should not be doing anything else here.
 /// </summary>
 internal static class AssemblyInitialize
 {
@@ -27,28 +27,7 @@ internal static class AssemblyInitialize
 
 	public static void Initialize()
 	{
-		Managed.SourceAssetSytem.NativeInterop.Initialize();
-
-		// ModelDoc and Animgraph each live in their own native library, and those
-		// aren't built on every platform yet. The editor itself doesn't need them - it's the
-		// individual tool that won't open - so don't take the whole thing down over one.
-		InitializeTool( "ModelDoc", "modeldoc_service", Managed.SourceModelDoc.NativeInterop.Initialize );
-
 		IToolsDll.Current = new ToolsDll();
-	}
-
-	static void InitializeTool( string name, string library, System.Action initialize )
-	{
-		try
-		{
-			initialize();
-			EngineTools.SetAvailable( library );
-		}
-		catch ( System.Exception )
-		{
-			EngineTools.SetUnavailable( library );
-			Log.Warning( $"{name} is unavailable. {EngineTools.GetUnavailableMessage()}" );
-		}
 	}
 
 	public static void InitializeUnitTest( System.Reflection.Assembly callingAssembly )

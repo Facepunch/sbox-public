@@ -10,6 +10,17 @@ native accessor g_pFullFileSystem as NativeEngine.FullFileSystem
 
 	bool FileExists( string pFileName, string pathID );
 
+	// The mounted asset folders as "name|path", the highest priority first
+	inline void GetModPaths( CUtlVectorString paths )
+	{
+		CUtlString pathid, path;
+		for ( int i = 0; g_pFullFileSystem->GetSearchPath( i, &pathid, &path ); ++i )
+		{
+			if ( pathid.MatchesPattern( "mod_*" ) )
+				paths->AddToTail( CFmtStr( "%s|%s", pathid.Get() + 4, path.Get() ).Get() );
+		}
+	}
+
 	void ResetProjectPaths( bool includeCloudAssets );
 	void AddProjectPath( string ident, string fullPath );
 	void AddCloudPath( string ident, string fullPath );

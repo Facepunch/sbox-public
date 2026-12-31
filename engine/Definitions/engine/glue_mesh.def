@@ -1,9 +1,8 @@
 
 include "sbox/glue_mesh.h"
 include "modellib/modelbuilder.h"
-include "meshutils/simplifyparams.h"
 include "physics/collision_resource.h"
-include "meshutils/uvparamlscm.h"
+include "sbox/uvparamlscm.h"
 
 native struct SboxVertex_t as Sandbox.Vertex
 native enum GenerateUVsMode_t as NativeEngine.GenerateUVsMode_t
@@ -93,23 +92,6 @@ native class CPhysBodyDesc
 	inline void AddHull( CastTo[Vector*] void* pPoints, int nNumPoints, Transform transform )
 	{
 		if ( RnHull_t *pHull = g_pPhysicsSystem->HullCreate( nNumPoints, pPoints ) )
-		{
-			pHull->Transform( transform.AsTransform().ToMatrix() );
-			self->AddHull( pHull );
-		}
-	}
-
-	inline void AddHull( CastTo[Vector*] void* pPoints, int nNumPoints, Transform transform, float flPrecisionDegrees, float flPrecisionInches, int nMaxFaces, int nMaxEdges, int nMaxVerts, int nAlgo )
-	{
-		PhysicsHullSimplificationParams_t params;
-		params.m_flPrecisionDegrees = flPrecisionDegrees;
-		params.m_flPrecisionInches = flPrecisionInches;
-		params.m_nMaxFaces = nMaxFaces;
-		params.m_nMaxEdges = nMaxEdges;
-		params.m_nMaxVerts = nMaxVerts;
-		params.m_nAlgo = (HullSimplificationAlgorithm_t)nAlgo;
-
-		if ( RnHull_t *pHull = g_pPhysicsSystem->HullCreate( nNumPoints, pPoints, nullptr, &params ) )
 		{
 			pHull->Transform( transform.AsTransform().ToMatrix() );
 			self->AddHull( pHull );

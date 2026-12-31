@@ -1,4 +1,6 @@
-using NativeEngine;
+using System.IO;
+using Sandbox.AssetCompiler;
+using Sandbox.AssetCompiler.ModelTools;
 
 namespace Editor;
 
@@ -9,33 +11,17 @@ public static partial class EditorUtility
 	// Humanoid (biped) mapping, flattened in chain order.
 	public static IReadOnlyList<SkeletonMapElement> GetSkeletonMapping( Model model )
 	{
-		if ( model is null || model.IsError || model.BoneCount == 0 || !EnsureModelDocService() )
+		if ( model is null || model.IsError || model.BoneCount == 0 )
 			return [];
 
-		CUtlVectorString chainIds = default;
-		CUtlVectorString elementIds = default;
-		CUtlVectorString bones = default;
-		CUtlVectorString parentElements = default;
-		try
+		if ( AssetCompilers.Mounts.Find( SkeletonMapping.TypesPath ) is not { } file )
 		{
-			chainIds = CUtlVectorString.Create( 4, 4 );
-			elementIds = CUtlVectorString.Create( 4, 4 );
-			bones = CUtlVectorString.Create( 4, 4 );
-			parentElements = CUtlVectorString.Create( 4, 4 );
-			NativeEngine.ModelDoc.GetSkeletonMapping( model.native, chainIds, elementIds, bones, parentElements );
+			Log.Warning( $"Can't map the skeleton of {model.Name}: {SkeletonMapping.TypesPath} isn't there" );
+			return [];
+		}
 
-			var chains = ReadStrings( chainIds );
-			var elements = ReadStrings( elementIds );
-			var boneNames = ReadStrings( bones );
-			var parentIds = ReadStrings( parentElements );
-			return elements.Select( ( element, index ) => new SkeletonMapElement( chains[index], element, boneNames[index], parentIds[index] ) ).ToList();
-		}
-		finally
-		{
-			if ( !parentElements.IsNull ) parentElements.DeleteThis();
-			if ( !bones.IsNull ) bones.DeleteThis();
-			if ( !elementIds.IsNull ) elementIds.DeleteThis();
-			if ( !chainIds.IsNull ) chainIds.DeleteThis();
-		}
+		var types = Kv3TextSerializer.Parse( File.ReadAllText( file.FullPath ) ).Root;
+		var bones = Enumerable.Range( 0, model.BoneCount ).Select( model.GetBoneName ).ToArray();
+		return SkeletonMapping.Map( types, "biped", bones ).ConvertAll( x => new SkeletonMapElement( x.Chain, x.Element, x.Bone, x.ParentElement ) );
 	}
 }

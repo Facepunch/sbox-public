@@ -25,7 +25,7 @@ finds, which is handy for keeping C++ syntax highlighting happy in def files.
 | `pch` | `pch "cbase.h"` | Precompiled header `#include`d at the top of the generated .cpp. |
 | `include` | `include "engine/*"` | Includes a header, def file or folder - see below. |
 | `inherit` | `inherit "engine.def"` | This binding set builds on another - see below. |
-| `skipall` | `skipall "tools.assetsystem.def"` | Skip everything another def already covers - see below. |
+| `skipall` | `skipall "tools.def"` | Skip everything another def already covers - see below. |
 | `delegate` | `delegate DebugDrawDelegate_t;` | Declares a native delegate type name so it can be used as a parameter type (passed as `IntPtr`, converted with `FunctionPointerToDelegate<T>` on the native side). |
 
 ## include
@@ -44,10 +44,10 @@ invalidates the binary pairing.
 
 ## inherit and skipall
 
-A manifest run resolves each canonical definition path once. Several defs can cover overlapping native code. `tools.assetsystem.def` builds on `engine.def`:
+A manifest run resolves each canonical definition path once. Several defs can cover overlapping native code. A `tools.def` for a DLL that also uses the engine's types builds on `engine.def`:
 
 ```
-ident "assetsystem"
+ident "tools"
 inherit "engine.def"
 include "common/*"      // same folders engine.def includes
 ```
@@ -57,12 +57,12 @@ include "common/*"      // same folders engine.def includes
 types - but they are **not re-emitted**: their wrappers already exist in the inherited def's
 assembly, and they're excluded from this def's export tables and struct size checks.
 
-`skipall` is the stronger form used when a def chain gets deep (e.g. `tools.modeldoc.def` inherits
-`engine.def` and `tools.assetsystem.def`):
+`skipall` is the stronger form used when a def chain gets deep (e.g. a third def that inherits
+`engine.def` and `tools.def`):
 
 ```
-inherit "tools.assetsystem.def"
-skipall "tools.assetsystem.def"
+inherit "tools.def"
+skipall "tools.def"
 ```
 
 Everything that appears in the named def - classes (native *and* managed), structs, and its `.h`
@@ -73,9 +73,7 @@ includes - is skipped during emission here.
 `engine/manifest.def` is just the list of defs to build, one per line:
 
 ```
-Definitions/tools.assetsystem.def
 Definitions/engine.def
-...
 ```
 
 Lines not ending in `.def` are ignored.

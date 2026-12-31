@@ -186,64 +186,64 @@ public static class ModelDocEditorOperations
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( meshPath );
 
+		document.ExecuteEdit( "Import Model", _ =>
+		{
+			AddMeshNodes( document, meshPath, meshNames );
+			ModelDocImport.SetMaterial( document, null );
+		} );
+	}
+
+	internal static void AddMeshNodes( ModelDocDocument document, string meshPath, IEnumerable<string> meshNames )
+	{
 		var path = NormalizePath( meshPath );
 		var names = meshNames.Where( x => !string.IsNullOrWhiteSpace( x ) ).ToArray();
 
-		document.ExecuteEdit( "Import Model", _ =>
+		var lodGroups = new Dictionary<int, ModelDocNode>();
+		var lodMeshFiles = new Dictionary<int, ModelDocNode>();
+		ModelDocNode defaultMeshFile = null;
+
+		foreach ( var name in names )
 		{
-			var lodGroups = new Dictionary<int, ModelDocNode>();
-			var lodMeshFiles = new Dictionary<int, ModelDocNode>();
-			ModelDocNode defaultMeshFile = null;
-
-			foreach ( var name in names )
+			if ( TryGetLodLevel( name, out var lod ) )
 			{
-				if ( TryGetLodLevel( name, out var lod ) )
+				if ( !lodGroups.TryGetValue( lod, out var lodGroup ) )
 				{
-					if ( !lodGroups.TryGetValue( lod, out var lodGroup ) )
-					{
-						lodGroup = document.CreateNode( "LODGroup", GetOrCreateList( document, "LODGroupList" ) );
-						lodGroup.SetMember( "switch_threshold", new Kv3DoubleValue( lod * 50.0 ) );
-						lodGroups[lod] = lodGroup;
-					}
-
-					if ( !lodMeshFiles.TryGetValue( lod, out var lodMeshFile ) )
-					{
-						lodMeshFile = CreateMeshFile( document, "RenderMeshFile", "RenderMeshList", path );
-						lodMeshFile.Rename( $"LOD{lod}" );
-						lodMeshFiles[lod] = lodMeshFile;
-					}
-
-					IncludeComponent( lodMeshFile, name );
-					AddNamedReferencesInternal( lodGroup, "meshes", [$"LOD{lod}"] );
-					continue;
+					lodGroup = document.CreateNode( "LODGroup", GetOrCreateList( document, "LODGroupList" ) );
+					lodGroup.SetMember( "switch_threshold", new Kv3DoubleValue( lod * 50.0 ) );
+					lodGroups[lod] = lodGroup;
 				}
 
-				if ( name.EndsWith( "_col", StringComparison.OrdinalIgnoreCase ) ||
-					name.EndsWith( "_phys", StringComparison.OrdinalIgnoreCase ) )
+				if ( !lodMeshFiles.TryGetValue( lod, out var lodMeshFile ) )
 				{
-					IncludeComponent( CreateMeshFile( document, "PhysicsMeshFile", "PhysicsShapeList", path ), name );
-					continue;
+					lodMeshFile = CreateMeshFile( document, "RenderMeshFile", "RenderMeshList", path );
+					lodMeshFile.Rename( $"LOD{lod}" );
+					lodMeshFiles[lod] = lodMeshFile;
 				}
 
-				if ( name.EndsWith( "_hull", StringComparison.OrdinalIgnoreCase ) )
-				{
-					IncludeComponent( CreateMeshFile( document, "PhysicsHullFile", "PhysicsShapeList", path ), name );
-					continue;
-				}
-
-				defaultMeshFile ??= CreateMeshFile( document, "RenderMeshFile", "RenderMeshList", path );
-				IncludeComponent( defaultMeshFile, name );
+				IncludeComponent( lodMeshFile, name );
+				AddNamedReferencesInternal( lodGroup, "meshes", [$"LOD{lod}"] );
+				continue;
 			}
 
-			if ( names.Length == 0 )
-				CreateMeshFile( document, "RenderMeshFile", "RenderMeshList", path );
+			if ( name.EndsWith( "_col", StringComparison.OrdinalIgnoreCase ) ||
+				name.EndsWith( "_phys", StringComparison.OrdinalIgnoreCase ) )
+			{
+				IncludeComponent( CreateMeshFile( document, "PhysicsMeshFile", "PhysicsShapeList", path ), name );
+				continue;
+			}
 
-			var materialGroup = document.CreateNode(
-				"DefaultMaterialGroup",
-				GetOrCreateList( document, "MaterialGroupList" ) );
-			materialGroup.SetMember( "use_global_default", new Kv3BooleanValue( true ) );
-			materialGroup.SetMember( "global_default_material", new Kv3StringValue( "materials/default.vmat" ) );
-		} );
+			if ( name.EndsWith( "_hull", StringComparison.OrdinalIgnoreCase ) )
+			{
+				IncludeComponent( CreateMeshFile( document, "PhysicsHullFile", "PhysicsShapeList", path ), name );
+				continue;
+			}
+
+			defaultMeshFile ??= CreateMeshFile( document, "RenderMeshFile", "RenderMeshList", path );
+			IncludeComponent( defaultMeshFile, name );
+		}
+
+		if ( names.Length == 0 )
+			CreateMeshFile( document, "RenderMeshFile", "RenderMeshList", path );
 	}
 
 	private static bool TryGetLodLevel( string name, out int lod )
@@ -261,7 +261,7 @@ public static class ModelDocEditorOperations
 		return end > 0 && int.TryParse( digits[..end], out lod ) && lod is >= 0 and < 8;
 	}
 
-	private static ModelDocNode CreateMeshFile(
+	internal static ModelDocNode CreateMeshFile(
 		ModelDocDocument document,
 		string serializedClass,
 		string listClass,
@@ -329,7 +329,11 @@ public static class ModelDocEditorOperations
 		document.RootNode.SelfAndDescendants().FirstOrDefault( node => node.ClassName == className )
 		?? document.CreateNode( className, document.RootNode );
 
-	private static string NormalizePath( string path ) => path.Trim().Replace( '\\', '/' );
+	internal static ModelDocNode GetOrCreateChild( ModelDocDocument document, string className, string listClass ) =>
+		document.RootNode.SelfAndDescendants().FirstOrDefault( node => node.ClassName == className )
+		?? document.CreateNode( className, GetOrCreateList( document, listClass ) );
+
+	internal static string NormalizePath( string path ) => path.Trim().Replace( '\\', '/' );
 
 	private static string GetNodeName( Kv3Value value )
 	{

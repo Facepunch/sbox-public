@@ -11,17 +11,17 @@ public sealed partial class AssetTypeTable
 	readonly Dictionary<string, (AssetKind Kind, string Output)> types = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// Textures, sounds, animgraphs, skeletons, generic data, manifests and standalone physics read only source files
+	/// Textures, sounds, animgraphs, skeletons, generic data and manifests read only source files
 	/// (an animgraph's subgraphs are inputs, the models it names are only references). Materials, models and animation
 	/// clips can read other assets' compiled outputs and describe which. Shader discovery handles Slang sources.
 	/// Maps aren't compiled: they're converted to scenes. The rest can't be built from a source file of their
-	/// own: sound event and stack scripts and remap tables have no compiler, meshes and morphs refuse, and
+	/// own: sound event and stack scripts, remap tables and standalone physics have no compiler, meshes and morphs refuse, and
 	/// legacy animations, sequences and animation groups are only built inside a model compile. Their sources fail
 	/// the build rather than be built on a guess.
 	/// </summary>
 	static AssetKind KindOf( string compiler ) => compiler switch
 	{
-		"CompileTexture" or "CompileSound" or "CompileAnimgraph" or "CompileAnimSkeleton" or "CompileGenericData" or "CompileResourceManifest" or "CompileVPhysXData" => AssetKind.Compiled,
+		"CompileTexture" or "CompileSound" or "CompileAnimgraph" or "CompileAnimSkeleton" or "CompileGenericData" or "CompileResourceManifest" => AssetKind.Compiled,
 		"CompileMaterial" or "CompileModel" or "CompileAnimClip" => AssetKind.Described,
 		"CompileShader" => AssetKind.None,
 		_ => AssetKind.Unsupported,
@@ -46,7 +46,7 @@ public sealed partial class AssetTypeTable
 	}
 
 	/// <summary>
-	/// A native compiler compiles sources with this extension, whatever this builder makes of it.
+	/// The engine has a type for sources with this extension, whatever this builder makes of it.
 	/// </summary>
 	public bool Contains( string sourceExtension ) => types.ContainsKey( sourceExtension );
 

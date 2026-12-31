@@ -280,7 +280,7 @@ public static class ModelDocAnimationExport
 
 	/// <summary>The model's animation file nodes, the ones a clip is made from.</summary>
 	public static IEnumerable<ModelDocNode> GetAnimations( IReadOnlyList<ModelDocNode> nodes ) =>
-		nodes.Where( x => x.ClassName is "AnimFile" or "AnimFileReverse" or "GeoCacheAnimFile" );
+		nodes.Where( x => x.ClassName is "AnimFile" or "AnimFileReverse" );
 
 	private static ModelDocNode FindAnimation( IReadOnlyList<ModelDocNode> nodes, string name ) =>
 		string.IsNullOrEmpty( name )

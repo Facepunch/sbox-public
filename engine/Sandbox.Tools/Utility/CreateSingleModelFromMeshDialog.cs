@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using Sandbox.ModelDoc.Document;
+using Sandbox.ModelDoc.Editing;
 
 namespace Editor;
 
@@ -235,10 +237,7 @@ public class CreateSingleModelFromMeshDialog : Widget
 		if ( string.IsNullOrWhiteSpace( outputPath ) )
 			return;
 
-		if ( !EditorUtility.EnsureModelDocService() )
-			return;
-
-		var document = CModelDoc.Create();
+		var document = ModelDocDocument.CreateEmpty();
 
 		bool hasExplicitCollision = false;
 
@@ -250,20 +249,20 @@ public class CreateSingleModelFromMeshDialog : Widget
 			switch ( mesh.Role )
 			{
 				case NodeRole.Lod:
-					document.AddRenderMeshFile( mesh.Asset.Path, mesh.LodIndex );
+					ModelDocImport.AddRenderMeshFile( document, mesh.Asset.Path, mesh.LodIndex );
 					break;
 
 				case NodeRole.RenderMesh:
-					document.AddRenderMeshFile( mesh.Asset.Path, -1 );
+					ModelDocImport.AddRenderMeshFile( document, mesh.Asset.Path );
 					break;
 
 				case NodeRole.Collision:
-					document.AddPhysicsMeshFile( mesh.Asset.Path );
+					ModelDocImport.AddPhysicsMeshFile( document, mesh.Asset.Path );
 					hasExplicitCollision = true;
 					break;
 
 				case NodeRole.Hull:
-					document.AddPhysicsHullFile( mesh.Asset.Path );
+					ModelDocImport.AddPhysicsHullFile( document, mesh.Asset.Path );
 					hasExplicitCollision = true;
 					break;
 			}
@@ -273,29 +272,12 @@ public class CreateSingleModelFromMeshDialog : Widget
 		CreateModelFromMeshDialog.ApplyGeneratedMaterials(
 			CreateModelFromMeshDialog.MaterialGenerationPlan.Create( _options ), document, outputPath );
 
-		if ( _options.ImportScale > 0.0f && !_options.ImportScale.AlmostEqual( 1.0f ) )
-		{
-			document.SetImportScale( _options.ImportScale );
-		}
+		CreateModelFromMeshDialog.ApplyImportScale( _options, document );
 
 		// generate collider from render according to selected options only if no explicit collision meshes were found
 		if ( !hasExplicitCollision )
-		{
-			switch ( _options.Collision )
-			{
-				case CreateModelFromMeshDialog.CollisionMode.Hull:
-					document.AddPhysicsHullFromRender();
-					break;
-				case CreateModelFromMeshDialog.CollisionMode.Mesh:
-					document.AddPhysicsMeshFromRender();
-					break;
-			}
-		}
+			CreateModelFromMeshDialog.ApplyCollision( _options, document );
 
-		document.SaveToFile( outputPath );
-		document.DeleteThis();
-
-		var asset = AssetSystem.RegisterFile( outputPath );
-		asset?.Compile( true );
+		EditorUtility.SaveNewModel( document, outputPath );
 	}
 }

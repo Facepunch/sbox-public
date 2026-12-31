@@ -302,6 +302,7 @@ file static class ProjectExtensions
 		{
 			project.References.Add( "Sandbox.AppSystem.dll" );
 			project.References.Add( "Sandbox.Tools.dll" );
+			project.References.Add( "Sandbox.AssetCompiler.dll" );
 			project.References.Add( "Sandbox.Desktop.dll" );
 			project.References.Add( "Sandbox.Compiling.dll" );
 			project.References.Add( "Microsoft.CodeAnalysis.dll" );

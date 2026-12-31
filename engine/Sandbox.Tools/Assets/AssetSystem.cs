@@ -1,5 +1,4 @@
-﻿using NativeEngine;
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 
@@ -29,19 +28,6 @@ public static partial class AssetSystem
 
 	static HashSet<Asset> UpdateQueue = new();
 
-	/// <summary>
-	/// Called after the asset types have been loaded from
-	/// </summary>
-	internal static void PreInitialize()
-	{
-		log.Trace( "PreInitialize" );
-
-		foreach ( var type in AssetType.AssetTypeCache )
-		{
-			type.Value.Init();
-		}
-	}
-
 	internal static void InitializeFromProject( Project project )
 	{
 		using var timing = ProfileScope.Open( "AssetSystem.InitializeFromProject" );
@@ -60,69 +46,39 @@ public static partial class AssetSystem
 		CloudDirectory = null;
 	}
 
-	internal static void AssetAdded( IAsset native )
+	internal static void AssetAdded( FileAsset asset )
 	{
-		// log.Trace( $"Asset Added: {native.GetAbsolutePath_Transient()}" );
-
-		var a = new NativeAsset( native );
-
-		allAssets[a.AssetId] = a;
-		UpdateQueue.Add( a );
-		HasChanges = true;
+		allAssets[asset.AssetId] = asset;
+		QueueUpdate( asset );
 	}
 
+	/// <summary>
+	/// Its files changed: updates it with everything else that did, next frame.
+	/// </summary>
+	internal static void QueueUpdate( Asset asset )
+	{
+		UpdateQueue.Add( asset );
+		HasChanges = true;
+	}
 
 	static void UpdateAsset( Asset asset )
 	{
 		asset.UpdateInternals();
 
-		if ( string.IsNullOrWhiteSpace( asset.Path ) )
+		if ( asset.IsDeleted || string.IsNullOrWhiteSpace( asset.Path ) )
 			return;
 
 		assetsByPath[asset.Path] = asset;
 		assetsByPath[asset.AbsolutePath] = asset;
 		assetsByPath[asset.RelativePath] = asset;
-		assetsByPath[asset.AbsoluteCompiledPath] = asset;
+		if ( !string.IsNullOrEmpty( asset.AbsoluteCompiledPath ) ) assetsByPath[asset.AbsoluteCompiledPath] = asset;
 	}
-
 
 	/// <summary>
-	/// This is only called on startup. The cache is loaded, so a bunch of assets are known,
-	/// then it does a bit of research and sees that the asset is removed, and it can remove it now.
-	/// This is the only point where an Asset is actually destroyed, during the mainloop the asset
-	/// is just marked as deleted but never destroyed.
+	/// Its files changed: updates it now, and tells everyone next frame.
 	/// </summary>
-	internal static void AssetRemoved( uint index )
+	internal static void AssetChanged( FileAsset asset )
 	{
-		var a = allAssets[index];
-		Assert.NotNull( a );
-
-		log.Trace( $"Removed: {a}" );
-
-		if ( a.Path is not null ) assetsByPath.TryRemove( a.Path, out _ );
-		if ( a.AbsolutePath is not null ) assetsByPath.TryRemove( a.AbsolutePath, out _ );
-		if ( a.RelativePath is not null ) assetsByPath.TryRemove( a.RelativePath, out _ );
-		if ( a.AbsoluteCompiledPath is not null ) assetsByPath.TryRemove( a.AbsoluteCompiledPath, out _ );
-
-		// Can it ever come back??
-		UpdateQueue.Remove( a );
-		allAssets.TryRemove( index, out _ );
-		a.OnRemoved();
-
-	}
-
-	internal static void RecordAssetOpen( uint index )
-	{
-		var a = allAssets[index];
-		Assert.NotNull( a );
-
-		a.LastOpened = DateTime.Now;
-
-	}
-
-	internal static void AssetChanged( uint index )
-	{
-		var asset = allAssets[index];
 		UpdateAsset( asset );
 
 		if ( UpdateQueue.Add( asset ) )
@@ -133,23 +89,13 @@ public static partial class AssetSystem
 		}
 	}
 
-	internal static void UpdateAssetAutoTags( uint index )
-	{
-		allAssets[index].UpdateAutoTags();
-	}
-
 	internal static void AssetScanComplete()
 	{
-		foreach ( var type in AssetType.AssetTypeCache )
-		{
-			type.Value.Init();
-		}
-
 		HasChanges = true;
 		Tick();
 
 		// Skip orphan pruning during startup. Custom GameResource types (e.g. .testr) are not
-		// yet registered when UpdateMods first fires (their C# assembly hasn't been compiled).
+		// yet registered when folders are first mounted (their C# assembly hasn't been compiled).
 		// Pruning here would incorrectly delete transient child assets (e.g. generated vtex_c)
 		// whose parent links can't be established until the types are registered.
 		if ( !StartupLoadProject.IsLoading ) DeleteOrphans();
@@ -161,15 +107,8 @@ public static partial class AssetSystem
 		if ( !HasChanges || !IsInitialized ) return;
 		HasChanges = false;
 
-		// Everything below is safe to do in parallel as long as our dependency info is up to date
-		// Which needs to be done on the main thread
-		foreach ( var asset in UpdateQueue )
-		{
-			if ( asset is NativeAsset nativeAsset )
-			{
-				nativeAsset.native.RequireDependencyInfo_Virtual();
-			}
-		}
+		// Read together, as reading them one by one as they're asked for is slower
+		AssetDatabase.ReadDependencies();
 
 		Parallel.ForEach( UpdateQueue, ( Asset asset ) => UpdateAsset( asset ) );
 
@@ -222,51 +161,6 @@ public static partial class AssetSystem
 		return null;
 	}
 
-	internal static Asset Get( IAsset asset )
-	{
-		return allAssets[asset.GetAssetIndexInt()];
-	}
-
-	internal static Asset Get( uint index )
-	{
-		return allAssets[index];
-	}
-
-	internal static void RegisterAssetType( int id, IAssetType assetType )
-	{
-		var color = Color.Parse( assetType.GetColor() );
-
-		var at = new AssetType
-		{
-			FriendlyName = assetType.GetFriendlyName(),
-			FileExtension = assetType.GetPrimaryExtension(),
-			HiddenByDefault = assetType.HideTypeByDefault(),
-			PrefersIconThumbnail = assetType.PrefersIconForThumbnail(),
-			IconPathSmall = assetType.GetIconSm(),
-			IconPathLarge = assetType.GetIconLg(),
-			IsSimpleAsset = assetType.IsSimpleAsset(),
-			HasDependencies = assetType.HasDependencies(),
-			Category = assetType.GetCategory(),
-			Color = color ?? Color.Gray
-		};
-
-		at.AllFileExtensions.Add( at.FileExtension );
-
-		var additionalExtensions = CUtlVectorString.Create( 8, 8 );
-		assetType.GetAdditionalExtensions( additionalExtensions );
-
-		for ( var i = 0; i < additionalExtensions.Count(); ++i )
-		{
-			at.AllFileExtensions.Add( additionalExtensions.Element( i ) );
-		}
-
-		additionalExtensions.DeleteThis();
-
-		AssetType.AssetTypeCache[id] = at;
-
-		at.Init();
-	}
-
 	/// <summary>
 	/// If you just created an asset, you probably want to immediately register it
 	/// </summary>
@@ -274,10 +168,8 @@ public static partial class AssetSystem
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		var asset = IAssetSystem.RegisterAssetFile( absoluteFilePath );
-		if ( !asset.IsValid ) return null;
-
-		var ret = Get( asset.GetAssetIndexInt() );
+		var ret = AssetDatabase.Register( absoluteFilePath );
+		if ( ret is null ) return null;
 
 		// Make sure the ResoureLibrary has proper loaded version, so that properties that target
 		// GameResources do not break child assets if child asset was not loaded with Asset.CreateUI beforehand.
@@ -313,12 +205,9 @@ public static partial class AssetSystem
 		{
 			var depCount = o.GetDependants( false ).Count;
 			var parentCount = o.GetParents( false ).Count;
-			var nativeAsset = o as NativeAsset;
-			var pendingDep = nativeAsset?.native.NeedAnyDependencyUpdate_Virtual() ?? false;
 
-			// Skip assets with pending dependency info - parent links may not be resolved yet - and anything a
-			// content build record still lists, whose parent may not be known yet either.
-			if ( depCount == 0 && parentCount == 0 && !pendingDep && !EditorContentBuild.IsOwned( o.AbsolutePath ) )
+			// Skip anything a content build record still lists, whose parent may not be known yet
+			if ( depCount == 0 && parentCount == 0 && !EditorContentBuild.IsOwned( o.AbsolutePath ) )
 			{
 				log.Info( $"Deleting Orphan \"{o}\"" );
 
@@ -328,18 +217,6 @@ public static partial class AssetSystem
 			}
 		}
 	}
-
-	internal static void InitializeCompilerForFilename( IResourceCompilerContext context, string filename ) => ContentCompilerHost.OnMainThread( () =>
-	{
-		// On the main thread, where the type library changes (see TryManagedCompile)
-		var ext = System.IO.Path.GetExtension( filename )[1..].ToLowerInvariant();
-		if ( !IsGameResource( ext ) )
-			return false;
-
-		context.SetCompiler( $"ManagedResourceCompiler" );
-		context.SetExtension( ext );
-		return true;
-	} );
 
 	/// <summary>
 	/// Creates an empty asset. Uncompiled resources start with an empty source file;
@@ -385,22 +262,6 @@ public static partial class AssetSystem
 		}
 
 		return asset;
-	}
-
-	internal static void OnSoundReload( string filename )
-	{
-		if ( SoundFile.TryGetLoaded( filename, out var soundFile ) )
-		{
-			soundFile.OnReloadInternal();
-		}
-	}
-
-	internal static void OnSoundReloaded( string filename )
-	{
-		if ( SoundFile.TryGetLoaded( filename, out var soundFile ) )
-		{
-			soundFile.OnReloadedInternal();
-		}
 	}
 
 	static ulong _freeIndex = uint.MaxValue;

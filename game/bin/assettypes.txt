@@ -29,6 +29,7 @@
 			m_IconSm = "toolimages:assettypes/animation_sm.png"
 			m_bHideTypeByDefault = true
 			m_CompilerIdentifier = "CompileAnimation"
+			m_bPreventDirectCompile = true
 			m_bCanBeAChildCompile = true
 			m_Color = "#f1a618"
 			m_Category = "Animation"
@@ -56,6 +57,7 @@
 			m_IconSm = "toolimages:assettypes/animation_group_sm.png"
 			m_bHideTypeByDefault = true
 			m_CompilerIdentifier = "CompileAnimGroup"
+			m_bPreventDirectCompile = true
 			m_bCanBeAChildCompile = true
 			m_Color = "#b66b18"
 			m_Category = "Animation"
@@ -92,6 +94,7 @@
 			m_IconSm = "toolimages:assettypes/animation_sm.png"
 			m_bHideTypeByDefault = true
 			m_CompilerIdentifier = "CompileSequence"
+			m_bPreventDirectCompile = true
 			m_bCanBeAChildCompile = true
 			m_Color = "#f1a618"
 			m_Category = "Animation"
@@ -388,6 +391,7 @@
 			m_Ext = "vmorf"
 			m_bHideTypeByDefault = true
 			m_CompilerIdentifier = "CompileMorph"
+			m_bPreventDirectCompile = true
 			m_bCanBeAChildCompile = true
 			m_Color = "#f9f2e1"
 			m_Category = "Animation"

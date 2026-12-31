@@ -146,13 +146,17 @@ public partial class SoundFile : Resource, IValid
 		base.Destroy();
 	}
 
-	internal void OnReloadInternal()
+	/// <summary>
+	/// Its compiled file changed: if it's loaded, stops it and loads the new one.
+	/// </summary>
+	internal static void ReloadIfLoaded( string filename )
 	{
-		SoundHandle.StopAll( this );
-		ForgetSamples();
-	}
+		if ( !TryGetLoaded( filename, out var file ) ) return;
 
-	internal void OnReloadedInternal() => Preload();
+		SoundHandle.StopAll( file );
+		file.ForgetSamples();
+		file.Preload();
+	}
 
 	/// <summary>
 	/// Load a new sound from disk. Includes automatic caching.

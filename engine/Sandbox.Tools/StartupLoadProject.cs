@@ -107,14 +107,14 @@ static class StartupLoadProject
 		TotalSteps = 15;
 
 		// Content is built once, below; loading a resource before then must not compile it
-		IAssetSystem.SuspendOnDemandCompiles( true );
+		AssetDatabase.SuspendCompilesOnLoad( true );
 		try
 		{
 			return await OpenProjectAndBuildContent( path, ct );
 		}
 		finally
 		{
-			IAssetSystem.SuspendOnDemandCompiles( false );
+			AssetDatabase.SuspendCompilesOnLoad( false );
 		}
 	}
 
@@ -278,9 +278,6 @@ static class StartupLoadProject
 		AssetSystem.Tick();
 		AssetSystem.DeleteOrphans();
 
-		// do we even need this anymore?
-		IAssetSystem.LoadWorkingSetsAndTags();
-
 		return true;
 	}
 
@@ -295,7 +292,7 @@ static class StartupLoadProject
 
 		var cloudFolder = System.IO.Path.Combine( project.GetRootPath(), ".sbox", "cloud" );
 		var transientFolder = System.IO.Path.Combine( project.GetRootPath(), ".sbox", "transient" );
-		var buildClouds = EditorContentBuild.BuildCloudPaths( project ).Reverse().ToArray();
+		var buildClouds = EditorContentBuild.BuildClouds( project ).Select( x => x.Path ).Reverse().ToArray();
 		if ( buildClouds.Length > 0 )
 		{
 			// The compiler runs in this process. Search the same caches as the build graph
@@ -315,7 +312,7 @@ static class StartupLoadProject
 
 		if ( !Sandbox.Application.IsUnitTest )
 		{
-			IAssetSystem.UpdateMods();
+			AssetDatabase.UpdateFolders();
 		}
 	}
 

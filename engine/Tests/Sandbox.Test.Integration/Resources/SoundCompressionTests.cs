@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
+using Sandbox.AssetCompiler;
 using Sandbox.Audio;
 using Sandbox.Tasks;
 using NativeEngine;
@@ -22,9 +23,7 @@ public class SoundCompressionTests
 	sealed record Variant( byte[] Source, byte[] SourceAfter, Compiled Compiled );
 
 	/// <summary>
-	/// Every tone.ogg variant the tests need, compiled in one resourcecompiler run. Each run costs
-	/// ~0.75s of startup, so this is much cheaper than one run per test. Payload returns a copy,
-	/// so tests can modify it.
+	/// Every tone.ogg variant the tests need, compiled once. Payload returns a copy, so tests can modify it.
 	/// </summary>
 	static readonly Lazy<(Compiled Plain, Dictionary<int, Variant> Resampled, Dictionary<int, Variant> Preserved)> Tones = new( () =>
 	{
@@ -461,7 +460,6 @@ public class SoundCompressionTests
 
 	sealed class Fixtures : IDisposable
 	{
-		readonly string engine = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
 		readonly string sources;
 		public Fixtures()
 		{
@@ -470,23 +468,13 @@ public class SoundCompressionTests
 		}
 		public string Write( string file, byte[] bytes ) { var path = Path.Combine( sources, file ); File.WriteAllBytes( path, bytes ); return path; }
 		public string Copy( string file ) => Write( file, File.ReadAllBytes( Path.Combine( AppContext.BaseDirectory, "Resources", "Audio", file ) ) );
-		/// <summary>
-		/// Compile the given sources in one resourcecompiler run, which saves ~0.75s of startup per
-		/// source. They need distinct names, since each compiles to name.vsnd_c.
-		/// </summary>
-		public Compiled[] Compile( params string[] paths )
+		public Compiled[] Compile( params string[] paths ) => Array.ConvertAll( paths, path =>
 		{
-			Assert.AreEqual( paths.Length, paths.Select( Path.GetFileNameWithoutExtension ).Distinct().Count(), "Sources must have distinct names" );
-			var start = new ProcessStartInfo( Path.Combine( engine, NetCore.NativeDllPath, OperatingSystem.IsWindows() ? "resourcecompiler.exe" : "resourcecompiler" ) )
-			{ UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-			foreach ( var arg in new[] { "-f", "-noassert", "-skiprendersystem", "-searchpaths", $"core|{sources}" }.Concat( paths ) ) start.ArgumentList.Add( arg );
-			using var process = Process.Start( start );
-			var output = process.StandardOutput.ReadToEndAsync();
-			var error = process.StandardError.ReadToEndAsync();
-			if ( !process.WaitForExit( 60000 ) ) { process.Kill( entireProcessTree: true ); Assert.Fail( "Sound compiler timed out" ); }
-			Assert.AreEqual( 0, process.ExitCode, output.Result + error.Result );
-			return paths.Select( path => new Compiled( File.ReadAllBytes( Path.ChangeExtension( path, ".vsnd_c" ) ) ) ).ToArray();
-		}
+			var session = new CompileSession( new CompileOptions { Mounts = new ContentMounts( [new( "core", sources )] ) } );
+			session.Compile( path );
+			Assert.IsFalse( session.Failed, string.Join( "\n", session.Messages ) );
+			return new Compiled( session.Outputs.Single().Data );
+		} );
 		public void Dispose()
 		{
 			Directory.Delete( sources, recursive: true );

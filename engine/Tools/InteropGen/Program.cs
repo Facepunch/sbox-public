@@ -104,7 +104,7 @@ public static class Program
 			return false;
 		}
 
-		FileWriter.CleanRemovedDefinitions( managedOutputs );
+		FileWriter.CleanRemovedDefinitions( managedOutputs, System.IO.Directory.GetDirectories( System.IO.Path.GetFullPath( directory ) ) );
 		return true;
 	}
 }

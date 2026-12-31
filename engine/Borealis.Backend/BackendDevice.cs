@@ -1222,7 +1222,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	public int MeshletThreads { get; set; } = Math.Max( 1, Environment.ProcessorCount / 4 );
 
 	/// <summary>
-	/// Whether ranges the resource compiler cooked take its meshlets and levels rather than being built (on;
+	/// Whether ranges with cooked meshlets in their file take those meshlets and levels rather than being built (on;
 	/// <c>-no-cooked-meshlets</c> builds every range, for comparisons). Set before the first model loads.
 	/// </summary>
 	internal bool CookedMeshlets { get; set; } = !HasSwitch( "-no-cooked-meshlets" );

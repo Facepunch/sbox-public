@@ -12,8 +12,8 @@ using System.Threading;
 namespace Sandbox;
 
 /// <summary>
-/// A content build worker: the resource compiler with the asset system and the editor's managed compilers, taking
-/// jobs from standard input and running them on threads of their own.
+/// A content build worker: every compiler the editor has, taking jobs from standard input and running them on threads of
+/// their own. It renders nothing, as a console app: textures read back on the CPU (HeadlessRenderBackend).
 /// </summary>
 public sealed class ContentWorkerAppSystem : ToolAppSystem
 {
@@ -41,15 +41,6 @@ public sealed class ContentWorkerAppSystem : ToolAppSystem
 		// Initialize an empty mount host (Bootstrap.PreInit): a worker never mounts a game, and loading mount addons
 		// would prepend game/mounts/*/Assets ahead of -searchpaths in the native filesystem.
 		Mounting.Directory.LoadSources( loadMounts: false );
-	}
-
-	public override void Init()
-	{
-		base.Init();
-
-		// The empty render system, as a console app: compiles draw on nothing, and textures read back on the CPU (HeadlessRenderBackend)
-		Editor.ContentCompilerHost.InitializeInterop();
-		_appSystem.AddSystem( "assetsystem", "AssetSystem001" );
 	}
 
 	/// <summary>

@@ -23,6 +23,7 @@ public sealed class ModelDocDocument
 			{
 				"collision_group", "fade_max_dist", "fade_min_dist", "is_ragdoll", "name_mode"
 			},
+			["LODGroupAll"] = new HashSet<string>( StringComparer.Ordinal ) { "meshes" },
 			["MaterialGroup"] = new HashSet<string>( StringComparer.Ordinal ) { "remaps", "global_default_material", "use_global_default" },
 			["PhysicsHullFile"] = new HashSet<string>( StringComparer.Ordinal ) { "collision_prop", "import_filter" },
 			["PhysicsHullFromRender"] = new HashSet<string>( StringComparer.Ordinal )
@@ -309,7 +310,8 @@ public sealed class ModelDocDocument
 		return folder;
 	}
 
-	private ModelDocNode CreateNodeValue( ModelDocNodeSchema nodeSchema, ModelDocNode parent )
+	/// <summary>Creates a node of any class, including those the editor doesn't let you add yourself.</summary>
+	internal ModelDocNode CreateNodeValue( ModelDocNodeSchema nodeSchema, ModelDocNode parent )
 	{
 		var value = new Kv3ObjectValue();
 		value.Members.Add( new Kv3Member( "_class", new Kv3StringValue( nodeSchema.SerializedName ) ) );

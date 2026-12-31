@@ -7,7 +7,6 @@ partial class StandaloneExporter
 {
 	private static string[] DllBlacklist = [
 		// DLLs that *aren't* needed for the game to boot
-		"assetsystem.dll",
 		"steamdatagram_gamecoordinator.dll",
 		"steamclient64.dll",
 		"libassetsystem.so",

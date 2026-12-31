@@ -164,15 +164,17 @@ public class ModelDocUpgraderTests
 	}
 
 	[TestMethod]
-	public void ThrowsForModelDocNameGuidMismatch()
+	public void OnlyTheGuidSaysWhichFormatItIs()
 	{
-		var root = (Kv3ObjectValue)CreateBaseDocument( 30 ).Root;
-		var wrongGuid = ModelDocFormats.GetByVersion( 4 ).Guid.ToString( "D" );
-		var document = new Kv3Document(
-			new Kv3Header( "text", EncodingGuid, "modeldoc5", wrongGuid ),
-			root );
+		foreach ( var name in new[] { "modeldoc5", "generic" } )
+		{
+			var header = new Kv3Header( "text", EncodingGuid, name, ModelDocFormats.GetByVersion( 4 ).Guid.ToString( "D" ) );
+			Assert.AreEqual( 4, ModelDocFormats.ResolveFromHeader( header ).Version );
 
-		Assert.ThrowsException<ModelDocUpgradeException>( () => ModelDocUpgrader.UpgradeToCurrent( document ) );
+			var document = ModelDocUpgrader.UpgradeToCurrent( new Kv3Document( header, CreateBaseDocument( 4 ).Root ) );
+			Assert.AreEqual( ModelDocFormats.Current.Name, document.Header.FormatName );
+			Assert.AreEqual( ModelDocFormats.Current, ModelDocFormats.ResolveFromHeader( document.Header ) );
+		}
 	}
 
 	[TestMethod]

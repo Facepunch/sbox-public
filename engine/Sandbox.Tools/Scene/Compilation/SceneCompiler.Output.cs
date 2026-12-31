@@ -155,7 +155,7 @@ internal static partial class SceneCompiler
 
 		try
 		{
-			if ( !IResourceCompilerSystem.GenerateResourceFileForced( sourcePath, jsonText, forceChildren: false ) )
+			if ( AssetCompilers.Compile( sourcePath, System.Text.Encoding.UTF8.GetBytes( jsonText ) ) == Sandbox.AssetCompiler.BuildOutcome.Failed )
 				throw new InvalidOperationException( $"Could not write compiled scene '{asset.Path}'." );
 
 			var outputPath = asset.GetCompiledFile( true );

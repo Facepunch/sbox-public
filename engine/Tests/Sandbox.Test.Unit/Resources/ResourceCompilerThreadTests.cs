@@ -5,8 +5,8 @@ using System.Threading;
 namespace ResourceTests;
 
 /// <summary>
-/// Resource compilers can call native child compilers, so synchronous work and captured
-/// continuations must stay on the thread that entered the native compiler.
+/// Resource compilers can compile what they generate, so synchronous work and captured
+/// continuations must stay on the thread that entered the compiler.
 /// </summary>
 [TestClass]
 public class ResourceCompilerThreadTests

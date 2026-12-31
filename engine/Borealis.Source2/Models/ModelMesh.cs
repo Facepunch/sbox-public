@@ -622,7 +622,7 @@ public sealed record MeshIndexBuffer( int Count, int Size, byte[] Data )
 	/// <summary>Made by the reader, not in the file: the counting indices of a mesh's unindexed draws.</summary>
 	public bool Generated { get; init; }
 
-	/// <summary>The meshlets the resource compiler cooked for ranges of it (their indices in meshlet order), or null.</summary>
+	/// <summary>The meshlets cooked for ranges of it (their indices in meshlet order), or null.</summary>
 	public CookedMeshlets Meshlets { get; init; }
 
 	// 32-bit indices held as they are, for a buffer made of them (Wide) rather than of bytes

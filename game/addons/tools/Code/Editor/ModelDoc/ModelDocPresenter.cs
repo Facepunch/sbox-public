@@ -883,7 +883,6 @@ public static class ModelDocPropertyAdapter
 	private static readonly IReadOnlyDictionary<string, string[]> s_assetExtensions =
 		new Dictionary<string, string[]>( StringComparer.Ordinal )
 		{
-			["MODELDOC_ATTRIBUTE_SUBTYPE_GEOMETRY_CACHE_FILENAME"] = ["abc"],
 			["MODELDOC_ATTRIBUTE_SUBTYPE_MESH_FILENAME"] = ["fbx", "dmx", "obj", "gltf", "glb"],
 			["MODELDOC_ATTRIBUTE_SUBTYPE_PREFAB_MODELDOC_NAME"] = ["vmdl"],
 			["MODELDOC_ATTRIBUTE_SUBTYPE_TEMPLATE_MODELDOC_NAME"] = ["vmdl"],

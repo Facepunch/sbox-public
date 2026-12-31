@@ -4,7 +4,7 @@ using System.Reflection;
 namespace Editor;
 
 /// <summary>
-/// Lets all native and managed tools know about any engine / game entities.
+/// Lets all tools know about any engine / game entities.
 /// </summary>
 public static partial class GameData
 {
@@ -22,22 +22,17 @@ public static partial class GameData
 		if ( assembly == null )
 			return;
 
-		var classes = Parse( assembly, await GetAssemblyPackage( assembly ) );
-
-		// Content build jobs in this process read the native classes (a model's game data)
-		await ContentCompilerHost.NoJobsRunning();
-
-		Add( classes );
+		Add( Parse( assembly, await GetAssemblyPackage( assembly ) ) );
 		GameDataDirty = true;
 	}
 
 	/// <summary>
-	/// For a content worker, before any job: the classes the editor has, from the native game data model compiles read
-	/// and the tools' and projects' assemblies, as the editor adds them.
+	/// For a content worker, before any job: the classes the editor has, the engine's and those of the tools' and
+	/// projects' assemblies, as the editor adds them.
 	/// </summary>
-	internal static void InitializeForCompiles( Native.CGameData gameData, IEnumerable<Assembly> assemblies )
+	internal static void InitializeForCompiles( IEnumerable<Assembly> assemblies )
 	{
-		Initialize( gameData );
+		Initialize();
 		foreach ( var assembly in assemblies ) Add( Parse( assembly, null ) );
 	}
 
@@ -77,32 +72,19 @@ public static partial class GameData
 
 	static void Add( IEnumerable<MapClass> classes )
 	{
+		var all = new List<MapClass>( InternalEntityClasses );
 		foreach ( var mapClass in classes )
 		{
 			// If something has the same class name as an entity already there, ignore it
-			if ( InternalEntityClasses.Any( e => e.Name == mapClass.Name ) )
+			if ( all.Any( e => e.Name == mapClass.Name ) )
 			{
 				// Log.Warning( $"Skipping {mapClass.Name} from {assembly}" ); // This will probably spam for packages that embed base entities
 				continue;
 			}
 
-			InternalEntityClasses.Add( mapClass );
-
-			//
-			// Update our native class if it already exists, we never want to delete it since it's definitely referenced in 100 places
-			// We should also consider using smart pointers on the native side.
-			//
-			var nativeClass = NativeGameData.ClassForName( mapClass.Name, out int __ );
-			if ( !nativeClass.IsValid )
-			{
-				nativeClass = Native.CGameDataClass.Create();
-				NativeGameData.AddClass( mapClass.ToNative( nativeClass ), $"sbox/{mapClass.Assembly.GetName().Name}" );
-			}
-			else
-			{
-				mapClass.ToNative( nativeClass );
-			}
+			all.Add( mapClass );
 		}
+		InternalEntityClasses = all;
 	}
 
 	/// <summary>
@@ -113,15 +95,7 @@ public static partial class GameData
 		if ( assembly == null )
 			return;
 
-		foreach ( var t in InternalEntityClasses.Where( x => x.Assembly == assembly ).ToArray() )
-		{
-			InternalEntityClasses.Remove( t );
-
-			//
-			// Removing from native is a bit tricky, we can't just remove it since it's probably referenced in 100 places
-			// It's not really doing any harm sticking around though... In AddAssembly we write over it
-			//
-		}
+		InternalEntityClasses = [.. InternalEntityClasses.Where( x => x.Assembly != assembly )];
 
 		GameDataDirty = true;
 	}

@@ -5,14 +5,13 @@ namespace Sandbox.ContentBuild;
 
 /// <summary>
 /// The engine's compilers for a build: a long-lived contentworker process, running every job at once on threads of its
-/// own. A worker is the resource compiler with the asset system and the editor's managed compilers, so a source compiles
-/// the same however its compilers are written. A job's build report makes the compiler skip associate compiles and
-/// report what it read. Workers have no render device (Source 2's empty render system): native compiles and the texture
+/// own. A worker has the asset compilers and the editor's, so a source compiles as it does in the editor. A job's build
+/// report makes the compiler skip associate compiles and report what it read. Workers have no render device: texture
 /// generators work on the CPU, and a compiled texture a generator copies is read back on the CPU from its file. A project's
 /// compiler that renders draws nothing in a worker: only the editor's own compiles draw, on its Borealis.Vulkan device.
 /// </summary>
 /// <param name="executable">contentworker.</param>
-/// <param name="types">The engine's native compilers (assettypes.txt).</param>
+/// <param name="types">The engine's asset types (assettypes.txt).</param>
 /// <param name="mounts">What the builds mount (<see cref="BuildRequest.Mounts"/>), which a worker asked about its compilers mounts too.</param>
 /// <param name="compilers">The compiled tool and project assemblies the workers load (ContentWorkerAppSystem.LoadCompilers), or null.</param>
 public sealed class ResourceCompiler( string executable, AssetTypeTable types, IReadOnlyList<(string Mod, string Path)> mounts, string compilers ) : IAssetCompiler
@@ -78,8 +77,8 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 	internal IReadOnlyList<int> IdleProcessIds { get { lock ( gate ) return workers.Where( x => x.Busy == 0 ).Select( x => x.ProcessId ).ToList(); } }
 
 	/// <summary>
-	/// A native compiler's type is classified by what that compiler reads. Managed code that takes part in compiling a
-	/// type (a game resource, a compiler registered for its extension) can read compiled outputs through its context,
+	/// One of the engine's types is classified by what its compiler reads. The editor's code that takes part in compiling
+	/// a type (a game resource, a compiler registered for its extension) can read compiled outputs through its context,
 	/// so that type is described first. Shader discovery supplies its own list of compilable sources.
 	/// </summary>
 	public AssetKind Classify( string sourceExtension, out string outputExtension )
@@ -188,13 +187,6 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 		File.Delete( report );
 		var result = BuildReportParser.Parse( lines, answer.Outcome == CompilerWorker.Outcome.Succeeded, text );
 
-		// What its managed compiles depend on in place of an input (a material on what it reads of its shader)
-		var special = BuildReportParser.SpecialPath( report );
-		if ( !File.Exists( special ) ) return result;
-		var specialLines = File.ReadAllLines( special );
-		File.Delete( special );
-		if ( !result.Success ) return result;
-		result = BuildReportParser.WithSpecial( result, specialLines );
 		if ( !result.Success || shaderModules.Count == 0 ) return result;
 		var shaders = result.Covered.Where( shaderModules.ContainsKey ).Select( path => new PrerequisiteRead( path, path + "_c", OrderOnly: true ) );
 		return result with { Prerequisites = [.. result.Prerequisites, .. shaders] };
@@ -282,10 +274,7 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 		var key = string.Join( ";", mounted.Select( x => $"{x.Mod}|{x.Path}" ) );
 		var args = new List<string>
 		{
-			// Pool threads for jobs' own parallel work (texture compression), which a lone heavy compile (a skybox
-			// prefilter) has all of. Half the logical processors: the jobs' own threads fill the rest, and more only
-			// switches between them (~4% slower with as many as there are processors)
-			"-testmode", "-ignorecontentasserts", "-unbufferedio", "-threads", $"{Math.Max( 1, Environment.ProcessorCount / 2 )}",
+			"-unbufferedio",
 			"-searchpaths", key,
 		};
 

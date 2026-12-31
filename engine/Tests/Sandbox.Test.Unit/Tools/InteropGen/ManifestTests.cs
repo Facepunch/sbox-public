@@ -49,10 +49,19 @@ public class ManifestTests
 		File.WriteAllText( Path.Combine( _folder, "Interop.Removed.cs" ), "" );
 		File.WriteAllText( Path.Combine( _folder, "Other.cs" ), "" );
 
+		// A project whose last definition is gone
+		Directory.CreateDirectory( Path.Combine( _folder, "Project" ) );
+		File.WriteAllText( Path.Combine( _folder, "Project", "Project.csproj" ), "" );
+		File.WriteAllText( Path.Combine( _folder, "Project", "Interop.Removed.cs" ), "" );
+		Directory.CreateDirectory( Path.Combine( _folder, "Folder" ) );
+		File.WriteAllText( Path.Combine( _folder, "Folder", "Interop.Other.cs" ), "" );
+
 		Assert.IsTrue( Facepunch.InteropGen.Program.ProcessManifest( _folder, skipNative: true ) );
 
 		Assert.IsTrue( Exists( "Interop.Kept.cs" ) );
 		Assert.IsFalse( Exists( "Interop.Removed.cs" ) );
+		Assert.IsFalse( Exists( "Project/Interop.Removed.cs" ) );
+		Assert.IsTrue( Exists( "Folder/Interop.Other.cs" ) );
 		Assert.IsTrue( Exists( "Other.cs" ) );
 	}
 

@@ -46,19 +46,11 @@ internal class BuildNative( BuildConfiguration configuration = BuildConfiguratio
 		// A clean Retail build on CI would be rebuilding what it just checked out.
 		var force = clean && !(options.Retail && Utility.IsCi());
 
-		foreach ( var (name, alwaysRebuild) in platform.Solutions( options ) )
-		{
-			// Always-rebuild parts exist to undo stale incremental output. A clean build (and CI, which
-			// builds a fresh checkout) has none, and would compile the same sources twice.
-			if ( alwaysRebuild && clean ) continue;
+		var name = platform.EverythingSolution( options );
+		BuildDisplay.Status( $"Build {name}" );
+		if ( platform.Build( name, force ) ) return ExitCode.Success;
 
-			BuildDisplay.Status( $"Build {name}" );
-			if ( platform.Build( name, force || alwaysRebuild ) ) continue;
-
-			Log.Error( $"Failed to build {name}." );
-			return ExitCode.Failure;
-		}
-
-		return ExitCode.Success;
+		Log.Error( $"Failed to build {name}." );
+		return ExitCode.Failure;
 	} );
 }

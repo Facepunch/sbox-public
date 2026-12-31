@@ -425,7 +425,7 @@ internal class ToolsDll : IToolsDll
 			try
 			{
 				ManagedTools.RunFrame();
-				using ( CpuAssetSystem.Start() ) IAssetSystem.RunFrame();
+				using ( CpuAssetSystem.Start() ) AssetDatabase.RunFrame();
 			}
 			finally
 			{

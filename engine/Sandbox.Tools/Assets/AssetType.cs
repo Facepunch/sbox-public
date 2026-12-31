@@ -111,6 +111,16 @@ public class AssetType
 	public bool HasDependencies { get; internal set; }
 
 	/// <summary>
+	/// Something compiles its sources, and the engine loads what comes out.
+	/// </summary>
+	internal bool IsCompiled { get; set; }
+
+	/// <summary>
+	/// Counts as compiled whatever happened to its source.
+	/// </summary>
+	internal bool AlwaysCompiled { get; set; }
+
+	/// <summary>
 	/// Use asset type icon, over any preview image.
 	/// </summary>
 	public bool PrefersIconThumbnail { get; internal set; }
@@ -360,45 +370,126 @@ public class AssetType
 	}
 
 	/// <summary>
+	/// Adds the engine's own asset types (<see cref="AssetTypeInfo"/>).
+	/// </summary>
+	internal static void RegisterEngineTypes()
+	{
+		foreach ( var info in AssetTypeInfo.All )
+		{
+			Register( new AssetType
+			{
+				FriendlyName = info.Name ?? "",
+				FileExtension = info.Extension,
+				AllFileExtensions = [info.Extension, .. info.OtherExtensions],
+				HiddenByDefault = info.Hidden,
+				PrefersIconThumbnail = info.PrefersIcon,
+				IconPathSmall = info.IconSmall,
+				IconPathLarge = info.IconLarge,
+				IsSimpleAsset = info.IsSimple,
+				HasDependencies = info.HasDependencies,
+				IsCompiled = info.IsResource,
+				AlwaysCompiled = info.AlwaysCompiled,
+				Category = info.Category ?? "Other",
+				Color = info.Color is { } color ? Color.Parse( color ) ?? Color.Gray : Color.Gray
+			} );
+		}
+	}
+
+	static void Register( AssetType type )
+	{
+		AssetTypeCache[AssetTypeCache.Count] = type;
+		type.Init();
+		_fileExtensions = null;
+	}
+
+	/// <summary>
+	/// Every extension a file of an asset can have, without _c.
+	/// </summary>
+	static Dictionary<string, (AssetType Type, int Order)> _fileExtensions;
+
+	/// <summary>
+	/// Maps were compiled to a package with everything they're made of.
+	/// </summary>
+	internal static bool IsPackedMap( ReadOnlySpan<char> path ) => path.EndsWith( ".vpk", StringComparison.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// The type of asset a file is part of, or null if it isn't an asset's.
+	/// </summary>
+	/// <param name="path">Its path or name.</param>
+	/// <param name="compiled">It's a compiled file rather than a source.</param>
+	/// <param name="order">Its extension's place among the type's.</param>
+	internal static AssetType ForFile( ReadOnlySpan<char> path, out bool compiled, out int order )
+	{
+		// Before a loose compiled map
+		if ( IsPackedMap( path ) )
+		{
+			compiled = true;
+			order = -1;
+			return MapFile;
+		}
+
+		if ( _fileExtensions is not { } extensions )
+		{
+			extensions = new( StringComparer.OrdinalIgnoreCase );
+			foreach ( var type in AssetTypeCache.Values )
+			{
+				for ( var i = 0; i < type.AllFileExtensions.Count; i++ ) extensions.TryAdd( type.AllFileExtensions[i], (type, i) );
+			}
+			_fileExtensions = extensions;
+		}
+
+		var extension = System.IO.Path.GetExtension( path ).TrimStart( '.' );
+		compiled = extension.EndsWith( "_c", StringComparison.OrdinalIgnoreCase );
+		if ( compiled ) extension = extension[..^2];
+
+		order = 0;
+		if ( !extensions.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue( extension, out var found ) ) return null;
+		order = found.Order;
+		return compiled && order != 0 ? null : found.Type;
+	}
+
+	/// <summary>
 	/// Called to insert the asset types for types defined in Engine/Game
 	/// </summary>
 	internal static bool UpdateCustomTypes()
 	{
 		using var timing = UpdateCustomTypesScope.Start();
 
-		bool bChanged = false;
+		var created = new List<AssetType>();
 		foreach ( var t in EditorTypeLibrary.GetTypesWithAttribute<AssetTypeAttribute>() )
 		{
-			bChanged = UpdateType( t.Type, t.Attribute ) || bChanged;
+			if ( UpdateType( t.Type, t.Attribute ) is { } type ) created.Add( type );
 		}
 
-		return bChanged;
+		AssetDatabase.TypesAdded( created );
+		return created.Count > 0;
 	}
 
-	private static bool UpdateType( TypeDescription type, AssetTypeAttribute attribute )
+	/// <summary>
+	/// Returns the asset type if there wasn't one for it yet.
+	/// </summary>
+	private static AssetType UpdateType( TypeDescription type, AssetTypeAttribute attribute )
 	{
-		var old = AssetTypeCache.Values.FirstOrDefault( x => x.FileExtension == attribute.Extension );
-
-		bool created = false;
-
-		if ( old is null )
+		var known = AssetTypeCache.Values.FirstOrDefault( x => x.FileExtension == attribute.Extension );
+		if ( known is not null )
 		{
-			created = true;
-
-			// create it in the engine
-			IAssetSystem.UpdateGameResourceType( attribute.Name, attribute.Extension, attribute.IsUncompiled );
-
-			old = AssetTypeCache.Values.FirstOrDefault( x => x.FileExtension == attribute.Extension );
-
-			// should exist now we registered. This engine authoritive shit should die in a fire.
-			Assert.NotNull( old );
-
-			if ( old is null )
-				return false;
+			known.Init( type, attribute );
+			return null;
 		}
 
-		old.Init( type, attribute );
-
+		var created = new AssetType
+		{
+			FriendlyName = attribute.Name,
+			FileExtension = attribute.Extension,
+			AllFileExtensions = [attribute.Extension],
+			IsSimpleAsset = attribute.IsUncompiled,
+			PrefersIconThumbnail = attribute.IsUncompiled,
+			HasDependencies = !attribute.IsUncompiled,
+			IsCompiled = !attribute.IsUncompiled,
+			AlwaysCompiled = attribute.IsUncompiled,
+		};
+		Register( created );
+		created.Init( type, attribute );
 		return created;
 	}
 

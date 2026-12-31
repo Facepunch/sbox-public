@@ -74,13 +74,10 @@ public abstract class Posix : NativePlatform
 	{
 		foreach ( var module in modules ) SchemaCompiler.WriteInfo( module );
 
+		// One makefile carries the whole dependency graph, schema compiler included
 		Makefile.Write( EverythingSolution( options ), modules, options );
 		Log.Info( $"Generated a makefile for {modules.Count} native modules." );
 	}
-
-	/// <summary>One makefile carries the whole dependency graph, schema compiler included.</summary>
-	public override IEnumerable<(string Name, bool AlwaysRebuild)> Solutions( Options options ) =>
-		[(EverythingSolution( options ), false)];
 
 	public override bool Build( string name, bool forceRebuild = false )
 	{

@@ -168,7 +168,7 @@ internal class UploadBuildArtifacts
 		"bin/managed/**",
 		"bin/dotnet/**",
 
-		// ShaderCompiler boots the engine with the resource compiler, which needs these
+		// ShaderCompiler boots the engine, which needs these
 		"bin/assettypes.txt",
 		"bin/win64/animationsystem.dll",
 		"bin/win64/box2d.dll",
@@ -178,9 +178,7 @@ internal class UploadBuildArtifacts
 		"bin/win64/filesystem_stdio.dll",
 		"bin/win64/materialsystem2.dll",
 		"bin/win64/meshsystem.dll",
-		"bin/win64/modeldoc_utils.dll",
 		"bin/win64/openxr_loader.dll",
-		"bin/win64/resourcecompiler.dll",
 		"bin/win64/schemasystem.dll",
 		"bin/win64/SDL3.dll",
 		"bin/win64/sentry.dll",

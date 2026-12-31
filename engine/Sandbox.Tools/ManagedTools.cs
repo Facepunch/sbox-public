@@ -36,7 +36,7 @@ internal static class ManagedTools
 		var loadDependencies = !Sandbox.Utility.CommandLine.HasSwitch( "-disableassetsystem" );
 		if ( !loadDependencies ) Log.Warning( "The asset system is disabled (-disableassetsystem). Assets won't know what they're made from." );
 
-		IAssetSystem.InitializeAssetSystem( loadDependencies, !Sandbox.Utility.CommandLine.HasSwitch( "-disable_asset_autorecompile" ) );
+		AssetDatabase.Initialize( loadDependencies, !Sandbox.Utility.CommandLine.HasSwitch( "-disable_asset_autorecompile" ) );
 
 		InitFinish();
 	}
@@ -86,7 +86,7 @@ internal static class ManagedTools
 		// Makes sure we have a Filesystem.Content early, even if projects aren't added yet
 		FileSystem.RebuildContentPath();
 
-		GameData.Initialize( IAssetSystem.LoadGameData() );
+		GameData.Initialize();
 	}
 
 	public static void InitFilesystem()

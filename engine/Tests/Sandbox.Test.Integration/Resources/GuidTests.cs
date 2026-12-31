@@ -221,7 +221,7 @@ public class GuidTests
 
 		string Save( string input )
 		{
-			Assert.AreEqual( Guid.Empty, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+			Assert.AreEqual( Guid.Empty, Editor.FileAsset.ResolveGuid( path + "_c", null ) );
 			Assert.IsFalse( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out _ ) );
 
 			var model = Json.Deserialize<Model>( input );
@@ -249,7 +249,7 @@ public class GuidTests
 		var meta = new Editor.MetaData( Path.Combine( engine, "core", path + ".meta" ) );
 		var guid = meta.Get<Guid>( "guid" );
 		Assert.AreNotEqual( Guid.Empty, guid );
-		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
+		Assert.AreEqual( guid, Editor.FileAsset.ResolveGuid( path + "_c", null ) );
 
 		var model = Model.Load( new ResourceId { Path = path, Guid = Guid.NewGuid() } );
 		Assert.IsFalse( model.IsError );
@@ -265,13 +265,13 @@ public class GuidTests
 		var path = $"{Path.GetFileName( _testPath )}/source.vmdl";
 		File.WriteAllBytes( Path.Combine( _assetsPath, path + "_c" ), CreateAggregateModel( 1 ).SaveToVmdl() );
 		var meta = new Editor.MetaData( Path.Combine( _assetsPath, path + ".meta" ) );
-		var guid = Editor.NativeAsset.ResolveGuid( path, meta );
+		var guid = Editor.FileAsset.ResolveGuid( path, meta );
 		Assert.AreNotEqual( Guid.Empty, guid );
 		Assert.AreEqual( guid, meta.Get<Guid>( "guid" ) );
 
 		NativeEngine.g_pResourceSystem.InvalidateDatabase();
-		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path + "_c", null ) );
-		Assert.AreEqual( guid, Editor.NativeAsset.ResolveGuid( path, meta ) );
+		Assert.AreEqual( guid, Editor.FileAsset.ResolveGuid( path + "_c", null ) );
+		Assert.AreEqual( guid, Editor.FileAsset.ResolveGuid( path, meta ) );
 		var reference = JsonNode.Parse( Json.Serialize( Model.Load( path ) ) );
 		Assert.AreEqual( guid, reference["Id"].GetValue<Guid>() );
 		Assert.AreEqual( path, reference["Path"].GetValue<string>() );

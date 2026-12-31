@@ -108,7 +108,26 @@ static class Sources
 	/// <summary>
 	/// A primitive box model, like models/dev/box.vmdl.
 	/// </summary>
-	public static string Box( string material ) => Model( $$"""
+	public static string Box( string material ) => Model( BoxNodes( material ) );
+
+	/// <summary>
+	/// A box that breaks into one named gib, a cube of a size.
+	/// </summary>
+	public static string BreakableBox( string material, int gibSize ) => Model( BoxNodes( material ) + $$"""
+		{
+			_class = "BreakPieceList"
+			children =
+			[
+				{
+					_class = "BreakPieceEmbedded"
+					name = "gib"
+					children = [ { _class = "RenderPrimitiveBox" name = "" material_name = "{{material}}" dimensions = [ {{gibSize}}, {{gibSize}}, {{gibSize}} ] }, ]
+				},
+			]
+		},
+		""" );
+
+	static string BoxNodes( string material ) => $$"""
 		{
 			_class = "RenderMeshList"
 			children =
@@ -130,7 +149,7 @@ static class Sources
 				},
 			]
 		},
-		""" );
+		""";
 
 	/// <summary>
 	/// A model importing a mesh file, with every mesh material remapped, like models/dev/plane_blend.vmdl.

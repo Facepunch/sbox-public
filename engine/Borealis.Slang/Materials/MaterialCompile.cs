@@ -199,7 +199,7 @@ public sealed class MaterialCompile
 			intAttributes.Add( ("RepresentativeTextureHeight", height) );
 		}
 
-		// The representative texture itself as a texture attribute, as the native compiler writes it: the material's first
+		// The representative texture itself as a texture attribute: the material's first
 		// texture attribute (Material.FirstTexture, which texture alignment and cables measure)
 		var textureAttributes = new List<(string, string)>();
 		if ( inputs.RepresentativeTexture is { } shown && textures.FirstOrDefault( t => t.Name == shown ).Path is { } shownPath ) textureAttributes.Add( ("RepresentativeTexture", shownPath) );

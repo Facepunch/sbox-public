@@ -1,4 +1,5 @@
 ﻿using System;
+using Sandbox.AssetCompiler.ModelTools;
 
 namespace Editor.ModelEditor;
 
@@ -12,23 +13,11 @@ public static partial class ModelDoc
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( filename );
 		ThreadSafe.AssertIsMainThread();
-		if ( !EditorUtility.EnsureModelDocService() )
-			throw new InvalidOperationException( "Cannot read morph channels: ModelDoc could not be initialized." );
+		var scene = EditorUtility.ReadSourceFile( filename );
+		foreach ( var warning in scene.Warnings )
+			Log.Warning( $"{filename}: {warning}" );
 
-		var list = NativeEngine.CUtlVectorString.Create( 4, 4 );
-		try
-		{
-			NativeEngine.ModelDoc.GetMorphChannels( filename, list, out var success );
-			var channels = EditorUtility.ReadStrings( list );
-			if ( success == 0 )
-				throw new InvalidOperationException( $"Cannot read morph channels from '{filename}'. See the console for details." );
-
-			return channels;
-		}
-		finally
-		{
-			list.DeleteThis();
-		}
+		return ModelSource.MorphChannels( scene );
 	}
 
 	public static List<string> GetMorphChannels( string filename, Sandbox.Animation.Skeleton skeleton )
@@ -55,18 +44,11 @@ public static partial class ModelDoc
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( filename );
 		ThreadSafe.AssertIsMainThread();
-		if ( !EditorUtility.EnsureModelDocService() )
-			throw new InvalidOperationException( "Cannot read animation takes: ModelDoc could not be initialized." );
+		if ( System.IO.Path.GetExtension( filename ).ToLowerInvariant() is not (".fbx" or ".dmx") )
+			throw new InvalidOperationException( $"Only FBX and DMX files have animation, not {filename}" );
 
-		var list = NativeEngine.CUtlVectorString.Create( 4, 4 );
-		try
-		{
-			NativeEngine.ModelDoc.GetAnimationTakes( filename, take, list, out frameCount );
-			return EditorUtility.ReadStrings( list );
-		}
-		finally
-		{
-			list.DeleteThis();
-		}
+		var takes = ModelSource.Takes( EditorUtility.ReadSourceFile( filename ), filename );
+		frameCount = (uint)take < takes.Count ? takes[take].FrameCount : 0;
+		return takes.ConvertAll( x => x.Name );
 	}
 }

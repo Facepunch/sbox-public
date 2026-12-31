@@ -266,32 +266,32 @@ public class EditorStartupContentBuild
 		project.Write( "decals/later.decal", decal.Replace( BloodColor, "decals/later.png" ) );
 
 		var cold = project.Open();
-		cold.Assert( compiles: 9, failed: 1 );
+		cold.Assert( compiles: 15, failed: 1 );
 		cold.AssertCopiedPixels();
 
-		// Unchanged: only the broken texture is tried again, and fails describing
-		project.Open().Assert( compiles: 0, failed: 1 );
+		// Unchanged: only the broken texture is tried again, as in every build after it
+		project.Open().Assert( compiles: 1, failed: 1 );
 
 		// The copied texture's source: the texture, then both copies of its pixels
 		project.Copy( Sources.ImageA, "textures/t.tga" );
 		var edited = project.Open();
-		edited.Assert( compiles: 3, failed: 1 );
+		edited.Assert( compiles: 4, failed: 1 );
 		edited.AssertCopiedPixels();
 
 		// The second material's shader changes: the model reads its materials order-only, so only the material builds
 		project.Write( "materials/other.vmat", Sources.Material( "shaders/unlit.shader", ["TextureColor", "materials/other_color.tga"] ) );
-		project.Open().Assert( compiles: 1, failed: 1 );
+		project.Open().Assert( compiles: 2, failed: 1 );
 
 		// The missing image turns up
 		project.Copy( $"core/{BloodColor}", "decals/later.png" );
-		project.Open().Assert( compiles: 1, failed: 1 );
+		project.Open().Assert( compiles: 2, failed: 1 );
 
 		// The project's copy goes; core's decal still has the generated textures they shared
 		File.Delete( Path.Combine( project.Assets, "decals/blood.decal" ) );
 		var removed = project.Open();
-		removed.Assert( compiles: 0, failed: 1, removed: 1 );
+		removed.Assert( compiles: 1, failed: 1, removed: 1 );
 		StringAssert.Contains( removed.Loads, "core decal True", removed.ToString() );
-		project.Open().Assert( compiles: 0, failed: 1 );
+		project.Open().Assert( compiles: 1, failed: 1 );
 
 		// Another build holds core while this editor starts: it waits for it rather than skip the build
 		var lockFile = Path.Combine( ContentFixture.Engine, ".source2", "contentbuild", "core", "lock" );
@@ -300,16 +300,16 @@ public class EditorStartupContentBuild
 			var release = Task.Delay( TimeSpan.FromSeconds( 70 ) ).ContinueWith( _ => held.Dispose() );
 			var waited = project.Open();
 			release.Wait();
-			waited.Assert( compiles: 0, failed: 1 );
+			waited.Assert( compiles: 1, failed: 1 );
 		}
 
 		// A sound's .meta is an input of its compile even before it exists: writing one while the editor is open
 		// rebuilds the sound, after a startup that left the .meta files registration writes current
 		project.Copy( "core/sounds/ambience/stings/sting-frog-1.wav", "sounds/frog.wav" );
 		var live = project.Open( EditMetaAndWait( project, "{ \"visemes\": [] }" ) );
-		live.Assert( compiles: 1, failed: 1 );
+		live.Assert( compiles: 2, failed: 1 );
 		StringAssert.Contains( live.Live, "rebuilt in", live.ToString() );
-		StringAssert.Contains( live.Live, "Content build: 1 compiles", live.ToString() );
+		StringAssert.Contains( live.Live, "Content build: 2 compiles", live.ToString() );
 	}
 
 	/// <summary>
@@ -329,6 +329,69 @@ public class EditorStartupContentBuild
 		Assert.AreEqual( 2, Regex.Matches( live.Live, "rebuilt in" ).Count, live.ToString() );
 		Assert.AreEqual( 2, Regex.Matches( live.Live, @"Content build: 1 compiles, 0 adopted, 0 failed" ).Count, live.ToString() );
 		Assert.AreEqual( 2, Regex.Matches( live.Live, @"Content build: \d+ compiles" ).Count, live.ToString() );
+	}
+
+	/// <summary>
+	/// What an open editor knows of assets: what its own compiles and previews made, and what changes on disk.
+	/// </summary>
+	[TestMethod, TestCategory( "Slow" )]
+	public void AssetsAreFollowedWhileOpen()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_EDITOR_TESTS" ) is null )
+			Assert.Inconclusive( "Opens an editor: set SBOX_EDITOR_TESTS=1 to run" );
+
+		using var project = new EditorProject();
+		project.Copy( Sources.ImageA, "materials/shared.tga" );
+		project.Write( "materials/a.vmat", Sources.Material( "TextureColor", "materials/shared.tga" ) );
+		project.Write( "models/crate.vmdl", Sources.BreakableBox( "materials/a.vmat", 20 ) );
+		project.Write( "props.old/deep/b.vmat", Sources.Material( "TextureColor", "materials/shared.tga" ) );
+
+		var live = project.Open( $$"""
+			var results = new List<string>();
+			async Task Check( string what, Func<bool> done )
+			{
+				var timer = System.Diagnostics.Stopwatch.StartNew();
+				while ( !done() && timer.ElapsedMilliseconds < 10000 ) await Task.Delay( 50 );
+				if ( !done() ) results.Add( what );
+			}
+			var assets = @"{{project.Assets}}\";
+			Editor.Asset Find( string path ) => Editor.AssetSystem.FindByPath( path );
+			float GibSize() => Model.Load( "models/crate/gib1.vmdl" ).Bounds.Size.x;
+
+			// The build's records have what it reads of its shader, and only its own file does without a build
+			bool ShaderIsInput() => Sandbox.AssetCompiler.Resources.CompiledInfo.Read( assets + "materials/a.vmat_c" ).Info.Inputs.Any( x => x.Path.EndsWith( ".shader" ) );
+			await Check( "built material", () => !ShaderIsInput() );
+			await Check( "compile a material", () => Find( "materials/a.vmat" ).Compile( true ) );
+			await Check( "a compiled material's shader is an input", ShaderIsInput );
+
+			// A preview's break pieces are the preview's, and the saved ones stay
+			var saved = System.IO.File.ReadAllBytes( assets + "models/crate/gib1.vmdl_c" );
+			await Check( "saved gib", () => GibSize() == 20 );
+			await Check( "preview", () => Find( "models/crate.vmdl" ).SetInMemoryReplacement( {{JsonSerializer.Serialize( Sources.BreakableBox( "materials/a.vmat", 30 ) )}} ) );
+			if ( !System.IO.File.ReadAllBytes( assets + "models/crate/gib1.vmdl_c" ).SequenceEqual( saved ) ) results.Add( "saved gib's file" );
+			await Check( "previewed gib", () => GibSize() == 30 );
+			Find( "models/crate.vmdl" ).ClearInMemoryReplacement();
+			await Check( "saved gib again", () => GibSize() == 20 );
+
+			// Whatever a folder is called
+			await Check( "found in a folder", () => Find( "props.old/deep/b.vmat" ) is not null );
+			System.IO.Directory.Move( assets + "props.old", assets + "props.new" );
+			await Check( "gone from a folder", () => Find( "props.old/deep/b.vmat" ) is null );
+			await Check( "found in the renamed folder", () => Find( "props.new/deep/b.vmat" ) is not null );
+
+			// Compiles can read files that aren't assets
+			var database = typeof( Editor.AssetSystem ).Assembly.GetType( "Editor.AssetDatabase" );
+			int Changes() => (int)database.GetProperty( "ContentChanges" ).GetValue( null );
+			await Task.Delay( 1000 );
+			var changes = Changes();
+			System.IO.File.WriteAllText( assets + "data.json", "{}" );
+			await Check( "a file that isn't an asset", () => Changes() > changes );
+
+			// A map compiled to a package
+			await Check( "packed map", () => Find( "maps/error.vmap" ) is { IsCompiled: true } map && map.GetReferences( false ).Count > 0 );
+			return $"Failed: [{string.Join( ", ", results )}]";
+			""" );
+		StringAssert.Contains( live.Live, "Failed: []", live.ToString() );
 	}
 
 	/// <summary>
@@ -376,10 +439,10 @@ public class EditorStartupContentBuild
 			return $"built with 1 {before}, kept {kept}, new source with 2 {Marked( @"{{b}}", "compiler 2" )}";
 			""" );
 
-		StringAssert.Contains( live.Summary, $"Content local.{EditorProject.Ident}: 1 compiles, 1 failed", live.ToString() );
+		StringAssert.Contains( live.Summary, $"Content local.{EditorProject.Ident}: 2 compiles, 1 failed", live.ToString() );
 		StringAssert.Contains( live.Live, "built with 1 True, kept True, new source with 2 True", live.ToString() );
 		Assert.AreEqual( 1, Regex.Matches( live.Live, @"Content build: \d+ compiles" ).Count, live.ToString() );
-		Assert.AreEqual( 1, Regex.Matches( live.Live, @"Content build: 1 compiles, 0 adopted, 1 failed" ).Count, live.ToString() );
+		Assert.AreEqual( 1, Regex.Matches( live.Live, @"Content build: 2 compiles, 0 adopted, 1 failed" ).Count, live.ToString() );
 	}
 
 	/// <summary>
@@ -595,13 +658,18 @@ public class EditorStartupContentBuild
 			var timer = System.Diagnostics.Stopwatch.StartNew();
 			while ( timer.Elapsed.TotalSeconds < 60 )
 			{
-				if ( System.IO.File.GetLastWriteTimeUtc( @"{{output}}" ) != before ) return "deferred compile published";
+				if ( System.IO.File.GetLastWriteTimeUtc( @"{{output}}" ) != before )
+				{
+					// The build says what it compiled once it ends
+					await Task.Delay( 1000 );
+					return "deferred compile published";
+				}
 				await Task.Delay( 50 );
 			}
 			return "deferred compile did not publish";
 			""" );
 
-		StringAssert.Contains( live.Summary, $"Content local.{EditorProject.Ident}: 4 compiles, 0 failed", live.ToString() );
+		StringAssert.Contains( live.Summary, $"Content local.{EditorProject.Ident}: 9 compiles, 0 failed", live.ToString() );
 		StringAssert.Contains( live.Live, "deferred compile published", live.ToString() );
 		StringAssert.Contains( live.Live, "Content build: 1 compiles", live.ToString() );
 	}

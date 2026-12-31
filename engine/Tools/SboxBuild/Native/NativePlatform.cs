@@ -86,14 +86,8 @@ public abstract class NativePlatform
 	/// </summary>
 	public abstract bool Build( string name, bool forceRebuild = false );
 
-	/// <summary>
-	/// What a build of this platform runs through, in order. AlwaysRebuild is for the parts that are never
-	/// built incrementally.
-	/// </summary>
-	public abstract IEnumerable<(string Name, bool AlwaysRebuild)> Solutions( Options options );
-
 	/// <summary>The everything solution, named the same way by whoever writes it and whoever builds it.</summary>
-	protected string EverythingSolution( Options options ) => $"{(options.Retail ? "buildbot" : "developer")}_all_{Name}";
+	public string EverythingSolution( Options options ) => $"{(options.Retail ? "buildbot" : "developer")}_all_{Name}";
 
 	/// <summary>A module this platform does not build at all.</summary>
 	public virtual bool Skips( Module module ) => false;

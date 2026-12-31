@@ -68,23 +68,13 @@ internal unsafe readonly partial struct CPhysBodyDescArray
 
 			foreach ( var hull in source.Hulls )
 			{
-				var simplify = hull.Simplify ?? new PhysicsBodyBuilder.HullSimplify
-				{
-					Method = PhysicsBodyBuilder.SimplifyMethod.None
-				};
+				var points = hull.SimplifiedPoints();
+				if ( points is null )
+					continue;
 
-				fixed ( Vector3* pointPointer = hull.Points )
+				fixed ( Vector3* pointPointer = points )
 				{
-					destination.AddHull(
-						(IntPtr)pointPointer,
-						hull.Points.Length,
-						hull.Transform,
-						simplify.AngleTolerance,
-						simplify.DistanceTolerance,
-						simplify.MaxFaces,
-						simplify.MaxEdges,
-						simplify.MaxVerts,
-						(int)simplify.Method );
+					destination.AddHull( (IntPtr)pointPointer, points.Length, hull.Transform );
 				}
 			}
 

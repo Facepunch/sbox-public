@@ -259,7 +259,7 @@ internal sealed partial class AssetCompilesWindow : Panel
 		// A content build's error starts with its own reason, then what the compiler logged
 		var lines = (entry.Error ?? "").ReplaceLineEndings( "\n" ).Split( '\n' ).Select( x => x.Trim() ).Where( x => x.Length > 0 ).ToList();
 		var logged = lines.Skip( entry.Shader ? 0 : 1 ).FirstOrDefault( x => x.Contains( "error", StringComparison.OrdinalIgnoreCase ) );
-		if ( logged is not null ) return Sentence( NativePrefix.Replace( logged, "" ) );
+		if ( logged is not null ) return Sentence( logged );
 
 		var reason = lines.FirstOrDefault() ?? "";
 		return Sentence( reason switch
@@ -271,11 +271,6 @@ internal sealed partial class AssetCompilesWindow : Panel
 	}
 
 	static string Sentence( string text ) => text.Length > 0 ? char.ToUpperInvariant( text[0] ) + text[1..] : text;
-
-	/// <summary>
-	/// The function and line a native compiler starts a message with: "LoadVfxAndFeatureCombo(1278): "
-	/// </summary>
-	static readonly Regex NativePrefix = new( @"^[\w:~<>]+\(\d+\):\s*" );
 
 	/// <summary>
 	/// A compile that ran, but read an asset that failed: "read mod:x.vtex, which failed"
