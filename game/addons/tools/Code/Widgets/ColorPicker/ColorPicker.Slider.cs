@@ -7,7 +7,17 @@ public partial class ColorPicker
 {
 	class Slider : Widget
 	{
-		public Vector2 Value { get; set; }
+		public Vector2 Value
+		{
+			get;
+			set
+			{
+				if ( field == value ) return;
+
+				field = value;
+				Update();
+			}
+		}
 
 		protected ColorPicker Picker => Parent as ColorPicker;
 		protected virtual bool Xy => true;
