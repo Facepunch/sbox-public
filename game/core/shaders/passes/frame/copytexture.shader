@@ -11,6 +11,7 @@ Mode( Default );
 #include "sbox/system.slangh"
 #include "sbox/view.slangh"
 #include "sbox/math.slangh"
+#include "sbox/output_dither.slangh"
 
 struct VS_INPUT
 {
@@ -143,8 +144,9 @@ struct PS_OUTPUT
 		float flCoverage = saturate( vColorOutput.a );
 		vColorOutput.rgb = flCoverage > 0.0 ? SrgbLinearToGamma( vColorOutput.rgb / flCoverage ) * flCoverage : 0.0;
 		vColorOutput.a = flCoverage;
+		vColorOutput.rgb += OutputDitherOver( i.vPositionSs.xy, vColorOutput );
 	#elif ( D_SRGB_TRANSFER == 1 )
-		vColorOutput = float4( SrgbLinearToGamma( vColorOutput.rgb ), 1.0 );
+		vColorOutput = float4( SrgbLinearToGamma( vColorOutput.rgb ) + OutputDither( i.vPositionSs.xy ), 1.0 );
 	#elif ( D_SRGB_TRANSFER == 2 )
 		clip( vColorOutput.a > 0.0 ? 1.0 : -1.0 );
 		vColorOutput.rgb = SrgbGammaToLinear( vColorOutput.rgb );
