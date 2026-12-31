@@ -172,7 +172,14 @@ internal sealed class DesktopWindowRenderer : IDesktopWindowRenderer
 		finally
 		{
 			// An acquired image must be consumed even when panel drawing fails.
-			if ( chain is { Current.IsValid: true } ) chain.Present();
+			if ( chain is { Current.IsValid: true } )
+			{
+				try { chain.Present(); }
+				catch ( GpuException error ) when ( !error.IsDeviceLost )
+				{
+					PresentationUnavailable( error );
+				}
+			}
 		}
 		return true;
 	}
