@@ -17,12 +17,21 @@ internal sealed partial class BorealisVulkanRenderBackend
 	const long KeptPixelReadback = 4 << 20;
 
 	/// <summary>
+	/// Wait for drawing and apply deferred texture replacements before looking up the image to read.
+	/// </summary>
+	void ReadFromMain()
+	{
+		FromMain();
+		if ( !drawing && ThreadSafe.IsMainThread ) ReleaseDeferred();
+	}
+
+	/// <summary>
 	/// Waits for submitted GPU work and reads a rectangle from one mip and slice, converting to the requested engine format
 	/// on the CPU. Requires a matching size and a closed render block.
 	/// </summary>
 	public override unsafe bool ReadPixels( Texture texture, NativeRect source, int slice, int mip, NativeRect destination, IntPtr data, ImageFormat format, int stride )
 	{
-		FromMain();
+		ReadFromMain();
 		if ( list is not null ) return false;
 		if ( source.w != destination.w || source.h != destination.h || source.w <= 0 || source.h <= 0 ) return false;
 
@@ -76,7 +85,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// </summary>
 	public override unsafe bool ReadPixels3D( Texture texture, (int X, int Y, int Z, int Width, int Height, int Depth) source, int mip, (int Width, int Height) destination, IntPtr data, ImageFormat format )
 	{
-		FromMain();
+		ReadFromMain();
 		var handle = TextureOf( texture );
 		var info = gpu.InfoOf( handle );
 

@@ -124,6 +124,41 @@ public class RenderThreadFailureTests
 	}
 
 	/// <summary>
+	/// A texture that took another's place while the render thread drew reads back as the other right away, before the
+	/// frame is joined: a compile that copies a texture's pixels gets the ones it was just reloaded with.
+	/// </summary>
+	[TestMethod]
+	public void AReadbackSeesATextureReplacedDuringTheDrawing()
+	{
+		using var harness = Harness.Create();
+		var backend = harness.Backend;
+		var pixels = new byte[16 * 16 * 4];
+		for ( int i = 0; i < pixels.Length; i += 4 ) (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (10, 20, 30, 255);
+		using var original = Texture.Create( 16, 16, ImageFormat.RGBA8888 ).WithData( pixels ).Finish();
+		using var replaced = Texture.Create( 16, 16, ImageFormat.RGBA8888 ).WithData( new byte[16 * 16 * 4] ).Finish();
+		backend.ReadPixels( original );
+		backend.ReadPixels( replaced );
+
+		using var drawing = new ManualResetEventSlim();
+		using var go = new ManualResetEventSlim();
+		Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () =>
+		{
+			drawing.Set();
+			go.Wait( 5000 );
+		} ), "handed over" );
+
+		Assert.IsTrue( drawing.Wait( 5000 ), "the render thread draws" );
+		backend.Adopt( original, replaced );
+		Assert.AreEqual( 1, backend.ReleasesDeferred, "adopted after the drawing" );
+		go.Set();
+
+		Assert.AreEqual( new Color32( 10, 20, 30, 255 ), backend.ReadPixels( replaced )[0], "read as it is now" );
+		backend.FollowFrame();
+		Assert.AreEqual( new Color32( 10, 20, 30, 255 ), backend.ReadPixels( replaced )[0], "and after the join" );
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
+
+	/// <summary>
 	/// The main thread's first upload after a drawing that threw joins the frame from inside beginning its list of uploads, and
 	/// the join adopts a texture the game replaced while it drew (a copy, recorded with the uploads): the copy reaches the
 	/// texture, and what's destroyed afterwards is freed. Before, the join's copy began a list of uploads and the upload that

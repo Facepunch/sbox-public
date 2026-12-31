@@ -3909,7 +3909,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	public byte[] ReadBytes( Texture texture, int mip = 0 )
 	{
-		FromMain();
+		ReadFromMain();
 		var (handle, viewLayout) = ReadSourceOf( texture );
 		var info = gpu.InfoOf( handle );
 		if ( ReadbackBytes( info, mip ) is not { } size ) throw new NotSupportedException( $"Reading back {info.Width}x{info.Height}x{info.Depth} {info.Format}: past what one readback holds" );
@@ -3961,7 +3961,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	public Color32[] ReadPixels( Texture texture )
 	{
-		FromMain();
+		ReadFromMain();
 		var handle = TextureOf( texture );
 		var info = gpu.InfoOf( handle );
 		if ( info.Format is not (GpuFormat.RGBA8Unorm or GpuFormat.RGBA8Srgb) ) throw new NotSupportedException( $"Reading {info.Format} back" );
