@@ -690,25 +690,28 @@ internal static class ResourceLoader
 
 	// Watchers belong to the mounted filesystem, not just the asset type. Game and menu contexts
 	// can have different mounts, and a disposed mount must not prevent a new context from watching.
-	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BaseFileSystem, Dictionary<(GlobalContext Context, string Type), WatcherSubscription>> Watchers = new();
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BaseFileSystem, Dictionary<(GlobalContext Context, string Extension), WatcherSubscription>> Watchers = new();
 
 	static void AddWatcherForType( AssetTypeAttribute type )
 	{
 		if ( string.IsNullOrEmpty( type.Extension ) )
 			return;
 
-		// Watcher already set up for this type - no need to allocate another one.
+		// Watcher already set up for this extension - no need to allocate another one.
 		var context = GlobalContext.Current;
 		if ( context == GlobalContext.Menu && type.TargetType == typeof( ScriptResource ) )
 			return;
 
 		var fileSystem = EngineFileSystem.Mounted;
 		var watchers = Watchers.GetOrCreateValue( fileSystem );
-		var key = (context, type.TargetType.AssemblyQualifiedName);
+
+		// Don't capture the type: a hotload replaces it, and holding the old one keeps its assembly loaded
+		var extension = type.RuntimeExtension;
+		var key = (context, extension);
 		if ( watchers.ContainsKey( key ) )
 			return;
 
-		var watcher = fileSystem.Watch( $"*{type.RuntimeExtension}" );
+		var watcher = fileSystem.Watch( $"*{extension}" );
 		watcher.OnChanges += watch =>
 		{
 			if ( context.FileMount != fileSystem || context.ResourceSystem is null )
@@ -716,7 +719,8 @@ internal static class ResourceLoader
 
 			// Watchers are dispatched together, outside the context in which they were created.
 			using var scope = new GlobalContext.GlobalContextScope( context );
-			OnAssetFilesChanged( watch, type );
+			if ( GetAssetTypes().TryGetValue( extension, out var current ) )
+				OnAssetFilesChanged( watch, current );
 		};
 
 		var subscription = new WatcherSubscription( watcher );
