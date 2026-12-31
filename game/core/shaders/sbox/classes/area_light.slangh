@@ -1,0 +1,288 @@
+#ifndef AREA_LIGHT_SLANGH
+#define AREA_LIGHT_SLANGH
+
+#include "sbox/classes/binned_light.slangh"
+
+// A rectangle that gives off light from its front, with barn doors on its edges. AreaLightPacking.cs packs it into the
+// light's record: BinnedLight::IsAreaLight says one is packed that way.
+//
+// Everything here is in the light's own space, from its centre: x forward, y left, z up. Doors are flat and as wide as they
+// need to be, so what a point sees of the emitter is always a rectangle of it, and shading that rectangle is exact.
+//
+// Emitted light is measured as the rest of the lighting is, with diffuse's 1/pi left out: a surface that sees nothing but
+// the emitter gets its radiance.
+
+// How a point is lit by the emitter as a whole: towards the light, how much of it comes from there on average
+struct AreaIrradiance
+{
+    float3 Direction;   // World space, towards the light the point gets
+    float Amount;       // Facing Direction, how much light it gets of the light's colour, distance included
+    float Strength;     // How much a point surrounded by the emitter would get here
+
+    // For a surface facing vNormal: how much of Amount it gets, as N.L is for a light at a point. The emitter sinks below the
+    // horizon as a sphere of the same irradiance would
+    float NormalFactor;
+};
+
+struct AreaLight
+{
+    float2 HalfSize;    // Left and up
+    float Radiance;     // Of the light's colour
+    float Reach;
+
+    static AreaLight From( BinnedLight light )
+    {
+        AreaLight area;
+        area.HalfSize = light.ShapeSize;
+
+        // The record's falloff is what an emitter this size comes to from far off
+        area.Radiance = 3.14159265 / ( light.QuadraticFalloff * 4.0 * area.HalfSize.x * area.HalfSize.y );
+        area.Reach = light.Radius - length( area.HalfSize );
+        return area;
+    }
+
+    static float3 ToLocal( BinnedLight light, float3 vVectorWs ) { return mul( (float3x3)light.LightToWorld, vVectorWs ); }
+    static float3 ToWorld( BinnedLight light, float3 vVector ) { return mul( vVector, (float3x3)light.LightToWorld ); }
+
+    static bool HasDoors( BinnedLight light ) { return light.SpotLightInnerOuterConeCosines.w > 0.0; }
+
+    // How far out each door's tip is from the light's centre, and how far forward: left, top, right, bottom
+    void Doors( BinnedLight light, out float4 vTip, out float4 vDepth )
+    {
+        // Each door's angle from straight forward, as the tangent of its half: no trigonometry to unpack
+        const float4 t = float4( light.ShadowMaskTextureIndex & 0xFFFFu, ( light.Shape >> 8 ) & 0xFFFu, light.ShadowMaskTextureIndex >> 16, light.Shape >> 20 )
+            * float4( 1.0 / 65535.0, 1.0 / 4095.0, 1.0 / 65535.0, 1.0 / 4095.0 );
+        const float4 flScale = light.SpotLightInnerOuterConeCosines.w / ( 1.0 + t * t );
+        vTip = HalfSize.xyxy + 2.0 * t * flScale;
+        vDepth = ( 1.0 - t * t ) * flScale;
+    }
+
+    // A cone around all the light that gets past the doors, from flBehind the emitter: the cosine of its half angle, 0 when it's no
+    // narrower than everything in front
+    float BeamCosine( BinnedLight light, out float flBehind )
+    {
+        flBehind = 0.0;
+        if ( !HasDoors( light ) )
+            return 0.0;
+
+        // At its widest light passes a door's tip from the opposite edge of the emitter
+        float4 vTip, vDepth;
+        Doors( light, vTip, vDepth );
+        const float4 vSlope = ( HalfSize.xyxy + vTip ) / max( vDepth, 1e-3 );
+        const float flSlope = length( max( vSlope.xy, vSlope.zw ) ) * 1.01;
+        flBehind = length( HalfSize ) / flSlope;
+        const float flCosine = rsqrt( 1.0 + flSlope * flSlope );
+        return flCosine > 0.1 ? flCosine : 0.0;
+    }
+
+    // The rectangle of the emitter a point sees past the doors. False if it sees none of it.
+    bool Visible( BinnedLight light, float3 vPoint, out float2 vMin, out float2 vMax )
+    {
+        float4 vSeen = HalfSize.xyxy;
+
+        [branch]
+        if ( HasDoors( light ) )
+        {
+            float4 vTip, vDepth;
+            Doors( light, vTip, vDepth );
+
+            // Where the door is at the point's depth, and past its tip the line through the tip from there on. Beyond that line the
+            // door hides the emitter back from its own edge
+            const float4 vSide = float4( vPoint.yz, -vPoint.yz );
+            const float4 vDoor = lerp( vSeen, vTip, saturate( vPoint.x / max( vDepth, 1e-3 ) ) );
+            vSeen = min( vSeen, vTip - max( vSide - vDoor, 0.0 ) * vDepth / max( vPoint.x - vDepth, 1e-3 ) );
+        }
+
+        vMin = -vSeen.zw;
+        vMax = vSeen.xy;
+        return vPoint.x > 0.0 && all( vMax > vMin );
+    }
+
+    // Fades to nothing at the light's reach, measured from the emitter's surface
+    float Window( float3 vPoint )
+    {
+        const float2 vOutside = max( abs( vPoint.yz ) - HalfSize, 0.0 );
+        const float flDistSq = vPoint.x * vPoint.x + dot( vOutside, vOutside );
+        const float flRatio = flDistSq / max( Reach * Reach, 1e-6 );
+        const float flWindow = saturate( 1.0 - flRatio * flRatio );
+        return flWindow * flWindow;
+    }
+
+    // The angle each edge spans over its sine, from the cosine between its ends, by a rational fit
+    // (Heitz et al, "Real-Time Polygonal-Light Shading with Linearly Transformed Cosines", 2016)
+    static float4 EdgeAngle( float4 x )
+    {
+        const float4 y = abs( x );
+        const float4 v = ( 0.8543985 + ( 0.4965155 + 0.0145206 * y ) * y ) / ( 3.4175940 + ( 4.1616724 + y ) * y );
+        return select( x > 0.0, v, 0.5 * rsqrt( max( 1.0 - x * x, 1e-7 ) ) - v );
+    }
+
+    // The vector irradiance of a rectangle of the emitter. Its length is how much of a hemisphere of light, cosine weighted, the
+    // rectangle fills for a surface facing along it. The cross products of its edges are mostly zeros
+    static float3 VectorIrradiance( float3 vPoint, float2 vMin, float2 vMax )
+    {
+        const float2 vSideY = float2( vMin.x, vMax.x ) - vPoint.y;
+        const float2 vSideZ = float2( vMin.y, vMax.y ) - vPoint.z;
+        const float2 vSquareY = vPoint.x * vPoint.x + vSideY * vSideY;
+        const float2 vSquareZ = vSideZ * vSideZ;
+
+        // Corners by side: lower left, upper left, upper right, lower right. Edges the same way round, each from its corner on
+        const float4 vInverse = rsqrt( vSquareY.xxyy + vSquareZ.xyyx );
+        const float4 vScale = vInverse * vInverse.yzwx;
+        const float flAcrossZ = vSideZ.x * vSideZ.y;
+        const float flAcrossY = vPoint.x * vPoint.x + vSideY.x * vSideY.y;
+        const float4 vCosine = float4( vSquareY.x + flAcrossZ, flAcrossY + vSquareZ.y, vSquareY.y + flAcrossZ, flAcrossY + vSquareZ.x ) * vScale;
+        const float4 vWeight = EdgeAngle( vCosine ) * vScale;
+
+        const float flHigh = vSideZ.y - vSideZ.x;
+        const float flWide = vSideY.y - vSideY.x;
+        return float3(
+            flHigh * ( vSideY.x * vWeight.x - vSideY.y * vWeight.z ) + flWide * ( vSideZ.x * vWeight.w - vSideZ.y * vWeight.y ),
+            vPoint.x * flHigh * ( vWeight.x - vWeight.z ),
+            vPoint.x * flWide * ( vWeight.w - vWeight.y ) );
+    }
+
+    // How much of vIrradiance a surface gets with this much of it along its normal, the part below the horizon left out
+    static float Horizon( float flLength, float flAlongNormal )
+    {
+        return max( ( flLength * flLength + flAlongNormal ) / ( flLength + 1.0 ), 0.0 );
+    }
+
+    // What the rectangle [vMin, vMax] of the emitter gives a point, and a surface there facing vNormal, both in the light's space
+    AreaIrradiance Irradiance( BinnedLight light, float3 vPoint, float3 vNormal, float2 vMin, float2 vMax )
+    {
+        const float3 vSum = VectorIrradiance( vPoint, vMin, vMax );
+        const float flLength = max( length( vSum ), 1e-9 );
+
+        AreaIrradiance result;
+        result.Direction = ToWorld( light, vSum / flLength );
+        result.Strength = Radiance * Window( vPoint );
+        result.Amount = result.Strength * flLength;
+        result.NormalFactor = saturate( Horizon( flLength, dot( vSum, vNormal ) ) / flLength );
+        return result;
+    }
+
+    // Where a ray from a point crosses the emitter's plane, brought into a rectangle of it. One that never does goes to its
+    // nearest edge. vToLight is from the point to the light's centre, both in world space
+    static float2 Crossing( BinnedLight light, float3 vToLight, float3 vDirection, float2 vMin, float2 vMax )
+    {
+        const float flAlong = dot( light.LightToWorld[0].xyz, vToLight ) / min( dot( light.LightToWorld[0].xyz, vDirection ), -1e-3 );
+        const float3 vCrossing = vDirection * flAlong - vToLight;
+        return clamp( float2( dot( light.LightToWorld[1].xyz, vCrossing ), dot( light.LightToWorld[2].xyz, vCrossing ) ), vMin, vMax );
+    }
+
+    // From the point to a place on the emitter
+    static float3 ToPlace( BinnedLight light, float3 vToLight, float2 vPlace )
+    {
+        return light.LightToWorld[1].xyz * vPlace.x + light.LightToWorld[2].xyz * vPlace.y + vToLight;
+    }
+
+#ifdef BINDLESS_H
+    // What the emitter's picture gives around a place on it, blurred over flWidth of the emitter. Looked at from in
+    // front it's the right way round
+    float3 Picture( BinnedLight light, float2 vPlace, float flWidth )
+    {
+        Texture2D tPicture = light.GetLightCookieTexture();
+        uint nWidth, nHeight, nMips;
+        tPicture.GetDimensions( 0, nWidth, nHeight, nMips );
+        const float2 vTexels = float2( nWidth, nHeight ) * flWidth / ( 2.0 * HalfSize );
+        const float flMip = 0.5 * log2( max( vTexels.x * vTexels.y, 1.0 ) );
+        const float4 vSample = tPicture.SampleLevel( g_sTrilinearClamp, vPlace / HalfSize * float2( 0.5, -0.5 ) + 0.5, flMip );
+        return vSample.rgb * vSample.a;
+    }
+
+    static bool HasPicture( BinnedLight light ) { return light.LightCookieTextureIndex != 0xFFFFFFFFu; }
+
+    // The picture as something lit from all of what it sees gets it: from around where most of the light comes from
+    float3 PictureTowards( BinnedLight light, float3 vToLight, float3 vDirection, float2 vMin, float2 vMax )
+    {
+        [branch]
+        if ( !HasPicture( light ) )
+            return 1.0;
+
+        const float2 vPlace = Crossing( light, vToLight, vDirection, vMin, vMax );
+        return Picture( light, vPlace, length( ToPlace( light, vToLight, vPlace ) ) );
+    }
+#endif
+
+    // What a point gets with no surface there to face it, for fog, particles and shaders that light themselves: towards the
+    // light, how much of its colour arrives, and what its picture makes of that colour. False when it's lit by none of it
+    static bool AtPoint( BinnedLight light, float3 vPositionWs, out float3 vDirectionWs, out float flAmount, out float3 vPicture )
+    {
+        const AreaLight area = From( light );
+        const float3 vToLight = light.GetPosition() - vPositionWs;
+        const float3 vPoint = ToLocal( light, -vToLight );
+        vDirectionWs = -light.GetDirection();
+        flAmount = 0.0;
+        vPicture = 1.0;
+
+        float2 vMin, vMax;
+        if ( !area.Visible( light, vPoint, vMin, vMax ) )
+            return false;
+
+        const AreaIrradiance irradiance = area.Irradiance( light, vPoint, 0.0, vMin, vMax );
+        vDirectionWs = irradiance.Direction;
+        flAmount = irradiance.Amount;
+#ifdef BINDLESS_H
+        vPicture = area.PictureTowards( light, vToLight, vDirectionWs, vMin, vMax );
+#endif
+        return flAmount > 0.0;
+    }
+};
+
+#ifdef LIGHTBINNER_HLSL
+
+// LightBinnerFeature sets this when none of the view's lights is an area light, which leaves their code out of every shader
+int NoAreaLights < Attribute( "NoAreaLights" ); Default( 0 ); SpecializedConstant(); >;
+
+bool IsAreaLight( BinnedLight light ) { return NoAreaLights == 0 && light.IsAreaLight(); }
+
+// Linearly transformed cosines for GGX, by roughness and the angle to the viewer: the four entries of the matrix that turns
+// the highlight's lobe back into a cosine
+#define g_tLtcMatrix g_bindless_Texture2D[ g_vViewLookupIndices.z ]
+
+// How much of a GGX highlight a rectangle fills, seen along vView off a surface facing vNormal. All in world space, vToLight
+// from the surface to the light's centre: a pixel has them already, so it holds nothing for this while it finds its shadow
+float AreaSpecular( BinnedLight light, float3 vToLight, float3 vNormal, float3 vView, float flRoughness, float2 vMin, float2 vMax )
+{
+    // Around the normal, the first axis towards the viewer
+    const float flNdotV = clamp( dot( vNormal, vView ), 0.0, 1.0 );
+    float3 vTangent = vView - vNormal * dot( vNormal, vView );
+    const float flTangentSq = dot( vTangent, vTangent );
+    vTangent = flTangentSq > 1e-8 ? vTangent * rsqrt( flTangentSq ) : normalize( cross( vNormal, abs( vNormal.x ) < 0.9 ? float3( 1.0, 0.0, 0.0 ) : float3( 0.0, 1.0, 0.0 ) ) );
+    const float3 vBitangent = cross( vNormal, vTangent );
+
+    // The table is laid out by the angle to the viewer, 1 facing it: by a fit of acos
+    const float flAngle = sqrt( 1.0 - flNdotV ) * ( 1.0 + flNdotV * ( -0.1350364 + flNdotV * ( 0.0472760 - flNdotV * 0.0119235 ) ) );
+    const float4 vLtc = g_tLtcMatrix.SampleLevel( g_sBilinearClamp, float2( flRoughness, 1.0 - flAngle ), 0.0 );
+    const float3 vRow0 = vTangent + vNormal * vLtc.a;
+    const float3 vRow1 = vBitangent * vLtc.b;
+    const float3 vRow2 = vTangent * vLtc.g + vNormal * vLtc.r;
+
+    // The emitter through the matrix: its centre and its two axes, then its corners
+    const float3x3 mLobe = float3x3( vRow0, vRow1, vRow2 );
+    const float3 vCentre = mul( mLobe, vToLight );
+    const float3 vLeft = mul( mLobe, light.LightToWorld[1].xyz );
+    const float3 vUp = mul( mLobe, light.LightToWorld[2].xyz );
+    const float3 vNear = vCentre + vLeft * vMin.x;
+    const float3 vFar = vCentre + vLeft * vMax.x;
+    const float3 a = vNear + vUp * vMin.y;
+    const float3 b = vNear + vUp * vMax.y;
+    const float3 c = vFar + vUp * vMax.y;
+    const float3 d = vFar + vUp * vMin.y;
+    const float4 vInverse = rsqrt( float4( dot( a, a ), dot( b, b ), dot( c, c ), dot( d, d ) ) );
+    const float4 vScale = vInverse * vInverse.yzwx;
+    const float4 vWeight = AreaLight::EdgeAngle( float4( dot( a, b ), dot( b, c ), dot( c, d ), dot( d, a ) ) * vScale ) * vScale;
+
+    // The edges' weighed cross products, which only need three between them all
+    const float flHigh = vMax.y - vMin.y;
+    const float flWide = vMax.x - vMin.x;
+    const float3 vLobe = cross( vCentre, vUp ) * ( flHigh * ( vWeight.x - vWeight.z ) )
+        + cross( vCentre, vLeft ) * ( flWide * ( vWeight.y - vWeight.w ) )
+        + cross( vLeft, vUp ) * ( flHigh * ( vMin.x * vWeight.x - vMax.x * vWeight.z ) + flWide * ( vMin.y * vWeight.w - vMax.y * vWeight.y ) );
+    return saturate( AreaLight::Horizon( length( vLobe ), vLobe.z ) );
+}
+
+#endif // LIGHTBINNER_HLSL
+
+#endif // AREA_LIGHT_SLANGH

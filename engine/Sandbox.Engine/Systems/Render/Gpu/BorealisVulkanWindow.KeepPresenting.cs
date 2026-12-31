@@ -27,6 +27,9 @@ internal sealed partial class BorealisVulkanWindow
 				if ( !acquiredAhead ) return false;
 			}
 
+			// The display went in or out of HDR since the frame was converted for it: the next frame takes the image
+			if ( swapChain.ColorSpace != presentedFor ) return false;
+
 			var image = swapChain.Current;
 			var from = gpu.InfoOf( output );
 			var to = gpu.InfoOf( image );

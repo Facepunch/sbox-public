@@ -13,7 +13,7 @@ public class BoolControlWidget : ControlWidget
 
 	public BoolControlWidget( SerializedProperty property ) : base( property )
 	{
-		Tint = Theme.Blue;
+		Tint = Theme.Primary;
 		Cursor = CursorShape.Finger;
 		MinimumWidth = Theme.RowHeight;
 		HorizontalSizeMode = SizeMode.CanShrink; // don't grow this
@@ -73,45 +73,27 @@ public class BoolControlWidget : ControlWidget
 		Paint.Antialiasing = true;
 		Paint.TextAntialiasing = true;
 
-		var alpha = IsControlDisabled ? 0.5f : 1.0f;
+		var on = SerializedProperty.As.Bool;
+		var different = SerializedProperty.IsMultipleDifferentValues;
 
+		if ( Icon is null )
+		{
+			Theme.DrawTick( LocalRect.Align( 16, TextFlag.Center ), Tint, on && !different, different, !IsControlDisabled );
+			return;
+		}
+
+		// One with an icon is a button that stays down
 		var rect = LocalRect.Shrink( 2 );
+		var amount = Paint.Fade( Paint.FadeSlot.Active, on || different );
+		var color = Color.Lerp( Theme.TextLight.WithAlpha( 0.6f + 0.4f * Paint.HoverAmount ), Tint, amount );
+		if ( IsControlDisabled ) color = color.WithAlphaMultiplied( 0.5f );
 
-		if ( Icon is not null )
-		{
-			Paint.SetPen( Tint.WithAlpha( 0.3f ) );
-			Paint.DrawIcon( rect, Icon, 13, TextFlag.Center );
-		}
-		else
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground.Lighten( ReadOnly ? 0.5f : 0 ).WithAlphaMultiplied( alpha ) );
-			Paint.DrawRect( rect, 2 );
-		}
+		Paint.ClearPen();
+		Paint.SetBrush( Tint.WithAlpha( 0.16f * amount ) );
+		Paint.DrawRect( rect, 3 );
+		Theme.DrawHover( rect, 3 );
 
-		if ( SerializedProperty.IsMultipleDifferentValues )
-		{
-			Paint.SetPen( Tint.WithAlphaMultiplied( alpha ) );
-			Paint.DrawIcon( rect, "remove", 13, TextFlag.Center );
-		}
-		else if ( SerializedProperty.As.Bool )
-		{
-			//	if ( Icon is null )
-			{
-				Paint.SetPen( Tint.WithAlpha( 0.3f * alpha ), 1 );
-				Paint.SetBrush( Tint.WithAlpha( 0.2f * alpha ) );
-				Paint.DrawRect( rect, 2 );
-			}
-
-			Paint.SetPen( Tint.WithAlphaMultiplied( alpha ) );
-			Paint.DrawIcon( rect, Icon ?? "done", 13, TextFlag.Center );
-		}
-
-		if ( IsControlHovered && !ReadOnly )
-		{
-			Paint.SetPen( Tint.WithAlpha( (IsPressed ? 0.75f : 0.5f) * alpha ), 1 );
-			Paint.ClearBrush();
-			Paint.DrawRect( rect, 1 );
-		}
+		Paint.SetPen( color );
+		Paint.DrawIcon( rect, different ? "remove" : Icon, 13, TextFlag.Center );
 	}
 }

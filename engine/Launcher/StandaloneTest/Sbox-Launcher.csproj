@@ -48,8 +48,6 @@
 	<ItemGroup>
 		<ProjectReference Include="../../Sandbox.Desktop/Sandbox.Desktop.csproj" Private="false" />
 		<ProjectReference Include="../../Sandbox.Projects/Sandbox.Projects.csproj" Private="false" />
-		<!-- The launcher uses PanelUI; these are the retired Qt screens. -->
-		<Compile Remove="Widgets\**\*.cs" />
 		<ProjectReference Include="..\..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.UI\Sandbox.UI.csproj" Private="false" />

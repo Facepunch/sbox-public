@@ -397,9 +397,16 @@ public partial class PanelWindow : IDisposable
 	/// Open a window. With <paramref name="vsync"/> the window's present blocks for the display,
 	/// which is what an app that has nothing else to do wants - the launcher paces itself on it.
 	/// </summary>
-	public PanelWindow( string title, Vector2 size, Vector2? position, bool borderless, bool vsync )
+	public PanelWindow( string title, Vector2 size, Vector2? position, bool borderless, bool vsync ) : this( title, size, position, borderless, vsync, 0 )
 	{
-		Core = new Hooks( this, title, size, position, borderless, vsync );
+	}
+
+	/// <summary>
+	/// Open a window made with more flags than the usual ones.
+	/// </summary>
+	private protected PanelWindow( string title, Vector2 size, Vector2? position, bool borderless, bool vsync, Sdl.WindowFlags flags )
+	{
+		Core = new Hooks( this, title, size, position, borderless, vsync, flags );
 		Core.ControlCookies = DesktopServices.WindowCookies();
 		Core.Facade = this;
 	}
@@ -636,16 +643,18 @@ public partial class PanelWindow : IDisposable
 	/// The engine window behind a window opened here. Carries the engine's hooks back up to this
 	/// class, so a tool window overrides them the same way it always has.
 	/// </summary>
-	sealed class Hooks( PanelWindow owner, string title, Vector2 size, Vector2? position, bool borderless, bool vsync )
+	sealed class Hooks( PanelWindow owner, string title, Vector2 size, Vector2? position, bool borderless, bool vsync, Sdl.WindowFlags flags )
 		: SurfaceWindow( title, size, position, borderless, vsync )
 	{
 		// Initialized before the base constructor runs, which reads SwapChainMultisample
 		readonly PanelWindow _owner = owner;
+		readonly Sdl.WindowFlags _flags = flags;
 
 		public override bool IsPopup => _owner.IsPopup;
 		public override bool IgnoresInput => _owner.IgnoresInput;
 		internal override IPanelWindow ParentWindow => _owner.ParentWindow?.Core;
 		internal override RenderMultisampleType SwapChainMultisample => _owner.SwapChainMultisample;
+		internal override Sdl.WindowFlags CreationFlags => _flags;
 		internal override bool FollowsDisplayScale => _owner.FollowsDisplayScale;
 		internal override void OnClosing() => _owner.OnClosing();
 

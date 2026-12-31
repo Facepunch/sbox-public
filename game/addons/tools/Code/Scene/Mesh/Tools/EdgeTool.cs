@@ -57,7 +57,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		using var scope = Gizmo.Scope( "EdgeTool" );
 
 		var canHover = Manager.IsCurrentViewFocused && Gizmo.HasMouseFocus && !Gizmo.IsRightMouseDown;
-		var closestEdge = canHover ? MeshTrace.GetClosestEdge( 8 ) : default;
+		var closestEdge = canHover ? MeshTrace.UseRenderMeshes( true, MeshTool.BackEdgeSelection ).GetClosestEdge( 8 ) : default;
 		if ( closestEdge.IsValid() )
 		{
 			Gizmo.Hitbox.TrySetHovered( closestEdge.Transform.PointToWorld( closestEdge.Line.Center ) );
@@ -71,7 +71,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 			}
 		}
 
-		var canSelect = canHover && Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting;
+		var canSelect = CanSelectHoveredElement( closestEdge, canHover );
 		UpdateHoverHashMarks( canSelect ? closestEdge : default );
 		if ( canSelect )
 		{
@@ -99,6 +99,8 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		_hoverHashWorld = null;
 		base.OnDisabled();
 	}
+
+	protected override IEnumerable<MeshEdge> GetBoundaryElements() => BoundaryEdges();
 
 	protected override IEnumerable<MeshEdge> ConvertSelectionToCurrentType()
 	{
@@ -239,8 +241,25 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		if ( !targetEdge.IsValid() )
 			return false;
 
-		targetEdge.Component.Mesh.FindEdgeLoopForEdges( [targetEdge.Handle], out var loopEdges );
-		ApplyElementSelection( loopEdges.Select( edge => (IMeshElement)new MeshEdge( targetEdge.Component, edge ) ),
+		var mesh = targetEdge.Component.Mesh;
+		mesh.FindEdgeLoopForEdges( [targetEdge.Handle], out var loop );
+		IEnumerable<HalfEdgeHandle> edges = loop;
+
+		if ( Gizmo.IsShiftPressed && !Gizmo.IsCtrlPressed )
+		{
+			// Use the selection to find the span, then limit it to the clicked loop.
+			var selected = Selection.OfType<MeshEdge>()
+				.Where( edge => edge.Component == targetEdge.Component && !edge.Equals( targetEdge ) && IsSelectableElement( edge ) )
+				.Select( edge => edge.Handle ).Append( targetEdge.Handle ).ToArray();
+
+			if ( selected.Length > 1 )
+			{
+				mesh.FindEdgeLoopForEdges( selected, out var loops );
+				edges = loops.Intersect( loop );
+			}
+		}
+
+		ApplyElementSelection( edges.Select( edge => (IMeshElement)new MeshEdge( targetEdge.Component, edge ) ),
 			Gizmo.KeyboardModifiers, "Select Edge Loop" );
 		return true;
 	}
@@ -465,9 +484,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 	{
 		var unique = new HashSet<MeshEdge>();
 
-		foreach ( var component in Selection.OfType<GameObject>()
-			.Select( x => x.GetComponent<MeshComponent>() )
-			.Where( x => x.IsValid() ) )
+		foreach ( var component in SelectedMeshObjects() )
 		{
 			foreach ( var edge in component.Mesh.HalfEdgeHandles )
 			{

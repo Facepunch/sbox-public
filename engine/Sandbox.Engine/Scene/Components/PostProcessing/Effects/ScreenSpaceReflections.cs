@@ -8,7 +8,7 @@ namespace Sandbox;
 [Hide]
 [Title( "Screen-Space Reflections" )]
 [Category( "Post Processing" )]
-[Icon( "local_mall" )]
+[Icon( "flip" )]
 public class ScreenSpaceReflections : Component
 {
 	/// <summary>

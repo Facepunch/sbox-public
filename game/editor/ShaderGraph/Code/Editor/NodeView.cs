@@ -8,21 +8,45 @@ using System.Linq;
 
 namespace Editor.ShaderGraph;
 
-internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port, int width, bool output ) :
-	GraphSocket( owner, output, FunctionGraph.Describe( node, node.Kind )?.IsBoolean( port, output ) == true ? Color.FromBytes( 225, 128, 167 ) : width switch
-	{
-		1 => Color.FromBytes( 181, 189, 201 ),
-		2 => Color.FromBytes( 110, 187, 240 ),
-		3 => Color.FromBytes( 148, 210, 142 ),
-		4 => Color.FromBytes( 250, 197, 95 ),
-		_ => Color.FromBytes( 185, 150, 245 )
-	} )
+internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port, int width, bool output, NodeDefinition definition ) :
+	GraphSocket( owner, output, PortType( definition, port, width, output ) )
 {
+	private static readonly Color GenericColor = Color.FromBytes( 86, 182, 194 );
+
+	internal static (string, Color) PortType( NodeDefinition type, string port, int width, bool output )
+	{
+		var kind = type?.PortKind( port, output ) ?? NumberKind.Float;
+		if ( kind == NumberKind.Bool ) return ("bool", GraphPortColors.Bool);
+		if ( kind == NumberKind.Int ) return (kind.SlangType( width ), GraphPortColors.Int);
+
+		var input = output ? null : type?.Parameter( port );
+		if ( input?.IsInteger == true )
+			return ($"{NumberKind.Int.SlangType( width )} ({kind.SlangType( width )} when wired)", GraphPortColors.Int);
+
+		var texture = output ? type?.TextureOutput( port ) : input?.TextureKind;
+		if ( texture != null ) return (texture == "TextureSampler" ? "Texture2D" : texture, GenericColor);
+		return width switch
+		{
+			1 => ("float", GraphPortColors.Float),
+			2 => ("float2", GraphPortColors.Vector2),
+			3 => ("float3", GraphPortColors.Vector3),
+			4 => ("float4", GraphPortColors.Vector4),
+			_ => ("Scalar or vector", GenericColor)
+		};
+	}
+
 	internal readonly GraphNode Model = node;
 	internal string NodeId => Model.Id;
 	public override float? GetBendOffset( WireBend segment ) => Model.HandleOffset( Port, segment );
 	internal readonly string Port = port;
-	internal readonly int Width = width;
+	internal int Width = width;
+
+	internal void RefreshWidth( NodeDefinition definition )
+	{
+		Width = definition.PortWidth( Port, IsOutput );
+		SetType( PortType( definition, Port, Width, IsOutput ) );
+	}
+
 	internal string Label { get; init; }
 	internal string Highlight { get; set; }
 	internal InputValue Value { get; set; }
@@ -34,7 +58,7 @@ internal sealed class NodeView : NodeItem
 {
 	internal GraphNode Model { get; }
 	private readonly string headerOutput;
-	private readonly NodeDefinition constant;
+	private readonly NodeDefinition definition;
 	private readonly GraphPage page;
 	private readonly bool columns;
 	internal readonly List<ShaderSocket> Sockets = new();
@@ -56,7 +80,7 @@ internal sealed class NodeView : NodeItem
 	{
 		Model = model;
 		this.page = page;
-		Tooltip = NodeTip( info, type );
+		Tooltip = info.Description;
 		IsBackdrop = model.Kind == "CommentNode";
 		if ( IsBackdrop )
 		{
@@ -66,7 +90,7 @@ internal sealed class NodeView : NodeItem
 		if ( type == null || model.Kind == GraphDocument.GroupType ) return;
 		var layout = GraphLayout.SocketLayout( model, type );
 		headerOutput = layout.HeaderOutput;
-		if ( type.ConstantWidth > 0 ) constant = type;
+		definition = type;
 		columns = layout.Columns;
 		if ( model.Kind == "Reroute" ) Size = GraphLayout.RerouteSize;
 		else EstimateRows( layout.Rows );
@@ -82,10 +106,23 @@ internal sealed class NodeView : NodeItem
 
 	protected override void Build( NodePanel panel )
 	{
-		if ( Model.Bypass.Length > 0 )
+		panel.Tooltip = null;
+		panel.OnTooltip = ShowTooltip;
+		if ( Model.Bypass.Length > 0 ) panel.Style.Opacity = 0.55f;
+		if ( definition != null )
 		{
-			panel.Style.Opacity = 0.55f;
-			panel.Tooltip = $"Muted. Passing through {Model.Bypass}. Press M to enable.";
+			foreach ( var choice in definition.Choices )
+			{
+				if ( !choice.ShowOnNode ) continue;
+				if ( choice == ChannelNodes.Mask ) panel.AddRow().AddChild( new ComponentMaskControl( page, Model ) );
+				else panel.AddRow().AddChild( new NodeChoice( page, Model, choice ) );
+			}
+		}
+		if ( definition?.InlineSetting is {} setting )
+		{
+			var row = panel.AddRow();
+			row.Add.Label( setting.Label );
+			row.AddChild( new InputValue( page, new( page.Document, Model, setting.Width, setting ) ) );
 		}
 		if ( columns ) panel.UseSocketColumns();
 		if ( Model.Kind == "Reroute" )
@@ -100,14 +137,28 @@ internal sealed class NodeView : NodeItem
 			return;
 		}
 		if ( page.ShowsPreview( Model ) ) page.AddThumbnail( panel, Model, page.Document.Describe( Model ) );
-		foreach ( var socket in Sockets ) BuildSocket( panel, socket );
+		var group = Model.Kind == GraphDocument.GroupType;
+		var inputs = group ? Sockets.Count( s => !s.IsOutput ) : 0;
+		var moveInputs = inputs > 1 || Model.IsMultiSwitch || (Model.Kind == "FunctionResult" && Model.Returns.CanReorder);
+		var moveOutputs = group && Sockets.Count - inputs > 1;
+		foreach ( var socket in Sockets )
+			BuildSocket( panel, socket, socket.IsOutput ? moveOutputs : moveInputs );
 		RefreshConstant();
+	}
+
+	internal void RefreshSetting( string port )
+	{
+		if ( Panel == null ) return;
+		if ( definition?.InlineSetting?.Name == port )
+			Panel.Descendants.OfType<InputValue>().FirstOrDefault()?.Refresh();
+		if ( definition?.FindChoice( port )?.ShowOnNode != true ) return;
+		foreach ( var field in Panel.Descendants.OfType<NodeChoice>() ) field.Refresh();
 	}
 
 	// Use the existing channel rows for vector components. All rows edit one property.
 	internal void RefreshConstant()
 	{
-		if ( constant == null || Panel == null ) return;
+		if ( definition is not { ConstantWidth: > 0 } constant || Panel == null ) return;
 		bool inHeader = constant.ConstantWidth == 1 || Model.ControlType == NumericControl.Color;
 		GraphNumericField field = null;
 		foreach ( var socket in Sockets )
@@ -120,12 +171,13 @@ internal sealed class NodeView : NodeItem
 				continue;
 			}
 
-			if ( socket.Value != null )
+			if ( socket.Value is { NeedsRebuild: false } )
 			{
 				socket.Value.Refresh();
 				continue;
 			}
 
+			socket.Value?.Delete( true );
 			field ??= new GraphNumericField( page.Document, Model, constant.ConstantWidth, null );
 			var row = socket.Panel.Parent;
 			int component = (constant.PreviewChannel( socket.Port ) ?? 0) - 1;
@@ -142,10 +194,9 @@ internal sealed class NodeView : NodeItem
 		var type = document.Describe( Model );
 		var info = Describe( Model, type, document );
 		Title = info.Name;
-		Tooltip = NodeTip( info, type );
+		Tooltip = info.Description;
 		if ( Panel != null )
 		{
-			Panel.Tooltip = Tooltip;
 			if ( Model.Kind == "Reroute" ) RefreshReroute();
 			else Panel.Title.Text = Title;
 		}
@@ -176,10 +227,12 @@ internal sealed class NodeView : NodeItem
 	}
 
 	// A long custom name may be elided on the canvas. Keep the full name and operation available on hover.
-	private string NodeTip( DisplayInfo info, NodeDefinition type )
+	private void ShowTooltip( Panel panel )
 	{
-		var operation = OperationName( Model, type );
-		return info.Name == operation ? info.Description : $"{info.Name} ({operation})\n{info.Description}";
+		var operation = OperationName( Model, definition );
+		var name = Title == operation ? Title : $"{Title} ({operation})";
+		var help = Model.Bypass.Length > 0 ? $"Muted. Passing through {Model.Bypass}. Press M to enable." : Tooltip;
+		GraphTooltip.Show( panel, name, help );
 	}
 
 	internal static string OperationName( GraphNode node, NodeDefinition type ) => node.Kind switch
@@ -215,9 +268,18 @@ internal sealed class NodeView : NodeItem
 		}
 	};
 
-	private void BuildSocket( NodePanel panel, ShaderSocket socket )
+	private void ShowSocketTooltip( Panel panel, ShaderSocket socket )
 	{
-		var handle = new SocketPanel( socket );
+		string value = null;
+		if ( !socket.IsOutput && page.Document.Describe( socket.Model ) is {} type && type.EditableInput( socket.Port ) is {} input )
+			value = GraphTooltip.Default( socket.Model, input, type.IsBoolean( socket.Port, false ), useOverride: true );
+
+		GraphTooltip.Show( panel, socket.Label, socket.Tooltip, socket.TypeName, value, socket.Tint.Hex );
+	}
+
+	private void BuildSocket( NodePanel panel, ShaderSocket socket, bool movable )
+	{
+		var handle = new SocketPanel( socket ) { Tooltip = null, OnTooltip = tip => ShowSocketTooltip( tip, socket ) };
 		if ( socket.Highlight != null ) handle.AddClass( socket.Highlight );
 		var header = panel.Header;
 		if ( Model.Kind == "Reroute" )
@@ -234,9 +296,8 @@ internal sealed class NodeView : NodeItem
 		}
 		else
 		{
-			var caption = panel.AddSocket( handle, socket.Label );
-			if ( Model.Kind is GraphDocument.GroupType or "SubgraphNode" or "FunctionResult" )
-				caption.Tooltip = string.IsNullOrWhiteSpace( socket.Tooltip ) ? socket.Label : $"{socket.Label}\n{socket.Tooltip}";
+			var caption = panel.AddSocket( handle, socket.Label, movable ? page.MovePort : null );
+			caption.OnTooltip = handle.OnTooltip;
 			if ( !socket.IsOutput ) page.UpdateValue( socket );
 		}
 	}
@@ -259,9 +320,9 @@ internal sealed class NodeView : NodeItem
 					? new() { Name = title ?? "Post-process Output", Description = "Set the final color and alpha of the screen effect.", Icon = "output" }
 					: new() { Name = title ?? "Surface Output", Description = "Connect material channels here. Set shading and blending in Properties.", Icon = "output" };
 			case GraphDocument.GroupType:
-				return new() { Name = title ?? "Group", Description = "Double-click to edit the nodes inside this group.", Icon = "folder" };
+				return new() { Name = title ?? "Group", Description = model.GroupDescription ?? "Double-click to edit the nodes inside this group.", Icon = "folder" };
 			case "SubgraphNode":
-				return new() { Name = title ?? "Function", Description = "Double-click to open the shared function. Saving changes affects every graph that uses it.", Icon = "functions" };
+				return new() { Name = title ?? "Function", Description = definition?.Description ?? "Double-click to open the shared function. Saving changes affects every graph that uses it.", Icon = "functions" };
 		}
 
 		return new() { Name = title ?? definition?.DisplayName ?? model.Kind, Description = definition?.Description, Icon = definition?.Icon ?? "account_tree" };

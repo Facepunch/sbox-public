@@ -1,5 +1,11 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Sandbox.Upgraders;
 using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 
 namespace HotloadTests;
 
@@ -100,5 +106,91 @@ public class HotloadInstanceTest : HotloadFixtureTestBase
 		var deleg = fixture.OldAssembly.GetType( "StaticHandlerClass" )!.GetMethod( "Handler" )!.CreateDelegate<Action>();
 
 		Assert.IsFalse( hotload.GetUpgrader<DefaultUpgrader>().TryUpgradeInstance( deleg, deleg ) );
+	}
+
+	/// <summary>
+	/// Stands in for an engine static that reaches game objects, and outlives every version of the game.
+	/// </summary>
+	private static class EngineStatic
+	{
+		public static object Root;
+	}
+
+	/// <summary>
+	/// The paths recorded while walking from an engine static must not keep replaced assemblies loaded.
+	/// </summary>
+	[TestMethod, DoNotParallelize]
+	public void ReplacedAssembliesUnload()
+	{
+		var hotload = HotloadRunner.Create( new Mono.Cecil.DefaultAssemblyResolver() );
+		WatchStatics( hotload, typeof( EngineStatic ) );
+
+		// Off as in the editor, because type timings name the last version replaced until the next hotload
+		hotload.IncludeTypeTimings = false;
+
+		try
+		{
+			// A version is only named by a path once it has been hotloaded to, so the second is the one to watch
+			var replaced = HotloadThroughVersions( hotload, 4 );
+
+			for ( var i = 0; replaced.Any( x => x.IsAlive ) && i < 12; i++ )
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+
+			Assert.AreEqual( "", string.Join( ", ", replaced.Where( x => x.IsAlive ).Select( x => ((AssemblyLoadContext)x.Target)?.Name ) ), "Replaced versions are still loaded" );
+		}
+		finally
+		{
+			EngineStatic.Root = null;
+		}
+
+		GC.KeepAlive( hotload );
+	}
+
+	// Keep the old assemblies off the stack during collection.
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	private static WeakReference[] HotloadThroughVersions( Sandbox.Hotload hotload, int versions )
+	{
+		var compilation = CSharpCompilation.Create( "ReplacedAssembliesUnload",
+			[CSharpSyntaxTree.ParseText( "public class Item { public Item Next; }" )],
+			[MetadataReference.CreateFromFile( typeof( object ).Assembly.Location )],
+			new CSharpCompilationOptions( OutputKind.DynamicallyLinkedLibrary ) );
+
+		using var image = new MemoryStream();
+		Assert.IsTrue( compilation.Emit( image ).Success );
+
+		var replaced = new WeakReference[versions - 1];
+		AssemblyLoadContext oldContext = null;
+		Assembly oldAssembly = null;
+
+		for ( var i = 0; i < versions; i++ )
+		{
+			image.Position = 0;
+			var context = new AssemblyLoadContext( $"version {i + 1}", isCollectible: true );
+			var assembly = context.LoadFromStream( image );
+
+			if ( oldAssembly is null )
+			{
+				var type = assembly.GetType( "Item" );
+				EngineStatic.Root = Activator.CreateInstance( type );
+				type.GetField( "Next" ).SetValue( EngineStatic.Root, Activator.CreateInstance( type ) );
+				hotload.WatchAssembly( assembly );
+			}
+			else
+			{
+				hotload.ReplacingAssembly( oldAssembly, assembly );
+				HotloadRunner.Run( hotload );
+				Assert.AreSame( assembly, EngineStatic.Root.GetType().Assembly );
+
+				replaced[i - 1] = new WeakReference( oldContext );
+				oldContext.Unload();
+			}
+
+			(oldContext, oldAssembly) = (context, assembly);
+		}
+
+		return replaced;
 	}
 }

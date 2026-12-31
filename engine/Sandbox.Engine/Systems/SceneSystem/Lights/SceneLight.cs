@@ -296,7 +296,7 @@ public partial class SceneLight : SceneObject
 
 		// CreateLight: a directional light's bounds infinite, the others' from the description
 		if ( desc.Type == TypeDirectional ) KeepFixedBounds( true );
-		else KeepBounds( DescriptionBounds( desc ) );
+		else KeepBounds( LightBounds() );
 
 		lock ( World.InternalSceneObjects )
 		{

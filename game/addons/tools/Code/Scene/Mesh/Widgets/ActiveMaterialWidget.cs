@@ -8,32 +8,81 @@ class ActiveMaterialWidget : ControlWidget
 	readonly MaterialWidget _materialWidget = null;
 	readonly MaterialPaletteWidget _paletteStrip;
 
+	const float ThumbSize = 64;
+
+	readonly IconButton _find;
+	readonly IconButton _selectFaces;
+	readonly IconButton _selectObjects;
+
 	public ActiveMaterialWidget( SerializedProperty property ) : base( property )
 	{
-		FixedHeight = 220;
-		Layout = Layout.Row();
+		Layout = Layout.Column();
+		Layout.Margin = 8;
+		Layout.Spacing = 8;
 
 		ToolTip = "";
 
-		_materialWidget = Layout.Add( new MaterialWidget( this ) );
+		var top = Layout.AddRow();
+		top.Spacing = 4;
+
+		_materialWidget = top.Add( new MaterialWidget( this ) { ShowFilename = false } );
 		_materialWidget.ToolTip = "Active Material";
-		_materialWidget.FixedSize = FixedHeight - 22;
+		_materialWidget.FixedSize = ThumbSize;
 		_materialWidget.Cursor = CursorShape.Finger;
 
-		Layout.AddSpacingCell( 1 );
+		// Its name is painted over these
+		var side = top.AddColumn( 1 );
+		side.AddStretchCell();
+		var buttons = side.AddRow();
+		_find = AddButton( "search", "Find in Asset Browser", FindInAssetBrowser );
+		_selectFaces = AddButton( "texture", "Select Faces Using Material", SelectFacesWithMaterial );
+		_selectObjects = AddButton( "category", "Select Objects Using Material", SelectObjectsWithMaterial );
+		buttons.AddStretchCell();
 
 		_paletteStrip = Layout.Add( new MaterialPaletteWidget() );
 		_paletteStrip.MaterialClicked += OnPaletteMaterialClicked;
-		_paletteStrip.FixedHeight = FixedHeight - 8;
-		_paletteStrip.FixedWidth = 64;
 		_paletteStrip.GetActiveMaterial = () => _materialWidget.Material;
 
+		FixedHeight = ThumbSize + MaterialPaletteWidget.Height + 8 * 3;
+
 		Frame();
+
+		IconButton AddButton( string icon, string tooltip, Action action ) => buttons.Add( new IconButton( icon, action )
+		{
+			ToolTip = tooltip,
+			IconSize = 16,
+			FixedSize = 24,
+			Background = Color.Transparent
+		} );
 	}
+
+	Asset Asset => SerializedProperty.GetValue<Resource>( null ) is { } resource ? AssetSystem.FindByPath( resource.ResourcePath ) : null;
+
+	void FindInAssetBrowser() => LocalAssetBrowser.OpenTo( Asset, true );
 
 	protected override void OnPaint()
 	{
-		// nothing
+		// It's under the sidebar, with a line between
+		Paint.Antialiasing = false;
+		Paint.ClearPen();
+		Paint.SetBrush( Theme.TabBackground );
+		Paint.DrawRect( LocalRect );
+		Paint.SetBrush( Color.White.WithAlpha( 0.08f ) );
+		Paint.DrawRect( LocalRect with { Height = 1 } );
+
+		var rect = new Rect( 8 + ThumbSize + 10, 9, Width - ThumbSize - 26, 18 );
+		var path = Asset?.RelativePath;
+
+		Paint.SetDefaultFont( 8, 500 );
+		Paint.SetPen( path is null ? Theme.TextLight : Theme.Text );
+		Paint.DrawText( rect, Paint.GetElidedText( path is null ? "No material" : System.IO.Path.GetFileNameWithoutExtension( path ), rect.Width ), TextFlag.LeftCenter | TextFlag.SingleLine );
+
+		if ( path is null ) return;
+
+		rect.Position += new Vector2( 0, 17 );
+		Paint.SetDefaultFont();
+		Paint.SetPen( Theme.TextLight.WithAlphaMultiplied( 0.7f ) );
+		Paint.DrawText( rect, Paint.GetElidedText( System.IO.Path.GetDirectoryName( path ).Replace( '\\', '/' ), rect.Width, ElideMode.Left ), TextFlag.LeftCenter | TextFlag.SingleLine );
 	}
 
 	protected override void OnContextMenu( ContextMenuEvent e )
@@ -182,8 +231,8 @@ class ActiveMaterialWidget : ControlWidget
 	{
 		base.OnMouseClick( e );
 
-		// If we are selecting the Material Widget continue. (Probably better way of doing this)
-		if ( !_materialWidget.ContentRect.IsInside( e.LocalPosition ) )
+		// Only the picture opens the picker
+		if ( !_materialWidget.ScreenRect.IsInside( e.ScreenPosition ) )
 			return;
 
 		if ( ReadOnly ) return;
@@ -218,7 +267,11 @@ class ActiveMaterialWidget : ControlWidget
 		var resource = SerializedProperty.GetValue<Resource>( null );
 		var material = resource as Material;
 
+		if ( _materialWidget.Material == material && _find.Enabled == material.IsValid() ) return;
+
 		_materialWidget.Material = material;
+		_find.Enabled = _selectFaces.Enabled = _selectObjects.Enabled = material.IsValid();
+		Update();
 	}
 
 	void OnPaletteMaterialClicked( Material material )

@@ -1,5 +1,6 @@
 using System;
 using Editor.MapEditor;
+using Editor.MeshEditor;
 using HalfEdgeMesh;
 using Element = Editor.MapEditor.MapSceneImporter.Element;
 using N = System.Numerics;
@@ -22,6 +23,42 @@ public class PolygonMeshSubdivisionTests
 		}
 
 		return face;
+	}
+
+	[TestMethod]
+	[DataRow( 0 )]
+	[DataRow( 4 )]
+	public void LatticeMovesInteriorWithoutBakingAndRestoresSculpt( int sculpt )
+	{
+		var mesh = new PolygonMesh();
+		var face = Quad( mesh );
+		mesh.SetSubdivisionLevel( face, 2 );
+		if ( sculpt != 0 ) mesh.EditSubdivisionOffsets( face )[^1] = Vector3.Up * sculpt;
+		var paint = new Color32( 40, 60, 80 );
+		mesh.EditSubdivisionPaint( face, false )[^1] = paint;
+
+		var component = new MeshComponent { Mesh = mesh };
+		var surface = new DeformationSurface( component );
+		var layer = new LatticeDeformer { MeshToVolume = new Transform( new Vector3( -32, -32, -sculpt ) ) };
+		layer.Fit( new Vector3( 64 ) );
+		layer.Offsets[13] = Vector3.Up * 16;
+		var result = surface.Source.ToArray();
+		Assert.IsTrue( layer.Apply( result, layer.MeshToVolume ) );
+		surface.Write( result );
+		component.SetDeformation( [layer], true, surface );
+
+		Assert.AreEqual( 4, mesh.VertexHandles.Count() );
+		Assert.AreEqual( 2, mesh.GetSubdivisionLevel( face ) );
+		Assert.IsTrue( mesh.GetVertexPositions().All( p => p.z == 0 ) );
+		Assert.AreEqual( new Vector3( 32, 32, sculpt + 16 ), mesh.Triangulate().Single().Vertices[^1].Position );
+
+		var reopened = new DeformationSurface( component );
+		Assert.IsTrue( reopened.Matches( result ) );
+		mesh.EditSubdivisionOffsets( face )[^1] += Vector3.Up;
+		Assert.IsFalse( reopened.Matches( result ) );
+		reopened.Write( reopened.Source );
+		Assert.AreEqual( new Vector3( 32, 32, sculpt ), mesh.Triangulate().Single().Vertices[^1].Position );
+		Assert.AreEqual( paint, mesh.GetSubdivisionPaint( face, false )[^1] );
 	}
 
 	[TestMethod]
@@ -126,6 +163,36 @@ public class PolygonMeshSubdivisionTests
 			Assert.AreEqual( new Color32( 40, 60, 80 ), mesh.GetVertexColor( e ) );
 			Assert.AreEqual( new Color32( 11, 22, 33 ), mesh.GetVertexBlend( e ) );
 		}
+	}
+
+	[TestMethod]
+	public void LatticeUsesSharedSculptAcrossDifferentLevels()
+	{
+		var mesh = new PolygonMesh();
+		var a = Quad( mesh );
+		var b = mesh.AddFace( mesh.VertexHandleFromIndex( 2 ), mesh.VertexHandleFromIndex( 1 ),
+			mesh.AddVertex( new( 128, 0, 0 ) ), mesh.AddVertex( new( 128, 64, 0 ) ) );
+		mesh.SetSubdivisionLevel( a, 3 );
+		mesh.SetSubdivisionLevel( b, 2 );
+		var component = new MeshComponent { Mesh = mesh };
+		var flat = new DeformationSurface( component );
+		var middle = Array.IndexOf( flat.Source, new Vector3( 64, 32, 0 ) ) - mesh.VertexHandles.Count();
+		mesh.EditSubdivisionOffsets( a )[middle] = Vector3.Up * 10;
+
+		var surface = new DeformationSurface( component );
+		var layer = new LatticeDeformer { MeshToVolume = new Transform( new Vector3( -64, -32, 0 ) ) };
+		layer.Fit( new Vector3( 128, 64, 64 ) );
+		layer.Offsets[13] = Vector3.Up * 12;
+		var result = surface.Source.ToArray();
+		Assert.IsTrue( layer.Apply( result, layer.MeshToVolume ) );
+		var preview = surface.GetPreview();
+		using ( var stroke = new PolygonMesh.DisplacementStroke( preview ) )
+			surface.Write( result, stroke );
+		surface.Write( result );
+
+		var expected = layer.Map( Vector3.Up * 10 ).z;
+		Assert.AreEqual( expected, preview.Triangulate().Single().Vertices.Max( v => v.Position.z ), 0.001f );
+		Assert.AreEqual( expected, mesh.Triangulate().Single().Vertices.Max( v => v.Position.z ), 0.001f );
 	}
 
 	[TestMethod]

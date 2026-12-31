@@ -58,7 +58,7 @@ QLineEdit {
 
 TextEdit:disabled,
 QLineEdit:disabled {
-	background-color: $ControlBackground;
+	color: $TextDisabled;
 }
 
 QLineEdit {
@@ -68,21 +68,6 @@ QLineEdit {
 TextEdit::placeholder,
 QLineEdit::placeholder {
 	color: $TextLight;
-}
-
-TextEdit:hover,
-QLineEdit:hover {
-	color: $TextLight;
-}
-
-TextEdit:disabled:hover,
-QLineEdit:disabled:hover {
-	color: $Text;
-}
-
-TextEdit:focus,
-QLineEdit:focus {
-	background-color: $ControlBackground;
 }
 
 QHBoxLayout {
@@ -99,7 +84,7 @@ QSlider {
 }
 
 QSlider::groove:horizontal {
-	border: 1px solid $Border;
+	border: 1px solid $ButtonBackground;
 	height: 4px;
 	background: $ControlBackground;
 	margin: 2px 0;

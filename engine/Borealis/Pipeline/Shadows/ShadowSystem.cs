@@ -481,12 +481,12 @@ internal sealed class ShadowSystem : IShadowRenderer, IDisposable
 			var shadowLight = new ShadowLight
 			{
 				Key = light,
-				Type = light.Kind == LightObject.LightKind.Spot ? ShadowLightType.Spot : ShadowLightType.Point,
+				Type = light.ShadowIsProjected ? ShadowLightType.Spot : ShadowLightType.Point,
 				Position = transform.Position,
 				Rotation = transform.Rotation,
 				TransformVersion = light.TransformVersion,
 				Radius = light.Radius,
-				ConeOuter = light.ConeOuter,
+				ConeOuter = light.ShadowCone,
 				Hardness = light.ShadowHardness,
 				Bias = light.ShadowBias,
 				Static = light.IsStatic,

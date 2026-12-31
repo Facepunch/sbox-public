@@ -30,12 +30,6 @@ partial class FaceTool
 				Clicked = BakeSubdivision
 			} );
 			UpdateSubdivisionButtons();
-
-			static string ShortcutTip( string label, string shortcut )
-			{
-				var keys = EditorShortcuts.GetDisplayKeys( shortcut );
-				return string.IsNullOrEmpty( keys ) ? label : $"{label} [{keys}]";
-			}
 		}
 
 		void UpdateSubdivisionButtons()
@@ -47,7 +41,7 @@ partial class FaceTool
 			for ( int i = 0; i < _levels.Length; i++ )
 			{
 				_levels[i].Enabled = levels != 0;
-				_levels[i].Tint = (levels & (1 << i)) != 0 ? Theme.Primary : Theme.ControlBackground;
+				_levels[i].Tint = (levels & (1 << i)) != 0 ? Theme.Active : Theme.ButtonBackground;
 			}
 
 			_decrease.Enabled = levels > 1;

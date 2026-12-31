@@ -245,7 +245,8 @@ public partial class EdgeCutTool( string tool ) : EditorTool
 
 		if ( newCutPoint.IsValid() == false )
 		{
-			var edge = trace.GetClosestEdge( SelectionSampleRadius, out var face, out var hitPosition );
+			var edgeTrace = trace.UseRenderMeshes( true, MeshTool.BackEdgeSelection );
+			var edge = edgeTrace.GetClosestEdge( SelectionSampleRadius, out var face, out var hitPosition );
 			var transform = edge.Transform;
 			var pointOnEdge = edge.Line.ClosestPoint( transform.PointToLocal( hitPosition ) );
 			if ( edge.IsValid() ) newCutPoint = new MeshCutPoint( face, edge, transform.PointToWorld( pointOnEdge ) );

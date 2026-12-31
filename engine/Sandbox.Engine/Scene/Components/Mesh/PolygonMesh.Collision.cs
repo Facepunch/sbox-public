@@ -63,7 +63,8 @@ public sealed partial class PolygonMesh
 		switch ( collision )
 		{
 			case MeshComponent.CollisionType.Mesh:
-				builder.AddCollisionMesh( points, indices, materials );
+				var (welded, corners) = WeldVertices( points, indices );
+				builder.AddCollisionMesh( welded, corners, materials );
 				break;
 			case MeshComponent.CollisionType.Hull:
 				if ( placement.HasValue )
@@ -75,6 +76,28 @@ public sealed partial class PolygonMesh
 
 		Vector3 LocalPoint( Vector3 point ) => placement?.PointToLocal( point ) ?? point;
 		float LocalRadius( float radius ) => placement is { UniformScale: not 0 } map ? radius / MathF.Abs( map.UniformScale ) : radius;
+	}
+
+	// Every face has its own vertices. Box3D only smooths over the edge between two triangles when they
+	// share its vertices, otherwise bodies catch on every seam. Triangles keep their order and count.
+	static (Vector3[] Points, int[] Indices) WeldVertices( ReadOnlySpan<Vector3> points, ReadOnlySpan<int> indices )
+	{
+		var welded = new List<Vector3>( points.Length );
+		var lookup = new Dictionary<Vector3, int>( points.Length );
+		var remap = new int[points.Length];
+		for ( int i = 0; i < points.Length; i++ )
+		{
+			if ( !lookup.TryGetValue( points[i], out remap[i] ) )
+			{
+				lookup.Add( points[i], remap[i] = welded.Count );
+				welded.Add( points[i] );
+			}
+		}
+
+		var corners = new int[indices.Length];
+		for ( int i = 0; i < corners.Length; i++ )
+			corners[i] = remap[indices[i]];
+		return (welded.ToArray(), corners);
 	}
 
 	// Hammer places a collision sphere at the surface centroid and preserves the mesh volume.

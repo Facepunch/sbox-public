@@ -30,8 +30,14 @@ internal class FontManager : FontMapper, ICharacterMatcher
 	};
 
 	Dictionary<(string family, int weight, int width, SKFontStyleSlant slant), LoadedFont> _loadedFonts = new();
-	Dictionary<(string family, int weight, bool italic), SKTypeface> _cache = new();
+	Dictionary<(string family, int weight, bool italic, bool script), SKTypeface> _cache = new();
 	List<FileWatch> _watchers = new();
+	int _version;
+
+	/// <summary>
+	/// Changes whenever fonts are loaded or dropped, so text laid out before then is out of date.
+	/// </summary>
+	public int Version => System.Threading.Volatile.Read( ref _version );
 
 	// Only used under the loaded-fonts lock.
 	SKFont _fallbackFont;
@@ -118,6 +124,14 @@ internal class FontManager : FontMapper, ICharacterMatcher
 
 		lock ( _loadedFonts )
 		{
+			// Inter's Thin and ExtraLight files both say 250, which only Windows corrects. Their names tell them apart
+			if ( _loadedFonts.TryGetValue( key, out var other ) && other.Typeface.PostScriptName != face.PostScriptName )
+			{
+				_loadedFonts.Remove( key );
+				_loadedFonts.TryAdd( key with { FontWeight = NamedWeight( other.Typeface ) }, other );
+				key.FontWeight = NamedWeight( face );
+			}
+
 			// the first file in wins, later copies of the same face are dropped
 			if ( !_loadedFonts.TryAdd( key, new LoadedFont( face, isMenu ) ) )
 			{
@@ -125,6 +139,8 @@ internal class FontManager : FontMapper, ICharacterMatcher
 				return;
 			}
 		}
+
+		System.Threading.Interlocked.Increment( ref _version );
 
 		Log.Trace( $"Loaded font {key.FamilyName} weight {key.FontWeight} width {key.FontWidth} (IsMenu: {isMenu})" );
 	}
@@ -161,11 +177,24 @@ internal class FontManager : FontMapper, ICharacterMatcher
 	}
 
 	/// <summary>
+	/// The weight a light face's name stands for, or the one in its file.
+	/// </summary>
+	static int NamedWeight( SKTypeface face )
+	{
+		var name = face.PostScriptName ?? "";
+		if ( name.Contains( "ExtraLight", StringComparison.OrdinalIgnoreCase ) ) return 200;
+		if ( name.Contains( "Thin", StringComparison.OrdinalIgnoreCase ) ) return 100;
+		return face.FontWeight;
+	}
+
+	/// <summary>
 	/// The face to draw this style with. Falls back to a system font when we don't have the family.
 	/// </summary>
 	public override SKTypeface TypefaceFromStyle( IStyle style, bool ignoreFontVariants )
 	{
-		var key = (style.FontFamily, style.FontWeight, style.FontItalic);
+		// Superscript and subscript get a heavier system font, so they can't share a cached face with normal text
+		bool isScript = !ignoreFontVariants && style.FontVariant is FontVariant.SuperScript or FontVariant.SubScript;
+		var key = (style.FontFamily, style.FontWeight, style.FontItalic, isScript);
 
 		lock ( _cache )
 		{
@@ -185,7 +214,14 @@ internal class FontManager : FontMapper, ICharacterMatcher
 				}
 			}
 
-			face = Default.TypefaceFromStyle( style, ignoreFontVariants );
+			// The default mapper asks for the narrowest face, which turns Arial into Arial Narrow where that's installed.
+			// Ask for normal width instead, and keep its extra weight for superscript and subscript.
+			face = SKTypeface.FromFamilyName(
+				style.FontFamily,
+				(SKFontStyleWeight)(style.FontWeight + (isScript ? 100 : 0)),
+				SKFontStyleWidth.Normal,
+				style.FontItalic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright
+			) ?? Default.TypefaceFromStyle( style, ignoreFontVariants );
 		}
 
 		lock ( _cache )
@@ -264,6 +300,8 @@ internal class FontManager : FontMapper, ICharacterMatcher
 				font.Typeface.Dispose();
 			}
 		}
+
+		System.Threading.Interlocked.Increment( ref _version );
 
 		lock ( _cache )
 		{

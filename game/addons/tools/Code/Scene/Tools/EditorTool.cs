@@ -212,6 +212,12 @@ public class EditorTool : IDisposable
 
 		overlayWidgets.Clear();
 
+		// Operations such as Bevel and Clip run as temporary tools outside the toolbar.
+		if ( _currentTool is not null && !_tools.Contains( _currentTool ) )
+			_currentTool.Dispose();
+
+		_currentTool = null;
+
 		foreach ( var tool in _tools )
 		{
 			tool?.Dispose();
@@ -270,8 +276,7 @@ public class EditorTool : IDisposable
 	}
 
 	/// <summary>
-	/// Create a widget to be added to the viewport toolbar when this tool is active.
-	/// This allows tools to add custom controls, options, or information to the main toolbar.
+	/// Create a widget to go at the top of the panel beside the viewport while this tool is active, for the tool's options.
 	/// </summary>
 	public virtual Widget CreateToolbarWidget()
 	{

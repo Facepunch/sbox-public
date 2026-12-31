@@ -338,6 +338,8 @@ public partial class TypeLibrary
 		typeof(BBox),
 		typeof(Sphere),
 		typeof(Frustum),
+		typeof(Plane),
+		typeof(Matrix),
 		typeof(Length),
 		typeof(Angles),
 		typeof(Rotation),

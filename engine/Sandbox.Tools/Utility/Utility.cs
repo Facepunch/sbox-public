@@ -427,7 +427,7 @@ public static partial class EditorUtility
 	/// </summary>
 	internal static void RedrawActiveWindow()
 	{
-		Native.QApp.redrawActiveWindow();
+		WidgetInput.ActiveWindow?.UpdateTree();
 	}
 
 	public static SceneWorld CreateSceneWorld()
@@ -599,6 +599,50 @@ public static partial class EditorUtility
 	public static VideoWriter CreateVideoWriter( string path, VideoWriter.Config config )
 	{
 		return new VideoWriter( path, config );
+	}
+
+	/// <summary>
+	/// Capture a file material with its textures loaded directly, independent of the scene's streamed mips.
+	/// The preview and its textures are only valid during the callback.
+	/// </summary>
+	public static void WithPreloadedTextures( Material material, Action<Material> capture )
+	{
+		Borealis.Source2.Materials.MaterialFile file = null;
+		try
+		{
+			if ( material is { ChangedInCode: false, FilePath: { Length: > 0 } path } && ShaderServices.Content()?.TryRead( path ) is { } data )
+				file = Borealis.Source2.Materials.MaterialFile.Read( data );
+		}
+		catch ( Exception e ) when ( e is System.IO.InvalidDataException or IOException )
+		{
+			// Fall back to the live material if the compiled file is being replaced.
+		}
+
+		if ( file?.Textures is not { Count: > 0 } || material.CreateCopy() is not { } preview )
+		{
+			capture( material );
+			return;
+		}
+
+		var textures = new Dictionary<string, Texture>( StringComparer.OrdinalIgnoreCase );
+		try
+		{
+			foreach ( var (name, filePath) in file.Textures )
+			{
+				if ( string.IsNullOrEmpty( filePath ) ) continue;
+				if ( !textures.TryGetValue( filePath, out var texture ) )
+					textures[filePath] = texture = Texture.LoadCompiled( filePath, Guid.Empty );
+
+				if ( texture is { IsError: false } ) preview.Set( name, texture );
+			}
+
+			capture( preview );
+		}
+		finally
+		{
+			preview.ReleaseCopy();
+			foreach ( var texture in textures.Values ) texture?.Dispose();
+		}
 	}
 
 	/// <summary>
@@ -837,8 +881,7 @@ public static partial class EditorUtility
 
 	public static Pixmap GetFileThumbnail( string filePath, int width, int height )
 	{
-		QFileInfo fileInfo = QFileInfo.Create( filePath );
-		return Pixmap.FromNative( fileInfo.GetIcon( width, height ) );
+		return FileIcons.Get( filePath, width, height );
 	}
 
 	/// <summary>

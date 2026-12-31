@@ -141,10 +141,7 @@ class CloudFilterPills : Widget
 
 			if ( hasActive )
 			{
-				// Filled blue tint + blue border
-				Paint.ClearPen();
-				Paint.SetBrush( Theme.Blue.WithAlpha( hovered && !iconHov ? 0.5f : 1.0f ) );
-				Paint.DrawRect( bounds, Theme.ControlRadius );
+				Theme.DrawButtonBox( bounds, hovered && !iconHov ? Theme.Active.Lighten( 0.15f ) : Theme.Active );
 			}
 			else
 			{

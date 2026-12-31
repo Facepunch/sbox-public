@@ -41,7 +41,9 @@ internal partial class SurfaceWindow : IPopupHost
 		// Bound them by the original window, in the popup's layout units.
 		var sizingWindow = this;
 		while ( sizingWindow is SurfacePopupWindow parentPopup ) sizingWindow = parentPopup.Parent;
-		popup.Style.MaxHeight = sizingWindow.PixelSize.y * popup.ScaleFromScreen;
+		var available = WindowToPixels( DisplayWorkArea.Size );
+		popup.Style.MaxHeight = System.Math.Min( sizingWindow.PixelSize.y, available.y ) * popup.ScaleFromScreen;
+		window.Root.Style.MaxWidth = available.x * popup.ScaleFromScreen;
 
 		// The compositor rounds the window's corners. Rounding the popup's own as well shows the
 		// window's background in between - whatever radius its stylesheet asked for.

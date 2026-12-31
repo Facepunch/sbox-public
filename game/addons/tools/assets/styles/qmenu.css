@@ -1,14 +1,10 @@
 QMenuBar {
     background: transparent;
     padding: 0px;
-    color: $WindowBackground;
+    color: $Text;
     border: 0px;
     font-family: $DefaultFont;
     font-size: 11px;
-}
-
-QMenuBar:active {
-    color: $WidgetBackground;
 }
 
 QMenuBar::item {
@@ -25,7 +21,7 @@ QMenuBar::item:pressed {
 }
 
 QMenu {
-    background-color: $WidgetBackground;
+    background-color: $MenuBackground;
     border: 0px;
     padding: 5px 0;
     margin: 0px;
@@ -49,16 +45,12 @@ QMenu::item {
 
 QMenu::item:checked {
     color: $Text;
-    font-weight: bold;
-    border-left: 3px solid $Primary;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-    margin-left: 0;
+    font-weight: 500;
 }
 
 QMenu::item:selected {
-    background: $SurfaceBackground;
-    color: $Text;
+    background: $SelectedBackground;
+    color: $TextSelected;
 }
 
 QMenu::item:disabled {
@@ -72,7 +64,7 @@ QMenu::item:disabled:selected {
 
 QMenu::separator {
     height: 1px;
-    background: $Border;
+    background: $BorderLight;
     margin: 5px 0px;
 }
 

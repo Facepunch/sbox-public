@@ -2,20 +2,8 @@ namespace Editor;
 
 partial class ViewportTools
 {
-	void BuildWorkPlaneToolbar( Layout layout )
+	internal void BuildWorkPlaneMenu( Menu menu )
 	{
-		var group = layout.Add( AddGroup() );
-		var pick = AddButton( group.Layout, WithKeys( "Set Workplane - pick a surface (Shift: object)", "scene.workplane" ),
-			"colorize", PickWorkPlane );
-		pick.IsActive = () => sceneViewWidget.Tools.WorkPlane.IsActive;
-
-		var options = AddButton( group.Layout, "Workplane: move, rotate or reset", "arrow_drop_down", OpenWorkPlaneMenu );
-		options.FixedWidth = Theme.RowHeight * 0.5f;
-	}
-
-	void OpenWorkPlaneMenu()
-	{
-		var menu = new ContextMenu( this );
 		menu.AddOption( "Set Workplane", "colorize", PickWorkPlane, "scene.workplane" );
 		menu.AddOption( "Move Workplane", "open_with", MoveWorkPlane, "scene.workplane-move" );
 		menu.AddOption( "Rotate Workplane", "rotate_right", RotateWorkPlane, "scene.workplane-rotate" );
@@ -25,7 +13,6 @@ partial class ViewportTools
 		menu.AddOption( "Reset Workplane", "restart_alt", ResetWorkPlane, "scene.workplane-reset" );
 		menu.AddOption( "Done", "done", () => sceneViewWidget.Tools.WorkPlane.Finish() )
 			.Enabled = sceneViewWidget.Tools.WorkPlane.IsActive;
-		menu.OpenAtCursor();
 	}
 
 	void BeginWorkPlane( WorkPlaneControl.EditMode mode )
@@ -45,7 +32,7 @@ partial class ViewportTools
 	void RotateWorkPlane() => BeginWorkPlane( WorkPlaneControl.EditMode.Rotate );
 
 	[Shortcut( "scene.workplane-reset", "Alt+Shift+Q", typeof( SceneViewWidget ) )]
-	void ResetWorkPlane()
+	internal void ResetWorkPlane()
 	{
 		if ( sceneViewWidget.CurrentView == SceneViewWidget.ViewMode.Game ) return;
 		sceneViewWidget.Tools.WorkPlane.Reset( sceneViewWidget.Session );

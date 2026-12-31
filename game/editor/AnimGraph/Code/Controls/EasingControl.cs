@@ -6,6 +6,8 @@ namespace Editor.AnimGraph;
 [CustomEditor( typeof( GraphBuilder.Easing ) )]
 sealed class EasingControl : BaseControl
 {
+	private const float PreviewSize = 152;
+
 	public override bool IsWideMode => true;
 	public override bool SupportsMultiEdit => true;
 
@@ -13,8 +15,10 @@ sealed class EasingControl : BaseControl
 	{
 		DeleteChildren( true );
 		Style.FlexDirection = FlexDirection.Column;
+		Style.Width = PreviewSize;
+		Style.MaxWidth = Length.Percent( 100 );
 		AddChild( new EnumControl { Property = Property } );
-		AddChild( new DebugPreview( 140, DrawCurve ) );
+		AddChild( new DebugPreview( PreviewSize, DrawCurve, square: true ) );
 	}
 
 	private void DrawCurve( Painter painter, Rect area )

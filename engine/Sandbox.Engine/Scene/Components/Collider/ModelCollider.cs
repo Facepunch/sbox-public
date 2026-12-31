@@ -6,7 +6,7 @@ namespace Sandbox;
 [Expose]
 [Title( "Model Collider" )]
 [Category( "Physics" )]
-[Icon( "check_box_outline_blank" )]
+[Icon( "polyline" )]
 public class ModelCollider : Collider, IHasModel
 {
 	private Model _model;

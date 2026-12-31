@@ -159,18 +159,18 @@ internal sealed partial class GraphDocument
 	// The file stores a domain enum. NodeDomain is a mask of supported node contexts.
 	private enum AssetDomain { Surface, PostProcess, Sky }
 
-	// The Add Node menu only needs the category, never the node models or their dependencies.
-	internal static string ReadMenuCategory( ReadOnlyMemory<byte> asset ) =>
-		ReadMenuCategory( JsonNode.Parse( asset.Span ) as JsonObject );
-
-	private static string ReadMenuCategory( JsonObject asset ) =>
-		asset?["MenuCategory"] is JsonValue category && category.TryGetValue<string>( out var name ) ? name : null;
+	// Add Node only needs the function metadata, never the node models or their dependencies.
+	internal static GraphOptions ReadOptions( ReadOnlyMemory<byte> asset ) =>
+		ReadOptions( JsonNode.Parse( asset.Span ) as JsonObject ?? throw new JsonException() );
 
 	private static GraphOptions ReadOptions( JsonObject asset ) => new(
 		ReadOption<ShadingModel>( asset["ShadingModel"] ),
 		ReadOption<BlendMode>( asset["BlendMode"] ),
 		asset["Model"]?.ToString(),
-		ReadMenuCategory( asset ) );
+		FunctionFields.Text( asset["MenuCategory"] ),
+		FunctionFields.Text( asset["FunctionName"] ),
+		ReadOption<RenderFace>( asset["RenderFace"] ),
+		FunctionFields.Text( asset["FunctionDescription"] ) );
 
 	// Legacy assets accept both numbers and case-insensitive names. Preserve invalid
 	// options as null so an explicit repair to the default is still a document edit.
@@ -193,7 +193,10 @@ internal sealed partial class GraphDocument
 			var (settings, current, original, preview, _, _, _) = graph;
 			var shading = current.Shading != original.Shading ? Enum.GetName( current.Shading.Value ) : null;
 			var blend = current.Blend != original.Blend ? Enum.GetName( current.Blend.Value ) : null;
+			var faces = current.Faces != original.Faces ? Enum.GetName( current.Faces.Value ) : null;
 			var modelChanged = current.Model != original.Model;
+			var nameChanged = current.FunctionName != original.FunctionName;
+			var descriptionChanged = current.FunctionDescription != original.FunctionDescription;
 			var categoryChanged = current.MenuCategory != original.MenuCategory;
 			writer.WriteStartObject();
 			for ( int i = 0; i < settings.Count; i++ )
@@ -207,17 +210,23 @@ internal sealed partial class GraphDocument
 				}
 				else if ( key == "ShadingModel" && shading != null ) writer.WriteString( key, shading );
 				else if ( key == "BlendMode" && blend != null ) writer.WriteString( key, blend );
+				else if ( key == "RenderFace" && faces != null ) writer.WriteString( key, faces );
 				else if ( key == "Model" && modelChanged )
 				{
 					if ( current.Model != null ) writer.WriteString( key, current.Model );
 				}
+				else if ( key == "FunctionName" && nameChanged ) continue;
+				else if ( key == "FunctionDescription" && descriptionChanged ) continue;
 				else if ( key == "MenuCategory" && categoryChanged ) continue;
 				else if ( key == "PreviewSettings" ) WriteField( writer, key, preview ?? value );
 				else WriteField( writer, key, value );
 			}
+			if ( nameChanged && current.FunctionName != null ) writer.WriteString( "FunctionName", current.FunctionName );
+			if ( descriptionChanged && current.FunctionDescription != null ) writer.WriteString( "FunctionDescription", current.FunctionDescription );
 			if ( categoryChanged && current.MenuCategory != null ) writer.WriteString( "MenuCategory", current.MenuCategory );
 			if ( shading != null && !settings.ContainsKey( "ShadingModel" ) ) writer.WriteString( "ShadingModel", shading );
 			if ( blend != null && !settings.ContainsKey( "BlendMode" ) ) writer.WriteString( "BlendMode", blend );
+			if ( faces != null && !settings.ContainsKey( "RenderFace" ) ) writer.WriteString( "RenderFace", faces );
 			if ( modelChanged && current.Model != null && !settings.ContainsKey( "Model" ) ) writer.WriteString( "Model", current.Model );
 			if ( preview != null && !settings.ContainsKey( "PreviewSettings" ) ) WriteField( writer, "PreviewSettings", preview );
 			writer.WriteEndObject();
@@ -251,9 +260,9 @@ internal sealed partial class GraphNode
 
 	private Dictionary<string, IFieldEdit> fieldEdits;
 
-	// A repair is the only edit that replaces an unreadable import. Restore the exact
+	// A repair can replace an unreadable import. Restore the exact
 	// token and its position on undo, including any unknown extension fields.
-	internal void RepairField( GraphDocument document, string key, JsonObject replacement = null )
+	internal void RepairField( GraphDocument document, string key, JsonNode replacement = null )
 	{
 		var original = data[key];
 		if ( JsonNode.DeepEquals( original, replacement ) ) return;
@@ -267,6 +276,11 @@ internal sealed partial class GraphNode
 			else if ( data.ContainsKey( key ) ) data[key] = value;
 			else data.Insert( index, key, value );
 
+			if ( key == "SubgraphPath" )
+			{
+				functionPath = null;
+				InvalidateCaption();
+			}
 			if ( key is "UI" or "Sampler" ) InvalidateMaterialSettings();
 			if ( Kind == "FunctionResult" ) InvalidateInputs();
 			document.NotifyShaderNodeChanged( this );

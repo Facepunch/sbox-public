@@ -171,14 +171,14 @@ public class Chip : Button
 
 		if ( IsActive )
 		{
-			Paint.SetPen( Theme.Blue.WithAlpha( 0.3f ), 1 );
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.2f ) );
+			Paint.SetPen( Theme.Focus.WithAlpha( 0.6f ), 1 );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( rect, borderRadius );
 		}
 
 		if ( Paint.HasMouseOver )
 		{
-			Paint.SetPen( Theme.Blue.WithAlpha( 0.5f ), 1 );
+			Paint.SetPen( Theme.Focus.WithAlpha( 0.8f ), 1 );
 			Paint.ClearBrush();
 			Paint.DrawRect( rect, borderRadius );
 		}

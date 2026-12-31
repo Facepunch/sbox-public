@@ -742,7 +742,7 @@ internal static class MapRealRun
 	/// -shader-stats: the driver's statistics for every pipeline the run made, a row per executable (pipeline, executable,
 	/// stages, wave size, then each statistic the driver names).
 	/// </summary>
-	static string ShaderStatisticsCsv( IReadOnlyCollection<ShaderStatistics> statistics )
+	internal static string ShaderStatisticsCsv( IReadOnlyCollection<ShaderStatistics> statistics )
 	{
 		var names = statistics.SelectMany( s => s.Values.Keys ).Distinct().ToList();
 		static string Quote( string text ) => $"\"{text.Replace( "\"", "\"\"" )}\"";

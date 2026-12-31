@@ -59,14 +59,15 @@ internal sealed partial class LightBinnerFeature
 	}
 
 	// LightType_t values shared with lightbinner.hlsl.
-	const uint LightTypePoint = 1;
-	const uint LightTypeSpot = 3;
+	internal const uint LightTypePoint = 1;
+	internal const uint LightTypeSpot = 3;
 
 	// LightFlags in lightbinner.hlsl
 	const uint DiffuseEnabled = 0x2;
 	const uint SpecularEnabled = 0x4;
 	const uint TransmissiveEnabled = 0x8;
 	internal const uint LightCookieEnabled = 0x40;
+	internal const uint AreaLight = 0x800;
 
 	/// <summary>
 	/// Screen size from world-AABB radius (<c>CFrustum::ComputeScreenSize</c>): sqrt(3) times reach for point lights.
@@ -133,7 +134,15 @@ internal sealed partial class LightBinnerFeature
 
 		Vector3 forward = default, left = default, up = default;
 
-		if ( light.Kind == LightObject.LightKind.Spot )
+		if ( light.Kind == LightObject.LightKind.Area )
+		{
+			light.Area.Pack( ref d, radius );
+
+			forward = transform.Rotation.Forward;
+			left = transform.Rotation.Left;
+			up = transform.Rotation.Up;
+		}
+		else if ( light.Kind == LightObject.LightKind.Spot )
 		{
 			var cosInner = MathF.Cos( MathF.Min( light.ConeInner, light.ConeOuter ).DegreeToRadian() );
 			var cosOuter = MathF.Cos( light.ConeOuter.DegreeToRadian() );

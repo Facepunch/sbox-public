@@ -5,7 +5,7 @@
 /// </summary>
 [Title( "Sphere Emitter" )]
 [Category( "Effects" )]
-[Icon( "radio_button_unchecked" )]
+[Icon( "blur_circular" )]
 public sealed class ParticleSphereEmitter : ParticleEmitter
 {
 	[Property, Range( 0, 100 )] public float Radius { get; set; } = 20.0f;

@@ -151,19 +151,28 @@ internal sealed class SurfacePopupWindow : SurfaceWindow
 	Vector2? _anchorPosition;
 
 	/// <summary>
-	/// Place caret popups using their measured size, within the monitor's work area.
+	/// Place hosted popups using their measured size, within the monitor's work area.
 	/// Coordinates passed to SDL are relative to the parent window.
 	/// </summary>
 	internal void UpdateAnchor()
 	{
-		if ( Handle == IntPtr.Zero || HostedPopup?.AnchorRect is not { } anchor ) return;
+		if ( Handle == IntPtr.Zero || HostedPopup is not { } popup ) return;
 		var bounds = Parent.DisplayWorkArea;
 		// SDL reports popup positions relative to their parent window.
 		for ( var ancestor = Parent; ancestor is not null; ancestor = (ancestor as SurfacePopupWindow)?.Parent )
 			bounds.Position -= ancestor.Position;
-		var source = new Rect( Parent.PixelsToWindow( anchor.Position ), Parent.PixelsToWindow( anchor.Size ) );
-		var position = Sandbox.UI.Popup.AnchorPosition( source, PixelsToWindow( PixelSize ), bounds,
-			HostedPopup.Position, Parent.PixelsToWindow( new Vector2( HostedPopup.PopupSourceOffset * HostedPopup.PopupSource.ScaleToScreen ) ).x );
+
+		// A context menu stays at the original click, even when the pointer moves over its rows.
+		var source = new Rect( _position, Vector2.Zero );
+		var gap = 0f;
+		if ( popup.Position != Sandbox.UI.Popup.PositionMode.UnderMouse || popup.AnchorRect.HasValue )
+		{
+			var anchor = popup.AnchorRect ?? popup.PopupSource.Box.Rect;
+			source = new Rect( Parent.PixelsToWindow( anchor.Position ), Parent.PixelsToWindow( anchor.Size ) );
+			gap = Parent.PixelsToWindow( new Vector2( popup.PopupSourceOffset * popup.PopupSource.ScaleToScreen ) ).x;
+		}
+
+		var position = Sandbox.UI.Popup.AnchorPosition( source, PixelsToWindow( PixelSize ), bounds, popup.Position, gap );
 		position = new Vector2( (int)position.x, (int)position.y );
 		if ( _anchorPosition == position ) return;
 		_anchorPosition = position;

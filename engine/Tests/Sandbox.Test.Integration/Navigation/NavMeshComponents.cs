@@ -690,6 +690,51 @@ public class NavMeshComponentTest
 	}
 
 	/// <summary>
+	/// An area saved with the old linked collider is converted to a volume by its OnLoad, in an editor scene too -
+	/// otherwise the editor would show and save the default box.
+	/// </summary>
+	[TestMethod]
+	public void EditorSceneAreaStillConvertsLinkedCollider()
+	{
+		SceneFile file;
+		var source = new Scene();
+		try
+		{
+			using var sourceScope = source.Push();
+			var go = source.CreateObject();
+			var collider = go.Components.Create<SphereCollider>();
+			collider.Center = new Vector3( 1, 2, 3 );
+			collider.Radius = 48;
+
+#pragma warning disable CS0618 // Existing scenes still have linked colliders.
+			go.Components.Create<NavMeshArea>().LinkedCollider = collider;
+#pragma warning restore CS0618
+
+			file = source.CreateSceneFile();
+		}
+		finally
+		{
+			source.Destroy();
+		}
+
+		var scene = Scene.CreateEditorScene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			Assert.IsTrue( scene.Load( file ) );
+
+			var volume = scene.GetAllComponents<NavMeshArea>().Single().SceneVolume;
+			Assert.AreEqual( SceneVolume.VolumeTypes.Sphere, volume.Type );
+			Assert.AreEqual( new Vector3( 1, 2, 3 ), volume.Sphere.Center );
+			Assert.AreEqual( 48f, volume.Sphere.Radius );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// A blocker NavMeshArea registered before generation punches a hole into the
 	/// generated navmesh: queries inside the blocked region find no mesh while the rest
 	/// of the floor stays walkable, and a full regeneration keeps both properties.

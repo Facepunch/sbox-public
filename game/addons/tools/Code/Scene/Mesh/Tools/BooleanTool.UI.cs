@@ -30,6 +30,7 @@ partial class BooleanTool
 				_unionButton = CreateButton( "Union", "meshtools/boolean/union.png", null, () => SetMode( BooleanMode.Union ), true, row );
 				_subtractButton = CreateButton( "Subtract", "meshtools/boolean/subtract.png", null, () => SetMode( BooleanMode.Subtract ), true, row );
 				_intersectButton = CreateButton( "Intersect", "meshtools/boolean/intersect.png", null, () => SetMode( BooleanMode.Intersect ), true, row );
+				row.AddStretchCell();
 			}
 
 			{
@@ -61,14 +62,14 @@ partial class BooleanTool
 				var row = Layout.AddRow();
 				row.Spacing = 4;
 
-				_applyButton = new Button( "Apply", "done" );
+				_applyButton = new ToolActionButton( "Apply", "done", Theme.Green );
 				_applyButton.Clicked = Apply;
-				_applyButton.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.boolean-apply" ) + "]";
+				_applyButton.ToolTip = ShortcutTip( "Apply", "mesh.boolean-apply" );
 				row.Add( _applyButton );
 
-				var cancel = new Button( "Cancel", "close" );
+				var cancel = new ToolActionButton( "Cancel", "close" );
 				cancel.Clicked = Cancel;
-				cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.boolean-cancel" ) + "]";
+				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.boolean-cancel" );
 				row.Add( cancel );
 			}
 

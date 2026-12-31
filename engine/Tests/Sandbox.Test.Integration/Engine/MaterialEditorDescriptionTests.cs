@@ -9,7 +9,7 @@ namespace EngineTests;
 
 /// <summary>
 /// The material editor reads a shader only a Slang module describes from the module's MATERIAL_INPUTS block
-/// (MaterialEditorDescription, through IAssetSystem::DescribeModuleShader). The reference is what each surface's VFX .shader
+/// (MaterialEditorDescription). The reference is what each surface's VFX .shader
 /// compiled to before it was Slang, frozen in Data/MaterialDescriptions: the same features and rules, and in every feature
 /// state checked (each feature's values alone, and every pair) the same UI variables with the same types, UI, groups,
 /// defaults, ranges and texture inputs, and the same literal attributes.

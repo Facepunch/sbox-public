@@ -35,6 +35,12 @@ namespace Sandbox
 				return root;
 			}
 
+			/// <summary>
+			/// Forget every path. A root lasts as long as its member, which for an engine static is the whole session, and
+			/// the paths under it name members of each assembly version walked, so they would keep every version loaded.
+			/// </summary>
+			internal static void ForgetRoots() => _roots.Clear();
+
 			public ReferencePath Parent { get; }
 			public MemberInfo Member { get; }
 			public ReferencePath Root { get; }

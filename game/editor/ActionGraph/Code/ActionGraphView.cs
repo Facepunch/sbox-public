@@ -1,5 +1,4 @@
-﻿using Editor.MapEditor;
-using Editor.NodeEditor;
+﻿using Editor.NodeEditor;
 using Facepunch.ActionGraphs;
 using System;
 using System.Collections.Generic;
@@ -51,17 +50,6 @@ public partial class ActionGraphView : GraphView, AssetSystem.IEventListener
 				if ( SceneEditorSession.Resolve( prefabFile ) is not null ) break;
 				EditorScene.OpenPrefab( prefabFile );
 				break;
-
-			case HammerSourceLocation { EditorSession: var session }:
-				session.Focus();
-				break;
-
-			case MapSourceLocation { MapPathName: var pathName }:
-				var asset = AssetSystem.FindByPath( Path.ChangeExtension( pathName, ".vmap" ) )
-					?? throw new Exception( $"Unable to find asset for map \"{pathName}\"." );
-
-				asset.OpenInEditor();
-				break;
 		}
 	}
 
@@ -97,16 +85,12 @@ public partial class ActionGraphView : GraphView, AssetSystem.IEventListener
 
 		if ( !AllViews.TryGetValue( key, out var inst ) )
 		{
-			var parent = actionGraph.SourceLocation is MapSourceLocation or HammerSourceLocation
-				? Hammer.Window ?? throw new Exception( "Can't find hammer window!" )
-				: EditorWindow;
-
 			var window = MainWindow.AllWindows.LastOrDefault();
 
 			if ( window is null )
 			{
 				newWindow = true;
-				window = new MainWindow( parent );
+				window = new MainWindow( EditorWindow );
 			}
 
 			AllViews[key] = inst = window.Open( actionGraph );
@@ -247,11 +231,6 @@ public partial class ActionGraphView : GraphView, AssetSystem.IEventListener
 	{
 		var hostResource = EditorGraph.HostResource;
 
-		if ( HammerSceneEditorSession.Resolve( ActionGraph.SourceLocation ) is { } hammerSession )
-		{
-			return hammerSession;
-		}
-
 		if ( hostResource is SceneFile sceneFile )
 		{
 			if ( SceneEditorSession.Resolve( sceneFile ) is { } sceneSession )
@@ -313,10 +292,6 @@ public partial class ActionGraphView : GraphView, AssetSystem.IEventListener
 					asset?.SaveToDisk( resource );
 				}
 			}
-		}
-		else if ( ActionGraph.SourceLocation is HammerSourceLocation { EditorSession: { } hammerSession } )
-		{
-			throw new NotImplementedException( $"Need to save map: {hammerSession.MapWorld.MapPathName}" );
 		}
 		else if ( ActionGraph.SourceLocation is MapSourceLocation { MapPathName: { } pathName } )
 		{

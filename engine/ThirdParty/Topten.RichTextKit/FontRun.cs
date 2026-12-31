@@ -250,6 +250,30 @@ namespace Topten.RichTextKit
 		}
 
 		/// <summary>
+		/// Whether a code point is drawn by the same glyphs as the one before it, as the end of a ligature is.
+		/// The run can't be split there.
+		/// </summary>
+		internal bool IsInsideCluster( int codePoint )
+		{
+			if ( RunKind != FontRunKind.Normal || codePoint <= Start || codePoint >= End ) return false;
+
+			// Clusters go up along the glyphs, or down when they're right to left
+			int low = 0;
+			int high = Clusters.Length - 1;
+			while ( low <= high )
+			{
+				int middle = (low + high) / 2;
+				int cluster = Clusters[middle];
+				if ( cluster == codePoint ) return false;
+
+				if ( cluster < codePoint == (Direction == TextDirection.LTR) ) low = middle + 1;
+				else high = middle - 1;
+			}
+
+			return true;
+		}
+
+		/// <summary>
 		/// Calculate the position at which to break a text run
 		/// </summary>
 		/// <param name="maxWidth">The max width available</param>

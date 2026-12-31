@@ -862,11 +862,22 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		return null;
 	}
 
+	/// <summary>
+	/// The engine's content: in its own folder, where the rest of what it reads is, else found from <paramref name="start"/>
+	/// (the executable's folder unless given) or above it. It has no folders when neither has <c>core/shaders</c>.
+	/// </summary>
+	internal static ContentFiles FindGame( string start = null )
+	{
+		// Its own folder first: the search goes up to the drive's root, so it'd take any core/shaders above the executable
+		if ( EngineFileSystem.Root is { } root && root.DirectoryExists( "/core/shaders" ) ) start = root.GetFullPath( "/" );
+		return ContentFiles.FindGame( start );
+	}
+
 	BorealisVulkanRenderBackend( GpuDevice gpu, bool ownsDevice )
 	{
 		this.gpu = gpu;
 		this.ownsDevice = ownsDevice;
-		files = ContentFiles.FindGame();
+		files = FindGame();
 		// A mount change during lookup makes the result temporary.
 		var content = files;
 		files.Resolve = path =>
@@ -3132,6 +3143,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	}
 
 	public override void SetViewport( Rect rect ) => context.Viewport = new Num.Vector4( rect.Left, rect.Top, rect.Width, rect.Height );
+
+	/// <summary>Keep draws into <paramref name="target"/> inside <paramref name="rect"/> until <see cref="Unclip"/>.</summary>
+	internal void ClipTo( Texture target, Rect rect )
+	{
+		_ = Recording;
+		context.ClipTo( TextureOf( target ), new Num.Vector4( rect.Left, rect.Top, rect.Width, rect.Height ) );
+	}
+
+	/// <summary>End what <see cref="ClipTo"/> began.</summary>
+	internal void Unclip() => context?.Unclip();
 
 	public override void BindRenderTarget( RenderTarget target ) => BindRenderTarget( target, false );
 

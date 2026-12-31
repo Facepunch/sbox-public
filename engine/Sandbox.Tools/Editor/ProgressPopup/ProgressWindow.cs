@@ -66,9 +66,7 @@ internal class ProgressWindow : Dialog
 		//
 		// ProgressBar
 		//
-		Paint.SetPen( Theme.ControlBackground, 1.0f );
-		Paint.SetBrush( Theme.WidgetBackground.Darken( 0.1f ) );
-		Paint.DrawRect( scrollbarRect, 2.0f );
+		Theme.DrawField( scrollbarRect );
 
 		if ( ProgressTotal > 0 )
 		{
@@ -77,9 +75,9 @@ internal class ProgressWindow : Dialog
 			scrollbarRect = scrollbarRect.Shrink( 1 );
 			scrollbarRect.Width *= delta;
 
-			Paint.SetPen( Theme.Primary, 1.0f );
-			Paint.SetBrush( Theme.Primary.Darken( 0.1f ) );
-			Paint.DrawRect( scrollbarRect, 2.0f );
+			Paint.ClearPen();
+			Paint.SetBrush( Theme.Primary );
+			Paint.DrawRect( scrollbarRect, Theme.ControlRadius - 1 );
 
 			Paint.SetPen( Theme.Text );
 			Paint.SetDefaultFont();
@@ -89,8 +87,8 @@ internal class ProgressWindow : Dialog
 		//
 		// Bottom section background
 		//
-		Paint.SetPen( Theme.ControlBackground, 1.0f );
-		Paint.SetBrush( Theme.WidgetBackground.Darken( 0.1f ) );
+		Paint.SetPen( Theme.Border, 1.0f );
+		Paint.SetBrush( Theme.WindowBackground );
 		Paint.DrawRect( bottomSection.Grow( 1 ) );
 
 	}

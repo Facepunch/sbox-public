@@ -43,11 +43,11 @@ public readonly struct SurfaceSource
 
 	/// <summary>
 	/// The instance extensions each platform's surfaces need. On Windows also VK_KHR_get_surface_capabilities2, which
-	/// VK_EXT_full_screen_exclusive requires.
+	/// VK_EXT_full_screen_exclusive requires. VK_EXT_swapchain_colorspace makes surfaces list their HDR formats.
 	/// </summary>
-	internal static string[] InstanceExtensions => OperatingSystem.IsWindows() ? ["VK_KHR_surface", "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"]
-		: OperatingSystem.IsMacOS() ? ["VK_KHR_surface", "VK_EXT_metal_surface"]
-		: ["VK_KHR_surface", "VK_KHR_xlib_surface", "VK_KHR_xcb_surface", "VK_KHR_wayland_surface"];
+	internal static string[] InstanceExtensions => OperatingSystem.IsWindows() ? ["VK_KHR_surface", "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2", "VK_EXT_swapchain_colorspace"]
+		: OperatingSystem.IsMacOS() ? ["VK_KHR_surface", "VK_EXT_metal_surface", "VK_EXT_swapchain_colorspace"]
+		: ["VK_KHR_surface", "VK_KHR_xlib_surface", "VK_KHR_xcb_surface", "VK_KHR_wayland_surface", "VK_EXT_swapchain_colorspace"];
 
 	internal unsafe ulong CreateSurface( VkInstanceApi vk )
 	{

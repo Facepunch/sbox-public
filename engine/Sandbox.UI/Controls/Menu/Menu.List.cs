@@ -47,7 +47,7 @@ public partial class Menu
 			return;
 		}
 
-		AboutToShow?.Invoke( this );
+		_aboutToShow?.Invoke( this );
 
 		// Nothing to show - an empty menu doesn't open
 		if ( _rows.Count == 0 ) return;

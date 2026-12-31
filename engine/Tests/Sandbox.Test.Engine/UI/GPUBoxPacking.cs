@@ -17,6 +17,18 @@ public class GPUBoxPackingTest
 	}
 
 	[TestMethod]
+	public void HardEdgesAreAskedForAndKeepTheOtherSettings()
+	{
+		UICssBoxBatched.BoxInstance.From( new Painter.BoxDescriptor( new Rect( 0, 0, 10, 10 ), Color.White ) { BackgroundClip = BackgroundClip.ContentBox }, out var box );
+		var smooth = box.Flags;
+		Assert.IsFalse( box.HardEdges );
+		box.HardEdges = true;
+		Assert.AreEqual( smooth | 1u << 15, box.Flags, "Bit 14 marks text, so it has to stay clear." );
+		box.HardEdges = false;
+		Assert.AreEqual( smooth, box.Flags );
+	}
+
+	[TestMethod]
 	[DataRow( 45f, false )]
 	[DataRow( -45f, false )]
 	[DataRow( 45f, true )]

@@ -89,7 +89,7 @@ partial class TransformComponentWidget : ComponentEditorWidget
 	[EditorEvent.Frame]
 	public void Frame()
 	{
-		// The bone flags change rarely: looked at every 0.1 s as the inspector's controls are, and Qt told only of a change
+		// The bone flags change rarely: looked at every 0.1 s as the inspector's controls are, and only a change is passed on
 		if ( contentEnabled.HasValue && !nextBoneCheck ) return;
 		nextBoneCheck = 0.1f;
 

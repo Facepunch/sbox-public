@@ -833,6 +833,46 @@ public class ModelBuilderTests
 		CollectionAssert.AreEqual( Draws( unskinned ), Draws( skinned ) );
 	}
 
+	/// <summary>A mesh built again with another attachment, then with none, gives each model only its own attachments, and the first
+	/// can still read its name.</summary>
+	[TestMethod]
+	public void ReusedMeshKeepsAttachmentsOfEachModel()
+	{
+		var mesh = CreateBoundsMesh();
+		var first = Model.Builder.AddMesh( mesh ).AddAttachment( "first", Vector3.Up, Rotation.Identity ).Create();
+		var second = Model.Builder.AddMesh( mesh ).AddAttachment( "second", Vector3.Down, Rotation.Identity ).Create();
+		var plain = Model.Builder.AddMesh( mesh ).Create();
+		// The second first: before, the shared mesh had both attachments, and adding this one could free what the first model points at
+		Assert.AreEqual( 1, second.AttachmentCount, "The second model has the first's attachment" );
+		Assert.AreEqual( "second", second.GetAttachmentName( 0 ) );
+		Assert.AreEqual( 0, plain.AttachmentCount );
+		Assert.AreEqual( 1, first.AttachmentCount );
+		Assert.AreEqual( "first", first.GetAttachmentName( 0 ) );
+	}
+
+	/// <summary>A model points at its native mesh's attachment, so building the mesh again with another mustn't move that one. This only
+	/// compares addresses: where the model points, and where the native mesh has it, which a model just made with that mesh points at.</summary>
+	[TestMethod]
+	public void ReusedMeshKeepsAttachmentWhereFirstModelPoints()
+	{
+		var mesh = CreateBoundsMesh();
+		var first = Model.Builder.AddMesh( mesh ).AddAttachment( "first", Vector3.Up, Rotation.Identity ).Create();
+		var firstMesh = mesh.native;
+		Model BuildWithFirstMesh() => Model.Builder.CreateInternal( native => native.AddRunTimeMesh( firstMesh, ulong.MaxValue, 255 ) );
+		var pointed = first.native.GetAttachment( 0 );
+		Assert.AreEqual( BuildWithFirstMesh().native.GetAttachment( 0 ), pointed );
+
+		// Before, this was the shared mesh's second attachment. Its storage starts with room for one, so it grew into a new block and
+		// freed the one the first model points at
+		Model.Builder.AddMesh( mesh ).AddAttachment( "second", Vector3.Down, Rotation.Identity ).Create();
+		var current = BuildWithFirstMesh();
+		Assert.AreEqual( "first", current.GetAttachmentName( 0 ) );
+		Assert.AreEqual( pointed, first.native.GetAttachment( 0 ), "The first model points somewhere else" );
+		Assert.AreEqual( current.native.GetAttachment( 0 ), pointed, "The first model points at attachment storage its mesh has freed" );
+		Assert.AreEqual( "first", first.GetAttachmentName( 0 ) );
+		GC.KeepAlive( mesh );
+	}
+
 	// The model's one render bone has these bone-space bounds, which its bind pose puts at the bone's origin
 	private static void AssertRenderBone( Model model, Vector3 origin, BBox bounds )
 	{

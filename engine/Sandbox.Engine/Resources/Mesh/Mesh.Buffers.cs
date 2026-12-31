@@ -13,6 +13,12 @@ internal sealed class MeshBuffers
 {
 	public VertexBufferHandle Vertices;
 	public List<VertexBufferHandle> AdditionalStreams;
+
+	/// <summary>
+	/// The first vertex each draw reads from the additional streams, where draws share the first stream's vertices but not
+	/// theirs. Null when a draw reads the same range of every stream.
+	/// </summary>
+	public int[] DrawStreamStarts;
 	public IndexBufferHandle Indices;
 	public Dictionary<string, MorphDelta[]> Morphs;
 	public MorphSet CompiledMorphs;

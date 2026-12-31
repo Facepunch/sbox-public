@@ -7,9 +7,6 @@ namespace Sandbox;
 [Flags, Expose]
 public enum MouseButtons
 {
-	// Note that these values line up with Qt::MouseButtons
-	// so if we change them we should go around making a translator for it
-
 	/// <summary>
 	/// No buttons are being pressed.
 	/// </summary>

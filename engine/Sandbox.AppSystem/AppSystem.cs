@@ -393,10 +393,12 @@ public class AppSystem
 		// wait on this thread, the runtime's own at exit included, after the native dlls are unloaded
 		Tasks.SyncContext.Shutdown();
 
+		IToolsDll.Current?.Shutdown();
+
 		Audio.AudioOutput.Shutdown();
 
 		NativeEngine.EngineGlobal.SourceEngineShutdown( _appSystem, false );
-		// Qt window destruction during PreShutdown can enqueue more frame-end cleanup.
+		// Shutting down can enqueue more frame-end cleanup.
 		EngineLoop.DrainFrameEndDisposables();
 		gameWindow?.Dispose();
 		gameWindow = null;
@@ -424,11 +426,8 @@ public class AppSystem
 		Managed.SandboxEngine.NativeInterop.Free();
 
 		// No-ops if editor isn't loaded
-		Managed.SourceTools.NativeInterop.Free();
 		Managed.SourceAssetSytem.NativeInterop.Free();
-		Managed.SourceHammer.NativeInterop.Free();
 		Managed.SourceModelDoc.NativeInterop.Free();
-		Managed.SourceAnimgraph.NativeInterop.Free();
 
 		EngineFileSystem.Shutdown();
 		Application.Shutdown();
@@ -523,6 +522,8 @@ public class AppSystem
 		{
 			Audio.AudioOutput.Initialize();
 		}
+
+		IToolsDll.Current?.Startup();
 
 		gameWindow?.UpdateStartupProgress( 0.22f, "Loading shaders" );
 		Bootstrap.Init();

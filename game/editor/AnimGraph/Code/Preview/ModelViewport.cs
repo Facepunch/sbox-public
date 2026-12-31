@@ -177,7 +177,7 @@ public class ModelViewport : Panel
 		}
 
 		protected override void OnBlur( PanelEvent e ) => _owner.CancelInput();
-		public override void OnMouseWheel( Vector2 value ) => _owner.Zoom( value.y * -12 );
+		public override void OnMouseWheel( Vector2 value ) => _owner.Zoom( value.y * 12 );
 	}
 
 	/// <summary>

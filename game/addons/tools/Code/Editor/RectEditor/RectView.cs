@@ -628,7 +628,8 @@ public class RectView : AssetCanvas
 		if ( material is not null )
 		{
 			// The camera needs at least two pixels per axis, even for a one-pixel texture.
-			RenderMaterial( material, Vector2.Max( ImageSize, new Vector2( 2 ) ) );
+			var size = Vector2.Max( ImageSize, new Vector2( 2 ) );
+			EditorUtility.WithPreloadedTextures( material, preview => RenderMaterial( preview, size ) );
 		}
 
 		DrawRect = GetDrawRect();
@@ -654,18 +655,7 @@ public class RectView : AssetCanvas
 			{
 				DebugMode.Roughness => SceneCameraDebugMode.Roughness,
 				DebugMode.Normals => SceneCameraDebugMode.NormalMap,
-				_ => SceneCameraDebugMode.Normal
-			};
-
-			_ = new SceneSpotLight( scene.SceneWorld )
-			{
-				Radius = 4000,
-				LightColor = Color.White * 0.7f,
-				Position = Vector3.Up * 100,
-				Rotation = Rotation.FromPitch( 90 ),
-				ConeOuter = 89,
-				ConeInner = 75,
-				QuadraticAttenuation = 5f
+				_ => SceneCameraDebugMode.Albedo
 			};
 
 			var plane = new SceneObject( scene.SceneWorld, Model.Load( "models/dev/plane_blend.vmdl" ) );

@@ -83,7 +83,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	void StartStage( SceneTrace trace )
 	{
 		if ( !TryGetPlacement( trace, out var point, out var normal ) ) return;
-		point = SnapToSurface( point, normal );
+		point = SnapVertex() ?? SnapToSurface( point, normal );
 		var frame = ConstructionFrame;
 
 		if ( Gizmo.WasLeftMousePressed )
@@ -123,7 +123,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	{
 		var plane = new Plane( _dragStartPos, Vector3.Up );
 		if ( !plane.TryTrace( LocalRay, out var point, true ) ) return;
-		point = GridSnap( point, Vector3.Up );
+		point = SnapVertex() is { } vertex ? plane.SnapToPlane( vertex ) : GridSnap( point, Vector3.Up );
 
 		if ( !Gizmo.IsLeftMouseDown )
 		{
@@ -254,7 +254,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 				_startBox = box;
 			}
 
-			if ( Gizmo.Control.UpdateBoundingBox( "Resize", box, out var outBox, out var resizePressed, out _ ) )
+			if ( Gizmo.Control.UpdateBoundingBox( "Resize", box, out var outBox, out var resizePressed, out var axis ) )
 			{
 				if ( !_resizeDragging )
 				{
@@ -263,6 +263,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 				}
 
 				box = outBox;
+				if ( SnapVertex() is { } vertex ) ResizeMode.ApplyVertexSnap( ref box, axis, vertex );
 
 				if ( _primitive.Is2D )
 				{
@@ -431,8 +432,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 			Layout.Margin = 0;
 
 			{
-				var group = AddGroup( "Shape Type" );
-				var picker = group.Add( new PrimitiveTypePicker( this, "Shape" ) );
+				var picker = AddLabeled( "Shape", new PrimitiveTypePicker( this, "Shape" ) );
 				picker.SetItems( GetBuilderTypes() );
 				picker.SelectType( _primitive?.GetType() );
 				picker.TypeSelected = type => OnPrimitiveSelected( type.TargetType );
@@ -466,12 +466,11 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 
 			if ( _primitive is null ) return;
 
-			var title = EditorTypeLibrary.GetType( _primitive.GetType() ).Title;
 			var w = new ToolSidebarWidget( this );
 			w.Layout.Margin = 0;
 			_controlLayout.Add( w );
 
-			var group = w.AddGroup( $"{title} Properties" );
+			var group = w.AddGroup( "Properties" );
 			var so = _primitive.GetSerialized();
 			so.OnPropertyChanged += ( e ) => _onEdited?.Invoke();
 

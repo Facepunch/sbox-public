@@ -437,24 +437,16 @@ file class ComponentFilterControlWidget : Widget
 
 		if ( menu?.IsValid ?? false )
 		{
-			Paint.SetPen( Theme.Blue, 1 );
-			Paint.SetBrush( Theme.Blue );
-			Paint.DrawRect( rect, 2 );
+			Theme.DrawButtonBox( rect, Theme.Active );
 
-			Paint.SetPen( Theme.Text );
+			Paint.SetPen( Theme.TextSelected );
 			Paint.DrawIcon( rect, icon, 13 );
 		}
 		else
 		{
-			Paint.SetPen( Theme.Blue );
+			Theme.DrawHover( rect );
+			Paint.SetPen( Color.Lerp( Theme.TextLight, Theme.Text, Paint.HoverAmount ) );
 			Paint.DrawIcon( rect, icon, 13 );
-		}
-
-		if ( IsUnderMouse )
-		{
-			Paint.SetPen( Theme.Blue.Lighten( 0.1f ), 1 );
-			Paint.ClearBrush();
-			Paint.DrawRect( rect, 1 );
 		}
 	}
 

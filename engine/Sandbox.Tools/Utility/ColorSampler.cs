@@ -1,5 +1,4 @@
-﻿using Native;
-using System;
+﻿using System;
 
 namespace Editor;
 
@@ -26,10 +25,25 @@ public class ColorSampler
 	{
 		if ( _overlays.Count > 0 ) return;
 
-		for ( int i = 0; i < QApp.ScreenCount(); i++ )
+		// All of them before any is covered
+		var captures = ScreenUnits.Screens.Select( x => (Screen: x, Pixels: OperatingSystem.IsWindows() ? WindowsDesktop.Capture( x.Desktop ) : null) ).ToArray();
+
+		foreach ( var (screen, pixels) in captures )
 		{
-			_overlays.Add( new ColorSamplerOverlay( i ) { OnFinished = Finish } );
+			if ( pixels is not null ) Add( new ColorSamplerOverlay( screen, pixels ) );
 		}
+
+		if ( _overlays.Count == 0 )
+		{
+			Log.Warning( "Can't pick a color: the screen can't be read" );
+			OnCancelled?.Invoke();
+		}
+	}
+
+	private void Add( ColorSamplerOverlay overlay )
+	{
+		overlay.OnFinished = Finish;
+		_overlays.Add( overlay );
 	}
 
 	public void Hide()
@@ -61,31 +75,36 @@ internal class ColorSamplerOverlay : Widget
 
 	readonly Pixmap _pixmap;
 
-	public ColorSamplerOverlay( int screenNumber ) : base()
+	private readonly ScreenInfo _screen;
+
+	public ColorSamplerOverlay( ScreenInfo screen, Pixmap pixels ) : base()
 	{
+		_screen = screen;
+		_pixmap = pixels;
+
 		Cursor = CursorShape.Blank;
 
+		// Losing the keyboard to something else cancels
+		FocusMode = FocusMode.Click;
 		IsFramelessWindow = true;
 		DeleteOnClose = true;
+		MouseTracking = true;
 
-		QScreen screen = QApp.GetScreen( screenNumber );
-
-		_pixmap = new Pixmap( screen.getCapture() );
+		Position = screen.Bounds.Position;
+		Size = screen.Bounds.Size;
 
 		Show();
 		Raise();
-
-		Rect rect = screen.geometry().Rect;
-		Position = rect.Position;
-		Size = rect.Size;
-
-		MouseTracking = true;
 	}
+
+	// The capture has the display's own pixels, more than there are units on a scaled one
+	private Vector3 CapturePosition => (Application.UnscaledCursorPosition - _screen.Desktop.Position) * _pixmap.Size / _screen.Desktop.Size;
+
+	private Vector3 LocalCursorPosition => FromScreen( Application.CursorPosition );
 
 	public Color CurrentColor()
 	{
-		// The capture is in native pixels, so sample it at the native cursor position like the zoomed grid does
-		Vector3 curPos = _widget.mapFromGlobal( Native.QApp.NativeCursorPosition() );
+		Vector3 curPos = CapturePosition;
 		if ( curPos.x < 0 || curPos.y < 0 || curPos.x >= _pixmap.Width || curPos.y >= _pixmap.Height )
 		{
 			return Color.Black;
@@ -122,8 +141,8 @@ internal class ColorSamplerOverlay : Widget
 
 		Paint.Draw( ScreenRect.WithoutPosition, _pixmap );
 
-		Vector3 curPos = _widget.mapFromGlobal( Native.QApp.CursorPosition() );
-		Vector3 nativePos = _widget.mapFromGlobal( Native.QApp.NativeCursorPosition() );
+		Vector3 curPos = LocalCursorPosition;
+		Vector3 nativePos = CapturePosition;
 		if ( curPos.x < 0 || curPos.y < 0 || curPos.x >= _pixmap.Width || curPos.y >= _pixmap.Height )
 		{
 			return;
@@ -175,8 +194,20 @@ internal class ColorSamplerOverlay : Widget
 	protected override void OnBlur( FocusChangeReason reason )
 	{
 		base.OnBlur( reason );
+		_blurred = true;
+	}
 
-		// Moving to another monitor is still part of the same pick.
+	bool _blurred;
+
+	/// <summary>
+	/// Moving to another monitor is still part of the same pick. That one only gets the keyboard after this one lost it.
+	/// </summary>
+	[EditorEvent.Frame]
+	internal void CancelIfBlurred()
+	{
+		if ( !_blurred ) return;
+		_blurred = false;
+
 		if ( Application.FocusWidget is not ColorSamplerOverlay )
 			OnFinished?.Invoke( null );
 	}

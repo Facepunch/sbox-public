@@ -249,10 +249,8 @@ public abstract partial class Asset
 
 	/// <summary>
 	/// Try to open this asset in a supported editor.
-	/// You can specify nativeEditor to open in a specific editor.
 	/// </summary>
-	/// <param name="nativeEditor">A native editor specified in enginetools.txt (e.g modeldoc_editor, hammer, pet..)</param>
-	public abstract void OpenInEditor( string nativeEditor = null );
+	public abstract void OpenInEditor();
 
 	/// <summary>
 	/// Whether <see cref="OpenInEditor"/> can do anything useful for this asset. Used to decide

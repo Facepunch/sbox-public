@@ -156,10 +156,10 @@ internal static partial class DevTools
 	/// <summary>
 	/// Fill a root with dev tools: the window's own, the game dock's, or an editor dock's.
 	/// </summary>
-	internal static void BuildRoot( RootPanel root, Host host )
+	internal static void BuildRoot( Panel root, Host host )
 	{
 		root.AddClass( "devtools-root" );
-		root.ImmediateWheelScroll = true;
+		if ( root is RootPanel surface ) surface.ImmediateWheelScroll = true;
 		root.StyleSheet.Add( DevToolsStyles.Sheet );
 
 		var window = new DevToolsWindow( host );

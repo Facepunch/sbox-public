@@ -1985,9 +1985,24 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// </summary>
 	public (int Constant, float Slope) DepthBias { get; set; }
 
+	/// <summary>
+	/// Where draws are kept inside besides their viewport (x, y, width, height), or null.
+	/// </summary>
+	internal System.Numerics.Vector4? Clip { get; set; }
+
 	internal void SetViewport( CommandList list, System.Numerics.Vector4 viewport )
 	{
 		list.SetViewport( viewport.X, viewport.Y, viewport.Z, viewport.W, DepthRange.Min, DepthRange.Max );
+		if ( Clip is { } clip )
+		{
+			var left = Math.Max( (int)viewport.X, (int)clip.X );
+			var top = Math.Max( (int)viewport.Y, (int)clip.Y );
+			var right = Math.Min( (int)viewport.X + (int)MathF.Ceiling( viewport.Z ), (int)MathF.Ceiling( clip.X + clip.Z ) );
+			var bottom = Math.Min( (int)viewport.Y + (int)MathF.Ceiling( viewport.W ), (int)MathF.Ceiling( clip.Y + clip.W ) );
+			list.SetScissor( left, top, Math.Max( right - left, 0 ), Math.Max( bottom - top, 0 ) );
+			return;
+		}
+
 		list.SetScissor( (int)viewport.X, (int)viewport.Y, (int)MathF.Ceiling( viewport.Z ), (int)MathF.Ceiling( viewport.W ) );
 	}
 

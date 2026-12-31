@@ -85,7 +85,7 @@ public partial class Window
 			if ( assets is [var asset] && asset.LoadResource<Model>() is { IsError: false } model )
 				SetVariationModel( variationID, model );
 		};
-		picker.Show();
+		picker.ShowFor( this );
 		picker.SetSelection( variation.TargetModelPath );
 	}
 

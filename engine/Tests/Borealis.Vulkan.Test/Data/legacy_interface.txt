@@ -683,6 +683,51 @@ struct AmbientLight{
   static float3 From(float3 WorldPosition,float4 PositionSs,float3 WorldNormal){...}
 };
 #endif
+== sbox/classes/area_light.slangh
+#ifndef AREA_LIGHT_SLANGH
+#define AREA_LIGHT_SLANGH
+#include "sbox/classes/binned_light.slangh"
+struct AreaIrradiance{
+  float3 Direction;
+  float Amount;
+  float Strength;
+  float NormalFactor;
+};
+struct AreaLight{
+  float2 HalfSize;
+  float Radiance;
+  float Reach;
+  static AreaLight From(BinnedLight light){...}
+  static float3 ToLocal(BinnedLight light,float3 vVectorWs){...}
+  static float3 ToWorld(BinnedLight light,float3 vVector){...}
+  static bool HasDoors(BinnedLight light){...}
+  void Doors(BinnedLight light,out float4 vTip,out float4 vDepth){...}
+  float BeamCosine(BinnedLight light,out float flBehind){...}
+  bool Visible(BinnedLight light,float3 vPoint,out float2 vMin,out float2 vMax){...}
+  float Window(float3 vPoint){...}
+  static float4 EdgeAngle(float4 x){...}
+  static float3 VectorIrradiance(float3 vPoint,float2 vMin,float2 vMax){...}
+  static float Horizon(float flLength,float flAlongNormal){...}
+  AreaIrradiance Irradiance(BinnedLight light,float3 vPoint,float3 vNormal,float2 vMin,float2 vMax){...}
+  static float2 Crossing(BinnedLight light,float3 vToLight,float3 vDirection,float2 vMin,float2 vMax){...}
+  static float3 ToPlace(BinnedLight light,float3 vToLight,float2 vPlace){...}
+  #ifdef BINDLESS_H
+  float3 Picture(BinnedLight light,float2 vPlace,float flWidth){...}
+  static bool HasPicture(BinnedLight light){...}
+  float3 PictureTowards(BinnedLight light,float3 vToLight,float3 vDirection,float2 vMin,float2 vMax){...}
+  #endif
+  static bool AtPoint(BinnedLight light,float3 vPositionWs,out float3 vDirectionWs,out float flAmount,out float3 vPicture){...}
+};
+#ifdef LIGHTBINNER_HLSL
+int NoAreaLights<Attribute("NoAreaLights");
+Default(0);
+SpecializedConstant();
+>;
+bool IsAreaLight(BinnedLight light){...}
+#define g_tLtcMatrix g_bindless_Texture2D[ g_vViewLookupIndices.z ]
+float AreaSpecular(BinnedLight light,float3 vToLight,float3 vNormal,float3 vView,float flRoughness,float2 vMin,float2 vMax){...}
+#endif
+#endif
 == sbox/classes/bindless.slangh
 #ifndef BINDLESS_H
 #define BINDLESS_H
@@ -766,14 +811,14 @@ enum LightType{
   LightTypePoint=1,LightTypeDirectional=2,LightTypeSpot=3,LightTypeRect=4
 };
 enum LightFlags{
-  Visible=0x1,DiffuseEnabled=0x2,SpecularEnabled=0x4,TransmissiveEnabled=0x8,LightCookieEnabled=0x40,IndexedLight=0x100,NoFogShadows=0x200,ExtraSun=0x400
+  Visible=0x1,DiffuseEnabled=0x2,SpecularEnabled=0x4,TransmissiveEnabled=0x8,LightCookieEnabled=0x40,IndexedLight=0x100,NoFogShadows=0x200,ExtraSun=0x400,AreaShaped=0x800
 };
 enum LightShape{
   LightShapeSphere=0,LightShapeCapsule=1,LightShapeRectangle=2
 };
 struct BinnedLight{
   uint Type;
-  LightShape Shape;
+  uint Shape;
   uint Flags;
   float4x4 LightToWorld;
   float3 Color;
@@ -802,6 +847,7 @@ struct BinnedLight{
   bool HasFogShadows(){...}
   bool IsIndexedLight(){...}
   bool IsExtraSun(){...}
+  bool IsAreaLight(){...}
   #ifdef BINDLESS_H
   Texture2D GetLightCookieTexture(){...}
   float4 SampleLightCookie(float2 uv,float level=0.0f){...}
@@ -1070,6 +1116,8 @@ struct Roughness{
 #define LIGHT_HLSL
 #include "sbox/shadow.slangh"
 #include "sbox/light_binner.slangh"
+#include "sbox/classes/area_light.slangh"
+#include "sbox/shadows/area_light_shadow.slangh"
 #include "sbox/classes/light_modulators.slangh"
 #include "sbox/light_probe_volume.slangh"
 #include "sbox/baked_lighting.slangh"
@@ -1119,6 +1167,7 @@ struct LightShadow{
   static float Sun(float3 vPositionWithOffsetWs,float3 vReceiverNormalWs,float4 vPositionSs){...}
   static bool FromSunCascades(BinnedLight lightData){...}
   static float Visibility(BinnedLight lightData,float3 vPositionWs,float3 vReceiverNormalWs,float2 vPositionSs,float flSunVisibility,bool bLocalShadows=true){...}
+  static float VisibilityOrArea(BinnedLight lightData,float3 vPositionWs,float3 vReceiverNormalWs,float2 vPositionSs,float flSunVisibility){...}
 };
 struct SunLight{
   static BinnedLight Primary(){...}
@@ -2028,6 +2077,8 @@ static float s_flSunShadow=1.0;
 static uint3 s_vSunShadowPosition=0;
 static bool s_bSunShadowTaken=false;
 void PrepareSunShadow(const FinalCombinerInput_t f,float3 vReceiverNormalWs,bool bBaked){...}
+void ComputeAreaLighting(const FinalCombinerInput_t f,float3 vReceiverNormalWs,const BinnedLight lightData,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive,bool bBaked,bool bModulators){...}
+void ComputePointLighting(const FinalCombinerInput_t f,float3 vReceiverNormalWs,const BinnedLight lightData,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive,bool bBaked,bool bModulators){...}
 void ComputeDirectLightingForLight(const FinalCombinerInput_t f,float3 vReceiverNormalWs,const BinnedLight lightData,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive,bool bBaked=false,bool bModulators=false){...}
 void ComputeDirectionalLight(const FinalCombinerInput_t f,float3 vReceiverNormalWs,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive){...}
 void ComputeExtraSuns(const FinalCombinerInput_t f,float3 vReceiverNormalWs,bool bBaked,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive){...}
@@ -2727,6 +2778,75 @@ struct ShadingModelStandard{
 #include "sbox/shadows/projected_shadow_cube.slangh"
 #include "sbox/shadows/directional_light_shadow.slangh"
 #include "sbox/shadows/obsolete.slangh"
+#endif
+== sbox/shadows/area_light_shadow.slangh
+#ifndef SHADOWS_AREALIGHTSHADOW_SLANGH
+#define SHADOWS_AREALIGHTSHADOW_SLANGH
+#include "sbox/shadows/projected_shadow.slangh"
+#include "sbox/shadows/projected_shadow_cube.slangh"
+#include "sbox/classes/area_light.slangh"
+SamplerState AreaShadowDepth<Filter(MIN_MAG_MIP_POINT);
+AddressU(BORDER);
+AddressV(BORDER);
+BorderColor(float4(0,0,0,0));
+>;
+SamplerComparisonState AreaShadowCompare<Filter(COMPARISON_MIN_MAG_MIP_LINEAR);
+AddressU(BORDER);
+AddressV(BORDER);
+BorderColor(float4(0,0,0,0));
+ComparisonFunc(GREATER_EQUAL);
+>;
+interface IAreaShadowMap{
+  associatedtype Place;
+  Place At(float2 vOffset);
+  Place Along(float2 vOffset);
+  static Place Move(Place from,Place x,Place y,float2 vMove);
+  float Distance(Place place);
+  float4 Depths(Place place);
+  float Compare(Place place,float flDepth);
+};
+struct AreaShadowProjection:IAreaShadowMap{
+  typealias Place=float2;
+  uint TextureIndex;
+  float2 Receiver;
+  float2 Left;
+  float2 Up;
+  float ReceiverDistance;
+  float2 At(float2 vOffset){...}
+  float2 Along(float2 vOffset){...}
+  static float2 Move(float2 from,float2 x,float2 y,float2 vMove){...}
+  float Distance(float2 place){...}
+  float4 Depths(float2 place){...}
+  float Compare(float2 place,float flDepth){...}
+};
+struct AreaShadowCube:IAreaShadowMap{
+  typealias Place=float3;
+  uint TextureIndex;
+  float3 Receiver;
+  float3 Left;
+  float3 Up;
+  float3 At(float2 vOffset){...}
+  float3 Along(float2 vOffset){...}
+  static float3 Move(float3 from,float3 x,float3 y,float2 vMove){...}
+  float Distance(float3 place){...}
+  float4 Depths(float3 place){...}
+  float Compare(float3 place,float flDepth){...}
+};
+struct AreaLightShadow{
+  float2 Low;
+  float2 Size;
+  float2 Slope;
+  float Texel;
+  float DepthScale;
+  float DepthBias;
+  float InvRange;
+  float2 Start;
+  float2 Tap(uint i){...}
+  static float Surface(float flSlope){...}
+  float Lit<M:IAreaShadowMap>(M map,M.Place place,float flSlope){...}
+  float Visibility<M:IAreaShadowMap>(M map){...}
+  static float GetVisibility(BinnedLight light,float3 vPositionWs,float3 vNormalWs,float2 vPositionSs,float2 vMin,float2 vMax){...}
+};
 #endif
 == sbox/shadows/directional_light_shadow.slangh
 #ifndef DIRECTIONAL_LIGHT_SHADOW_HLSL

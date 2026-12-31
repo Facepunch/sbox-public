@@ -138,7 +138,11 @@ public partial class GameTransform
 
 	void SetLocalTransform( in Transform value, bool interpolate = false )
 	{
-		if ( _targetLocal == value )
+		// Compare rotation exactly. The approximate operator swallows small steps, so adding
+		// a tiny angle every frame would never rotate at all.
+		if ( _targetLocal.Position == value.Position
+			&& _targetLocal.Rotation.Equals( value.Rotation )
+			&& _targetLocal.Scale == value.Scale )
 			return;
 
 		GameObject._net?.MarkTransformDirty( _targetLocal, value );
@@ -292,7 +296,15 @@ public partial class GameTransform
 			return;
 		}
 
-		var localTransform = GameObject.Parent.WorldTransform.ToLocal( value );
+		var parentWorld = GameObject.Parent.WorldTransform;
+		var localTransform = parentWorld.ToLocal( value );
+
+		// If the world rotation isn't changing, keep our local rotation. Converting it back through
+		// the parent adds rounding error, which would count as a rotation and stop its interpolation.
+		var localRotation = Local.Rotation;
+		if ( parentWorld.RotationToWorld( localRotation ).Equals( value.Rotation ) )
+			localTransform.Rotation = localRotation;
+
 		if ( ValidateLocalWrite( localTransform, nameof( GameObject.WorldTransform ) ) )
 			SetLocalTransform( localTransform, interpolate );
 	}
@@ -426,7 +438,15 @@ public partial class GameTransform
 		else
 		{
 			if ( clearInterpolation )
+			{
 				Interpolate = false;
+			}
+			else if ( (GameObject.Network.Flags & NetworkFlags.NoRotationSync) != 0 )
+			{
+				// This rotation is our own target, not one that arrived. Keep the one we're showing,
+				// or a position update would snap us to the target and stop our interpolation.
+				transform.Rotation = _interpolatedLocal.Rotation;
+			}
 
 			SetLocalTransform( transform );
 			if ( clearInterpolation ) InterpolationSystem?.NotifyReset( GameObject );

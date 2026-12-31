@@ -533,7 +533,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	}
 
 	/// <summary>
-	/// Only cull this object if we've been invisible for this long.
+	/// Only cull this object if we've been invisible for this long. Smooths bounds based culling,
+	/// an <see cref="Component.INetworkVisible"/> doesn't wait for it.
 	/// </summary>
 	private const float CullDelay = 2f;
 
@@ -603,6 +604,9 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			{
 				var target = targets[i];
 
+				// Start over, a stale culled state would stop us hiding it once we're culling again.
+				_cullStates.Remove( target.Id );
+
 				if ( !_culledConnections.Remove( target.Id ) )
 					continue;
 
@@ -644,7 +648,17 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			if ( !state.Culled )
 				shouldTransmitToAny = true;
 
-			if ( (root?.ShouldTransmit( target ) ?? false) || IsVisible( target, worldBounds ) )
+			// A custom culler hides on purpose (e.g. a dead player), so it applies at once. Its callback can remove it
+			// or disable us, so look before each check: that connection is the culler's, the next one uses our bounds.
+			var cullDelay = HasCustomVisibility ? 0f : CullDelay;
+
+			var isVisible = (root?.ShouldTransmit( target ) ?? false) || IsVisible( target, worldBounds );
+
+			// The callback can also destroy or detach us, then there's nothing left to cull.
+			if ( !IsValid )
+				return false;
+
+			if ( isVisible )
 			{
 				state.LastVisibleAt = timeNow;
 
@@ -668,7 +682,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			{
 				var timeSinceVisible = timeNow - state.LastVisibleAt;
 
-				if ( state.Culled || timeSinceVisible < CullDelay )
+				if ( state.Culled || timeSinceVisible < cullDelay )
 					continue;
 
 				if ( !_culledConnections.Add( target.Id ) )
@@ -750,6 +764,11 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	}
 
 	/// <summary>
+	/// Whether an <see cref="Component.INetworkVisible"/> decides our visibility, see <see cref="IsVisible"/>.
+	/// </summary>
+	private bool HasCustomVisibility => GameObject.Enabled && GameObject.NetworkVisibility is not null;
+
+	/// <summary>
 	/// Is this network object visible to the provided <see cref="Connection"/>. We'll check if we
 	/// have a culler component and use that, but we'll also use our bounds to determine if we're
 	/// visible.
@@ -758,7 +777,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	{
 		// Do we have a INetworkVisible? We're going to let that take priority.
 		var go = GameObject;
-		if ( go.Enabled && go.NetworkVisibility is not null )
+		if ( HasCustomVisibility )
 		{
 			return go.NetworkVisibility.IsVisibleToConnection( target, worldBounds );
 		}
@@ -797,6 +816,10 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	void IDeltaSnapshot.SendNetworkUpdate( bool queryValues )
 	{
+		// A visibility callback can destroy or detach us during the send.
+		if ( !IsValid )
+			return;
+
 		if ( queryValues && dataTable.QueryValues( true ) )
 			ExtendDormancyGrace();
 

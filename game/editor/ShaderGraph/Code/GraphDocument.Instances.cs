@@ -86,6 +86,9 @@ internal sealed partial class GraphDocument
 	// restores all siblings without running a second propagation pass.
 	private void UpdateInstances( HashSet<GraphNode> changed )
 	{
+		// Group captions are edited on every instance directly, without touching their contents.
+		if ( History.PendingEdit is { LayoutOnly: true, Port: "Title" or nameof( GraphNode.GroupDescription ) } && changed.All( n => n.Kind == GroupType ) ) return;
+
 		GraphNode Parent( GraphNode child ) => child.GroupId is { } id ? FindNodeOrDefault( id ) : null;
 		if ( !changed.Any( n => n.Kind == GroupType || n.GroupId != null ) ) return;
 		var families = nodes.Where( n => n.Kind == GroupType ).ToLookup( n => n.GroupSource );

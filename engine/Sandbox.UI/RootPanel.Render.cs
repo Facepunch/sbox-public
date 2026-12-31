@@ -38,8 +38,12 @@ public partial class RootPanel
 
 		lock ( PanelCommandList.SyncRoot )
 		{
-			if ( PanelCommandList.Enabled && _recording.CanReplay( this, key, PanelCommandList.FindResource<Painter.Context>()?.Batcher ) )
+			var batcher = PanelCommandList.FindResource<Painter.Context>()?.Batcher;
+			if ( PanelCommandList.Enabled && _recording.CanReplay( this, key, batcher ) )
+			{
+				batcher.ReleasePreviousTextures();
 				return;
+			}
 
 			// Changes made while recording (a callback restyling a panel) stamp the clock after this, so they record again
 			var recordedAt = Panel.PaintClock++;
@@ -59,6 +63,16 @@ public partial class RootPanel
 			EndRenderStatistics( PanelCommandList, counters, Stopwatch.GetElapsedTime( started ) );
 			_recording.Recorded( recordedAt, key );
 		}
+	}
+
+	/// <summary>
+	/// Adds what this root draws to <paramref name="hash"/>, which is the same for as long as its picture is. False when
+	/// that isn't known. See <see cref="PanelRecording.TryHash"/>.
+	/// </summary>
+	internal bool TryHashPicture( List<Texture> except, ref HashCode hash )
+	{
+		hash.Add( System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode( this ) );
+		return _recording.TryHash( PanelCommandList.FindResource<Painter.Context>()?.Batcher, except, ref hash );
 	}
 
 	/// <summary>

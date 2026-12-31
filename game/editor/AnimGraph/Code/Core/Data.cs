@@ -116,7 +116,7 @@ public class PreviewAttachment
 [JsonConverter( typeof( DataConverter ) )]
 public class Data
 {
-	private const string DefaultTargetModel = "models/citizen/citizen.vmdl";
+	private const string DefaultTargetModel = "models/citizen_human/human.vmdl";
 	private readonly VariationHierarchy _variations = CreateVariationHierarchy();
 	private string _selectedVariationID = Variation.DefaultVariationID;
 
@@ -547,20 +547,36 @@ public class Data
 
 	public void RemoveNode( Node node )
 	{
-		if ( node is null )
-			return;
+		if ( node != null ) RemoveNodes( [node], false );
+	}
 
-		// Disconnect all inputs pointing to this node
-		foreach ( var other in _nodes.Values )
+	internal void RemoveNodes( HashSet<Node> removed, bool dissolve )
+	{
+		foreach ( var node in _nodes.Values )
 		{
-			foreach ( var input in other.Inputs )
+			if ( removed.Contains( node ) ) continue;
+			foreach ( var input in node.Inputs )
 			{
-				if ( input.ConnectedOutput?.Node == node )
-					input.ConnectedOutput = null;
+				if ( input.ConnectedOutput is not {} output || !removed.Contains( output.Node ) ) continue;
+
+				var source = dissolve ? FindSource( output ) : null;
+				input.SetConnection( input.CanConnect( source ) ? source : null, replaceExisting: false );
 			}
 		}
 
-		_nodes.Remove( node.Identifier );
+		foreach ( var node in removed ) DetachNode( node );
+
+		// Keep the original chain intact until all surviving consumers have been rewired.
+		AnimPlugOut FindSource( AnimPlugOut output )
+		{
+			for ( int i = 0; i < removed.Count; i++ )
+			{
+				var type = output.Type;
+				output = output.Node.Inputs.FirstOrDefault( p => p.Type == type && p.ConnectedOutput != null )?.ConnectedOutput;
+				if ( output == null || !removed.Contains( output.Node ) ) return output;
+			}
+			return null;
+		}
 	}
 
 	internal void DetachNode( Node node ) => _nodes.Remove( node.Identifier );

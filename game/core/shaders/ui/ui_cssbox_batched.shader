@@ -55,13 +55,14 @@ struct BoxInstanceData
 	float4 BackgroundClipRect;	// box clip: the inset. text clip: where the mask sits.
 	int ShapeIndex;				// into BorderShapeBuffer, or -1 for a plain rounded rect
 
-	// Packed settings, matching GPUBoxInstance. Bits 14..31 are reserved.
+	// Packed settings, matching GPUBoxInstance. Bit 14 marks text. Bits 16..31 are reserved.
 	int GetMode() { return int( ( Flags >> 0 ) & 0x3u ); }
 	int GetBorderImageMode() { return int( ( Flags >> 2 ) & 0x3u ); }
 	int GetBorderStyle() { return int( ( Flags >> 4 ) & 0xFu ); }
 	int GetBorderImageFill() { return int( ( Flags >> 8 ) & 0x1u ); }
 	int GetBackgroundRepeat() { return int( ( Flags >> 9 ) & 0x7u ); }
 	int GetBackgroundClip() { return int( ( Flags >> 12 ) & 0x3u ); }
+	bool HasHardEdges() { return ( Flags & ( 1u << 15 ) ) != 0; }
 };
 
 // Must match ShapeKind and PathPrimitiveKind in UICssBoxBatched.cs.
@@ -676,6 +677,13 @@ float InstanceClipCoverage( BoxInstanceData inst, PixelInput i )
 	return flCoverage;
 }
 
+// Hard edges light exactly the pixels whose middles are inside. Smooth ones soften the pixels around square corners.
+float BoxCoverage( BoxInstanceData inst, float d )
+{
+	float smoothed = SdfCoverage( d );
+	return inst.HasHardEdges() ? ( d <= 0.0 ? 1.0 : 0.0 ) : smoothed;
+}
+
 // flCoverage is how much of the pixel the shape covers, before opacity, see UISoftenHdrEdges
 float4 RenderInstance( PixelInput i, out float flCoverage )
 {
@@ -860,7 +868,7 @@ float4 RenderInstance( PixelInput i, out float flCoverage )
 				inst.BorderColorL, inst.BorderColorT,
 				inst.BorderColorR, inst.BorderColorB );
 			vBoxBorder.xyz = UIDecodeColor( vBoxBorder.xyz );
-			vBoxBorder.a = saturate( vBoxBorder.a ) * ( 1.0 - SdfCoverage( dInner ) );
+			vBoxBorder.a = saturate( vBoxBorder.a ) * ( 1.0 - BoxCoverage( inst, dInner ) );
 			col = AlphaBlend( vBoxBorder, col );
 			flMask = max( flMask, vBoxBorder.a );
 		}
@@ -879,7 +887,7 @@ float4 RenderInstance( PixelInput i, out float flCoverage )
 		}
 	}
 
-	float edge = pathCoverage >= 0.0 ? pathCoverage : SdfCoverage( dOuter );
+	float edge = pathCoverage >= 0.0 ? pathCoverage : BoxCoverage( inst, dOuter );
 	flCoverage = edge * flMask;
 
 	// Premultiplied colour scales as a whole, straight alpha by alpha
@@ -915,6 +923,7 @@ float4 RenderInstance( PixelInput i, out float flCoverage )
 
 	// Clip last, so nothing taking screen derivatives runs after the discard
 	float flClip = InstanceClipCoverage( inst, i );
+	if ( inst.HasHardEdges() ) flClip = flClip >= 0.5 ? 1.0 : 0.0;
 	if ( path && i.vPathPosition.z <= 0.0 ) clip( -1 );
 	if ( flClip <= 0.0 )
 		clip( -1 );

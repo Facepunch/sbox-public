@@ -351,6 +351,10 @@ static partial class MapSceneImporter
 			_ => LightType.Directional
 		};
 		var data = SceneMapLoader.LightData.Parse( entry, type );
+		var indexed = data.BakedLightIndexing && data.DirectLight is 1 or 3 && data.BakeLightIndex is >= 0 and < 255;
+
+		// A baked light's strengths in the lightmap already hold its falloff as a cone's, which an area light would apply again
+		var area = type == LightType.Rect && !indexed && data.LightSourceDim0 > 0 && data.LightSourceDim1 > 0;
 		Light light;
 		if ( type is LightType.Omni or LightType.Capsule )
 		{
@@ -360,6 +364,13 @@ static partial class MapSceneImporter
 			point.LinearAttenuation = data.Attenuation1;
 			point.Attenuation = data.Attenuation2 * 10000f;
 			light = point;
+		}
+		else if ( area )
+		{
+			var rect = target.Components.GetOrCreate<AreaLight>();
+			rect.Radius = data.Range;
+			rect.Size = new Vector2( data.LightSourceDim0, data.LightSourceDim1 );
+			light = rect;
 		}
 		else if ( type is LightType.Spot or LightType.Rect )
 		{
@@ -378,18 +389,18 @@ static partial class MapSceneImporter
 			sun.SkyColor = (skyColor * entry.GetValue( "SkyIntensity", 1f )).WithAlpha( skyColor.a );
 			light = sun;
 		}
-		if ( type is LightType.Rect or LightType.Capsule )
+		if ( !area && type is LightType.Rect or LightType.Capsule )
 			warnings.Add( $"Imported {entry.TypeName} '{target.Name}' as a {light.GetType().Name}. Its emitter shape has no scene component." );
-		else
+		else if ( !area )
 			light.ShadowHardness = 0.5f;
 		light.Enabled = data.Enabled;
 		light.MixedShadows = data.DirectLight == 3;
-		light.BakeLightIndex = data.BakedLightIndexing && data.DirectLight is 1 or 3 && data.BakeLightIndex is >= 0 and < 255
-			? data.BakeLightIndex : -1;
+		light.BakeLightIndex = indexed ? data.BakeLightIndex : -1;
 		// Hammer multiplies the indexed light's RGB by this scale when packing it for rendering.
 		light.Intensity = light.BakeLightIndex >= 0 ? data.BakeLightIndexScale : 1f;
-		light.LightColor = data.FinalColor;
-		light.Shadows = type is not (LightType.Rect or LightType.Capsule) && data.CastShadows;
+		// An area light falls off by itself, so its colour isn't scaled by the attenuation
+		light.LightColor = area ? data.Color * data.Brightness : data.FinalColor;
+		light.Shadows = (area || type is not (LightType.Rect or LightType.Capsule)) && data.CastShadows;
 		light.FogMode = (Light.FogInfluence)data.FogLighting;
 		light.Contribution = Light.LightContribution.Transmissive |
 			(data.RenderDiffuse ? Light.LightContribution.Diffuse : 0) |

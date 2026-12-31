@@ -99,8 +99,8 @@ partial class FaceTool
 					row.Spacing = 4;
 
 					var apply = new Button( "Apply Material (Ctrl + RMB)", "format_color_fill" );
-					apply.ToolTip = $"{apply.Text} [{EditorShortcuts.GetKeys( "mesh.apply-material" )}]";
-					apply.Clicked = () => ApplyMaterial();
+					apply.ToolTip = ShortcutTip( apply.Text, "mesh.apply-material" );
+					apply.Clicked = _meshTool.ApplyMaterial;
 					row.Add( apply );
 				}
 			}
@@ -121,20 +121,19 @@ partial class FaceTool
 
 			void AddAction( Layout row, string icon, Action action, string tooltip, string shortcut )
 			{
-				var keys = EditorShortcuts.GetDisplayKeys( shortcut );
-				row.Add( new IconButton( $"meshtools/texture_tool_buttons/{icon}.png", action )
+				row.Add( new SidebarButton( $"meshtools/texture_tool_buttons/{icon}.png", action )
 				{
 					Enabled = enabled,
 					IconSize = 20,
 					FixedSize = 24,
-					ToolTip = string.IsNullOrEmpty( keys ) ? tooltip : $"{tooltip} [{keys}]",
+					ToolTip = ShortcutTip( tooltip, shortcut ),
 				} );
 			}
 
 			void AddSettings( Layout row, string tooltip, params string[] properties )
 			{
 				row.AddStretchCell();
-				var button = row.Add( new IconButton( "meshtools/additionals/settings.png" )
+				var button = row.Add( new SidebarButton( "meshtools/additionals/settings.png" )
 				{
 					Enabled = enabled,
 					IconSize = 18,
@@ -196,25 +195,6 @@ partial class FaceTool
 			AddAction( hotspot, "apply_by_hotspot_(per_face)", ApplyMaterialByHotspotPerFace, "Apply Hotspot (Per Face)", "mesh.apply-hotspot-per-face" );
 			AddSettings( hotspot, "Hotspot Settings", nameof( HotspotUseActiveMaterial ), nameof( HotspotTiling ),
 				nameof( HotspotConforming ), nameof( HotspotAllowMirrorHorizontal ), nameof( HotspotAllowMirrorVertical ) );
-		}
-
-		[Shortcut( "mesh.apply-material", "SHIFT+T", typeof( SceneViewWidget ) )]
-		void ApplyMaterial()
-		{
-			var material = _meshTool.ActiveMaterial;
-			if ( !material.IsValid() ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Apply Material" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				foreach ( var group in _faces.GroupBy( x => x.Component.Mesh ) )
-				{
-					group.Key.AssignMaterialToFaces( group.Select( x => x.Handle ), material );
-				}
-			}
 		}
 
 		static Vector2 CalculateTextureSize( Material material )

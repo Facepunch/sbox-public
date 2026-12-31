@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace Facepunch.InteropGen;
 
@@ -26,6 +28,33 @@ internal static class FileWriter
 		WriteIfChanged( fullname, mainContent );
 	}
 
+	/// <summary>
+	/// Delete managed bindings beside <paramref name="outputs"/> that no definition writes any more. Projects
+	/// compile every .cs file in their folder, so bindings left by a removed definition would break the build.
+	/// </summary>
+	public static void CleanRemovedDefinitions( IReadOnlyCollection<string> outputs )
+	{
+		foreach ( string folder in outputs.Select( Path.GetDirectoryName ).Distinct( StringComparer.OrdinalIgnoreCase ) )
+		{
+			foreach ( string file in Directory.EnumerateFiles( folder, "Interop.*.cs" ) )
+			{
+				if ( outputs.Any( output => IsOutputOrSubFile( file, output ) ) )
+				{
+					continue;
+				}
+
+				Log.WriteLine( $"Removing {file}" );
+				File.Delete( file );
+			}
+		}
+	}
+
+	private static bool IsOutputOrSubFile( string file, string output )
+	{
+		return string.Equals( file, output, StringComparison.OrdinalIgnoreCase )
+			|| file.StartsWith( Path.ChangeExtension( output, null ) + ".", StringComparison.OrdinalIgnoreCase );
+	}
+
 	private static void WriteIfChanged( string filename, string text )
 	{
 		// Don't rewrite a file that's already up to date
@@ -38,7 +67,7 @@ internal static class FileWriter
 	}
 
 	/// <summary>
-	/// Delete any children of this filename. Children of interop.hammer.h look like interop.hammer.childname.h.
+	/// Delete any children of this filename. Children of interop.engine.h look like interop.engine.childname.h.
 	/// We clear them out incase they're left over from a previous run - since they're quite messy they might be
 	/// and we'll be in the situation of our code #including stuff that only exists on our local computer.
 	/// </summary>

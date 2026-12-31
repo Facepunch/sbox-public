@@ -166,15 +166,15 @@ public partial class EditableCurve
 			{
 				Paint.Antialiasing = true;
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.Blue.WithAlpha( 0.3f ) );
+				Paint.SetBrush( Theme.Active );
 				Paint.DrawRect( b.LocalRect, 3 );
 
-				Paint.SetPen( Theme.Blue );
+				Paint.SetPen( Theme.Text );
 				Paint.DrawIcon( b.LocalRect, icon, 12 );
 			}
 			else
 			{
-				Paint.SetPen( Theme.Blue.WithAlpha( 0.5f ) );
+				Paint.SetPen( Theme.TextLight );
 				Paint.DrawIcon( b.LocalRect, icon, 14 );
 			}
 

@@ -78,16 +78,23 @@ void AddLight( float3 vPositionWs, BinnedLight light, inout float3 vLight )
 
 	float3 vLightColor = light.Color;
 	float flSpotAtten = flConeToDirection * light.SpotLightInnerOuterConeCosines.z;
+	float flLightFalloff = CalculateDistanceFalloff( flDistToLightSq, light.LinearFalloff, light.QuadraticFalloff, light.FalloffBias, 1.0 );
 
 	[branch]
-	if ( light.HasLightCookie() )
+	if ( IsAreaLight( light ) )
+	{
+		float3 vPicture;
+		if ( !AreaLight::AtPoint( light, vPositionWs, vPositionToLightDirWs, flLightFalloff, vPicture ) )
+			return;
+		vLightColor *= vPicture;
+		flSpotAtten = 1.0f;
+	}
+	else if ( light.HasLightCookie() )
 	{
 		float4 vCookieSample = light.SampleLightCookie( light.GetCookieUV( vPositionWs ) );
 		vLightColor *= vCookieSample.rgb * vCookieSample.a;
 		flSpotAtten = 1.0f;
 	}
-
-	float flLightFalloff = CalculateDistanceFalloff( flDistToLightSq, light.LinearFalloff, light.QuadraticFalloff, light.FalloffBias, 1.0 );
 
 	float flShadow = 1.0f;
 	if ( light.HasDynamicShadows() )

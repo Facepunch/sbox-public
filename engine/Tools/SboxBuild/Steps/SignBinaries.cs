@@ -81,11 +81,11 @@ internal class SignBinaries
 		// bin/dotnet included: the .NET runtime there is our own build, so unlike Microsoft's it comes
 		// unsigned, and Windows' reputation checks (Smart App Control, SmartScreen) treat it as unknown code.
 		// It's signed as ours because it is: built from the runtime's source with our patches, which the
-		// engine depends on. The two files in it Microsoft signed (msquic, DiaSymReader) are passed to the
-		// tool like every other vendor's binary in game/.
+		// engine depends on. The two files Microsoft signed (msquic, DiaSymReader) are also passed to the tool.
 
 		files.AddRange( Directory.EnumerateFiles( gamePath, "*.exe", SearchOption.AllDirectories ) );
-		files.AddRange( Directory.EnumerateFiles( gamePath, "*.dll", SearchOption.AllDirectories ) );
+		files.AddRange( Directory.EnumerateFiles( gamePath, "*.dll", SearchOption.AllDirectories )
+			.Where( path => !Path.GetFileName( path.AsSpan() ).Equals( "nvngx_dlss.dll", StringComparison.OrdinalIgnoreCase ) ) );
 		return files;
 	}
 }

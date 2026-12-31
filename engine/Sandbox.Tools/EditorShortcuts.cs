@@ -112,14 +112,46 @@ public static class EditorShortcuts
 		return anyFunctionKeys;
 	}
 
+	/// <summary>
+	/// The keyboard is in something you type into.
+	/// </summary>
+	static bool IsTyping
+	{
+		get
+		{
+			var focus = Application.FocusWidget;
+			if ( focus is { IsTextInput: true } ) return true;
+			return focus is LineEdit or TextEdit;
+		}
+	}
+
+	/// <summary>
+	/// Should <paramref name="keys"/> be left to a focused text field instead of invoking a shortcut?
+	/// Plain keys (and SHIFT, used for capitals) and the clipboard / select-all binds belong to the text field.
+	/// </summary>
+	internal static bool IsReservedForTextInput( string keys )
+	{
+		return !keys.Split( "+" ).Any( x => x == "CTRL" || x == "ALT" ) || keys == "CTRL+A" || keys == "CTRL+C" || keys == "CTRL+V" || keys == "CTRL+X";
+	}
+
 	internal static bool Invoke( string keys, bool force = false )
 	{
-		// Leave typing, selection and clipboard shortcuts to the focused text field.
-		if ( Application.FocusWidget is LineEdit or TextEdit or PanelSurfaceWidget { Surface.Focus: Sandbox.UI.TextEntry } )
-		{
-			if ( keys is "CTRL+A" or "CTRL+C" or "CTRL+V" or "CTRL+X" || !keys.Split( '+' ).Any( x => x is "CTRL" or "ALT" ) )
-				return false;
-		}
+		return Dispatch( keys, IsTyping, force );
+	}
+
+	/// <summary>
+	/// Find and invoke the shortcuts bound to <paramref name="keys"/>. <paramref name="textInputFocused"/> is whether
+	/// a text field has keyboard focus. <paramref name="isAccessible"/> optionally overrides whether a gating widget
+	/// can currently run a shortcut of the given type; by default its focus / window state is checked.
+	/// </summary>
+	internal static bool Dispatch( string keys, bool textInputFocused, bool force, Func<Widget, ShortcutType, bool> isAccessible = null )
+	{
+		var isFunctionKey = IsFunctionKeyShortcut( keys );
+
+		// Leave typing, selection and clipboard shortcuts to the focused text field. Function keys never
+		// produce text, so window and application shortcuts (e.g. F5 to play) still work while typing.
+		var reservedForText = textInputFocused && IsReservedForTextInput( keys );
+		if ( reservedForText && !isFunctionKey ) return false;
 
 		// widgets first, then work up to app-level
 		bool hasInvoked = false;
@@ -139,9 +171,13 @@ public static class EditorShortcuts
 
 				// Always allow Fn keys, even when first-person controlling the scene view camera
 
-				if ( !AllowShortcuts && !IsFunctionKeyShortcut( keys ) ) continue;
+				if ( !AllowShortcuts && !isFunctionKey ) continue;
 
-				justInvoked |= entry.Invoke( force );
+				// The text field may be inside the widget, like a tree's rename box, where F2 would start another rename
+
+				if ( reservedForText && entry.Attribute.Type == ShortcutType.Widget ) continue;
+
+				justInvoked |= entry.Invoke( force, isAccessible );
 			}
 			if ( justInvoked ) hasInvoked = true;
 		}
@@ -303,8 +339,12 @@ public static class EditorShortcuts
 			ResetKeys();
 		}
 
-		public bool Invoke( bool force = false )
+		public bool Invoke( bool force = false ) => Invoke( force, null );
+
+		internal bool Invoke( bool force, Func<Widget, ShortcutType, bool> isAccessible )
 		{
+			isAccessible ??= IsAccessible;
+
 			var type = force ? ShortcutType.Application : Attribute.Type;
 
 			// Widgets of the target type gate whether this shortcut is currently accessible
@@ -322,13 +362,14 @@ public static class EditorShortcuts
 
 			foreach ( var gate in gates )
 			{
-				if ( !IsAccessible( gate, type ) )
+				if ( !isAccessible( gate, type ) )
 					continue;
 
 				var instance = MethodDesc.IsStatic ? null : ResolveInstance( gate );
 				if ( !MethodDesc.IsStatic && instance is null )
 					continue;
 
+				Menu.CloseOpen();
 				MethodDesc.Invoke( instance );
 
 				if ( PassShortcut )
@@ -373,7 +414,19 @@ public static class EditorShortcuts
 			if ( TargetKey == TypeKey )
 				return gate;
 
-			var candidates = InstancesOf( TypeKey ).ToList();
+			// A sibling may own the action, but never search through another view of the same type.
+			bool BelongsToView( Widget candidate )
+			{
+				for ( var parent = candidate; parent.IsValid(); parent = parent.Parent )
+				{
+					if ( parent == gate ) return true;
+					if ( TargetKey.IsInstanceOfType( parent ) ) return false;
+				}
+
+				return true;
+			}
+
+			var candidates = InstancesOf( TypeKey ).Where( BelongsToView ).ToList();
 
 			for ( var scope = gate; scope.IsValid(); scope = scope.Parent )
 			{

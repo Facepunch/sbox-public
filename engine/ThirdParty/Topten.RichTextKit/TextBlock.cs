@@ -458,6 +458,7 @@ namespace Topten.RichTextKit
 					{
 						float segmentWidth = 0;
 						while ( runIndex < block.FontRuns.Count && block.FontRuns[runIndex].End <= start ) runIndex++;
+						if ( !lineBreak.Required && block.IsInsideCluster( lineBreak.PositionMeasure, runIndex ) ) continue;
 						for ( int i = runIndex; i < block.FontRuns.Count; i++ )
 						{
 							var run = block.FontRuns[i];
@@ -486,6 +487,12 @@ namespace Topten.RichTextKit
 			{
 				block.Clear();
 			}
+		}
+
+		bool IsInsideCluster( int codePoint, int runIndex )
+		{
+			while ( runIndex < _fontRuns.Count && _fontRuns[runIndex].End <= codePoint ) runIndex++;
+			return runIndex < _fontRuns.Count && _fontRuns[runIndex].IsInsideCluster( codePoint );
 		}
 
 		/// <summary>
@@ -1585,6 +1592,13 @@ namespace Topten.RichTextKit
 					}
 					if ( lbr.PositionMeasure >= fr.End )
 						break;
+
+					// A ligature stays whole
+					if ( !lbr.Required && fr.IsInsideCluster( lbr.PositionMeasure ) )
+					{
+						lbrIndex++;
+						continue;
+					}
 
 					// Do we need to break
 					totalWidthToThisBreakPoint = fr.XCoord + fr.LeadingWidth( lbr.PositionMeasure );

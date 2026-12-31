@@ -120,6 +120,79 @@ public class ConnectionAttemptTest
 		finally { Networking.System = previous; }
 	}
 
+	static async Task WithoutASession( Func<Task> test )
+	{
+		var previousSystem = Networking.System;
+		var previousLocal = Connection.Local;
+		try
+		{
+			Networking.System = null;
+			Connection.Local = new LocalConnection( Guid.NewGuid() );
+			await test();
+		}
+		finally { Connection.Local = previousLocal; Networking.System = previousSystem; }
+	}
+
+	static void StartFailedAttempt() => Networking.System = new NetworkSystem( "failed-attempt", new TypeLibrary() ) { FailureReason = "Steam gave up" };
+
+	[TestMethod]
+	public Task FailedAttemptIsRetriedAfterAWait() => WithoutASession( async () =>
+	{
+		var attempts = 0;
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		var result = await Networking.ConnectWithRetries( "Failed", "Connecting", 5, 5, true, () =>
+		{
+			StartFailedAttempt();
+			if ( ++attempts < 2 ) return;
+
+			Networking.System.FailureReason = null;
+			Connection.Local = new LocalConnection( Guid.NewGuid() ) { State = Connection.ChannelState.LoadingServerInformation };
+		}, default );
+
+		Assert.IsTrue( result.Success );
+		Assert.AreEqual( 2, attempts );
+		Assert.IsTrue( timer.Elapsed.TotalSeconds >= 0.5, "It didn't wait before trying again" );
+	} );
+
+	[TestMethod]
+	public Task LastFailureIsReported() => WithoutASession( async () =>
+	{
+		var result = await Networking.ConnectWithRetries( "Failed", "Connecting", 2, 5, false, StartFailedAttempt, default );
+
+		Assert.AreEqual( "Failed after 2 attempts. Steam gave up", result.Error );
+		Assert.IsNull( Networking.System );
+	} );
+
+	[DataTestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public Task LeavingBetweenAttemptsStopsRetrying( bool cancel ) => WithoutASession( async () =>
+	{
+		var attempts = 0;
+		using var cancellation = new CancellationTokenSource();
+		var connecting = Networking.ConnectWithRetries( "Failed", "Connecting", 5, 5, true, () =>
+		{
+			attempts++;
+			StartFailedAttempt();
+		}, cancellation.Token );
+
+		// The attempt is seen to fail after 0.1s, and the next is at least 0.5s after that
+		await Task.Delay( 300 );
+		if ( cancel )
+		{
+			cancellation.Cancel();
+			await Assert.ThrowsExceptionAsync<TaskCanceledException>( () => connecting );
+		}
+		else
+		{
+			Networking.Disconnect();
+			Assert.AreEqual( Networking.ConnectStatus.Interrupted, (await connecting).Status );
+		}
+
+		Assert.AreEqual( 1, attempts );
+		Assert.IsNull( Networking.System );
+	} );
+
 	[TestMethod]
 	public async Task OldAttemptDoesNotAcceptANewConnectionsHandshake()
 	{

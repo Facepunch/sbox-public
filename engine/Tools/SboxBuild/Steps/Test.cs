@@ -251,9 +251,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		var isolatedSettings = project.Isolated ? " MSTest.Parallelize.Workers=1 RunConfiguration.EnvironmentVariables.DOTNET_TieredCompilation=0" : string.Empty;
 		var runSettings = $" -- \"RunConfiguration.DotNetHostPath={DotnetHost( gameDir )}\"{isolatedSettings}";
 
-		// A test hung on Lavapipe (a fence that never signals) ends its process rather than the job's time limit
-		var onLavapipe = project.Lavapipe || (project.Graphics && lavapipeIcd is not null);
-		var hangFlag = onLavapipe ? " --blame-hang-timeout 15m --blame-hang-dump-type none" : string.Empty;
+		// A hung test ends its process and gets named, rather than running into the job's time limit
+		const string hangFlag = " --blame-hang-timeout 15m --blame-hang-dump-type none";
 
 		// A results file too: the console counts inconclusive tests as skipped, and only the results say which they were
 		var trx = Path.Combine( engineDir, "TestResults", "sboxbuild", $"{Regex.Replace( project.DisplayName, "[^A-Za-z0-9.]+", "-" ).Trim( '-' )}.trx" );
@@ -277,7 +276,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		// Lavapipe alone, with no implicit layers (vendor switchable graphics, overlays) between it and the tests.
 		// Borealis.Vulkan.Test requires a device and validation layer; desktop drawing opts into its GPU tests.
 		// Optional Borealis content fixtures (glass, foliage, the rail) can still be inconclusive.
-		if ( onLavapipe )
+		if ( project.Lavapipe || (project.Graphics && lavapipeIcd is not null) )
 		{
 			environment["VK_DRIVER_FILES"] = lavapipeIcd;
 			environment["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";

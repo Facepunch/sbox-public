@@ -12,7 +12,8 @@ internal sealed partial class SurfaceCompiler
 	/// </summary>
 	private sealed class Buffers
 	{
-		private static Buffers spare;
+		// Scratch collections reference compiler types from the assembly that rented them.
+		[Sandbox.SkipHotload] private static Buffers spare;
 		private const int MaxEntries = 16 * 1024;
 		private const int MaxChars = 512 * 1024; // At most 1 MiB per UTF-16 buffer.
 

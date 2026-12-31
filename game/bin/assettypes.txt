@@ -429,7 +429,6 @@
 			m_FriendlyName = "World"
 			m_Ext = "vwrld"
 			m_bHideTypeByDefault = true
-			m_CompilerIdentifier = "CompileWorld"
 			m_bPreventDirectCompile = true
 
 			m_Blocks =
@@ -452,7 +451,6 @@
 			m_FriendlyName = "WorldNode"
 			m_Ext = "vwnod"
 			m_bHideTypeByDefault = true
-			m_CompilerIdentifier = "CompileWorldNode"
 			m_bPreventDirectCompile = true
 
 			m_Blocks =
@@ -475,7 +473,6 @@
 			m_FriendlyName = "WorldVisibility"
 			m_Ext = "vvis"
 			m_bHideTypeByDefault = true
-			m_CompilerIdentifier = "CompileMapVisibility"
 		},
 		{
 			_class = "CResourceAssetTypeInfo"
@@ -483,7 +480,6 @@
 			m_FriendlyName = "EntityLump"
 			m_Ext = "vents"
 			m_bHideTypeByDefault = true
-			m_CompilerIdentifier = "CompileEntityLump"
 			m_bPreventDirectCompile = true
 
 			m_Blocks =
@@ -904,7 +900,6 @@
 			m_IconLg = "toolimages:assettypes/map_lg.png"
 			m_IconSm = "toolimages:assettypes/map_sm.png"
 			m_bSuppressFullFingerprintCalculation = true
-			m_CompilerIdentifier = "CompileMap"
 			m_EngineCommands = 
 			[
 				"map %m",

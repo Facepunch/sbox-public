@@ -25,9 +25,17 @@ public class ControlSheetGroup : Widget
 	/// <summary>
 	/// Creates a property group with an optional collapsible heading.
 	/// </summary>
-	public ControlSheetGroup( string groupName, SerializedProperty[] props, bool includePropertyNames = false )
+	public ControlSheetGroup( string groupName, SerializedProperty[] props, bool includePropertyNames = false ) : this( groupName, props, includePropertyNames, false )
 	{
-		if ( !string.IsNullOrWhiteSpace( groupName ) )
+	}
+
+	/// <param name="groupName">What the heading says. Nothing for a group without one.</param>
+	/// <param name="props">What's in it.</param>
+	/// <param name="includePropertyNames">Whether rows also show the names of their members.</param>
+	/// <param name="open">Open it whatever it was left as, and don't remember it.</param>
+	internal ControlSheetGroup( string groupName, SerializedProperty[] props, bool includePropertyNames, bool open )
+	{
+		if ( !open && !string.IsNullOrWhiteSpace( groupName ) )
 		{
 			groupCookie = $"controlsheetgroup.{groupName}";
 		}
@@ -37,9 +45,8 @@ public class ControlSheetGroup : Widget
 		HorizontalSizeMode = SizeMode.Flexible;
 
 		Layout = Layout.Column();
-		Layout.Margin = new Margin( 0, 0, 12, 0 );
 
-		bool closed = props.SelectMany( x => x.GetAttributes<GroupAttribute>() ).Any( x => x.StartFolded );
+		bool closed = !open && props.SelectMany( x => x.GetAttributes<GroupAttribute>() ).Any( x => x.StartFolded );
 		properties = props.ToList();
 
 		if ( groupCookie is not null )
@@ -77,7 +84,7 @@ public class ControlSheetGroup : Widget
 					headerWidget.ToolTip = toggleGroup.Description.AutoLocalize();
 					headerWidget.AddToggle( toggleGroup, enabler );
 
-					if ( !toggleGroup.As.Bool ) closed = true;
+					if ( !open && !toggleGroup.As.Bool ) closed = true;
 				}
 			}
 		}
@@ -90,8 +97,6 @@ public class ControlSheetGroup : Widget
 		Body.HorizontalSizeMode = SizeMode.Flexible;
 
 		Body.Layout = Layout.Column();
-		// Open groups use whitespace instead of an indented tree bracket.
-		Body.Layout.Margin = new Margin( 0, 4, 0, hasHeader ? 12 : 4 );
 		Body.Layout.Spacing = 0;
 
 		Layout.Add( Body );
@@ -167,7 +172,7 @@ public class ControlSheetGroup : Widget
 	[EditorEvent.Frame]
 	public void UpdateVisibility()
 	{
-		// Nothing to do between debounces: return before asking Qt for the parent, as this runs every frame for every group
+		// Nothing to do between debounces: return before anything else, as this runs every frame for every group
 		if ( !_deferredExpand && visibilityDebounce < 0.2f )
 			return;
 
@@ -212,7 +217,7 @@ public class ControlSheetGroup : Widget
 
 
 /// <summary>
-/// Compact uppercase heading with an aligned solid divider and a muted folded state.
+/// A band across the inspector that folds away what's under it.
 /// </summary>
 class GroupHeader : Widget
 {
@@ -220,6 +225,11 @@ class GroupHeader : Widget
 	Layout toggleLayout;
 	ControlWidget toggleControl;
 	SerializedProperty toggleProperty;
+
+	/// <summary>
+	/// Where the title starts, after the arrow.
+	/// </summary>
+	const float TextLeft = 24;
 
 	/// <summary>
 	/// Creates the heading and reserves space for an optional group toggle.
@@ -232,7 +242,7 @@ class GroupHeader : Widget
 		Cursor = CursorShape.Finger;
 		Layout = Layout.Row();
 		Layout.Spacing = 5;
-		Layout.Margin = new Margin( 6, 0, 24, 0 );
+		Layout.Margin = new Margin( TextLeft, 0, 8, 0 );
 
 		groupControl = group;
 		toggleLayout = Layout.AddColumn();
@@ -251,7 +261,6 @@ class GroupHeader : Widget
 	{
 		controlWidget.FixedHeight = 17;
 		controlWidget.FixedWidth = 17;
-		controlWidget.Tint = Theme.Green;
 
 		toggleLayout.Add( controlWidget );
 		toggleControl = controlWidget;
@@ -370,43 +379,28 @@ class GroupHeader : Widget
 
 	protected override void OnPaint()
 	{
-		var textLeft = toggleControl.IsValid() ? toggleLayout.OuterRect.Right + 5 : 6;
-		var dividerLeft = 6 + ControlSheetRow.LabelColumnWidth;
-		var dividerRight = LocalRect.Right - 28;
-		var textBounds = LocalRect.Shrink( textLeft, 0, 28, 0 );
-		textBounds.Width = Math.Max( 0, Math.Min( textBounds.Right, dividerLeft - 12 ) - textLeft );
+		Paint.ClearPen();
+		Paint.SetBrush( Color.Lerp( Theme.SurfaceBackground, Theme.HeaderBackground, 0.55f + 0.45f * Paint.HoverAmount ) );
+		Paint.DrawRect( LocalRect );
+		Paint.SetBrush( Color.Black.WithAlpha( 0.3f ) );
+		Paint.DrawRect( new Rect( 0, Height - 1, Width, 1 ) );
 
-		// Bright neutral foreground when expanded, with a quieter neutral tone when folded.
-		var headerColor = state ? Color.FromBytes( 240, 240, 237 ) : Color.FromBytes( 175, 175, 172 );
-		var textColor = IsUnderMouse ? Color.Lerp( headerColor, Color.White, 0.22f ) : headerColor;
+		var color = Color.Lerp( Theme.TextControl, Theme.TextSelected, Paint.HoverAmount );
 
-		Paint.SetDefaultFont( 10, weight: 600, sizeInPixels: true );
+		Paint.SetPen( color );
+		Paint.DrawIcon( new Rect( 4, 0, 18, Height ), state ? "arrow_drop_down" : "arrow_right", 18, TextFlag.Center );
 
-		// Keep even long titles inside the label column so every divider starts at the same position.
-		var title = Paint.GetElidedText( DisplayTitle?.ToUpperInvariant() ?? "", Math.Max( 0, textBounds.Width ), flags: TextFlag.LeftCenter );
-		Paint.SetPen( textColor );
-		Paint.DrawText( textBounds, title, TextFlag.LeftCenter );
+		var textBounds = LocalRect.Shrink( toggleControl.IsValid() ? toggleLayout.OuterRect.Right + 5 : TextLeft, 0, 8, 0 );
 
-		if ( dividerRight > dividerLeft )
-		{
-			var dividerAlpha = state ? 0.4f : 0.3f;
-
-			Paint.SetBrushAndPen( textColor.WithAlpha( dividerAlpha ) );
-			Paint.DrawRect( new Rect( dividerLeft, LocalRect.Center.y, dividerRight - dividerLeft, 1 ) );
-		}
-
-		var iconRect = LocalRect.Shrink( 0, 0, 4, 0 );
-		iconRect.Left = iconRect.Right - 16;
-
-		Paint.SetPen( textColor );
-		Paint.DrawIcon( iconRect, state ? "expand_more" : "chevron_right", 12, TextFlag.Center );
+		Paint.SetDefaultFont( weight: 600 );
+		Paint.DrawText( textBounds, Paint.GetElidedText( DisplayTitle ?? "", MathF.Max( 0, textBounds.Width ), flags: TextFlag.LeftCenter ), TextFlag.LeftCenter );
 
 		// Keep prefab override feedback beside the toggle, independent of disclosure.
 		if ( toggleProperty is not null && EditorUtility.Prefabs.IsPropertyOverridden( toggleProperty ) )
 		{
 			var overrideIndicatorRect = LocalRect.Shrink( 1, 5, 0, 5 );
 			overrideIndicatorRect.Width = 2;
-			Paint.SetBrushAndPen( Theme.Blue.Darken( 0.25f ) );
+			Paint.SetBrushAndPen( Theme.Primary );
 			Paint.DrawRect( overrideIndicatorRect );
 		}
 	}

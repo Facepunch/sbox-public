@@ -23,12 +23,12 @@ internal static class ImageUrl
 		return true;
 	}
 
-	internal static Texture Load( string filename, bool warnOnMissing )
+	internal static Texture Load( string filename, bool warnOnMissing, bool compress = false )
 	{
 		try
 		{
 			var placeholder = Texture.Create( 1, 1 ).WithName( "httpimg-placeholder" ).WithData( new byte[4] { 0, 0, 0, 0 } ).Finish();
-			_ = placeholder.ReplacementAsync( LoadFromUrl( filename ) );
+			_ = placeholder.ReplacementAsync( LoadFromUrl( filename, compress ) );
 			return placeholder;
 		}
 		catch ( System.Exception e )
@@ -40,7 +40,7 @@ internal static class ImageUrl
 
 	static HttpClient HttpClient;
 
-	internal static async Task<Texture> LoadFromUrl( string url, CancellationToken ct = default )
+	internal static async Task<Texture> LoadFromUrl( string url, bool compress = false, CancellationToken ct = default )
 	{
 		HttpClient ??= new HttpClient();
 
@@ -60,7 +60,7 @@ internal static class ImageUrl
 			await Task.Run( () =>
 			{
 				using var ms = new MemoryStream( bytes );
-				texture = Image.Load( ms, url );
+				texture = Image.Load( ms, url, compress );
 			}, ct );
 
 			return texture;

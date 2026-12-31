@@ -569,7 +569,7 @@ internal sealed partial class WorldRender
 		foreach ( var sceneObject in reloadCheck )
 		{
 			var failed = staleFailed.Count > 0 && sceneObject.IsValid()
-				&& staleFailed.Contains( sceneObject is SceneAggregateObject aggregateSource ? aggregateSource.AggregateModel : sceneObject.Model ?? sceneObject.BufferObjectModel );
+				&& staleFailed.Contains( sceneObject is SceneAggregateObject aggregateSource ? aggregateSource.AggregateModel : sceneObject.Model );
 			switch ( Find( sceneObject ) )
 			{
 				case MeshObject mesh when mesh.Mesh is { } drawn ? staleMeshes.Contains( drawn ) : failed:

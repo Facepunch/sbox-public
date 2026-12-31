@@ -26,7 +26,7 @@ internal class InputActionControlWidget : ControlWidget
 	{
 		var value = SerializedProperty.GetValue<string>();
 
-		var color = IsControlHovered ? Theme.Blue : Theme.TextControl;
+		var color = IsControlHovered ? Theme.Text : Theme.TextControl;
 		var rect = LocalRect;
 
 		rect = rect.Shrink( 8, 0 );

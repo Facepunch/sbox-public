@@ -396,7 +396,7 @@ file class BrandingInput : Widget
 	}
 
 	/// <summary>
-	/// The chosen image, if it's one Qt can show.
+	/// The chosen image, if it's one that can be shown.
 	/// </summary>
 	private Pixmap GetPreview()
 	{

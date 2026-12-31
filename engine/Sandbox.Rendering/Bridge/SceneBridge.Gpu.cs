@@ -8,6 +8,7 @@ namespace Sandbox.Rendering.Bridge;
 internal sealed partial class SceneBridge
 {
 	static readonly StringToken UIGammaOutput = new( "UIGammaOutput" );
+	static readonly StringToken UIFrameGrabEncoded = new( "UIFrameGrabEncoded" );
 	static readonly StringToken CopySource = new( "CustomTexture1" );
 	static readonly StringToken SrgbTransfer = new( "D_SRGB_TRANSFER" );
 	static readonly StringToken OverName = new( "D_OVER" );
@@ -15,6 +16,7 @@ internal sealed partial class SceneBridge
 	static readonly StringToken FlipYName = new( "FlipY" );
 	static readonly StringToken UberEffectsName = new( "UberEffects" );
 	static readonly StringToken UberSource = new( "ColorBuffer" );
+	static readonly StringToken HdrHeadroomName = new( "HdrHeadroom" );
 
 	// Where a camera's frame in a Borealis.Vulkan window goes, in the dev tools' timings
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings PrepareTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan camera prepare" );
@@ -348,14 +350,29 @@ internal sealed partial class SceneBridge
 		// Each step writes the colour its plan says: the UI (and the copy, into an 8-bit target bound linear) gamma-encoded;
 		// post processing and what draws after the UI linear, as on Source 2's sRGB targets, so an 8-bit target is written
 		// through its sRGB view meanwhile and their linear results are encoded (a game's own compositing at AfterUI, RUN IT
-		// AGAIN's glare)
+		// AGAIN's glare). An HDR window's float target has no sRGB view: the linear steps that draw get the frame decoded into a
+		// linear target, put back before the next gamma one
+		var target = gpuView.Target;
+		var hdr = encode && target?.ColorTarget is { ImageFormat: ImageFormat.RGBA16161616F } ? BorealisVulkanWindow.Drawing : null;
+		var linear = false;
+		Graphics.Attributes.Set( HdrHeadroomName, hdr?.HdrHeadroom ?? 1.0f );
+
 		var srgbWrite = gpuView.SrgbWrite;
 		foreach ( ref readonly var step in plan.OutputSteps )
 		{
 			if ( !step.Runs ) continue;
 
 			Graphics.Attributes.Set( UIGammaOutput, step.Colour == StageColour.Gamma );
-			var srgb = encode ? step.Colour == StageColour.Linear : srgbWrite;
+
+			// Sampling a grab of an 8-bit window decodes it. One of an HDR window's is read as it's stored
+			if ( hdr is not null ) Graphics.Attributes.Set( UIFrameGrabEncoded, step.Colour == StageColour.Gamma );
+			if ( hdr is not null && step.Draws && linear != (step.Colour == StageColour.Linear) )
+			{
+				linear = !linear;
+				SwitchLinear( hdr, target, linear );
+			}
+
+			var srgb = encode && hdr is null ? step.Colour == StageColour.Linear : srgbWrite;
 			if ( gpuView.SrgbWrite != srgb )
 			{
 				gpuView.SrgbWrite = srgb;
@@ -383,12 +400,27 @@ internal sealed partial class SceneBridge
 			}
 		}
 
+		if ( linear ) SwitchLinear( hdr, target, false );
 		Graphics.Attributes.Set( UIGammaOutput, false );
+		if ( hdr is not null ) Graphics.Attributes.Set( UIFrameGrabEncoded, false );
 		if ( gpuView.SrgbWrite != srgbWrite )
 		{
 			gpuView.SrgbWrite = srgbWrite;
 			gpuView.Bind();
 		}
+	}
+
+	// Move an HDR window's frame into its linear target and draw there, or back into the window's
+	void SwitchLinear( BorealisVulkanWindow window, RenderTarget target, bool linear )
+	{
+		if ( linear ) gpuView.Target = OutputTarget( window.BeginLinear() );
+		else
+		{
+			window.EndLinear();
+			gpuView.Target = target;
+		}
+
+		gpuView.Bind();
 	}
 
 	/// <summary>
@@ -427,6 +459,8 @@ internal sealed partial class SceneBridge
 
 		// A texture camera drawn before the frame's window camera draws the sun's cascades for that one, which takes them
 		state.View.CascadesFor = leads ? LeadView( camera, state.View, render ) : null;
+
+		state.View.UpscaledSize = upscaling ? displayViewport.Size : null;
 
 		// A temporal upscaler's sub-pixel offset this frame, which the view's projection takes
 		state.View.Jitter = upscaling ? upscaler.ClipJitter : Vector2.Zero;
@@ -498,6 +532,7 @@ internal sealed partial class SceneBridge
 
 		frame.Adopt( state.GpuTarget, state.System.Frame.Constants, state.System.BloomObjects, state.System.DepthChain, state.System.ObjectMotion );
 		frame.DrewNothing = state.System.Frame.DrawsNothing;
+		frame.HdrHeadroom = destination is BorealisVulkanWindow shownIn ? shownIn.HdrHeadroom : 1;
 
 		gpuView.LayerType = SceneLayerType.Translucent;
 		if ( upscaling ) gpuView.Viewport = state.View.Viewport;
@@ -515,6 +550,9 @@ internal sealed partial class SceneBridge
 			backend.NotesDepthUse = true;
 			using ( frame.Begin( gpuView, depth: false, camera.Attributes, state.System.FrameContext ) )
 			{
+				// Tonemapping drawn in its stage, rather than by the output copy, ends at the display's white too
+				Graphics.Attributes.Set( HdrHeadroomName, frame.HdrHeadroom );
+
 				// In the block: what draws there follows the view's switches (post processing, debug views)
 				plan.ResolveFrame( new StagePlan.FrameSetup
 				{
@@ -827,6 +865,7 @@ internal sealed partial class SceneBridge
 			uberAttributes.Set( UberSource, frame.Color );
 			uberAttributes.Set( FlipXName, flipX );
 			uberAttributes.Set( FlipYName, flipY );
+			uberAttributes.Set( HdrHeadroomName, frame.HdrHeadroom );
 			uberAttributes.SetCombo( OverName, over );
 			BorealisVulkanFrame.SetViewTextures( uberAttributes );
 			var uberTimed = Gpu?.BeginTimed( "Output uber post" ) ?? default;

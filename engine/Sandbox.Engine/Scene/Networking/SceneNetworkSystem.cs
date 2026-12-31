@@ -1281,6 +1281,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		// Callbacks can add or remove listeners. Preserve the list we started with.
 		foreach ( var listener in scene.GetAll<Component.INetworkListener>().ToArray() )
 		{
+			if ( listener is IValid { IsValid: false } ) continue;
+
 			try
 			{
 				call( listener );

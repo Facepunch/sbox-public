@@ -20,14 +20,21 @@ public sealed partial class View
 
 		if ( !hovered && output.Node is Card source && input.Node is Card target
 			&& Active( source.Node ) && (target.Node is PoseResultNode || Active( target.Node )) )
-			return Stroke.Solid( GraphColors.Green, 3 * ScaleToScreen );
+			return Stroke.Solid( GraphColors.Green, HighlightWidth );
 
 		return base.WireStroke( input, output, hovered );
 	}
 
-	private sealed class Port( Card owner, AnimPlug plug ) : GraphSocket( owner, plug is AnimPlugOut, LinkColor( plug.Type ) )
+	private sealed class Port : GraphSocket
 	{
-		internal AnimPlug Plug { get; } = plug;
+		internal Port( Card owner, AnimPlug plug ) : base( owner, plug is AnimPlugOut, LinkType( plug.Type ) )
+		{
+			Plug = plug;
+			InputSection = plug.Info.InputSection;
+			if ( plug.Info.Property is {} property ) Tooltip = DisplayInfo.ForMember( property ).Description;
+		}
+
+		internal AnimPlug Plug { get; }
 		internal UI.Label Label { get; set; }
 		protected override void OnDetached() => Label = null;
 
@@ -43,16 +50,17 @@ public sealed partial class View
 
 		public override float? GetBendOffset( WireBend segment ) => (Plug as AnimPlugIn)?.GetHandleOffset( BendKey( segment ) );
 
-		private static Color LinkColor( Type type )
+		private static (string, Color) LinkType( Type type )
 		{
-			if ( type == typeof( PoseLink ) ) return Color.FromBytes( 79, 195, 247 );
-			if ( type == typeof( FloatLink ) ) return Color.FromBytes( 142, 192, 124 );
-			if ( type == typeof( BoolLink ) ) return Color.FromBytes( 224, 108, 117 );
-			if ( type == typeof( IDLink ) ) return Color.FromBytes( 198, 120, 221 );
-			if ( type == typeof( VectorLink ) ) return Color.FromBytes( 224, 216, 103 );
-			if ( type == typeof( BoneMaskLink ) ) return Color.FromBytes( 209, 154, 102 );
-			if ( type == typeof( LayerLink ) ) return Color.FromBytes( 255, 99, 71 );
-			return Color.White;
+			if ( type == typeof( PoseLink ) ) return ("Pose", Color.FromBytes( 79, 195, 247 ));
+			if ( type == typeof( FloatLink ) ) return ("Float", GraphPortColors.Float);
+			if ( type == typeof( BoolLink ) ) return ("Bool", GraphPortColors.Bool);
+			if ( type == typeof( IDLink ) ) return ("ID", GraphColors.Yellow);
+			if ( type == typeof( VectorLink ) ) return ("Vector", GraphPortColors.Vector3);
+			if ( type == typeof( BoneMaskLink ) ) return ("Bone Mask", Color.FromBytes( 209, 154, 102 ));
+			if ( type == typeof( LayerLink ) ) return ("Layer", Color.FromBytes( 255, 99, 71 ));
+			if ( type == typeof( TargetLink ) ) return ("Target", Color.White);
+			return ("Any", Color.White);
 		}
 	}
 
@@ -130,9 +138,11 @@ public sealed partial class View
 			panel.UseSocketColumns();
 			foreach ( var port in Inputs )
 			{
-				port.Label = panel.AddSocket( new SocketPanel( port ), port.Plug.DisplayInfo.Name );
+				var socket = new SocketPanel( port );
 				if ( Node is IReorderableInputNode reorderable && reorderable.CanReorderInput( (AnimPlugIn)port.Plug ) )
-					port.Label.Parent.AddChild( new ReorderGrip( this, port, reorderable ) );
+					panel.AddSocket( socket, port.Plug.DisplayInfo.Name, ReorderInputs );
+				else
+					panel.AddSocket( socket, port.Plug.DisplayInfo.Name );
 			}
 			foreach ( var port in Outputs )
 				port.Label = panel.AddSocket( new SocketPanel( port ), port.Plug.DisplayInfo.Name );
@@ -156,7 +166,7 @@ public sealed partial class View
 		{
 			if ( Panel == null || IsBackdrop ) return;
 			var highlight = Node.HighlightOutlineColor;
-			Panel.Style.BorderColor = highlight.a > 0 ? highlight : (Color?)null;
+			Panel.Outline = highlight.a > 0 ? highlight : (Color?)null;
 			if ( Node is StateMachineLayerNode layer && _weight != null )
 				_weight.Text = layer.HasLiveLayerWeight ? layer.LiveLayerWeight.ToString( "0.00" ) : "–";
 			foreach ( var port in Outputs )
@@ -166,38 +176,12 @@ public sealed partial class View
 			}
 		}
 
-		private sealed class ReorderGrip : Panel
+		private void ReorderInputs( GraphSocket source, GraphSocket target )
 		{
-			private readonly Card _card;
-			private readonly Port _source;
-			private readonly IReorderableInputNode _reorderable;
-
-			public override bool WantsDrag => true;
-
-			internal ReorderGrip( Card card, Port source, IReorderableInputNode reorderable )
-			{
-				_card = card;
-				_source = source;
-				_reorderable = reorderable;
-				Add.Icon( "drag_indicator" ).Style.PointerEvents = PointerEvents.None;
-				Tooltip = "Drag to reorder inputs";
-				Style.Cursor = "ns-resize";
-				Style.PointerEvents = PointerEvents.All;
-			}
-
-			protected override void OnDragEnd( UI.DragEvent e )
-			{
-				e.StopPropagation();
-				foreach ( var port in _card.Inputs )
-				{
-					if ( port == _source || port.Label == null || !_reorderable.CanReorderInput( (AnimPlugIn)port.Plug ) ) continue;
-					var bounds = port.Label.Parent.Box.Rect;
-					if ( e.ScreenPosition.y < bounds.Top || e.ScreenPosition.y > bounds.Bottom ) continue;
-					_reorderable.ReorderInput( (AnimPlugIn)_source.Plug, (AnimPlugIn)port.Plug );
-					_card._view.Commit( "Reorder Inputs" );
-					break;
-				}
-			}
+			if ( _view._rebuild || Node is not IReorderableInputNode node ) return;
+			static AnimPlugIn Input( GraphSocket socket ) => (AnimPlugIn)((Port)socket).Plug;
+			node.ReorderInput( Input( source ), Input( target ) );
+			_view.Commit( "Reorder Inputs" );
 		}
 	}
 }

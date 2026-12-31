@@ -60,6 +60,7 @@ public class MainAssetBrowser : WrappedAssetBrowser
 			manager.SetDockState( disabled.Info.Title, true );
 			var existing = manager.FindDockWidget( disabled.Info.Title );
 			existing.DeleteOnClose = true;
+			if ( !existing.IsFloating ) existing.Float();
 			return existing.Widget as MainAssetBrowser;
 		}
 

@@ -22,7 +22,7 @@ Mode( Default );
 
 groupshared float4 SharedSphere[GROUP_SIZE]; // bounding sphere in cluster space, w = radius
 groupshared float4 SharedApex[GROUP_SIZE];   // spot apex in cluster space, w = range
-groupshared float4 SharedAxis[GROUP_SIZE];   // spot axis in cluster space, w = outer cone cosine, below -1 for no cone
+groupshared float4 SharedAxis[GROUP_SIZE];   // spot axis in cluster space, w = outer cone cosine, 0 for everything in front, below -1 for no cone
 groupshared uint SharedFeatures[GROUP_SIZE]; // ClusterFeature bits the light adds to every cluster it reaches
 groupshared uint SharedMask[2][2];           // survivors, double-buffered by batch parity
 groupshared float4 SharedEnvMap[5][GROUP_SIZE]; // an envmap's EnvMapBounds (Store, Staged)
@@ -161,11 +161,16 @@ struct ClusterBox
     // Only meaningful under 90 degrees; wider cones are left to the bounding sphere.
     bool TouchesCone( float4 apex, float4 axis )
     {
-        if ( axis.w <= 0.0f )
+        if ( axis.w < 0.0f )
             return true;
 
         float3 v = Sphere.xyz - apex.xyz;
         float alongAxis = dot( v, axis.xyz );
+
+        // An area light: anything not behind it
+        if ( axis.w == 0.0f )
+            return alongAxis >= -Sphere.w;
+
         float acrossAxis = sqrt( max( dot( v, v ) - alongAxis * alongAxis, 0.0f ) );
         float sine = sqrt( max( 1.0f - axis.w * axis.w, 0.0f ) );
         float distanceToCone = axis.w * acrossAxis - alongAxis * sine;
@@ -220,6 +225,20 @@ void LightBounds( ClusterSpace space, uint index, out float4 sphere, out float4 
     sphere = float4( position, range );
     apex = float4( position, range );
     axis = float4( space.ToSpace( light.GetDirection() ), -2.0f );
+
+    if ( light.IsAreaLight() )
+    {
+        // Barn doors make a beam of it
+        float behind;
+        axis.w = 0.0f;
+        outerCos = AreaLight::From( light ).BeamCosine( light, behind );
+        if ( outerCos > 0.0f )
+        {
+            position -= axis.xyz * behind;
+            range += behind;
+            apex = float4( position, range );
+        }
+    }
 
     if ( light.IsSpotLight() && outerCos > 0.0f )
     {

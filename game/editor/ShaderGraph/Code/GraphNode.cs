@@ -14,6 +14,7 @@ internal sealed partial class GraphNode
 	private string sharedId;
 	// Two instances of the same group can be distinct members of a larger group.
 	internal string GroupSource => groupSource ?? SharedId;
+	internal bool IsInstanceOf( GraphNode group ) => Kind == GraphDocument.GroupType && GroupSource == group.GroupSource;
 	private string groupSource;
 	internal string ParameterSource { get; private set; }
 
@@ -51,6 +52,8 @@ internal sealed partial class GraphNode
 			if ( defaults?.Error is {} error ) throw new GraphCompileException( error );
 			var decoded = new float[width];
 			GraphNumbers.ReadConstant( Id, data["Value"], decoded );
+			if ( IsIntegerConstant && !ShaderInput.ValidIntegers( decoded ) )
+				throw GraphCompileException.At( Id, "Value", "Supply whole numbers for an integer parameter." );
 			components = decoded;
 		}
 		return components;
@@ -78,6 +81,12 @@ internal sealed partial class GraphNode
 
 	public static GraphNode Read( JsonObject data )
 	{
+		if ( (string)data["_class"] == "TextureCoord" && ReadFlag( data["UseSecondaryCoord"] ) is {} secondary )
+		{
+			data["Channel"] ??= secondary ? "UV2" : "UV0";
+			data.Remove( "UseSecondaryCoord" );
+		}
+
 		var group = data["GroupId"] is JsonValue field && field.TryGetValue<string>( out var id ) ? id : null;
 		return new( GraphDocument.Required( data, "Identifier" ), (string)data["_class"], data )
 		{
@@ -141,8 +150,8 @@ internal sealed partial class GraphNode
 		if ( definition?.HasImage == true ) return CaptureTexture( definition.Choices );
 
 		bool call = Kind == "SubgraphNode";
-		bool parameter = definition?.ConstantWidth > 0 || Kind is "Branch" or "Boolean";
-		var metadata = parameter ? CaptureParameter( definition.ConstantWidth ) : null;
+		bool parameter = definition?.IsParameter == true;
+		var metadata = parameter || Kind == "SubgraphInput" ? CaptureParameter( definition.ConstantWidth ) : null;
 		if ( Kind == "ColorRamp" ) ramp ??= ReadImportedRamp();
 		if ( call ) CaptureArguments();
 		else if ( definition != null )
@@ -158,6 +167,7 @@ internal sealed partial class GraphNode
 			ParameterSource = ParameterSource,
 			bypass = Bypass,
 			custom = custom,
+			multiSwitch = multiSwitch,
 			sharedId = sharedId,
 			defaults = metadata,
 			components = editing ? (float[])components?.Clone() : components,

@@ -35,7 +35,9 @@ public partial class SceneLight
 				light.ConeOuter = spot.ConeOuter;
 			}
 
-			light.Cookie = this is SceneSpotLight ? render.Texture( LightCookie ) : null;
+			if ( this is SceneAreaLight area ) light.Area = area.Emitter;
+
+			light.Cookie = this is SceneSpotLight or SceneAreaLight ? render.Texture( LightCookie ) : null;
 		}
 
 		// Its description packed (attenuation, falloff and baking from maps included: Light.LegacyLightData)

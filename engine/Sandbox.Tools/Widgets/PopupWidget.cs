@@ -33,13 +33,7 @@ public class PopupWidget : Widget
 	{
 		Paint.Antialiasing = true;
 
-		Paint.SetPen( Theme.WidgetBackground.Lighten( 0.3f ), 2 );
-		Paint.SetBrush( Theme.WidgetBackground );
-		Paint.DrawRect( LocalRect.Shrink( 2 ), 2 );
-
-		Paint.SetPen( Theme.WidgetBackground.Darken( 0.5f ), 1 );
-		Paint.ClearBrush();
-		Paint.DrawRect( LocalRect.Shrink( 1 ), 2 );
+		Theme.DrawPopup( LocalRect );
 	}
 
 	public void OpenAtCursor( bool animate = true, Vector2? offset = null )
@@ -54,9 +48,7 @@ public class PopupWidget : Widget
 
 	public void OpenAt( Vector2 position, bool animate = true, Vector2? animateOffset = null )
 	{
-		if ( animate )
-			WindowOpacity = 0;
-
+		FadesIn = animate;
 		Position = position;
 
 		Show();
@@ -65,10 +57,9 @@ public class PopupWidget : Widget
 
 		if ( animate )
 		{
-			var offset = animateOffset ?? new Vector2( 0, -8 );
-			Animate.Add( this, 0.2f, Position.y + offset.y, Position.y, y => { Position = Position.WithY( y ); OnMoved(); }, "ease-out" );
-			Animate.Add( this, 0.2f, Position.x + offset.x, Position.x, x => { Position = Position.WithX( x ); OnMoved(); }, "ease-out" );
-			Animate.Add( this, 0.1f, 0, 1, y => WindowOpacity = y, "linear" );
+			var offset = animateOffset ?? new Vector2( 0, -6 );
+			Animate.Add( this, 0.14f, Position.y + offset.y, Position.y, y => { Position = Position.WithY( y ); OnMoved(); }, "ease-out" );
+			Animate.Add( this, 0.14f, Position.x + offset.x, Position.x, x => { Position = Position.WithX( x ); OnMoved(); }, "ease-out" );
 		}
 	}
 

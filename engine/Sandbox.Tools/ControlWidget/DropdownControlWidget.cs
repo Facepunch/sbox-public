@@ -24,7 +24,7 @@ public abstract class DropdownControlWidget : ControlWidget
 
 	protected override void PaintControl()
 	{
-		var color = IsControlHovered ? Theme.Blue : Theme.TextControl;
+		var color = Theme.TextControl;
 		if ( IsControlDisabled ) color = color.WithAlpha( 0.5f );
 
 		var rect = LocalRect.Shrink( 8, 0 );
@@ -165,10 +165,6 @@ file class DropdownMenuOption : Widget
 	protected override void OnPaint()
 	{
 		var isSelected = isSelectedFunc?.Invoke() ?? false;
-		if ( Paint.HasMouseOver || isSelected )
-		{
-			Paint.SetBrushAndPen( Theme.Blue.WithAlpha( isSelected ? 0.3f : 0.1f ) );
-			Paint.DrawRect( LocalRect.Shrink( 2 ), 2 );
-		}
+		Theme.DrawRow( LocalRect.Shrink( 4, 0 ), Paint.HasMouseOver, isSelected, 3 );
 	}
 }

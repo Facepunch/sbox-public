@@ -28,7 +28,6 @@ public partial class Window
 			_variationEditor?.UpdateSelection();
 		};
 		_clipList = new ClipList( _graph ) { OnClipSelected = OnClipSelected };
-		_clipList.ClipsDropped = (clips, screen) => GraphAt( screen )?.PlaceClips( clips, screen );
 		_parameterList = new ParameterList( this );
 		_variationEditor = new VariationEditor( this );
 		_preview = new Preview( this );
@@ -46,15 +45,6 @@ public partial class Window
 			_auxiliaryPanels.Add( panel );
 			_editor.Attach( name, panel );
 		}
-	}
-
-	internal View GraphAt( Vector2 screen )
-	{
-		if ( _workspace.SecondaryView is { IsVisible: true, Graph: not null } secondary && secondary.Box.Rect.IsInside( screen ) )
-			return secondary;
-		if ( (_pageCanvas as INodePage)?.EmbeddedGraphView is { IsVisible: true } embedded && embedded.Box.Rect.IsInside( screen ) )
-			return embedded;
-		return _graphView.IsVisible && _graphView.Box.Rect.IsInside( screen ) ? _graphView : null;
 	}
 
 	internal void SetActive( bool active )
@@ -145,6 +135,7 @@ public partial class Window
 		BuildVariationMenu( menu.AddMenu( "Variation", "call_split" ) );
 		menu.AddSeparator();
 		menu.AddOption( "Grid-Aligned Wires", value => View.EnableGridAlignedWires = value ).Checked = View.EnableGridAlignedWires;
+		menu.AddOption( "Dot Grid", value => GraphCanvas.DotGrid = value ).Checked = GraphCanvas.DotGrid;
 		menu.AddOption( "Simplify Nodes When Zoomed Out", value => GraphCanvas.SimplifyNodes = value ).Checked = GraphCanvas.SimplifyNodes;
 		menu.AddOption( "Frame Selection", "center_focus_strong", CenterOnSelection ).Shortcut = "F";
 		menu.AddOption( "Fit All", "fit_screen", FitCurrentView );
@@ -167,6 +158,7 @@ public partial class Window
 				default: return false;
 			}
 		}
+		else if ( e.HasAlt && e.Button == "m" ) AnimGraphWindow.Minimap.Toggle();
 		else if ( e.HasAlt && e.Button == "left" ) GoBack();
 		else if ( e.HasAlt && e.Button == "right" ) GoForward();
 		else if ( e.HasAlt && e.Button == "up" ) GoUp();

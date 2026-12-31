@@ -142,6 +142,60 @@ public class TransformMathTest : SceneTest
 	}
 
 	/// <summary>
+	/// Rotating by a tiny angle every frame must add up, even when a single step is
+	/// smaller than the tolerance of Rotation's == operator.
+	/// </summary>
+	[TestMethod]
+	public void SmallRotationsAccumulate()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var parent = scene.CreateObject();
+		parent.WorldRotation = Rotation.FromYaw( 90 );
+
+		var local = scene.CreateObject();
+		var world = scene.CreateObject();
+		var child = new GameObject( parent );
+
+		var step = Rotation.FromYaw( 0.001f );
+
+		for ( int i = 0; i < 1000; i++ )
+		{
+			local.LocalRotation *= step;
+			world.WorldRotation *= step;
+			child.WorldRotation *= step;
+		}
+
+		Assert.AreEqual( 1f, local.LocalRotation.Yaw(), 0.02f, "LocalRotation" );
+		Assert.AreEqual( 1f, world.WorldRotation.Yaw(), 0.02f, "WorldRotation" );
+		Assert.AreEqual( 1f, child.LocalRotation.Yaw(), 0.02f, "WorldRotation with a rotated parent" );
+	}
+
+	/// <summary>
+	/// Moving a child in world space must leave its local rotation alone, rather than
+	/// picking up rounding error from the trip through the parent's rotation.
+	/// </summary>
+	[TestMethod]
+	public void MovingChildInWorldKeepsLocalRotation()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var parent = scene.CreateObject();
+		parent.WorldRotation = Rotation.From( 10, 20, 30 );
+
+		var child = new GameObject( parent );
+		child.LocalRotation = Rotation.From( 40, 50, 60 );
+		var before = child.LocalRotation;
+
+		for ( int i = 0; i < 100; i++ )
+			child.WorldPosition += new Vector3( 1, 0, 0 );
+
+		Assert.IsTrue( child.LocalRotation.Equals( before ), $"{child.LocalRotation} vs {before}" );
+	}
+
+	/// <summary>
 	/// Setting a NaN world position must throw instead of silently poisoning the
 	/// hierarchy.
 	/// </summary>

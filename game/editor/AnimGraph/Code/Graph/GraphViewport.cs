@@ -92,8 +92,33 @@ internal abstract class GraphViewport : Panel
 		}
 	}
 
+	protected void PanTo( Vector2 center )
+	{
+		_centerTarget = ViewCenter = center;
+		_zoomTarget = Zoom;
+		_zoomAnchor = null;
+	}
+
 	/// <summary>Snap straight to a remembered view - used when a page reopens.</summary>
 	internal void RestoreView( Vector2 center, float zoom ) => FrameView( center, zoom );
+
+	private float _lastHeight;
+
+	// The secondary pane takes space from the bottom. Keep the top edge fixed
+	// when a selection opens or closes it, including during a smooth zoom.
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+		var height = rect.Height * ScaleFromScreen;
+		if ( height <= 0 || height == _lastHeight ) return;
+		if ( _lastHeight > 0 && Zoom > 0 && !LockY )
+		{
+			var delta = (height - _lastHeight) * (FlipY ? -0.5f : 0.5f);
+			ViewCenter += new Vector2( 0, delta / Zoom );
+			_centerTarget += new Vector2( 0, delta / _zoomTarget );
+		}
+		_lastHeight = height;
+	}
 
 	public override void Tick()
 	{
@@ -157,9 +182,7 @@ internal abstract class GraphViewport : Panel
 		if ( FlipY ) delta.y = -delta.y;
 		if ( LockY ) delta.y = 0;
 
-		_centerTarget = ViewCenter -= delta;
-		_zoomTarget = Zoom;
-		_zoomAnchor = null;
+		PanTo( ViewCenter - delta );
 		e.StopPropagation();
 	}
 
@@ -171,7 +194,7 @@ internal abstract class GraphViewport : Panel
 	public override void OnMouseWheel( Vector2 value )
 	{
 		if ( Zoom <= 0 || _panning ) return;
-		_zoomTarget = ClampZoom( _zoomTarget * MathF.Pow( 1.15f, Math.Clamp( value.y, -5, 5 ) ) );
+		_zoomTarget = ClampZoom( _zoomTarget * MathF.Pow( 1.15f, Math.Clamp( -value.y, -5, 5 ) ) );
 		_zoomAnchor = Pointer;
 		_zoomAnchorGraph = FromCanvas( Pointer );
 	}

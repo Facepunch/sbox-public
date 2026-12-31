@@ -6,9 +6,10 @@ namespace Editor.AnimGraph;
 
 internal class AnimationPopup : UI.Popup
 {
-	public AnimationPopup( Panel owner, int width, PositionMode position = PositionMode.UnderMouse )
-		: base( owner, position, 4 )
+	public AnimationPopup( Panel owner, int width, PositionMode position = PositionMode.UnderMouse, Rect? anchor = null )
 	{
+		AnchorRect = anchor;
+		SetPositioning( owner, position, 4 );
 		RemoveClass( "popup-panel" );
 		AddClass( "editor-window" );
 		Style.Width = width;

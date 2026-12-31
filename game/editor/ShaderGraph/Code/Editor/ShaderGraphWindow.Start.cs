@@ -43,7 +43,12 @@ public sealed partial class ShaderGraphWindow
 		var templates = choices.Add.Panel( "actions" );
 		templates.Add.Label( "New from template", "heading" );
 		foreach ( var name in GraphTemplates.Names )
-			ActionButton( templates, name + "...", "dashboard", () => NewTemplate( name ), $"Create an editable {name} graph." );
+			ActionButton( templates, name + "...", "dashboard", () => NewTemplate( name ), name switch
+			{
+				"Line" => "Create a textured material that follows the Line Renderer's color and alpha gradient.",
+				"Sprite" => "Create a tinted material for a textured quad or sprite sheet. Sprite Renderer uses its own shader.",
+				_ => $"Create an editable {name} graph."
+			} );
 
 		var recent = RecentFiles;
 		if ( recent.Count > 0 ) content.Add.Label( "Recent files", "heading recent" );

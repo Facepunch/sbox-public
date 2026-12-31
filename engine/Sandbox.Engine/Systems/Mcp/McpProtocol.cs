@@ -79,7 +79,7 @@ internal static class McpProtocol
 		- The coordinate system is Source engine convention, like Half-Life 2: one unit is one inch, +x is forward, +y is left, +z is up. Angles are degrees.
 		- Game objects and components are identified by guid. Assets are identified by the relative path asset_search returns.
 		- Editor scene tools document their undo behavior. Runtime tools and scripts may change live state without undo.
-		- Hammer maps (.vmap) aren't scenes - the scene tools don't see them. Work on the map open in Hammer with the hammer_ tools, which identify map nodes by integer node id.
+		- Maps (.vmap) aren't scenes - the scene tools don't see them. Convert one to a scene from the asset browser to edit it.
 		- Performance numbers (frame times, CPU scopes, GPU passes, memory, rendering counters) come from the perf_ tools, starting with perf_overview. They're what the dev tools window (devtools, F11) shows, as data - don't open it and screenshot it.
 		""";
 

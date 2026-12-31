@@ -16,6 +16,44 @@ public sealed class RotateMode : MoveMode
 	private Vector3 _origin;
 	private Rotation _basis;
 
+	Vector3 _lastOrigin;
+	Rotation _lastBasis;
+	(string Ring, Vector3 Axis, float Angle) _lastDrag;
+
+	internal override string AdjustmentLabel => _lastDrag.Ring is null ? null : "Last rotation (degrees)";
+
+	internal override void ApplyAdjustment( SelectionTool tool, float? value )
+	{
+		var angle = value ?? _lastDrag.Angle;
+		var delta = Rotation.FromAxis( _lastDrag.Axis, value.HasValue ? angle - _lastDrag.Angle : angle );
+		if ( delta == Rotation.Identity ) return;
+
+		tool.StartDrag();
+		tool.Rotate( _lastOrigin, _lastBasis, delta );
+		_lastDrag.Angle = angle;
+	}
+
+	// Read the signed angle directly from the ring before it wraps into a rotation.
+	static (string Ring, Vector3 Axis, float Angle)? ReadDrag()
+	{
+		using var scale = Gizmo.GizmoControls.PushFixedScale();
+		using var scope = Gizmo.Scope( "rotation" );
+		return ReadAxis( "pitch", Rotation.LookAt( Vector3.Left ) )
+			?? ReadAxis( "yaw", Rotation.LookAt( Vector3.Up ) )
+			?? ReadAxis( "roll", Rotation.LookAt( Vector3.Forward ) )
+			?? ReadAxis( "view", Gizmo.Transform.Rotation.Inverse * Gizmo.Camera.Rotation );
+
+		static (string, Vector3, float)? ReadAxis( string name, Rotation frame )
+		{
+			using var ring = Gizmo.Scope( name, 0, frame );
+			if ( !Gizmo.Control.UpdateRotationAxis( name, out var angle ) ) return null;
+			if ( Gizmo.Settings.SnapToAngles != Gizmo.IsCtrlPressed )
+				angle = angle.SnapToGrid( Gizmo.Settings.AngleSpacing );
+
+			return (name, frame.Forward, angle);
+		}
+	}
+
 	public override void OnBegin( SelectionTool tool )
 	{
 		_moveDelta = Rotation.Identity;
@@ -30,13 +68,15 @@ public sealed class RotateMode : MoveMode
 			Gizmo.Hitbox.DepthBias = 0.01f;
 			Gizmo.Hitbox.CanInteract = CanUseGizmo;
 
-			if ( Gizmo.Control.UpdateRotation( "rotation", Rotation.Identity, out Rotation rotationDelta ) )
+			if ( ReadDrag() is { } drag )
 			{
-				_moveDelta = Gizmo.Snap( rotationDelta );
+				_moveDelta = Rotation.FromAxis( drag.Axis, drag.Angle );
 
 				if ( tool.DragStarted || _moveDelta != Rotation.Identity )
 				{
 					tool.StartDrag();
+					(_lastOrigin, _lastBasis) = (_origin, _basis);
+					_lastDrag = drag;
 					tool.Rotate( _origin, _basis, _moveDelta );
 					tool.UpdateDrag();
 				}
@@ -48,38 +88,27 @@ public sealed class RotateMode : MoveMode
 
 		if ( Gizmo.Pressed.Any && _moveDelta != Rotation.Identity )
 		{
-			DrawRotationAngle( _origin, _moveDelta );
+			DrawRotationAngle();
 		}
 	}
 
-	private void DrawRotationAngle( Vector3 origin, Rotation rotation )
+	private void DrawRotationAngle()
 	{
 		using ( Gizmo.Scope( "RotationAngle" ) )
 		{
 			Gizmo.Draw.IgnoreDepth = true;
 
 			var textSize = 22 * Gizmo.Settings.GizmoScale * Application.DpiScale;
-			var cameraDistance = Gizmo.Camera.Position.Distance( origin );
+			var cameraDistance = Gizmo.Camera.Position.Distance( _origin );
 			var scaledTextSize = textSize * (cameraDistance / 50.0f).Clamp( 0.5f, 1.0f );
 
-			var angles = rotation.Angles();
-			var angleText = "";
-			if ( angles.pitch != 0 ) angleText += $"P:{angles.pitch:0.##}° ";
-			if ( angles.yaw != 0 ) angleText += $"Y:{angles.yaw:0.##}° ";
-			if ( angles.roll != 0 ) angleText += $"R:{angles.roll:0.##}° ";
-
-			angleText = angleText.Trim();
-
-			if ( string.IsNullOrEmpty( angleText ) )
-				return;
-
-			var textPosition = origin + Vector3.Up * 2;
+			var textPosition = _origin + Vector3.Up * 2;
 
 			Gizmo.Draw.Color = Color.White;
 
 			var textScope = new TextRendering.Scope
 			{
-				Text = angleText,
+				Text = $"{char.ToUpperInvariant( _lastDrag.Ring[0] )}:{_lastDrag.Angle:0.##}°",
 				TextColor = Color.White,
 				FontSize = scaledTextSize,
 				FontName = "Roboto Mono",

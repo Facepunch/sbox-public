@@ -5,7 +5,7 @@ namespace Sandbox;
 /// </summary>
 [Title( "3D Skybox" )]
 [Category( "Rendering" )]
-[Icon( "visibility" )]
+[Icon( "filter_hdr" )]
 public class Skybox3D : Component, Component.ExecuteInEditor
 {
 	/// <summary>

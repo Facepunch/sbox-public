@@ -57,7 +57,7 @@ internal sealed class GraphCheck( string path, bool projectOnly = true )
 				if ( compile )
 				{
 					// Preview inputs can reference textures and functions outside the body.
-					preview = new( graph, preview: true ) { ReadFunction = input.ReadFunction, CheckImage = RecordImage };
+					preview = new( graph, preview: true ) { PreviewLighting = compiler.PreviewLighting, ReadFunction = input.ReadFunction, CheckImage = RecordImage };
 					shader = new( preview.Generate( SurfaceName ) );
 				}
 			}

@@ -184,16 +184,14 @@ public static class EditorScene
 		if ( SceneEditorSession.All.Contains( recentlyActivePlayableScene ) )
 			return recentlyActivePlayableScene;
 
-		// We don't want to play prefab scenes
-		var sessions = SceneEditorSession.All.Where( x => x.Scene is not PrefabScene ).ToList();
+		var sessions = SceneEditorSession.All;
 		var idx = sessions.IndexOf( SceneEditorSession.Active );
-
-		// If the active session is not in the filtered list, we can't play
 		if ( idx < 0 )
 			return null;
 
-		// Find closest scene (prefer left, then right)
-		return sessions.Take( idx ).LastOrDefault() ?? sessions.Skip( idx + 1 ).FirstOrDefault();
+		// Find closest scene (left wins a tie, it comes first) - we don't want to play prefab scenes or game sessions
+		return sessions.Where( x => x.Scene is not PrefabScene && !x.IsPlaying )
+			.MinBy( x => Math.Abs( sessions.IndexOf( x ) - idx ) );
 	}
 
 	/// <summary>
@@ -269,6 +267,8 @@ public static class EditorScene
 
 	public static void Play( bool playMode, SceneEditorSession playableSession = null )
 	{
+		// Prefabs can't be played, even when asked for explicitly
+		if ( playableSession?.Scene is PrefabScene ) playableSession = null;
 		playableSession ??= FindPlayableSession();
 		if ( playableSession is null ) return;
 
@@ -327,11 +327,12 @@ public static class EditorScene
 			}
 
 			// Play straight away - the load brings the loading screen up and runs the ISceneStartup events
-			var session = SceneEditorSession.Active;
-			session.SetPlaying( scene );
+			// Play inside the scene we resolved, not whatever tab is active (could be a prefab)
+			playableSession.MakeActive();
+			playableSession.SetPlaying( scene );
 			EditorEvent.Run( "scene.play" );
 
-			PlaySceneAsync( session, playableSession, scene, pieSpawn );
+			PlaySceneAsync( playableSession, scene, pieSpawn );
 			return;
 		}
 
@@ -341,14 +342,16 @@ public static class EditorScene
 			return;
 		}
 
-		SceneEditorSession.Active.SetPlaying( Game.ActiveScene );
+		// Play inside the scene we resolved, not whatever tab is active (could be a prefab)
+		playableSession.MakeActive();
+		playableSession.SetPlaying( Game.ActiveScene );
 		EditorEvent.Run( "scene.play" );
 	}
 
 	/// <summary>
 	/// Load the scene being played. Stops playing if it can't be loaded.
 	/// </summary>
-	static async void PlaySceneAsync( SceneEditorSession session, SceneEditorSession playableSession, Scene scene, GameObject pieSpawn )
+	static async void PlaySceneAsync( SceneEditorSession session, Scene scene, GameObject pieSpawn )
 	{
 		// Let the play session and loading screen show before anything slow
 		await scene.Task.Frame();
@@ -361,7 +364,7 @@ public static class EditorScene
 		try
 		{
 			// The editor scene as it is now, or its compiled file - this can serialize or compile the scene
-			var current = SceneSource.LoadForPlay( playableSession );
+			var current = SceneSource.LoadForPlay( session );
 
 			var options = new SceneLoadOptions();
 			loaded = current is not null && options.SetScene( current ) && await scene.LoadAsync( options );

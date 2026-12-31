@@ -4,8 +4,8 @@
 [SkipHotload]
 public class InspectorHeader : Widget
 {
-	public static Color HeaderColor = "#8E9199";
-	public static Color BackgroundColor => Theme.WidgetBackground;
+	public static Color HeaderColor = "#B4B4B4";
+	public static Color BackgroundColor => Theme.HeaderBackground;
 
 	public string Title { get; set; }
 	public string Icon { get; set; }
@@ -58,10 +58,6 @@ public class InspectorHeader : Widget
 			checkbox.FixedSize = 24;
 			Layout.Add( checkbox );
 			Layout.AddSpacingCell( 8 );
-		}
-		else
-		{
-			Layout.AddSpacingCell( 24 + 8 );
 		}
 
 		// text 
@@ -118,17 +114,6 @@ public class InspectorHeader : Widget
 		Paint.Antialiasing = true;
 		Paint.TextAntialiasing = true;
 
-		if ( Paint.HasMouseOver && IsCollapsable )
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.1f ) );
-			Paint.DrawRect( LocalRect, 0 );
-			opacity = 1.0f;
-		}
-
-		if ( !IsExpanded )
-			opacity = 0.8f;
-
 		if ( IsTargetDisabled() )
 			opacity = 0.7f;
 
@@ -140,17 +125,17 @@ public class InspectorHeader : Widget
 			bgColor = bgColor.Lighten( 0.5f );
 		}
 
-		// Top border
+		if ( IsCollapsable )
 		{
-			Paint.SetBrushAndPen( Theme.ControlBackground );
-			var r = LocalRect;
-			r.Bottom = r.Top + 1;
-			Paint.DrawRect( r );
-
-			Paint.SetBrushAndPen( Theme.BorderLight );
-			r.Position += new Vector2( 0, 1 );
-			Paint.DrawRect( r );
+			bgColor = Color.Lerp( bgColor, Theme.ButtonBackground, Paint.HoverAmount );
 		}
+
+		Paint.ClearPen();
+		Paint.SetBrush( bgColor );
+		Paint.DrawRect( LocalRect );
+
+		Paint.SetBrush( Theme.Border );
+		Paint.DrawRect( new Rect( 0, Height - 1, Width, 1 ) );
 
 		Paint.SetPen( Color.Saturate( 0.2f ).Lighten( 0.3f ).WithAlpha( (IsExpanded || !IsCollapsable ? 0.9f : 0.6f) * opacity ) );
 
@@ -188,8 +173,8 @@ public class InspectorHeader : Widget
 		}
 
 		// title
-		Paint.SetPen( Theme.Text.WithAlphaMultiplied( opacity ) );
-		Paint.SetHeadingFont( 11, 440, sizeInPixels: true );
+		Paint.SetPen( Theme.TextSelected.WithAlphaMultiplied( opacity * 0.92f ) );
+		Paint.SetHeadingFont( 11, 600, sizeInPixels: true );
 		Paint.DrawText( textRect.InnerRect, Title, TextFlag.LeftCenter );
 	}
 
@@ -201,7 +186,7 @@ public class InspectorHeader : Widget
 			base.OnContextMenu( e );
 	}
 
-	private bool ShowContextMenu( Vector2 screenPosition )
+	internal bool ShowContextMenu( Vector2 screenPosition )
 	{
 		if ( ContextMenu is null )
 			return false;

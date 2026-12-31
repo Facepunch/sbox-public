@@ -23,6 +23,7 @@ public abstract class ConditionalVisibilityAttribute : InspectorVisibilityAttrib
 /// <summary>
 /// Hide this property if a given property within the same class has the given value. Used typically in the Editor Inspector.
 /// </summary>
+[Expose]
 [AttributeUsage( AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Method, AllowMultiple = true )]
 public class HideIfAttribute : ConditionalVisibilityAttribute
 {
@@ -71,6 +72,7 @@ public class HideIfAttribute : ConditionalVisibilityAttribute
 /// <summary>
 /// Show this property if a given property within the same class has the given value. Used typically in the Editor Inspector.
 /// </summary>
+[Expose]
 [AttributeUsage( AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Method, AllowMultiple = true )]
 public class ShowIfAttribute : HideIfAttribute
 {

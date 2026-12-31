@@ -7,7 +7,7 @@ namespace Sandbox;
 /// </summary>
 [Title( "Ring Emitter" )]
 [Category( "Effects" )]
-[Icon( "check_box_outline_blank" )]
+[Icon( "trip_origin" )]
 public sealed class ParticleRingEmitter : ParticleEmitter
 {
 	[Property] public ParticleFloat Radius { get; set; } = 50.0f;

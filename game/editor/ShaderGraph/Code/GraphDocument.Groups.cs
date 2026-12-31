@@ -69,7 +69,7 @@ internal sealed partial class GraphDocument
 		var groupId = model.Id;
 		Reparent( members, groupId );
 		// Remember the initial interface even after the last external wire is removed.
-		model.SetGroupPorts( this, InitialPorts( groupId ) );
+		model.SetGroupPorts( this, InitialPorts( groupId, members.Length == 1 ) );
 		if ( History.PendingEdit is {} edit ) edit.VisibleNodes = (parent, ids, [groupId]);
 		return groupId;
 	}
@@ -170,10 +170,19 @@ internal sealed partial class GraphDocument
 		return ids;
 	}
 
+	private IEnumerable<GraphNode> GroupInstances( GraphNode group ) =>
+		History.UpdateInstances == null ? [group] : nodes.Where( n => n.IsInstanceOf( group ) );
+
+	internal void SetGroupDescription( GraphNode group, string value )
+	{
+		if ( string.IsNullOrWhiteSpace( value ) ) value = null;
+		foreach ( var peer in GroupInstances( group ) ) peer.SetGroupDescription( this, value );
+	}
+
 	public void RenameGroup( string id, string name )
 	{
 		if ( string.IsNullOrWhiteSpace( name ) ) throw new ArgumentException( "Enter a group name." );
-		FindGroup( id ).SetTitle( this, name );
+		SetTitle( FindGroup( id ), name );
 	}
 
 	/// <summary>Dissolve sibling groups together. Return their direct children for canvas selection.</summary>
@@ -371,6 +380,28 @@ internal sealed partial class GraphDocument
 				Description = $"{origin} / {socket}\n{string.Join( "\n", destinations )}"
 			};
 		}
+	}
+
+	internal void MoveGroupPort( string id, bool output, (string Node, string Port) from, (string Node, string Port) to )
+	{
+		var group = FindGroup( id );
+		// Imported groups may have external wires with no explicit pin yet.
+		var ports = group.DeclaredPorts.Union( Boundary( id ).Ports() ).ToList();
+
+		int Index( (string Node, string Port) key ) => ports.FindIndex( p => p.Output == output && (p.Node, p.Port) == key );
+		var source = Index( from );
+		var target = Index( to );
+		if ( source < 0 || target < 0 || source == target ) return;
+
+		// All destinations of a shared input travel with its visible pin.
+		var pin = ports[source];
+		var destination = ports[target];
+		static bool SamePin( GroupPort p, GroupPort other ) => p == other || (p.Shared != 0 && p.Shared == other.Shared);
+		var moved = ports.FindAll( p => SamePin( p, pin ) );
+		ports.RemoveAll( p => SamePin( p, pin ) );
+		var index = source < target ? ports.FindLastIndex( p => SamePin( p, destination ) ) + 1 : ports.IndexOf( destination );
+		ports.InsertRange( index, moved );
+		group.SetGroupPorts( this, ports.ToArray() );
 	}
 
 	internal void SetGroupPort( string id, string node, string port, bool output, string name, bool visible = true )

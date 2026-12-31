@@ -17,6 +17,8 @@ public sealed partial class View : GraphCanvas
 	private (Vector2 Center, float Zoom)? _restore;
 	private static bool? _gridWires;
 
+	public override string DocumentPath => _window.GraphPath;
+
 	public static bool EnableGridAlignedWires
 	{
 		get => _gridWires ??= EditorCookie.Get( "animgraph.gridwires", false );
@@ -50,6 +52,7 @@ public sealed partial class View : GraphCanvas
 		AcceptsFocus = true;
 		SnapNodes = true;
 		GridWires = EnableGridAlignedWires;
+		EnableMinimap( AnimGraphWindow.Minimap );
 		SelectionChanged += NotifySelection;
 		HoverConnection += HoverSocket;
 		ConnectRequested += Connect;
@@ -150,7 +153,6 @@ public sealed partial class View : GraphCanvas
 	internal void FreezeComment( CommentNode comment )
 	{
 		if ( !_cards.TryGetValue( comment, out var card ) ) return;
-		comment.ExcludedNodes = null;
 		comment.Position = card.Position;
 		comment.Size = card.Size;
 	}
@@ -182,6 +184,25 @@ public sealed partial class View : GraphCanvas
 		_restore = (center, zoom);
 	}
 
+	private Vector2 _lastSize;
+
+	// Showing the secondary graph changes the available height. Preserve the top
+	// edge and zoom instead of fitting the previous bounds into a shorter view.
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+		var size = rect.Size * ScaleFromScreen;
+		if ( size.x <= 0 || size.y <= 0 || size == _lastSize ) return;
+		if ( _lastSize.x == size.x && _restore == null && _frame == FrameRequest.None )
+		{
+			var span = ViewMax - ViewMin;
+			var unitsPerPixel = Math.Max( span.x / _lastSize.x, span.y / _lastSize.y );
+			var topLeft = ViewCenter - _lastSize * (unitsPerPixel * 0.5f);
+			SetView( topLeft, topLeft + size * unitsPerPixel );
+		}
+		_lastSize = size;
+	}
+
 	public override void Tick()
 	{
 		if ( GridWires != EnableGridAlignedWires ) GridWires = EnableGridAlignedWires;
@@ -207,9 +228,11 @@ public sealed partial class View : GraphCanvas
 	{
 		if ( IsEditing ) { base.OnButtonTyped( e ); return; }
 		if ( e.Button == "delete" ) DeleteSelection();
+		else if ( e.Button == "x" && e.HasShift && !e.HasCtrl && !e.HasAlt ) DeleteSelection( dissolve: true );
 		else if ( e.Button == "f2" && Selection.Count == 1 ) _window.StartNodeRename( Selected.First() );
 		else if ( e.Button == "a" && e.HasShift ) OpenPalette( null, InsertionPoint );
 		else if ( e.Button == "c" && e.HasShift ) AddComment( InsertionPoint );
+		else if ( e.Button == "p" && e.HasAlt ) RemoveFromComment();
 		else { base.OnButtonTyped( e ); return; }
 		e.StopPropagation = true;
 	}
@@ -284,10 +307,10 @@ public sealed partial class View : GraphCanvas
 		Focus();
 	}
 
-	private void DeleteSelection()
+	private void DeleteSelection( bool dissolve = false )
 	{
 		if ( IsEditing ) return;
-		if ( SelectedWires.Count > 0 )
+		if ( !dissolve && SelectedWires.Count > 0 )
 		{
 			foreach ( Port port in SelectedWires )
 				((AnimPlugIn)port.Plug).ConnectedOutput = null;
@@ -295,10 +318,10 @@ public sealed partial class View : GraphCanvas
 			return;
 		}
 
-		var remove = Selected.Where( node => node.CanRemove ).ToArray();
-		if ( remove.Length == 0 ) return;
-		foreach ( var node in remove ) Graph.RemoveNode( node );
-		_window.CommitChange( "Delete Nodes" );
+		var remove = Selected.Where( node => node.CanRemove ).ToHashSet();
+		if ( remove.Count == 0 ) return;
+		Graph.RemoveNodes( remove, dissolve );
+		_window.CommitChange( dissolve ? "Dissolve Nodes" : "Delete Nodes" );
 		Rebuild( [] );
 		NotifySelection();
 	}

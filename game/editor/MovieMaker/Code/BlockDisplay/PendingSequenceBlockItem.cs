@@ -50,7 +50,7 @@ public sealed class PendingSequenceBlockItem : BlockItem<PendingSequenceBlock>, 
 		var isSelected = Selected;
 		var isHovered = Paint.HasMouseOver;
 
-		var color = SequenceBlockItem.GetBackgroundColor( Theme.Primary, isLocked: true, isSelected, isHovered );
+		var color = SequenceBlockItem.GetBackgroundColor( Theme.Blue, isLocked: true, isSelected, isHovered );
 		var rect = LocalRect.Shrink( 0f, 0f, 1f, 0f );
 
 		PaintExtensions.PaintFilmStrip( rect, color );
@@ -59,11 +59,11 @@ public sealed class PendingSequenceBlockItem : BlockItem<PendingSequenceBlock>, 
 
 		var progressRect = rect with { Width = rect.Width * Block.Progress };
 
-		Paint.SetBrushAndPen( Theme.Primary.WithAlpha( 0.5f ) );
+		Paint.SetBrushAndPen( Theme.Blue.WithAlpha( 0.5f ) );
 		Paint.DrawRect( progressRect );
 
 		Paint.ClearBrush();
-		Paint.SetPen( Theme.Primary.ReadableTextColor() );
+		Paint.SetPen( Theme.Blue.ReadableTextColor() );
 
 		var text = Block.Status is { } status
 			? $"{Block.Title} - {status} ({Block.Progress:P0})"

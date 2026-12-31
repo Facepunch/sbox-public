@@ -158,6 +158,8 @@ public sealed partial class PlayerController : Component, IScenePhysicsEvents, C
 		base.OnEnabled();
 
 		EnableAnimationEvents();
+		if ( Scene.GetSystem<InterpolationSystem>() is { } interpolation )
+			interpolation.Reset += OnInterpolationReset;
 
 		if ( !Scene.IsEditor )
 		{
@@ -189,6 +191,8 @@ public sealed partial class PlayerController : Component, IScenePhysicsEvents, C
 		base.OnDisabled();
 
 		DisableAnimationEvents();
+		if ( Scene.GetSystem<InterpolationSystem>() is { } interpolation )
+			interpolation.Reset -= OnInterpolationReset;
 		RestoreBodyVisibility();
 		StopPressing();
 	}

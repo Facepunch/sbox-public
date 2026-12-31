@@ -38,20 +38,7 @@ public class ToggleSwitch : Widget
 		var r = LocalRect;
 		r.Size = new Vector2( 40, 20 );
 
-		if ( Value )
-			Paint.SetBrush( Theme.Primary );
-		else
-			Paint.SetBrush( Theme.ButtonBackground );
-
-		Paint.SetPen( Theme.Text.WithAlpha( 0.25f ), 1.0f );
-		Paint.DrawRect( r, 10.0f );
-		Paint.ClearPen();
-
-		if ( Paint.HasMouseOver )
-		{
-			Paint.SetBrush( Color.White.WithAlpha( 0.2f ) );
-			Paint.DrawRect( r, 10.0f );
-		}
+		Theme.DrawButtonBox( r, Color.Lerp( Theme.ButtonBackground, Theme.Primary, CirclePos ), Enabled, 10 );
 
 		r = r.Shrink( 4.0f );
 
@@ -61,7 +48,7 @@ public class ToggleSwitch : Widget
 
 			circle.Position = circle.Position.WithX( r.Left.LerpTo( r.Right - 12.0f, CirclePos ) );
 
-			Paint.SetBrush( Color.White.WithAlpha( 0.5f ) );
+			Paint.SetBrush( Color.Lerp( Theme.TextLight, Theme.TextDark, CirclePos ) );
 			Paint.DrawRect( circle, 16.0f );
 		}
 

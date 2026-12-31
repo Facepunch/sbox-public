@@ -55,7 +55,7 @@ internal sealed class TextureField : AssetPathControl
 			if ( IsValid && !IsDeleting && assets is [var asset] )
 				Property.SetValue( asset.RelativePath );
 		};
-		picker.Show();
+		picker.ShowFor( this );
 		picker.SetSelection( Property.GetValue<string>() );
 	}
 

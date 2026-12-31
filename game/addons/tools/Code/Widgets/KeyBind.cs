@@ -112,7 +112,7 @@ public class KeyBind : Widget
 
 	protected virtual string GetKeyName( KeyEvent e )
 	{
-		// Bit shit, but Qt doesn't support these keys without looking up scan codes.
+		// Key codes don't tell left from right, so these are looked up by scan code.
 		switch ( e.NativeScanCode )
 		{
 			case 285:

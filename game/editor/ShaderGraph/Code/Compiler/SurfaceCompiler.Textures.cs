@@ -122,7 +122,10 @@ internal sealed partial class SurfaceCompiler
 	internal Action<ImageInput> CheckImage { get; init; }
 
 	internal static readonly ShaderInput ArraySlice = new( "Slice", 1 )
-		{ Description = "Zero-based layer index. Use a whole number within the array." };
+	{
+		IsIndex = true,
+		Description = "Zero-based layer index in the texture array."
+	};
 
 	internal Value SampleVolume( GraphNode node, GraphNode texture = null )
 	{
@@ -138,17 +141,28 @@ internal sealed partial class SurfaceCompiler
 
 	internal const string PostViewDirection = "normalize( g_vCameraPositionWs - i.WorldPosition( i.Uv ) )";
 
+	private string CubeDirection() => Sky ? "(-i.View)" : PostProcess ? PostViewDirection : ViewDirection().Code;
+
 	internal Value SampleTexture( GraphNode node, bool cube, GraphNode texture = null )
 	{
 		surface.imageSamples++;
 		texture ??= node;
 		var (field, attribute, processor) = BindTexture( texture );
 		var uv = ConnectedInput( node, "Coords" )?.As( cube ? 3 : 2 ) ??
-			(!cube ? "i.Uv" : Sky ? "(-i.View)" : PostProcess ? PostViewDirection : ViewDirection().Code);
+			(cube ? CubeDirection() : "i.Uv");
 		var sampler = surface.TextureSampler( node );
 		if ( !cube ) uv = sampler.Coordinates( uv );
 		var sample = vertexStage ? $"{field}.SampleLevel( {sampler}, {uv}, 0 )" :
 			attribute || PostProcess ? $"{field}.Sample( {sampler}, {uv} )" : $"i.Sample( {field}, {uv}, {sampler} )";
+		// Native texture attributes (including preview bindings) bypass i.Sample.
+		// Match its explicit gradients and cube mip in the non-uniform light loop.
+		if ( attribute && !vertexStage && !Sky && !PostProcess &&
+			(lightingInput == MaterialInputs.Light || arguments != null && surface.HasLightHook) )
+		{
+			var direct = cube ? $"{field}.SampleLevel( {sampler}, {uv}, 0 )"
+				: $"{field}.SampleGrad( {sampler}, {uv}, i.UvDdx, i.UvDdy )";
+			sample = arguments == null ? direct : $"(i.Gradients ? {direct} : {sample})";
+		}
 		return new( ProcessPreviewSample( processor, sample ), 4 );
 	}
 
@@ -195,6 +209,27 @@ internal sealed partial class SurfaceCompiler
 	}
 	private bool PreviewProcessor => preview && !PostProcess;
 
+	private string InspectTexture( GraphNode node, string kind, BoundTexture texture )
+	{
+		Program = null;
+		var coords = kind switch
+		{
+			"TextureCube" => CubeDirection(),
+			"Texture3D" => "float3( i.Uv, 0.5 )",
+			"Texture2DArray" => "float3( i.Uv, 0 )",
+			_ => "i.Uv"
+		};
+		var sample = $"{texture.Resource}.SampleLevel( {TextureSampler( node )}, {coords}, 0 )";
+		return InspectChannels( new( ProcessPreviewSample( texture.Processor, sample ), 4 ) );
+	}
+
+	private BoundTexture TextureParameter( ShaderInput input )
+	{
+		arguments.TryAdd( input.Name, input );
+		var field = $"arg{arguments.IndexOf( input.Name )}";
+		return new( field, true, PreviewProcessor ? field + "_processor" : null );
+	}
+
 	private BoundTexture BindTexture( GraphNode node, bool fallback = false )
 	{
 		if ( arguments != null && node.Kind is not ("Texture3D" or "Texture2DArray") && !fallback )
@@ -202,10 +237,7 @@ internal sealed partial class SurfaceCompiler
 			var source = (TextureSource)SourceChoice.Read( node );
 			if ( source == TextureSource.Input )
 			{
-				var input = FunctionGraph.TextureArgument( node );
-				arguments.TryAdd( input.Name, input );
-				var field = $"arg{arguments.IndexOf( input.Name )}";
-				return new( field, true, PreviewProcessor ? field + "_processor" : null );
+				return TextureParameter( FunctionGraph.TextureArgument( node ) );
 			}
 			if ( source == TextureSource.Caller && graph != surface.graph && surface.CallerTexture( node ) is {} owner )
 				return surface.BindTexture( owner );

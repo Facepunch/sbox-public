@@ -659,7 +659,7 @@ internal sealed class VideoExportPreview : Widget
 		}
 		else
 		{
-			Paint.SetBrushAndPen( Theme.SelectedBackground );
+			Paint.SetBrushAndPen( Theme.HeaderBackground );
 			Paint.DrawRect( innerRect );
 		}
 

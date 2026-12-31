@@ -34,9 +34,7 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 	float _textureOffsetCircumference;
 	Material _material;
 	bool _needsRebuild = true;
-	Vector3[] _cachedNodePositions = [];
-	float[] _cachedNodeRadiusScales = [];
-	float[] _cachedNodeRolls = [];
+	CablePathSample[] _cachedNodes;
 	bool _isEditingNodes;
 	RealTimeSince _timeSinceNodeChange;
 	RealTimeSince _timeSincePreviewRebuild;
@@ -545,52 +543,44 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 
 	void DetectNodeChanges()
 	{
-		// Compare against the cached state in place; node data is only gathered when something changed.
+		// The first update establishes the baseline. Only subsequent changes start an edit preview.
+		if ( _cachedNodes is not null )
+		{
+			if ( !NodesChanged() )
+				return;
+
+			_isEditingNodes = true;
+			_timeSinceNodeChange = 0;
+			MarkDirty();
+		}
+
+		var nodes = GetNodeData();
+		if ( _cachedNodes?.Length != nodes.Count )
+			_cachedNodes = new CablePathSample[nodes.Count];
+
+		nodes.CopyTo( _cachedNodes );
+	}
+
+	bool NodesChanged()
+	{
 		var count = 0;
-		var changed = false;
 		foreach ( var child in GameObject.Children )
 		{
 			var node = child.GetComponent<CableNodeComponent>();
 			if ( node is null )
 				continue;
 
-			if ( count >= _cachedNodePositions.Length ||
-				!_cachedNodePositions[count].AlmostEqual( child.LocalPosition ) ||
-				MathF.Abs( _cachedNodeRadiusScales[count] - node.RadiusScale ) > 0.0001f ||
-				MathF.Abs( _cachedNodeRolls[count] - node.Roll ) > 0.0001f )
-			{
-				changed = true;
-				break;
-			}
+			if ( count >= _cachedNodes.Length )
+				return true;
 
-			count++;
+			ref readonly var cached = ref _cachedNodes[count++];
+			if ( !cached.Position.AlmostEqual( child.LocalPosition ) ||
+				MathF.Abs( cached.RadiusScale - node.RadiusScale ) > 0.0001f ||
+				MathF.Abs( cached.Roll - node.Roll ) > 0.0001f )
+				return true;
 		}
 
-		if ( !changed && count == _cachedNodePositions.Length )
-			return;
-
-		CacheNodeState( GetNodeData() );
-		OnNodeDataChanged();
-	}
-
-	void OnNodeDataChanged()
-	{
-		_isEditingNodes = true;
-		_timeSinceNodeChange = 0;
-		MarkDirty();
-	}
-
-	void CacheNodeState( IReadOnlyList<CablePathSample> nodes )
-	{
-		_cachedNodePositions = new Vector3[nodes.Count];
-		_cachedNodeRadiusScales = new float[nodes.Count];
-		_cachedNodeRolls = new float[nodes.Count];
-		for ( int i = 0; i < nodes.Count; i++ )
-		{
-			_cachedNodePositions[i] = nodes[i].Position;
-			_cachedNodeRadiusScales[i] = nodes[i].RadiusScale;
-			_cachedNodeRolls[i] = nodes[i].Roll;
-		}
+		return count != _cachedNodes.Length;
 	}
 
 	static List<CablePathSample> BuildPathPoints( IReadOnlyList<CablePathSample> controlPoints, int pathDetail, float fakeSlack )

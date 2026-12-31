@@ -111,8 +111,11 @@ internal sealed partial class GraphDocument
 		if ( ResolveOutput( sourceNode, ref output, !restoreExisting, out var origin ) is {} sourceError )
 			return sourceError;
 
+		var resource = SourceTextureKind( sourceNode, output );
 		var texture = destination.Parameter( input );
-		var resource = origin.TextureOutput( output );
+		if ( model.Kind == "Reroute" && !RerouteDestinations.TryGetValue( model, out texture ) )
+			return SourceError( sourceNode, output, model, input );
+
 		if ( texture?.TextureKind != null && resource != texture.TextureKind )
 			return $"Connect the Texture output of a {texture.SlangType} node.";
 		if ( resource != null && texture?.TextureKind == null ) return "Use Result for sampled colors. Texture connects to texture inputs.";
@@ -128,6 +131,48 @@ internal sealed partial class GraphDocument
 		return SourceError( sourceNode, output, model, input );
 	}
 
+	internal string InputTextureKind( GraphNode node, string input ) =>
+		node.Kind == "Reroute" ? RerouteDestinations.GetValueOrDefault( node )?.TextureKind : Describe( node )?.Parameter( input )?.TextureKind;
+
+	internal string SourceTextureKind( GraphNode node, string output )
+	{
+		// A damaged asset can contain a cycle.
+		for ( int i = 0; node?.Kind == "Reroute" && i < byId.Count; i++ )
+		{
+			if ( node.Source( "Input" ) is not {} wire ) return null;
+			node = FindNodeOrDefault( wire.Node );
+			output = wire.Output;
+		}
+
+		return node != null && (output == "Texture" || node.Kind is "SubgraphNode" or "SubgraphInput")
+			? Describe( node )?.TextureOutput( output ) : null;
+	}
+
+	// Replacing a reroute's input must still satisfy the sockets at the end of the chain.
+	// Build once for hover and drop. An entry with no texture constraint is a numeric input.
+	private Dictionary<GraphNode, ShaderInput> rerouteDestinations;
+	private Dictionary<GraphNode, ShaderInput> RerouteDestinations
+	{
+		get
+		{
+			if ( rerouteDestinations != null ) return rerouteDestinations;
+			rerouteDestinations = new();
+			foreach ( var target in nodes )
+			{
+				if ( target.Kind == "Reroute" ) continue;
+				foreach ( var (port, source) in target.Inputs )
+				{
+					var node = FindNodeOrDefault( source.Node );
+					if ( node?.Kind != "Reroute" ) continue;
+					var input = Describe( target )?.Parameter( port );
+					while ( node?.Kind == "Reroute" && rerouteDestinations.TryAdd( node, input ) && node.Source( "Input" ) is {} wire )
+						node = FindNodeOrDefault( wire.Node );
+				}
+			}
+			return rerouteDestinations;
+		}
+	}
+
 	// A picker opened from an output has no destination yet. Validate its source once,
 	// before listing nodes that could consume it.
 	internal string SourceError( GraphNode sourceNode, string output, GraphNode model = null, string input = null )
@@ -137,12 +182,19 @@ internal sealed partial class GraphDocument
 			return $"Connecting {sourceNode.Kind}.{output} to {model.Kind}.{input} would create a cycle. Choose a source that does not depend on this node.";
 		var source = sourceNode.Id;
 		bool vertex = model != null && upstreamHasPixelNode && FeedsVertex( model.Id, input );
-		if ( !vertex && (upstreamDomains & Domain) != 0 ) return null;
-		// Hovering another socket in the same stage doesn't change the source dependencies.
-		if ( checkedSource != (source, output, vertex) )
+		var branch = upstreamHasLightingInput && model != null ? LightingBranch( model, input ) : Branch.None;
+		if ( !vertex && branch == Branch.None && (upstreamDomains & Domain) != 0 ) return null;
+		// Surface inputs in a given stage share restrictions. Function inputs also
+		// depend on the other wires feeding each return that reads this socket.
+		var wire = branch == Branch.Function && model != MaterialOutput
+			? new GraphWire( source, output, model.Id, input )
+			: new GraphWire( source, output, null, null );
+		if ( checkedSource != (wire, vertex, branch) )
 		{
-			sourceErrorMessage = TraceSockets( new OutputSocket( source, output ), Domain, vertex )?.Message;
-			checkedSource = (source, output, vertex);
+			sourceErrorMessage = TraceSockets( new OutputSocket( source, output ), Domain, vertex, branch: branch )?.Message;
+			if ( wire.Target != null && sourceErrorMessage == null )
+				sourceErrorMessage = FunctionLightingError( wire );
+			checkedSource = (wire, vertex, branch);
 		}
 		return sourceErrorMessage;
 	}
@@ -162,7 +214,9 @@ internal sealed partial class GraphDocument
 	private void InvalidateConnectionTypes( bool widthsChanged = true )
 	{
 		if ( widthsChanged && constraints != null ) constraints.Dirty = true;
+		rerouteDestinations = null;
 		vertexInputs = null;
+		lightingBranches = null;
 		checkedSource = default;
 	}
 
@@ -176,7 +230,7 @@ internal sealed partial class GraphDocument
 	}
 
 	private GraphNode dependencySource;
-	private bool upstreamHasPixelNode;
+	private bool upstreamHasPixelNode, upstreamHasLightingInput;
 	private NodeDomain upstreamDomains;
 	private long dependencyVisit;
 	private readonly Stack<GraphNode> pendingNodes = new();
@@ -188,7 +242,7 @@ internal sealed partial class GraphDocument
 		if ( dependencySource != source )
 		{
 			dependencySource = source;
-			upstreamHasPixelNode = false;
+			upstreamHasPixelNode = upstreamHasLightingInput = false;
 			upstreamDomains = NodeDomain.Surface | NodeDomain.PostProcess | NodeDomain.Sky;
 			pendingNodes.Clear();
 			source.DependencyVisit = ++dependencyVisit;
@@ -199,11 +253,13 @@ internal sealed partial class GraphDocument
 			if ( node.Kind == "SubgraphNode" )
 			{
 				upstreamHasPixelNode = true;
+				upstreamHasLightingInput = true;
 				upstreamDomains &= ~NodeDomain.OpaqueOrMasked;
 			}
 			else if ( node.Kind != null && FunctionGraph.Describe( node, node.Kind ) is {} type )
 			{
-				upstreamHasPixelNode |= type.PixelOnly || type.PixelOutputs != null || type.Toggle?.VertexRestriction != null;
+				upstreamHasLightingInput |= type.LightingInput != null || type.RequiresUniformFlow;
+				upstreamHasPixelNode |= type.PixelOnly || type.PixelOutputs != null;
 				if ( type.Domain != NodeDomain.Any ) upstreamDomains &= type.Domain;
 			}
 			foreach ( var (_, wire) in node.Inputs )
@@ -216,9 +272,9 @@ internal sealed partial class GraphDocument
 	}
 
 	private HashSet<(string Node, string Port)> vertexInputs;
-	private (string Node, string Port, bool Vertex) checkedSource;
+	private (GraphWire Wire, bool Vertex, Branch Branch) checkedSource;
 	private string sourceErrorMessage;
-	private readonly record struct FunctionCheck( string[] Inputs, string VertexError = null, string OpaqueError = null );
+	private readonly record struct FunctionCheck( SurfaceCompiler.FunctionUsage Usage, string VertexError, string OpaqueError );
 	private readonly Dictionary<(string Asset, string Output), FunctionCheck> functionChecks = new();
 	private Dictionary<string, IShaderGraph> stageDocuments;
 	private HashSet<string> stagePaths;
@@ -249,7 +305,9 @@ internal sealed partial class GraphDocument
 		functionChecks.Clear();
 		stagePaths = null;
 		stageDocuments = null;
+		rerouteDestinations = null;
 		vertexInputs = null;
+		lightingBranches = null;
 		checkedSource = default;
 	}
 
@@ -261,18 +319,19 @@ internal sealed partial class GraphDocument
 		if ( functionChecks.TryGetValue( key, out var result ) ) return result;
 
 		stageDocuments ??= new( System.StringComparer.OrdinalIgnoreCase );
-		string[] Probe( NodeDomain domain, bool vertex, out string error )
+		SurfaceCompiler.FunctionUsage Probe( NodeDomain domain, bool vertex, out string error )
 		{
 			error = null;
 			var compiler = new SurfaceCompiler( this ) { ReadFunction = ReadStageDocument };
 			try { return compiler.FunctionInputs( call, output, stageDocuments, domain, vertex ); }
-			catch ( GraphCompileException e ) { error = e.Message; return null; }
+			catch ( GraphCompileException e ) { error = e.Message; return default; }
 		}
 
-		var inputs = Probe( NodeDomain.Translucent, true, out var vertexError );
+		var usage = Probe( NodeDomain.Translucent, true, out var vertexError );
 		string opaqueError = null;
-		if ( vertexError != null ) inputs = Probe( NodeDomain.OpaqueOrMasked, false, out opaqueError );
-		result = new( inputs, vertexError, opaqueError );
+		if ( vertexError != null ) usage = Probe( NodeDomain.OpaqueOrMasked, false, out opaqueError );
+		if ( opaqueError != null ) usage = Probe( NodeDomain.Translucent, false, out _ );
+		result = new( usage, vertexError, opaqueError );
 		return functionChecks[key] = result;
 	}
 
@@ -309,6 +368,55 @@ internal sealed partial class GraphDocument
 		return vertexInputs.Contains( (node, port) );
 	}
 
+	// A loose branch has no stage yet. Once connected, every consumer must be
+	// in the same lighting hook, even when the user wires the graph backwards.
+	[System.Flags]
+	private enum Branch { None = 0, Surface = 1, Light = 2, Composite = 4, Function = 8 }
+
+	private static Branch BranchFor( string port ) => port switch
+	{
+		"Light" => Branch.Light,
+		"Composite" => Branch.Composite,
+		_ => Branch.Surface
+	};
+
+	private Dictionary<(string Node, string Port), Branch> lightingBranches;
+	private Branch LightingBranch( GraphNode target, string input )
+	{
+		if ( IsSubgraph ) return Branch.Function;
+		if ( ShadingModel != ShadingModel.Advanced ) return Branch.Surface;
+		if ( target.Kind == "Result" ) return BranchFor( input );
+		if ( MaterialOutput is not {} result ) return Branch.None;
+
+		if ( lightingBranches == null )
+		{
+			lightingBranches = new();
+			var inputs = new HashSet<(string Node, string Port)>();
+			foreach ( var port in PreviewMaterial.Inputs )
+			{
+				if ( result.Source( port ) is not {} source ) continue;
+				inputs.Clear();
+				TraceSockets( source, Domain, false, inputs );
+				foreach ( var socket in inputs )
+					lightingBranches[socket] = lightingBranches.GetValueOrDefault( socket ) | BranchFor( port );
+			}
+		}
+		return lightingBranches.GetValueOrDefault( (target.Id, input) );
+	}
+
+	// Test the proposed wire in place of the old one, without changing the document.
+	private string FunctionLightingError( GraphWire candidate )
+	{
+		if ( MaterialOutput is not {} result ) return null;
+		foreach ( var port in result.Returns.Declared )
+		{
+			if ( port.Name == null || result.Source( port.Name ) is not {} source ) continue;
+			if ( TraceSockets( source, Domain, false, branch: Branch.Function, candidate: candidate ) is {} error )
+				return error.Message;
+		}
+		return null;
+	}
+
 	// Seed all inputs together so shared subgraphs are checked once per edit.
 	private Stack<OutputSocket> pendingSockets;
 	private HashSet<OutputSocket> visitedSockets;
@@ -325,50 +433,74 @@ internal sealed partial class GraphDocument
 	}
 
 	private GraphDiagnostic TraceSockets( OutputSocket source, NodeDomain domain, bool vertex,
-		HashSet<(string Node, string Port)> inputs = null )
+		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None, GraphWire candidate = default )
 	{
 		var pending = pendingSockets ??= new();
 		pending.Clear();
 		pending.Push( source );
-		return TraceSockets( pending, domain, vertex, inputs );
+		return TraceSockets( pending, domain, vertex, inputs, branch, candidate );
 	}
 
 	// Follow only inputs read by this output. Hidden branch inputs and unused channels
 	// must not prevent a valid connection or a change of surface settings.
 	private GraphDiagnostic TraceSockets( Stack<OutputSocket> pending, NodeDomain domain, bool vertex,
-		HashSet<(string Node, string Port)> inputs = null )
+		HashSet<(string Node, string Port)> inputs = null, Branch branch = Branch.None, GraphWire candidate = default )
 	{
+		bool checkingSource = inputs == null && candidate.Target == null;
+		bool readsCandidate = candidate.Target == null;
+		ShaderInput pass = null;
+		NodeDefinition uniform = null;
+		string conflict = null;
 		var visited = visitedSockets ??= new();
 		visited.Clear();
 		while ( pending.TryPop( out var step ) )
 		{
 			if ( !visited.Add( step ) || FindNodeOrDefault( step.Node ) is not {} model || Describe( model ) is not {} definition ) continue;
 			if ( !definition.Outputs.Contains( step.Output ) ) continue;
-			if ( inputs == null && !definition.Supports( domain ) )
+			if ( checkingSource && !definition.Supports( domain ) )
 				return new( "Warning", $"{definition.DomainError} Disconnect it or change the surface settings.", step.Node, step.Output );
 			if ( vertex && inputs == null && definition.RequiresPixel( step.Output ) )
 				return new( "Warning", $"{definition.DisplayName}.{step.Output} is available in the pixel stage and cannot feed Position Offset.", step.Node, step.Output );
-			if ( vertex && definition.Toggle is { VertexRestriction: {} restriction } toggle )
-			{
-				if ( inputs == null && model.Selected( toggle ) == true ) return new( "Warning", restriction, step.Node, toggle.Name );
-				inputs?.Add( (step.Node, toggle.Name) );
-			}
+			// A resource wire doesn't evaluate the sampler, its coordinates or a numeric function return.
+			if ( definition.TextureOutput( step.Output ) != null ) continue;
+			var lighting = definition.LightingInput == null ? null : definition;
+			var derivative = definition.RequiresUniformFlow ? definition : null;
 			var reads = definition.ReadsFor( step.Output );
-			if ( definition.Name == "SubgraphNode" && (vertex || domain == NodeDomain.OpaqueOrMasked) )
+			if ( definition.Name == "SubgraphNode" && (vertex || domain == NodeDomain.OpaqueOrMasked || branch != Branch.None) )
 			{
 				var function = CheckFunction( model, step.Output );
-				var error = vertex ? function.VertexError : function.OpaqueError;
-				if ( inputs == null && error != null ) return new( "Warning", error, step.Node, step.Output );
-				if ( function.Inputs != null ) reads = new( function.Inputs );
+				lighting = function.Usage.Lighting;
+				derivative = function.Usage.Uniform;
+				var error = vertex ? function.VertexError : domain == NodeDomain.OpaqueOrMasked ? function.OpaqueError : null;
+				if ( checkingSource && error != null ) return new( "Warning", error, step.Node, step.Output );
+				if ( function.Usage.Inputs != null ) reads = new( function.Usage.Inputs );
 			}
+			if ( branch == Branch.Function )
+			{
+				pass ??= lighting?.LightingInput;
+				uniform ??= derivative;
+				if ( lighting != null && lighting.LightingInput != pass ) conflict = LightingNodes.MixedPasses;
+			}
+			else if ( (branch & Branch.Light) != 0 && derivative != null )
+				return new( "Warning", derivative.LightRestriction, step.Node, step.Output );
+			else if ( branch != Branch.None && lighting != null && BranchFor( lighting.LightingInput.Name ) != branch )
+				return new( "Warning", lighting.LightingError, step.Node, step.Output );
+
 			if ( reads.SourceOutput is {} sibling ) pending.Push( new( step.Node, sibling ) );
 			foreach ( var port in reads.Inputs.Span )
 			{
 				inputs?.Add( (step.Node, port) );
-				if ( model.Source( port ) is { Output: not null } endpoint )
+				if ( candidate.Target == step.Node && candidate.Input == port )
+				{
+					readsCandidate = true;
+					pending.Push( new( candidate.Source, candidate.Output ) );
+				}
+				else if ( model.Source( port ) is { Output: not null } endpoint )
 					pending.Push( endpoint );
 			}
 		}
+		if ( readsCandidate && conflict != null ) return new( "Warning", conflict );
+		if ( readsCandidate && pass == MaterialInputs.Light && uniform != null ) return new( "Warning", uniform.LightRestriction );
 		return null;
 	}
 
@@ -407,14 +539,31 @@ internal sealed partial class GraphDocument
 	/// <summary>Reconnect every destination, including hidden inputs, before removing the relay.</summary>
 	internal void DissolveReroute( GraphNode node )
 	{
-		if ( node.Kind != "Reroute" || node.Source( "Input" ) is not {} source )
+		if ( node.Kind != "Reroute" || node.Source( "Input" ) == null )
 			throw new InvalidDataException( "Choose a reroute with a connected input." );
-		foreach ( var wire in Wires( node.Id ) )
-			RestoreConnection( wire.Target, wire.Input, source.Node, source.Output );
-		RemoveSelection( [node.Id] );
+		RemoveSelection( [node.Id], dissolve: true );
 	}
 
-	// The caller already enumerated each destination, including temporarily inactive sockets.
+	// Follow the selected chain before removing anything, independent of selection order.
+	private OutputSocket? DissolveSource( GraphNode node, string output, HashSet<GraphNode> removed )
+	{
+		for ( int i = 0; i < removed.Count; i++ )
+		{
+			if ( Describe( node ) is not {} type || !type.Outputs.Contains( output ) ) return null;
+			var reads = type.ReadsFor( output );
+			if ( reads.SourceOutput is {} sibling ) reads = type.ReadsFor( sibling );
+			var next = node.Bypass.Length > 0 ? node.Source( node.Bypass ) : null;
+			foreach ( var port in reads.Inputs.Span )
+				next ??= node.Source( port );
+			if ( next == null ) return null;
+
+			node = FindNode( next.Value.Node );
+			if ( !removed.Contains( node ) ) return next;
+			output = next.Value.Output;
+		}
+		throw new InvalidDataException( "Cannot dissolve a cycle." );
+	}
+
 	private void RestoreConnection( string target, string input, string source, string output )
 	{
 		if ( CheckConnection( target, input, source, ref output, restoreExisting: true ) is {} reason ) throw new InvalidDataException( reason );

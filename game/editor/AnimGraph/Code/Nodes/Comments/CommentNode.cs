@@ -29,7 +29,7 @@ public sealed class CommentNode : Node
 	[Hide, Browsable( false )]
 	public override string Title { get; set; } = "Untitled";
 
-	/// <summary>Fit the frame to its contents. Turn off to move nodes out or resize manually.</summary>
+	/// <summary>Fit the frame to its contents. Turn off to resize manually. Select nodes and press Alt+P to detach them.</summary>
 	[Property]
 	public bool Shrink { get; set; }
 

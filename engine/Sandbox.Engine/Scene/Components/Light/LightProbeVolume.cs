@@ -10,6 +10,7 @@ namespace Sandbox;
 [Title( "Light Probe Volume" )]
 [Category( "Light" )]
 [Icon( "all_out" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/lpv.png" )]
 public sealed class LightProbeVolume : Component, Component.ExecuteInEditor, Component.DontExecuteOnServer
 {

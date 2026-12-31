@@ -52,6 +52,81 @@ public class InheritedMembersTest
 			tl.RemoveAssembly( assembly );
 		}
 	}
+
+	class EventBase
+	{
+		public event System.Action Inherited;
+		public virtual event System.Action Overridden;
+		event System.Action Hidden;
+
+		public void Raise()
+		{
+			Inherited?.Invoke();
+			Overridden?.Invoke();
+			Hidden?.Invoke();
+		}
+	}
+
+	class EventDerived : EventBase
+	{
+		public override event System.Action Overridden;
+
+		public void RaiseOverride() => Overridden?.Invoke();
+	}
+
+	class EventGrandchild : EventDerived;
+
+	class GenericEventBase<T>
+	{
+		public event System.Action<T> Changed;
+
+		public void Raise( T value ) => Changed?.Invoke( value );
+	}
+
+	class ClosedEventDerived : GenericEventBase<int>;
+	class ClosedEventGrandchild : ClosedEventDerived;
+
+	/// <summary>
+	/// Derived types expose the events they inherit once each, whether or not the base is generic.
+	/// Private events stay with the type that declares them.
+	/// </summary>
+	[TestMethod]
+	public void InheritedEventsAreExposedOnDerivedTypes()
+	{
+		var tl = new Sandbox.Internal.TypeLibrary();
+
+		try
+		{
+			tl.AddTypes( [typeof( EventBase ), typeof( EventDerived ), typeof( EventGrandchild ),
+				typeof( GenericEventBase<> ), typeof( ClosedEventDerived ), typeof( ClosedEventGrandchild )], true );
+
+			int Count( System.Type type, string name ) => tl.GetType( type ).Fields.Count( x => x.Name == name );
+
+			Assert.AreEqual( 1, Count( typeof( EventBase ), "Inherited" ) );
+			Assert.AreEqual( 1, Count( typeof( EventBase ), "Hidden" ) );
+			Assert.AreEqual( 1, Count( typeof( GenericEventBase<> ), "Changed" ) );
+
+			foreach ( var type in new[] { typeof( EventDerived ), typeof( EventGrandchild ) } )
+			{
+				Assert.AreEqual( 1, Count( type, "Inherited" ), type.Name );
+				Assert.AreEqual( 1, Count( type, "Overridden" ), type.Name );
+				Assert.AreEqual( 0, Count( type, "Hidden" ), type.Name );
+
+				var overridden = tl.GetType( type ).Fields.Single( x => x.Name == "Overridden" );
+				Assert.AreSame( tl.GetType<EventDerived>(), overridden.TypeDescription, type.Name );
+			}
+
+			foreach ( var type in new[] { typeof( ClosedEventDerived ), typeof( ClosedEventGrandchild ) } )
+			{
+				Assert.AreEqual( 1, Count( type, "Changed" ), type.Name );
+				Assert.AreEqual( typeof( System.Action<int> ), tl.GetType( type ).Fields.Single( x => x.Name == "Changed" ).FieldType );
+			}
+		}
+		finally
+		{
+			tl.Dispose();
+		}
+	}
 }
 
 /// <summary>

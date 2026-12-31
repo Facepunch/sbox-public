@@ -79,6 +79,14 @@ public abstract class AssetPicker : Dialog
 		Window.SetModal( true );
 	}
 
+	/// <summary>Close the picker when its owning panel window closes.</summary>
+	public void ShowFor( Sandbox.UI.Panel owner )
+	{
+		var registration = owner.FindRootPanel().DeletionToken.Register( Close );
+		OnPickerClosed += registration.Dispose;
+		Show();
+	}
+
 	public override void Show()
 	{
 		Window.Show();

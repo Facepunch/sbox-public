@@ -11,6 +11,7 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 	public bool IsPresent { get; private set; } = true;
 
 	FolderMetadata Metadata;
+	FolderMark? _mark;
 
 	public FolderNode( LocalAssetBrowser.Location location ) : base( location )
 	{
@@ -35,6 +36,7 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 		if ( Value is not DiskLocation || !string.Equals( Value.Path, directory, comparison ) ) return;
 
 		Metadata = FolderMetadata.Load( directory );
+		_mark = null;
 		TreeView?.Update();
 	}
 
@@ -56,14 +58,13 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 
 		var rect = item.Rect;
 
-		Paint.SetPen( Metadata?.Color ?? Theme.Yellow );
+		Paint.SetPen( Metadata?.Color ?? Theme.Folder );
 		var iconRect = Paint.DrawIcon( rect, Icon, 18, TextFlag.LeftCenter );
 
-		var contentsIcon = string.IsNullOrEmpty( Metadata?.Icon ) ? Value.ContentsIcon : Metadata.Icon;
-		if ( contentsIcon is not null )
+		if ( Icon == "folder" )
 		{
-			Paint.SetPen( Metadata?.Color ?? Theme.Yellow );
-			Paint.DrawIcon( iconRect.Shrink( 0, 1, 0, 0 ), contentsIcon, 9, TextFlag.Center );
+			_mark ??= FolderMark.For( Value.Name, Value is DiskLocation && IsPresent ? Value.Path : null, Metadata );
+			FolderMark.Paint( iconRect.Shrink( 0, 1, 0, 0 ), _mark.Value, 9 );
 		}
 
 		rect.Left += 24;

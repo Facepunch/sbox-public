@@ -4,7 +4,7 @@ using System;
 namespace Editor;
 
 /// <summary>
-/// A <see cref="MaterialSheet"/> in a Qt widget, for the inspector: the material asset's own, or a renderer's material
+/// A <see cref="MaterialSheet"/> in a widget, for the inspector: the material asset's own, or a renderer's material
 /// slot opened in place. Its height follows the sheet's, so the inspector scrolls it with everything else. Ctrl+S saves;
 /// Ctrl+Z and Ctrl+Y undo and redo while it has focus and no text is being typed. Each drag of a control
 /// is one undo step.

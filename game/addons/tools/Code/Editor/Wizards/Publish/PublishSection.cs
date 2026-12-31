@@ -3,7 +3,7 @@ namespace Editor;
 /// <summary>Consistent action sizing and native button styling throughout publishing.</summary>
 internal sealed class PublishButton : Button
 {
-	public static Color SecondaryTint => "#48494c";
+	public static Color SecondaryTint => Theme.ButtonBackground;
 
 	public PublishButton( string title, string icon = null, bool primary = false ) : base( title, icon )
 	{

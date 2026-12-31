@@ -35,7 +35,7 @@ public class StandaloneTest
 		var tempFolderName = Guid.NewGuid().ToString();
 		config.TargetDir = Path.Combine( Path.GetTempPath(), tempFolderName, "sboxexportest" );
 		config.AppId = 480; // SpaceWar AppID
-		config.TargetIcon = "core/tools/images/hammer/appicon.ico"; // the wizard always offers one, so exercise the icon path
+		config.TargetIcon = "core/tools/images/modeldoc_editor/appicon.ico"; // the wizard always offers one, so exercise the icon path
 
 		// We'll test to make sure this env var isn't changed by running the exported game
 		var oldEnginePath = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User );

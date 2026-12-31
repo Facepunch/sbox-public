@@ -84,8 +84,8 @@ public partial class SceneViewportWidget : Widget
 		FocusMode = FocusMode.TabOrClickOrWheel;
 
 		Overlay = new SceneOverlayWidget( this );
-		Overlay.Position = ScreenPosition;
-		Overlay.Size = Size;
+		Renderer.AddOverlay( Overlay );
+		Overlay.UpdateDimensions();
 		Overlay.Show();
 
 		FocusMode = FocusMode.None;
@@ -105,8 +105,23 @@ public partial class SceneViewportWidget : Widget
 
 	protected override void OnDoubleClick( MouseEvent e )
 	{
-		base.OnDoubleClick( e );
+		if ( e.LeftMouseButton && e.KeyboardModifiers == KeyboardModifiers.None && !IsGameView && !Session.IsPlaying && _activeCamera.IsValid()
+			&& Tools.CurrentSubTool is MeshEditor.ObjectSelection && !Tools.WorkPlane.IsHandlingInput )
+		{
+			var trace = Session.Scene.Trace.Ray( ScreenPixelToRay( e.LocalPosition ), _activeCamera.ZFar + MathF.Abs( _activeCamera.ZNear ) )
+				.UseRenderMeshes( true, EditorPreferences.BackfaceSelection )
+				.UsePhysicsWorld( false ).WithoutTags( "hidden" ).Run();
 
+			if ( SceneView.ActivateObject( trace.GameObject ) )
+			{
+				// The renderer queued this press before it bubbled up. Don't pick or start a drag in the new context.
+				Renderer.UpdateGizmoInputs( false );
+				e.Accepted = true;
+				return;
+			}
+		}
+
+		base.OnDoubleClick( e );
 		doubleClick |= e.LeftMouseButton;
 
 		if ( Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Alt ) )
@@ -184,7 +199,7 @@ public partial class SceneViewportWidget : Widget
 
 		//
 		// tony: Check if the mouse is hovering this viewport
-		// we were previously using Application.HoveredWidget but Qt is unreliable at providing the hovered widget at fractional DPI scales, and I can't figure out why
+		// rather than Application.HoveredWidget, which is whatever's in front of it
 		//
 		hasMouseInput = IsActiveWindow && Renderer.IsUnderMouse;
 	}
@@ -351,7 +366,7 @@ public partial class SceneViewportWidget : Widget
 			if ( State.Is2D )
 			{
 				if ( !State.ShowSkyIn2D )
-					_activeCamera.BackgroundColor = Color.Black;
+					_activeCamera.BackgroundColor = Theme.StatusBarBackground;
 
 				_activeCamera.RenderExcludeTags.Set( "skybox", !State.ShowSkyIn2D );
 			}
@@ -466,7 +481,7 @@ public partial class SceneViewportWidget : Widget
 		return false;
 	}
 
-	// Cursor positions arrive as logical Qt coordinates; the active camera renders at physical pixels
+	// Cursor positions arrive in UI units; the active camera renders at physical pixels
 	// (CustomSize == Renderer.Size * DpiScale), so scale by this widget's DpiScale to match.
 	Ray ScreenPixelToRay( Vector2 localPixelPosition )
 	{
@@ -531,7 +546,13 @@ public partial class SceneViewportWidget : Widget
 			menu.AddOption( "Paste", "content_paste", PasteAtCursor, "editor.paste" );
 			menu.AddOption( "Paste Special", "content_paste_go", EditorScene.PasteSpecial, "editor.paste-special" );
 			menu.AddOption( "Create Group", "file_copy", SceneEditorMenus.Group, "editor.group" ).Enabled = CanGroup;
+			if ( Session.Selection.Count == 1 && Session.Selection.FirstOrDefault() is GameObject go )
+				SceneViewWidget.AddPrefabContextOption( menu, go );
+
 			menu.AddOption( "Create Instance", "view_in_ar", SceneEditorMenus.CreateInstance ).Enabled = CanGroup && !Session.IsPrefabSession && !Session.IsPlaying;
+			if ( !Session.IsPrefabSession && !Session.IsPlaying && Session.Selection.OfType<GameObject>().Skip( 1 ).Any() )
+				menu.AddOption( "Replace Objects With Instances", "view_in_ar", Session.ReplaceObjectsWithInstances )
+					.ToolTip = "Replace the other selected objects with linked copies of the first at their current transforms.";
 			menu.AddSeparator();
 			menu.AddOption( "Duplicate", "file_copy", SceneEditorMenus.Duplicate, "editor.duplicate" ).Enabled = HasSelection;
 			menu.AddOption( "Delete", "delete", SceneEditorMenus.Delete, "editor.delete" ).Enabled = HasSelection;
@@ -735,6 +756,7 @@ public partial class SceneViewportWidget : Widget
 			UpdateHovered();
 		}
 
+		SceneView.DrawPrefabContext();
 		var editingWorkPlane = Tools.Frame( _activeCamera, Session, GizmoInstance.Input.IsHovered, this );
 
 		if ( State.ShowGrid )

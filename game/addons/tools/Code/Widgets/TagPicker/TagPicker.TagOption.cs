@@ -40,7 +40,7 @@ public partial class TagPicker
 			if ( Paint.HasMouseOver )
 			{
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.5f ) );
+				Paint.SetBrush( Color.White.WithAlpha( 0.08f ) );
 				Paint.DrawRect( r, Theme.ControlRadius );
 			}
 

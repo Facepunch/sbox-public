@@ -126,7 +126,7 @@ internal static partial class Logging
 	{
 		OnEmitted?.Invoke( e );
 
-		// The render thread counts as the main thread but runs beside it: its listeners (the editor's Qt console) aren't
+		// The render thread counts as the main thread but runs beside it: its listeners (the editor's console) aren't
 		// safe to call from two threads at once, so it queues like any worker
 		if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread && callDepth < 3 )
 		{

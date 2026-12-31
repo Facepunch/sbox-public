@@ -9,9 +9,13 @@ internal sealed partial class GraphDocument
 {
 	// Collapse only at creation. A user can still add two independent inputs and feed both
 	// from the same source later without changing the group's published interface.
-	private GroupPort[] InitialPorts( string group )
+	private GroupPort[] InitialPorts( string group, bool singleNode )
 	{
-		var ports = Boundary( group ).Ports().ToArray();
+		var boundary = Boundary( group );
+		var exposed = boundary.Ports();
+		// Wrapping one node keeps its whole interface. Larger groups only expose crossing wires.
+		if ( singleNode ) exposed = exposed.Concat( boundary.Choices() );
+		var ports = exposed.ToArray();
 		Dictionary<OutputSocket, int> sources = null;
 		for ( int i = 0; i < ports.Length; i++ )
 		{
@@ -29,7 +33,13 @@ internal sealed partial class GraphDocument
 			}
 			ports[i] = ports[first] with { Node = pin.Node, Port = pin.Port };
 		}
-		return ports;
+		return ports.OrderBy( Label, StringComparer.OrdinalIgnoreCase ).ToArray();
+
+		string Label( GroupPort pin )
+		{
+			var node = FindNode( pin.Node );
+			return pin.Name ?? node.GroupPortLabel( Describe( node ), pin.Port, pin.Output );
+		}
 	}
 
 	private bool Inside( string group, GraphNode node )

@@ -663,7 +663,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		}
 
 		// The baked fog has no light colour to scale it at runtime, so its own takes the scale
-		var scales = NormalizeStrengths( strengths, indices, lights.Select( x => { var c = x.SceneObject.LightColor; return MathF.Max( c.r, MathF.Max( c.g, c.b ) ); } ).ToArray(), pass );
+		var scales = NormalizeStrengths( strengths, indices, lights.Select( LimitingBrightness ).ToArray(), pass );
 		var packedLights = new BakeLight[Math.Max( 1, lights.Length )];
 		bakeLightBuffer.GetData( packedLights.AsSpan() );
 		for ( int l = 0; l < lights.Length; l++ )
@@ -771,10 +771,12 @@ public sealed partial class BakedLightmap : ISceneCompile
 				// The binner gives a spot light's cookie its index (LightBinnerFeature.PackLights): the bake samples it there too
 				packed[i].Flags &= ~Borealis.Features.LightBinnerFeature.LightCookieEnabled;
 				packed[i].LightCookieTextureIndex = 0xFFFFFFFF;
-				if ( lights[i].SceneObject is SceneSpotLight { LightCookie: { } cookie } && cookie.IsValid() && !cookie.IsError )
+				if ( lights[i].SceneObject is SceneSpotLight or SceneAreaLight && lights[i].SceneObject.LightCookie is { } cookie && cookie.IsValid() && !cookie.IsError )
 				{
 					packed[i].LightCookieTextureIndex = (uint)cookie.Index + 1; // Its sRGB view, as the binner's
-					packed[i].Flags |= Borealis.Features.LightBinnerFeature.LightCookieEnabled;
+
+					// An area light's is its emitter's picture
+					if ( lights[i].SceneObject is SceneSpotLight ) packed[i].Flags |= Borealis.Features.LightBinnerFeature.LightCookieEnabled;
 				}
 				bakeLights[i] = new BakeLight { ToSun = -lights[i].WorldRotation.Forward, Channel = (uint)channels[i], Fog = fog, SunSize = MaxSunSize * (1.0f - Math.Clamp( lights[i].ShadowHardness, 0.0f, 1.0f )), NoShadows = lights[i].Shadows ? 0u : 1u };
 			}
@@ -786,6 +788,17 @@ public sealed partial class BakedLightmap : ISceneCompile
 	}
 
 	const float MostBakedLight = 10.0f;
+
+	/// <summary>
+	/// What <see cref="NormalizeStrengths"/> caps a light's strengths by. An area light's are only how much of it isn't in shadow,
+	/// lit at runtime, so none are too bright to keep.
+	/// </summary>
+	static float LimitingBrightness( Light light )
+	{
+		if ( light.SceneObject is SceneAreaLight ) return 0;
+		var colour = light.SceneObject.LightColor;
+		return MathF.Max( colour.r, MathF.Max( colour.g, colour.b ) );
+	}
 
 	// Divide each light's strengths by its scale so they fill 0 to 1 as Hammer does, capped so a bright light's faint reach keeps 8 bits
 	internal static float[] NormalizeStrengths( Vector4[] strengths, uint[] indices, float[] brightness, int samples )

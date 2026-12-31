@@ -1,3 +1,4 @@
+using Editor.Graphs;
 using Sandbox.UI;
 using UI = Sandbox.UI;
 using Editor.AnimGraph.Nodes;
@@ -92,6 +93,7 @@ internal sealed class StateMachineCanvas : GraphViewport, INodePage
 	public StateMachineCanvas( StateMachineNode node, Window window ) : base( window )
 	{
 		_node = node;
+		_minimap = AddChild( new Minimap( this, AnimGraphWindow.Minimap ) );
 
 		_node.SyncStates();
 		AutoLayout();
@@ -114,6 +116,50 @@ internal sealed class StateMachineCanvas : GraphViewport, INodePage
 			states[i].Position = new Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * radius;
 		}
 	}
+
+	private readonly Minimap _minimap;
+
+	private sealed class Minimap( StateMachineCanvas view, GraphMinimapSettings settings ) : GraphMinimap( settings )
+	{
+		private readonly Dictionary<string, Vector2> positions = new();
+
+		// Leave the Entry Overrides and Global Transitions buttons accessible.
+		protected override float TopInset => 34;
+		protected override bool CanNavigate => view.Zoom > 0 && view._dragState == null && view._linkSource == null;
+		protected override Rect VisibleArea => Rect.FromPoints( view.FromCanvas( Vector2.Zero ), view.FromCanvas( view.LocalRect.Size ) );
+
+		protected override Rect IncludeGraph( Rect bounds )
+		{
+			foreach ( var state in view._node.States ) bounds.Add( StateRect( state ) );
+			return bounds;
+		}
+
+		protected override void DrawGraph( Painter painter )
+		{
+			var node = view._node;
+			positions.Clear();
+			foreach ( var state in node.States ) positions[state.Name] = state.Position;
+			foreach ( var link in node.Conduits )
+				if ( positions.TryGetValue( link.From, out var from ) && positions.TryGetValue( link.To, out var to ) )
+					Link( painter, from, to );
+
+			for ( int i = 0; i < node.States.Count; i++ )
+			{
+				var state = node.States[i];
+				var color = state == view._liveState ? Color.Cyan : StateColor( state, i == node.DefaultStateIndex );
+				Card( painter, StateRect( state ), color, state == view.Selected );
+			}
+		}
+
+		protected override void Navigate( Vector2 center, Vector2? size )
+		{
+			if ( size is { } area ) view.FrameView( center, MathF.Min( view.Width / area.x, view.Height / area.y ) );
+			else view.PanTo( center );
+		}
+	}
+
+	private static Color StateColor( StateMachineNode.State state, bool isDefault ) =>
+		state.Type == StateMachineNode.StateType.Off ? Color.Gray : isDefault ? GraphColors.Green : GraphColors.Blue;
 
 	private static Rect StateRect( StateMachineNode.State state )
 	{
@@ -253,7 +299,7 @@ internal sealed class StateMachineCanvas : GraphViewport, INodePage
 			_ => ViewCenter
 		};
 
-		RestoreView( center, Zoom );
+		if ( Zoom > 0 ) RestoreView( center, Zoom );
 		Focus();
 	}
 
@@ -618,6 +664,11 @@ internal sealed class StateMachineCanvas : GraphViewport, INodePage
 	private Vector2 Snap( Vector2 p, bool snap ) => snap
 		? new Vector2( MathF.Round( p.x / GridStep ) * GridStep, MathF.Round( p.y / GridStep ) * GridStep )
 		: p;
+
+	public override void OnMouseWheel( Vector2 value )
+	{
+		if ( !_minimap.IsDragging ) base.OnMouseWheel( value );
+	}
 
 	protected override void OnMouseDown( MousePanelEvent e )
 	{
@@ -1217,7 +1268,7 @@ internal sealed class StateMachineCanvas : GraphViewport, INodePage
 		var selected = ReferenceEquals( Selected, state );
 		var hovered = state == _hoverState || state == _linkSource;
 		var isOff = state.Type == StateMachineNode.StateType.Off;
-		var primary = isOff ? Color.Gray : isDefault ? GraphColors.Green : GraphColors.Blue;
+		var primary = StateColor( state, isDefault );
 		var radius = 5 * Zoom;
 
 		if ( hasLiveInfo && liveInfo.IsInitialized && !liveInfo.IsValid )

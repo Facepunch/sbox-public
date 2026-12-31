@@ -73,7 +73,7 @@ partial class VertexPaintTool
 				group.Add( control );
 
 				_selectionCountLabel = new Label( this );
-				_selectionCountLabel.SetStyles( "color: #888; font-size: 11px; margin-left: 12px; margin-top: 2px; margin-bottom: 2px;" );
+				_selectionCountLabel.SetStyles( "color: #888; font-size: 11px; margin-left: 4px; margin-top: 2px; margin-bottom: 2px;" );
 				group.Add( _selectionCountLabel );
 
 				group.Add( ControlSheetRow.Create( so.GetProperty( nameof( tool.LimitToActiveMaterial ) ) ) );

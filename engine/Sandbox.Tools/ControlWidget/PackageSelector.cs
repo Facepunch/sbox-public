@@ -157,7 +157,7 @@ public class PackageSelector : Dialog
 		if ( Paint.HasSelected )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Primary.WithAlpha( 0.9f ) );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( rect, 2 );
 
 			Paint.SetPen( Theme.Text );
@@ -189,7 +189,7 @@ public class PackageSelector : Dialog
 		{
 			fg = Color.White;
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Primary.WithAlpha( 0.9f ) );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( rect, 4 );
 
 			Paint.SetPen( Theme.Text );

@@ -72,27 +72,29 @@ public partial class GraphCanvas
 		var b = CanvasToScreen( end );
 		var turn = CanvasToScreen( new Vector2( path.FromX, path.Y ) );
 		var first = new Vector2( turn.x, a.y );
-		var last = new Vector2( turn.x, b.y );
-		painter.Stroke = stroke;
-		painter.Line( a, first );
-		if ( path.FromX == path.ToX ) Segment( painter, first, last, WireBend.Middle );
+		painter.Stroke = stroke with { Join = Stroke.LineJoin.Miter };
+		if ( path.FromX == path.ToX )
+		{
+			var last = new Vector2( first.x, b.y );
+			painter.Line( [a, first, last, b] );
+			Highlight( painter, first, last, WireBend.Middle );
+		}
 		else
 		{
-			last = CanvasToScreen( new Vector2( path.ToX, end.y ) );
+			var last = CanvasToScreen( new Vector2( path.ToX, end.y ) );
 			var corner = new Vector2( last.x, turn.y );
-			Segment( painter, first, turn, WireBend.Exit );
-			Segment( painter, turn, corner, WireBend.Across );
-			Segment( painter, corner, last, WireBend.Entry );
+			painter.Line( [a, first, turn, corner, last, b] );
+			Highlight( painter, first, turn, WireBend.Exit );
+			Highlight( painter, turn, corner, WireBend.Across );
+			Highlight( painter, corner, last, WireBend.Entry );
 		}
-		painter.Line( last, b );
 
-		void Segment( Painter brush, Vector2 from, Vector2 to, WireBend segment )
+		void Highlight( Painter brush, Vector2 from, Vector2 to, WireBend segment )
 		{
-			if ( from == to ) return;
-			var highlight = wires.IsTarget( input, segment );
-			if ( highlight ) brush.Stroke = Stroke.Solid( Color.White, 3 * ScaleToScreen );
+			if ( from == to || !wires.IsTarget( input, segment ) ) return;
+			brush.Stroke = Stroke.Solid( Color.White, HighlightWidth ).WithCap( Stroke.LineCap.Square );
 			brush.Line( from, to );
-			if ( highlight ) brush.Stroke = stroke;
+			brush.Stroke = stroke;
 		}
 	}
 

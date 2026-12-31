@@ -22,7 +22,12 @@ internal partial class SurfaceWindow
 	bool IPanelWindow.MouseInside
 	{
 		get => _mouseInside;
-		set => _mouseInside = value;
+		set
+		{
+			var left = _mouseInside && !value;
+			_mouseInside = value;
+			if ( left ) Surface?.InputHandler?.MouseLeft();
+		}
 	}
 
 	void IPanelWindow.SetCursorPosition( Vector2 position )
@@ -32,17 +37,24 @@ internal partial class SurfaceWindow
 
 		_mousePosition = position;
 		_mouseInside = position.x >= 0 && position.y >= 0 && position.x < Surface.Size.x && position.y < Surface.Size.y;
+		Surface.InputHandler?.MouseMoved( position );
 	}
 
 	Vector2 IPanelWindow.ToSurface( Vector2 windowPosition ) => WindowToPixels( windowPosition );
+
+	/// <summary>
+	/// The cursor is one that was made for this window. Without it a name only means the system's cursor, as a game can
+	/// make cursors by the same names.
+	/// </summary>
+	internal bool HasCustomCursor { get; set; }
 
 	void ApplyCursorShape()
 	{
 		// The cursor follows the mouse, not the keyboard - it changes over an unfocused
 		// window too. MouseInside keeps two windows from fighting over it
-		if ( !Surface.MouseInside ) return;
+		if ( !Surface.MouseInside || Surface.InputHandler is { OwnsCursor: true } ) return;
 
-		Sandbox.Engine.SdlCursors.SetCursor( _cursor, allowCustom: false );
+		Sandbox.Engine.SdlCursors.SetCursor( _cursor, HasCustomCursor );
 	}
 
 	/// <summary>
@@ -82,6 +94,7 @@ internal partial class SurfaceWindow
 	{
 		var size = Surface.Size;
 		if ( size.x < 1 || size.y < 1 ) return Sdl.HitTestResult.Normal;
+		if ( Surface.InputHandler is { IsBlocked: true } ) return Sdl.HitTestResult.Normal;
 
 		if ( !IsMaximized )
 		{

@@ -4,7 +4,7 @@
 [Hide]
 [Title( "3D Skybox - Map" )]
 [Category( "Rendering" )]
-[Icon( "visibility" )]
+[Icon( "filter_hdr" )]
 public class MapSkybox3D : Component, Component.ExecuteInEditor
 {
 	private string TargetMapName { get; set; }

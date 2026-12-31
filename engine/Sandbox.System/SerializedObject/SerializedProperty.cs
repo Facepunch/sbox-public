@@ -492,6 +492,11 @@ public abstract partial class SerializedProperty : IValid
 	public virtual string RequiredParameterName => null;
 
 	/// <summary>
+	/// The parameter types that tell this method apart from its overloads, or null if this isn't a method.
+	/// </summary>
+	internal virtual string MethodSignature => null;
+
+	/// <summary>
 	/// Invokes a serialized method without supplying arguments.
 	/// </summary>
 	public virtual void Invoke()

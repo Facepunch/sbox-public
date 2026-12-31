@@ -1,5 +1,9 @@
 {
   "ShaderGraphVersion": 1,
+  "PreviewSettings": {
+    "ShowGround": true,
+    "ShowSkybox": true
+  },
   "nodes": [
     {
       "_class": "Result",

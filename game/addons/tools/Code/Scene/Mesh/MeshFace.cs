@@ -6,7 +6,7 @@ namespace Editor.MeshEditor;
 /// <summary>
 /// References a face handle and the mesh component it belongs to.
 /// </summary>
-public struct MeshFace : IMeshElement
+public struct MeshFace : IMeshElement, IEquatable<MeshFace>
 {
 	[Hide, JsonInclude] public MeshComponent Component { get; private set; }
 	[Hide, JsonIgnore] public readonly FaceHandle Handle => Component.IsValid() ? Component.Mesh.FaceHandleFromIndex( HandleIndex ) : default;
@@ -23,7 +23,9 @@ public struct MeshFace : IMeshElement
 		HandleIndex = handle.Index;
 	}
 
-	public readonly override int GetHashCode() => HashCode.Combine( Component, nameof( MeshFace ), Handle );
+	public readonly bool Equals( MeshFace other ) => Component == other.Component && HandleIndex == other.HandleIndex;
+	public readonly override bool Equals( object obj ) => obj is MeshFace other && Equals( other );
+	public readonly override int GetHashCode() => HashCode.Combine( Component, nameof( MeshFace ), HandleIndex );
 	public override readonly string ToString() => IsValid ? $"{Component.GameObject.Name} Face {Handle}" : "Invalid Face";
 
 	[JsonIgnore, Hide]

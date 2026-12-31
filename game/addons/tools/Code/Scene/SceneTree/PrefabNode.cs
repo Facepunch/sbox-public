@@ -26,30 +26,22 @@ partial class PrefabNode : GameObjectNode
 			Paint.ClearPen();
 			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( fullSpanRect );
-
-			Paint.SetPen( Theme.TextControl );
 		}
-		else
-		{
-			Paint.SetPen( Theme.TextControl );
-		}
-
-		if ( !item.Selected && isEven )
+		else if ( isEven )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.SurfaceLightBackground.WithAlpha( 0.1f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.012f ) );
 			Paint.DrawRect( fullSpanRect );
 		}
 
-		var r = item.Rect;
+		var r = HierarchyTree.PaintRight( item, this );
 
-
-		Paint.SetPen( Theme.Blue );
+		Paint.SetPen( item.Selected ? Theme.TextSelected : Theme.Blue );
 		Paint.DrawIcon( r, "circle", 14, TextFlag.LeftCenter );
 		r.Left += 22;
 
 		Paint.SetDefaultFont();
-		Paint.SetPen( Theme.TextControl );
+		Paint.SetPen( item.Selected ? Theme.TextSelected : Theme.TextControl );
 		Paint.DrawText( r, $"{Value.Name}", TextFlag.LeftCenter );
 	}
 

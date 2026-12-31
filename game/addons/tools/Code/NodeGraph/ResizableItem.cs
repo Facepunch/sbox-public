@@ -37,7 +37,7 @@ public class ResizableItem : GraphicsItem
 	protected override void OnPaint()
 	{
 		Paint.ClearPen();
-		Paint.SetBrush( Theme.Blue.WithAlpha( 0.9f ) );
+		Paint.SetBrush( Theme.SurfaceLightBackground );
 		Paint.DrawRect( LocalRect.Shrink( 4 ), 4 );
 	}
 

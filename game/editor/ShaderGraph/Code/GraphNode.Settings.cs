@@ -7,8 +7,7 @@ namespace Editor.ShaderGraph;
 
 internal sealed partial class GraphNode
 {
-	internal bool SupportsMaterialSettings => Kind is "Branch" or "Boolean" ||
-		Kind != null && NodeCatalog.Find( Kind ) is { ConstantWidth: > 0 } or { HasImage: true };
+	internal bool SupportsMaterialSettings => Kind != null && NodeCatalog.Find( Kind ) is { IsParameter: true } or { HasImage: true };
 
 	private JsonObject MaterialSettings => data["UI"] as JsonObject;
 	private static string ReadName( JsonObject settings ) => settings?["Name"] is JsonValue value &&

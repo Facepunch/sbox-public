@@ -19,7 +19,7 @@ public class ComponentSheetHeader : InspectorHeader
 
 		Title = TargetObject.TypeTitle.AutoLocalize();
 		Icon = TargetObject.TypeIcon;
-		Color = Theme.Blue;
+		Color = Theme.Text;
 
 		IsExpanded = Sheet.Expanded;
 		ToolTip = GetTooltip();
@@ -46,7 +46,7 @@ public class ComponentSheetHeader : InspectorHeader
 		var propEnabled = TargetObject.GetProperty( "Enabled" );
 		if ( propEnabled is not null )
 		{
-			EnabledWidget = new ComponentEnabledWidget( propEnabled ) { Tint = Color };
+			EnabledWidget = new ComponentEnabledWidget( propEnabled );
 			return EnabledWidget;
 		}
 

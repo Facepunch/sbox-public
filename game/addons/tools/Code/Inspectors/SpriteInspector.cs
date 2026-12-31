@@ -265,14 +265,13 @@ public class SpriteInspector : InspectorWidget, AssetInspector.IAssetInspector
 			{
 				fg = Theme.Text;
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.5f ) );
+				Paint.SetBrush( Theme.SelectedBackground );
 				Paint.DrawRect( rect, 2 );
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.4f ) );
 			}
 			else if ( Paint.HasMouseOver )
 			{
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.25f ) );
+				Paint.SetBrush( Color.White.WithAlpha( 0.06f ) );
 				Paint.DrawRect( rect, 2 );
 			}
 

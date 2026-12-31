@@ -198,12 +198,12 @@ public class CurvePresets : ListView
 			if ( Paint.HasPressed )
 				rect = rect.Shrink( 5 );
 
-			Paint.SetBrush( Theme.Blue.WithAlpha( Paint.HasMouseOver ? 0.5f : 0.2f ) );
+			Paint.SetBrush( Paint.HasMouseOver ? Theme.Highlight : Theme.ControlBackground );
 			Paint.ClearPen();
 			Paint.DrawRect( rect, 4 );
 
 			Paint.Antialiasing = true;
-			Paint.SetPen( Theme.Blue.WithAlpha( Paint.HasMouseOver ? 1 : 0.7f ), 3.0f );
+			Paint.SetPen( Theme.Primary.WithAlpha( Paint.HasMouseOver ? 1 : 0.7f ), 3.0f );
 			Paint.ClearBrush();
 			c.DrawLine( rect.Shrink( 5 ), 2 );
 		}
@@ -211,7 +211,7 @@ public class CurvePresets : ListView
 		if ( item.Object is string )
 		{
 			Paint.SetBrush( Theme.Green.WithAlpha( Paint.HasMouseOver ? 0.5f : 0.3f ) );
-			Paint.SetBrushRadial( rect.Center, 65, Theme.Green.WithAlpha( Paint.HasMouseOver ? 0.5f : 0.3f ), Theme.Blue.WithAlpha( 0.03f ) );
+			Paint.SetBrushRadial( rect.Center, 65, Theme.Green.WithAlpha( Paint.HasMouseOver ? 0.5f : 0.3f ), Theme.Green.WithAlpha( 0.03f ) );
 			Paint.ClearPen();
 			Paint.DrawRect( rect, 4 );
 

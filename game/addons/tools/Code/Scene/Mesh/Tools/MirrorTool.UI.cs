@@ -23,14 +23,14 @@ partial class MirrorTool
 				var row = Layout.AddRow();
 				row.Spacing = 4;
 
-				_applyButton = new Button( "Apply", "done" );
+				_applyButton = new ToolActionButton( "Apply", "done", Theme.Green );
 				_applyButton.Clicked = Apply;
-				_applyButton.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.mirror-apply" ) + "]";
+				_applyButton.ToolTip = ShortcutTip( "Apply", "mesh.mirror-apply" );
 				row.Add( _applyButton );
 
-				var cancel = new Button( "Cancel", "close" );
+				var cancel = new ToolActionButton( "Cancel", "close" );
 				cancel.Clicked = Cancel;
-				cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.mirror-cancel" ) + "]";
+				cancel.ToolTip = ShortcutTip( "Cancel", "mesh.mirror-cancel" );
 				row.Add( cancel );
 			}
 
@@ -48,6 +48,9 @@ partial class MirrorTool
 
 		[Shortcut( "mesh.mirror-apply", "enter", typeof( SceneViewWidget ) )]
 		void Apply() => _tool.Apply();
+
+		[Shortcut( "mesh.confirm", "Space", typeof( SceneViewWidget ) )]
+		void Confirm() => Apply();
 
 		[Shortcut( "mesh.mirror-cancel", "ESC", typeof( SceneViewWidget ) )]
 		void Cancel() => _tool.Cancel();

@@ -67,7 +67,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		if ( hoverFace.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
-		if ( Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
+		if ( CanSelectHoveredElement( hoverFace ) )
 		{
 			SelectFace( hoverFace );
 		}
@@ -491,29 +491,11 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		return connectingFaces;
 	}
 
-	public override Rotation CalculateSelectionBasis()
-	{
-		if ( GlobalSpace ) return WorkPlane.Current.Rotation;
-
-		var face = Selection.OfType<MeshFace>().FirstOrDefault();
-		if ( face.IsValid() )
-		{
-			face.Component.Mesh.ComputeFaceNormal( face.Handle, out var normal );
-			var vAxis = ComputeTextureVAxis( normal );
-			var basis = Rotation.LookAt( normal, vAxis * -1.0f );
-			return face.Transform.RotationToWorld( basis );
-		}
-
-		return Rotation.Identity;
-	}
-
 	protected override IEnumerable<MeshFace> GetConnectedSelectionElements()
 	{
 		var unique = new HashSet<MeshFace>();
 
-		foreach ( var component in Selection.OfType<GameObject>()
-			.Select( x => x.GetComponent<MeshComponent>() )
-			.Where( x => x.IsValid() ) )
+		foreach ( var component in SelectedMeshObjects() )
 		{
 			foreach ( var face in component.Mesh.FaceHandles )
 			{

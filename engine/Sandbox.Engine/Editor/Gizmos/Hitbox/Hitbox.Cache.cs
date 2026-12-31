@@ -24,7 +24,7 @@ public static partial class Gizmo
 				case HitShapeType.Box: Hitbox.BBox( new BBox( A, B ) ); break;
 				case HitShapeType.Circle: Hitbox.Circle( A, B, Size, InnerSize ); break;
 				case HitShapeType.Model: Hitbox.Model( Model ); break;
-				case HitShapeType.Sprite: Hitbox.Sprite( A, Size, WorldSpace ); break;
+				case HitShapeType.Sprite: Hitbox.Sprite( A, new Vector2( B ), WorldSpace ); break;
 				case HitShapeType.Line: Hitbox.AddPotentialLine( A, B, Size ); break;
 			}
 		}

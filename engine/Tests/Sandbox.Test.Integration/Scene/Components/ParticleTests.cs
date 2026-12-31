@@ -311,6 +311,101 @@ public class ParticleEffectTest
 	}
 
 	/// <summary>
+	/// A local space effect inside a follower prefab is moved by its parent effect's particle update.
+	/// Its particles must follow that movement instead of staying where they were emitted.
+	/// </summary>
+	[TestMethod]
+	public void FollowerPrefab_LocalSpaceParticlesFollowFollower()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var followerSource = scene.CreateObject();
+		followerSource.Enabled = false;
+		var childEffect = followerSource.Components.Create<ParticleEffect>();
+		childEffect.Lifetime = 10.0f;
+		childEffect.LocalSpace = 1.0f;
+		var childEmitter = followerSource.Components.Create<ParticleBoxEmitter>();
+		childEmitter.Size = 0.0f;
+		childEmitter.Burst = 1.0f;
+		childEmitter.Rate = 0.0f;
+		childEmitter.Loop = false;
+
+		var go = scene.CreateObject();
+		var effect = go.Components.Create<ParticleEffect>();
+		effect.Lifetime = 10.0f;
+		effect.InitialVelocity = new Vector3( 300.0f, 0.0f, 0.0f );
+		effect.UsePrefabFeature = true;
+		effect.FollowerPrefab = [followerSource];
+		effect.FollowerPrefabChance = 1.0f;
+
+		var emitter = go.Components.Create<ParticleBoxEmitter>();
+		emitter.Size = 0.0f;
+		emitter.Burst = 1.0f;
+		emitter.Rate = 0.0f;
+		emitter.Loop = false;
+		emitter.ResetEmitter();
+
+		for ( int i = 0; i < 30; i++ ) scene.GameTick();
+
+		Assert.AreEqual( 1, effect.Particles.Count );
+		var follower = effect.Particles[0].Follower;
+		Assert.IsTrue( follower.IsValid(), "Particle should have spawned a follower" );
+		Assert.IsTrue( follower.WorldPosition.x > 100.0f, $"Follower should have moved with its particle, at {follower.WorldPosition}" );
+
+		var followerEffect = follower.Components.Get<ParticleEffect>();
+		Assert.AreEqual( 1, followerEffect.Particles.Count );
+
+		var distance = Vector3.DistanceBetween( followerEffect.Particles[0].Position, follower.WorldPosition );
+		Assert.IsTrue( distance < 30.0f, $"Local space particle should follow its follower, but is {distance} units away" );
+	}
+
+	/// <summary>
+	/// An OnPreStep callback moves the effect before its emitter emits a local space particle at the
+	/// new position. That move must only be applied once: the particle was born there, so it must
+	/// not be displaced again on the following step.
+	/// </summary>
+	[TestMethod]
+	public void LocalSpace_MoveInPreStepIsNotAppliedTwice()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		var effect = go.Components.Create<ParticleEffect>();
+		effect.Lifetime = 10.0f;
+		effect.LocalSpace = 1.0f;
+
+		// Registered before the emitter, so it runs first and the emitter emits at the moved position
+		bool moved = false;
+		effect.OnPreStep += _ =>
+		{
+			if ( moved ) return;
+			moved = true;
+			go.WorldPosition = new Vector3( 100.0f, 0.0f, 0.0f );
+		};
+
+		var emitter = go.Components.Create<ParticleBoxEmitter>();
+		emitter.Size = 0.0f;
+		emitter.Burst = 1.0f;
+		emitter.Rate = 0.0f;
+		emitter.Loop = false;
+		emitter.ResetEmitter();
+
+		scene.GameTick();
+
+		Assert.IsTrue( moved, "OnPreStep should have moved the effect" );
+		Assert.AreEqual( 1, effect.Particles.Count );
+		Assert.AreEqual( 100.0f, effect.Particles[0].Position.x, 0.01f, "Particle should be emitted at the moved position" );
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+
+		Assert.AreEqual( 1, effect.Particles.Count );
+		var position = effect.Particles[0].Position;
+		Assert.IsTrue( Vector3.DistanceBetween( position, go.WorldPosition ) < 0.01f, $"Particle should stay at the stationary effect, but is at {position}" );
+	}
+
+	/// <summary>
 	/// Particles die once their accumulated age reaches their evaluated Lifetime. With a 0.2
 	/// second lifetime and a 1/30s step the burst should still be fully alive after 3 ticks
 	/// but completely expired well before 21 ticks. An empty, finished effect reports itself
@@ -543,6 +638,107 @@ public class ParticleEffectTest
 			Assert.IsTrue( MathF.Abs( offset.y ) <= 50.01f, $"y offset {offset.y} should be within rotated half extent 50" );
 			Assert.IsTrue( MathF.Abs( offset.z ) <= 0.01f, $"z offset {offset.z} should be ~0 after yaw rotation" );
 		}
+	}
+
+	/// <summary>
+	/// Clones a prefab, then sets its world position and rotation one after the other, from either callback.
+	/// </summary>
+	public sealed class ParticlePrefabSpawner : Component, Sandbox.Internal.IUpdateSubscriber, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public GameObject Prefab;
+		public bool InFixedUpdate;
+		public GameObject Spawned;
+
+		protected override void OnUpdate()
+		{
+			if ( !InFixedUpdate ) Spawn();
+		}
+
+		protected override void OnFixedUpdate()
+		{
+			if ( InFixedUpdate ) Spawn();
+		}
+
+		void Spawn()
+		{
+			if ( Spawned.IsValid() ) return;
+
+			Spawned = Prefab.Clone();
+			Spawned.WorldPosition = new Vector3( 100, 200, 300 );
+			Spawned.WorldRotation = Rotation.LookAt( Vector3.Up );
+		}
+	}
+
+	/// <summary>
+	/// Issue #2352. A text particle prefab is cloned and then turned to emit upwards. Spawned by one component every
+	/// emission went up, spawned by another the first went out horizontally and only the later ones went up. The report
+	/// doesn't say which callbacks they spawn from, so both are covered. Particles emit at the end of the frame, after
+	/// every OnUpdate, so that one is a control and passes without the fix. Only a rotation set in a fixed step can
+	/// still be interpolating when the first particle goes out.
+	/// </summary>
+	[TestMethod]
+	public void ClonedPrefab_FirstEmissionUsesRotationSetAfterClone()
+	{
+		var useFixedUpdate = ProjectSettings.Physics.UseFixedUpdate;
+		var frequency = ProjectSettings.Physics.FixedUpdateFrequency;
+
+		// Binary exact steps, four render frames per fixed step
+		ProjectSettings.Physics.UseFixedUpdate = true;
+		ProjectSettings.Physics.FixedUpdateFrequency = 64f;
+
+		try
+		{
+			AssertClonedPrefabEmitsUpwards( inFixedUpdate: false );
+			AssertClonedPrefabEmitsUpwards( inFixedUpdate: true );
+		}
+		finally
+		{
+			ProjectSettings.Physics.UseFixedUpdate = useFixedUpdate;
+			ProjectSettings.Physics.FixedUpdateFrequency = frequency;
+		}
+	}
+
+	static void AssertClonedPrefabEmitsUpwards( bool inFixedUpdate )
+	{
+		var context = inFixedUpdate ? "OnFixedUpdate" : "OnUpdate";
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		// Emits one particle along its forward axis, again each time the emitter loops
+		var prefab = new GameObject( false );
+		var prefabEffect = prefab.Components.Create<ParticleEffect>();
+		prefabEffect.Lifetime = 10.0f;
+		prefabEffect.StartVelocity = 100.0f;
+
+		var emitter = prefab.Components.Create<ParticleConeEmitter>();
+		emitter.ConeAngle = 0.0f;
+		emitter.Burst = 1.0f;
+		emitter.Rate = 0.0f;
+		emitter.Duration = 0.02f;
+		emitter.Loop = true;
+
+		prefab.Components.Create<ParticleTextRenderer>();
+
+		var spawner = scene.CreateObject().Components.Create<ParticlePrefabSpawner>();
+		spawner.Prefab = prefab;
+		spawner.InFixedUpdate = inFixedUpdate;
+
+		ParticleEffect effect = null;
+		for ( int i = 0; i < 64 && (effect is null || effect.Particles.Count < 2); i++ )
+		{
+			scene.GameTick( 1.0 / 256.0 );
+			effect ??= spawner.Spawned?.GetComponent<ParticleEffect>();
+		}
+
+		Assert.IsNotNull( effect, $"{context}: the prefab should have been spawned" );
+		Assert.AreEqual( 2, effect.Particles.Count, $"{context}: the emitter should have looped" );
+
+		var first = effect.Particles[0].Velocity.Normal;
+		var second = effect.Particles[1].Velocity.Normal;
+
+		Assert.AreEqual( 1.0f, second.Dot( Vector3.Up ), 0.01f, $"{context}: the second emission went {second}" );
+		Assert.AreEqual( 1.0f, first.Dot( Vector3.Up ), 0.01f, $"{context}: the first emission went {first}, the second {second}" );
 	}
 
 	/// <summary>

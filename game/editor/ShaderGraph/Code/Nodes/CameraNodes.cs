@@ -26,7 +26,7 @@ internal static class CameraNodes
 			_ => new( c.PostProcess ? "g_flFarPlane" : "i.FarPlane" )
 		}, OutputWidths: [3, 3, 1, 1], Category: "Camera" )
 		{
-			PixelOutputs = ["Direction", "NearPlane", "FarPlane"],
+			IsContextInput = true, PixelOutputs = ["Direction", "NearPlane", "FarPlane"],
 			PortLabels = new() { [("WorldPosition", true)] = "World Position", [("NearPlane", true)] = "Near Plane", [("FarPlane", true)] = "Far Plane" },
 			Description = "Read the camera position and direction in world space and the distances to its near and far planes.",
 			OutputDescriptions = new()

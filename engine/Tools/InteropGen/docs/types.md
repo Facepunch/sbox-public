@@ -23,26 +23,13 @@ case-insensitive).
 | `double` | `double` | `double` | |
 | `intptr`, `void*` | `IntPtr` | `void*` | Raw pointer. |
 | `string` | `string` | `const char*` or `InteropString` return | UTF-8. Native methods return a byte range with its length and ownership. |
-| `byte[]` native method parameter | `ReadOnlySpan<byte>` | `InteropBytes` | Accepts a whole array or a slice. Generated code pins that range and supplies its byte length for the call. A Qt method receives an owning `QByteArray` copy. |
+| `byte[]` native method parameter | `ReadOnlySpan<byte>` | `InteropBytes` | Accepts a whole array or a slice. Generated code pins that range and supplies its byte length for the call. |
 | `byte[]`, `ulong[]` return | `byte[]`, `ulong[]` | `InteropBytes` | A native snapshot copied directly into the final managed element type. |
 | `stringtoken` | `Sandbox.StringToken` | `uint32` | Built native-side with `StringTokenFromHashCode`. |
 
-Qt types, used by the tools defs:
-
-| .def type | C# | C++ |
-|-----------|----|-----|
-| `qstring` parameter | `string` | `QString` (pinned UTF-16 input) |
-| `qicon` | `string` | resolved with `FindOrCreateQIcon` |
-| `qreal` | `float` | `qreal` |
-| `qpoint`, `qpointf` | `Vector3` | `QPoint` / `QPointF` |
-| `QPointF[]` native method parameter | `ReadOnlySpan<Vector2>` | `QPolygonF` |
-| `qsize`, `qsizef` | `Vector3` | `QSize` / `QSizeF` |
-| `qcolor` | `Color32` | `QColor` |
-| `qrect`, `qrectf` | `QRectF` | `QRectF` |
-
 Native glue returning text declares `InteropString`. Glue returning binary data declares `InteropBytes`. The generated C++ thunk rejects a mismatched return type at compile time.
 
-For a native `string` return, write `return text;`. The thunk converts C strings, engine strings, `std::string` and `QString` while their storage is alive. Returning a local `CBufferString` transfers its allocation when available. Returning a field or a reference copies the text.
+For a native `string` return, write `return text;`. The thunk converts C strings, engine strings and `std::string` while their storage is alive. Returning a local `CBufferString` transfers its allocation when available. Returning a field or a reference copies the text.
 
 A managed callback returning `string` gives the native caller an owning `CUtlString`. A later callback can run while the caller still holds the previous result.
 

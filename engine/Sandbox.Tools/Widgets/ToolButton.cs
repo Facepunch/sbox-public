@@ -78,15 +78,8 @@ public class ToolButton : Widget
 		}
 		else
 		{
-			if ( Paint.HasMouseOver )
-				Paint.SetBrush( Theme.SurfaceBackground );
-			else
-				Paint.SetBrush( Theme.ControlBackground );
-
-			col = Color.White;
+			col = col.WithAlphaMultiplied( 0.7f + 0.3f * Paint.HoverAmount );
 		}
-
-		Paint.DrawRect( r.Shrink( 1.0f ), Theme.ControlRadius );
 
 		if ( IsToggle && Checked )
 		{
@@ -95,9 +88,12 @@ public class ToolButton : Widget
 
 		if ( IsToggle && Checked && IconChecked == Icon )
 		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.Primary.WithAlpha( 0.5f ) );
-			Paint.DrawRect( r );
+			Theme.DrawButtonBox( r.Shrink( 1 ), Theme.Active, Enabled );
+			if ( Enabled ) col = Theme.TextSelected;
+		}
+		else
+		{
+			Theme.DrawHover( r.Shrink( 1 ) );
 		}
 
 		Paint.SetPen( col );

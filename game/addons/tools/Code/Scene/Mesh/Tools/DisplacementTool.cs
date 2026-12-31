@@ -21,6 +21,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		[Icon( "horizontal_rule" )] Flatten,
 		[Icon( "compress" )] Pinch,
 		[Icon( "open_with" )] Move,
+		[Icon( "grain" )] Noise,
 	}
 
 	public enum NormalMode
@@ -374,6 +375,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 	{
 		_stroke?.Dispose();
 		_stroke = null;
+		_strokeNoise.Clear();
 		_activeMesh = null;
 
 		_undoScope?.Dispose();
@@ -407,6 +409,12 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		}
 
 		var displaceNormal = _lastDisplaceNormal;
+		if ( effectiveMode == DisplaceMode.Noise )
+		{
+			PrepareNoise();
+			if ( Gizmo.IsCtrlPressed ) displaceNormal = -displaceNormal;
+		}
+
 		var localHitPos = mesh.Transform.PointToLocal( hitWorldPos );
 
 		var localMoveDelta = Vector3.Zero;
@@ -437,7 +445,7 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 					var distSq = ((points[i] - localHitPos) * mesh.Transform.Scale).LengthSquared;
 					if ( distSq > radiusSq ) continue;
 					var target = effectiveMode == DisplaceMode.Smooth ? surface.SmoothTarget( i ) : default;
-					var delta = Displacement( points[i], distSq, target );
+					var delta = Displacement( points[i], distSq, target, (face.Index, i) );
 					if ( delta == Vector3.Zero ) continue;
 					if ( offsets.IsEmpty ) offsets = _stroke.EditOffsets( face );
 					offsets[i] += delta;
@@ -456,15 +464,15 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 
 			if ( !PaintBackfacing )
 			{
-				var vertNormal = ComputeVertexNormal( mesh, vertex );
+				var vertNormal = MeshVertex.ComputeNormal( mesh, vertex );
 				if ( hitLocalNormal.Dot( vertNormal ) < 0f ) continue;
 			}
 
 			var target = effectiveMode == DisplaceMode.Smooth ? ComputeSmoothTarget( mesh, vertex ) : default;
-			_stroke.SetVertexPosition( vertex, localPos + Displacement( localPos, distSq, target ) );
+			_stroke.SetVertexPosition( vertex, localPos + Displacement( localPos, distSq, target, (-1, vertex.Index) ) );
 		}
 
-		Vector3 Displacement( Vector3 position, float distSq, Vector3 smoothTarget )
+		Vector3 Displacement( Vector3 position, float distSq, Vector3 smoothTarget, (int Face, int Point) key )
 		{
 			var t = MathF.Sqrt( distSq ) / worldRadius;
 			var falloff = Hardness >= 1f ? 1f : 1f - t.LerpInverse( Hardness, 1f );
@@ -475,6 +483,8 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 					return displaceNormal * (DisplaceAmplitude * amount);
 				case DisplaceMode.Lower:
 					return -displaceNormal * (DisplaceAmplitude * amount);
+				case DisplaceMode.Noise:
+					return displaceNormal * (DisplaceAmplitude * amount * StrokeNoise( key, position ));
 				case DisplaceMode.Smooth:
 					return (smoothTarget - position) * amount;
 				case DisplaceMode.Flatten:
@@ -513,30 +523,9 @@ public partial class DisplacementTool( MeshTool tool ) : EditorTool
 		var sum = Vector3.Zero;
 		mesh.GetVerticesInSphere( new Sphere( hitWorldPos, GetWorldRadius( hitWorldPos ) ), _brushVertices );
 		foreach ( var vertex in _brushVertices )
-			sum += ComputeVertexNormal( mesh, vertex );
+			sum += MeshVertex.ComputeNormal( mesh, vertex );
 
 		return sum.LengthSquared > 0.001f ? sum.Normal : Vector3.Up;
-	}
-
-	Vector3 ComputeVertexNormal( PolygonMesh mesh, VertexHandle vertex )
-	{
-		var first = vertex.Edge;
-		if ( !first.IsValid ) return Vector3.Up;
-
-		var sum = Vector3.Zero;
-		var edge = first;
-		do
-		{
-			if ( edge.Face.IsValid )
-			{
-				mesh.ComputeFaceNormal( edge.Face, out var normal );
-				sum += normal;
-			}
-			edge = edge.OppositeEdge.NextEdge;
-		}
-		while ( edge != first );
-
-		return sum.LengthSquared > 0 ? sum.Normal : Vector3.Up;
 	}
 
 	static Vector3 ComputeSmoothTarget( PolygonMesh mesh, VertexHandle vertex )

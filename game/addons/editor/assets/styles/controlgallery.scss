@@ -24,7 +24,7 @@
 .gallery-window .gallery-categories .navitem { font-weight: 600; }
 .gallery-window .sidebar .navitem:hover { color: $text; background-color: $raised; }
 .gallery-window .sidebar .navitem.active { color: $text; background-color: $selection; }
-.gallery-window .sidebar .navitem.active .icon { color: $accent; }
+.gallery-window .sidebar .navitem.active .icon { color: $on-accent; }
 .gallery-window .sidebar .navitem:focus { box-shadow: inset 0 0 0 1px rgba( $accent, 0.5 ); }
 .style-light .sidebar { border-color: $l-line; }
 .style-light .sidebar .navitem { color: $l-text-muted; }
@@ -493,7 +493,7 @@ $wb-orange: #ff8800;
 .gallery-page .movie-code { width: 100%; min-height: 80px; margin: 16px 0; padding: 14px; border-radius: 6px; background-color: $ground; color: $text; font-family: Roboto Mono; font-size: 12px; white-space: pre-wrap; flex-shrink: 0; }
 .gallery-page .movie-chapters { flex-direction: row; flex-wrap: wrap; gap: 6px; }
 .gallery-page .movie-chapters .button { font-size: 11px; padding: 7px 10px; }
-.gallery-page .movie-chapters .button.active { background-color: rgba( $accent, 0.2 ); color: $accent; }
+.gallery-page .movie-chapters .button.active { background-color: $accent; color: $on-accent; }
 .style-light .shape-movie { background-color: $l-surface; border-color: $l-line; }
 .style-light .shape-movie .movie-heading, .style-light .shape-movie .movie-code { color: $l-text; }
 .style-light .shape-movie .movie-code { background-color: $l-ground; }

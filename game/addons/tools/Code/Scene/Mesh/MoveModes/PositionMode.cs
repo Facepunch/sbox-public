@@ -1,4 +1,5 @@
-﻿namespace Editor.MeshEditor;
+﻿
+namespace Editor.MeshEditor;
 
 /// <summary>
 /// Move selected Mesh Elements.<br/> <br/> 
@@ -12,6 +13,8 @@
 public sealed class PositionMode : MoveMode
 {
 	private Vector3 _moveDelta;
+	private Vector3 _dragMove;
+	private Vector3 _lastMove;
 	private Vector3 _origin;
 	private Rotation _basis;
 
@@ -42,6 +45,7 @@ public sealed class PositionMode : MoveMode
 				if ( tool.DragStarted || moveDelta != Vector3.Zero )
 				{
 					tool.StartDrag();
+					_dragMove = _lastMove = moveDelta;
 					tool.Translate( moveDelta );
 					tool.UpdateDrag();
 				}
@@ -54,6 +58,19 @@ public sealed class PositionMode : MoveMode
 		{
 			DrawMovementLine( _origin, tool.Pivot.Position, _basis );
 		}
+	}
+
+	internal override string AdjustmentLabel => _dragMove.IsNearZeroLength ? null : "Last move distance";
+
+	internal override void ApplyAdjustment( SelectionTool tool, float? value )
+	{
+		var move = value.HasValue ? _dragMove.Normal * value.Value : _lastMove;
+		var delta = value.HasValue ? move - _lastMove : move;
+		if ( delta.IsNearZeroLength ) return;
+
+		tool.StartDrag();
+		tool.Translate( delta );
+		_lastMove = move;
 	}
 
 	private void DrawMovementLine( Vector3 start, Vector3 end, Rotation basis )

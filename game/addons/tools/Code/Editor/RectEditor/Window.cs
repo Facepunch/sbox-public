@@ -145,8 +145,8 @@ public abstract class Window : PanelAssetEditor
 		else if ( e.HasCtrl && e.Button == "a" ) SelectAll();
 		else if ( e.HasCtrl && e.Button == "q" ) Host.RequestClose();
 		else if ( e.HasCtrl && e.Button == "g" ) SetGridEnabled( !GridEnabled );
-		else if ( e.Button == "[" ) SmallerGrid();
-		else if ( e.Button == "]" ) BiggerGrid();
+		else if ( e.Button == "lbracket" ) SmallerGrid();
+		else if ( e.Button == "rbracket" ) BiggerGrid();
 		else if ( !fast && e.HasCtrl && e.Button == "n" ) New();
 		else if ( !fast && e.HasCtrl && e.Button == "s" ) _ = Save();
 		else if ( !fast && e.HasCtrl && e.Button == "o" ) PickLayout();

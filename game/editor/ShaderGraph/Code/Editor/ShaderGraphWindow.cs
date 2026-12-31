@@ -204,16 +204,28 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		}
 		foreach ( var page in documents.Values ) page.UpdateCallers();
 		Current?.FrameIfReady();
+		resetRotationButton.Disabled = Current?.Preview.HasModelRotation != true;
+	}
+
+	// On app exit, save the views before project cookies are flushed and preview scenes are destroyed.
+	[Event( "app.exit" )]
+	private void CloseDocuments()
+	{
+		closing = true;
+		foreach ( var page in documents.Values ) page.Dispose();
+		documents.Clear();
+		Current = null;
 	}
 
 	public override void OnDeleted()
 	{
-		closing = true;
 		EditorEvent.Unregister( this );
-		if ( instance == this ) instance = null;
-		foreach ( var page in documents.Values ) page.Dispose();
-		documents.Clear();
-		Current = null;
+		if ( instance == this )
+		{
+			Minimap.DetachControls();
+			instance = null;
+		}
+		CloseDocuments();
 		PreviewPrimitive.ReleaseGeometry();
 		desktop.Dispose();
 		base.OnDeleted();
@@ -266,7 +278,11 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		return functions ??= System.Threading.Tasks.Task.Run( () => GraphAssets.FindFunctions( root ) );
 	}
 
-	void AssetSystem.IEventListener.OnAssetSystemChanges() => functions = null;
+	void AssetSystem.IEventListener.OnAssetSystemChanges()
+	{
+		functions = null;
+		foreach ( var page in documents.Values ) page.RefreshFunctionPaths();
+	}
 
 	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
 	{

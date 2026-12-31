@@ -677,6 +677,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	/// </summary>
 	private async Task<bool> LoadGamePackageInternalAsync( Task previous, string ident, GameLoadingFlags flags, bool solo, CancellationToken token )
 	{
+		// What we download goes from the loading screen as we're cancelled, rather than once we've unwound: a replacement
+		// connection keeps it up meanwhile. That's from before we wait, as the join we're for can have listed some already,
+		// and be cancelled or replaced by another before it's our turn.
+		var downloads = LoadingScreen.BeginDownloads( token, flags.Contains( GameLoadingFlags.Remote ) ? LoadingScreen.Join : null );
+
 		if ( previous is { IsCompleted: false } )
 		{
 			try
@@ -691,7 +696,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		// We may have been superseded ourselves while waiting
 		if ( token.IsCancellationRequested )
+		{
+			// A thread that's cancelling us might not have got to them yet
+			LoadingScreen.AbandonDownloads( downloads );
 			return false;
+		}
 
 		// The previous load hid the loading screen on its way out, it's ours now
 		LoadingScreen.IsVisible = true;
@@ -725,6 +734,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			// A new package load waits for this one, but a replacement connection can already be joining.
 			var joiningReplacement = cancelled && flags.Contains( GameLoadingFlags.Host ) && Networking.IsJoining;
 			if ( cancelled ) LeaveGame( disconnect: !flags.Contains( GameLoadingFlags.Remote ) && !joiningReplacement );
+
+			// Failing cancels nothing, and a thread that's cancelling us might not have got to them yet
+			LoadingScreen.AbandonDownloads( downloads );
 			if ( joiningReplacement ) return false;
 
 			ResetEnvironment();

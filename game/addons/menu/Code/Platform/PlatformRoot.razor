@@ -202,6 +202,7 @@
         if ( string.IsNullOrWhiteSpace( art ) )
         {
             backdrops.Clear();
+            if ( Game.InGame ) PlatformMenu.ReleaseBackdrop();
             return;
         }
 

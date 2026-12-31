@@ -1,5 +1,4 @@
 ﻿using Sdl = Borealis.Sdl.SdlApi;
-using Native;
 using NativeEngine;
 using System.Runtime.InteropServices;
 
@@ -58,12 +57,16 @@ public partial class EditorUtility
 
 		public static void Copy( string text )
 		{
-			QApp.SetClipboardText( text );
+			SetText( text ?? "" );
 		}
 
 		public static string Paste()
 		{
-			return QApp.GetClipboardText();
+			return GetText();
 		}
+
+		// Tests have a clipboard of their own
+		internal static System.Action<string> SetText = text => Sdl.SetClipboardText( text );
+		internal static System.Func<string> GetText = Sdl.GetClipboardText;
 	}
 }

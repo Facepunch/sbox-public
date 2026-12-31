@@ -8,6 +8,16 @@ internal unsafe interface IToolsDll
 	public static IToolsDll Current { get; set; }
 
 
+	/// <summary>
+	/// The native engine is up: show the splash screen, find the assets and log in, before anything else starts.
+	/// </summary>
+	public void Startup();
+
+	/// <summary>
+	/// Close the editor's windows and let go of the assets, right before the native engine shuts down.
+	/// </summary>
+	public void Shutdown();
+
 	public void Bootstrap();
 	public Task Initialize();
 	public void Tick();
@@ -29,11 +39,6 @@ internal unsafe interface IToolsDll
 	/// that doesn't need the render thread done (the scene view's editor camera, tools and gizmos), while it still draws.
 	/// </summary>
 	public void OnRenderAhead();
-
-	/// <summary>
-	/// Hides the editor cursor while the game captures relative mouse input.
-	/// </summary>
-	public void SetRelativeMouseOverride( bool relative );
 
 	/// <summary>
 	/// Whether the editor application is in the foreground, regardless of play-widget focus.

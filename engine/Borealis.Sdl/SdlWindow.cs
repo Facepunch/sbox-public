@@ -152,44 +152,6 @@ public sealed unsafe class SdlWindow : IDisposable
 		return new SdlWindow( sdlWindow );
 	}
 
-	/// <summary>
-	/// An SDL window over a Win32 window another toolkit made and owns (Qt's, in the editor): borderless and ready for
-	/// Vulkan. SDL subclasses its window procedure and chains to the one it had. Disposing it puts that procedure back
-	/// and leaves the Win32 window alone. Windows only.
-	/// </summary>
-	public static SdlWindow Adopt( nint hwnd )
-	{
-		if ( hwnd == 0 ) throw new ArgumentNullException( nameof( hwnd ) );
-		// Other video drivers ignore the HWND and would open a new window instead
-		if ( !OperatingSystem.IsWindows() ) throw new PlatformNotSupportedException( "SdlWindow.Adopt takes a Win32 window" );
-		Sdl.Init();
-
-		nint window;
-		var properties = SDL_CreateProperties();
-		try
-		{
-			fixed ( byte* name = Utf8( "SDL.window.create.win32.hwnd" ) ) SDL_SetPointerProperty( properties, name, hwnd );
-			fixed ( byte* name = Utf8( "SDL.window.create.borderless" ) ) SDL_SetBooleanProperty( properties, name, 1 );
-			fixed ( byte* name = Utf8( "SDL.window.create.vulkan" ) ) SDL_SetBooleanProperty( properties, name, 1 );
-			window = SDL_CreateWindowWithProperties( properties );
-		}
-		finally
-		{
-			SDL_DestroyProperties( properties );
-		}
-
-		if ( window == 0 )
-		{
-			var error = LastError;
-			Sdl.Quit();
-			throw new SdlException( $"SDL couldn't adopt window 0x{hwnd:x}: {error}" );
-		}
-
-		var adopted = new SdlWindow( window, owned: true );
-		Sdl.Register( adopted );
-		return adopted;
-	}
-
 	void Require()
 	{
 		ObjectDisposedException.ThrowIf( handle == 0, this );

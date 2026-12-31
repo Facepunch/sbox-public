@@ -38,6 +38,19 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 	/// </summary>
 	public Action OnViewModeChanged;
 
+	/// <summary>
+	/// What to say when there's nothing in it. Null says nothing.
+	/// </summary>
+	internal Func<string> GetEmptyNote { get; set; }
+
+	protected override void OnPaint()
+	{
+		base.OnPaint();
+
+		if ( GetEmptyNote is null || Items.Any() ) return;
+		if ( GetEmptyNote() is { } note ) EmptyNote.Paint( LocalRect, note );
+	}
+
 	public AssetList( Widget parent ) : base( parent )
 	{
 		ItemSelected = ( a ) =>
@@ -167,6 +180,9 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 	{
 		ItemSize = new Vector2( iconWidth, iconHeight );
 		ItemPaint = PaintIconMode;
+		ItemSpacing = 8;
+		ItemAlign = Align.FlexStart;
+		Margin = new Margin( 10, 10, 16, 10 );
 	}
 
 	/// <summary>
@@ -177,6 +193,8 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 		ItemSize = new Vector2( 0, Theme.RowHeight );
 		ItemPaint = PaintListItem;
 		ItemSpacing = 0;
+		ItemAlign = Align.Stretch;
+		Margin = new Margin( 4 );
 	}
 
 	void SetStatusText( string msg )
@@ -230,58 +248,35 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 		entry.OnScrollExit();
 	}
 
+	void SetIconMode( int width ) => SetIconMode( width, (int)AssetTile.HeightOf( width ) );
+
 	private void PaintIconMode( VirtualWidget item )
 	{
 		if ( item.Object is not IAssetListEntry entry )
 			return;
 
-		Paint.SetPen( Theme.Text.WithAlpha( 0.7f ) );
+		var tile = item.Rect;
+		var selected = Paint.HasSelected || Paint.HasPressed;
+		var hovered = !selected && (Paint.HasMouseOver || item.Dropping);
 
-		bool active = Paint.HasPressed;
-		bool highlight = !active && (Paint.HasSelected || Paint.HasPressed);
-		bool hover = !highlight && (Paint.HasMouseOver || item.Dropping);
+		Paint.Antialiasing = true;
 
-		var rect = item.Rect.Shrink( 2 );
-
-		if ( active )
+		// A folder has nothing behind it until it's pointed at
+		var folder = entry is DirectoryEntry;
+		if ( !folder ) AssetTile.DrawBody( tile, selected, hovered );
+		else if ( selected || hovered )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue.Darken( 0.5f ) );
-			Paint.DrawRect( rect, Theme.ControlRadius );
+			Paint.SetBrush( selected ? Theme.SelectedBackground : Theme.HeaderBackground );
+			Paint.DrawRect( tile, Theme.ControlRadius );
 		}
 
-		if ( highlight )
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue.Darken( 0.4f ) );
-			Paint.DrawRect( rect, Theme.ControlRadius );
-		}
+		entry.DrawBackground( tile );
+		entry.DrawIcon( AssetTile.ThumbnailRect( tile ) );
+		entry.DrawText( AssetTile.TextRect( tile ) );
+		entry.DrawOverlay( tile );
 
-		if ( hover )
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.SurfaceLightBackground.WithAlpha( 0.4f ) );
-			Paint.DrawRect( rect, 4 );
-		}
-
-		if ( !highlight && !hover )
-		{
-			entry.DrawBackground( rect );
-		}
-
-		var iconRect = rect.Shrink( 4 );
-		iconRect.Height = iconRect.Width;
-
-		var textRect = rect.Shrink( 4, 0 );
-		textRect.Top = iconRect.Bottom + 4;
-
-		entry.DrawText( textRect );
-
-		Paint.BilinearFiltering = true;
-		entry.DrawIcon( iconRect );
-		Paint.BilinearFiltering = false;
-
-		entry.DrawOverlay( rect );
+		if ( !folder ) AssetTile.DrawOutline( tile, selected, hovered );
 	}
 
 	public void PaintListItem( VirtualWidget item )
@@ -314,7 +309,7 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 				DrawPackageEntry( item, package );
 				break;
 			case string path:
-				Paint.Pen = Theme.Yellow;
+				Paint.Pen = Theme.Folder;
 				DrawDefaultEntry( item, path );
 				break;
 			default:
@@ -337,21 +332,17 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 
 	private void DrawSelectedBackground( VirtualWidget item )
 	{
-		var color = Paint.HasPressed ? Theme.Green : Theme.Primary;
-		Paint.SetPen( color, 2, PenStyle.Dash );
-		Paint.ClearBrush();
-		Paint.DrawRect( item.Rect.Shrink( 1 ), 3 );
-
-		Paint.ClearPen();
-		Paint.SetBrush( color.WithAlpha( 0.4f ) );
-		Paint.DrawRect( item.Rect.Shrink( 0 ), 3 );
+		Paint.Antialiasing = true;
+		Paint.SetPen( Theme.Focus.WithAlpha( Paint.HasPressed ? 1 : 0.6f ), 1 );
+		Paint.SetBrush( Theme.SelectedBackground );
+		Paint.DrawRect( item.Rect.Shrink( 0.5f ), Theme.ControlRadius );
 	}
 
 	private void DrawHoverBackground( VirtualWidget item )
 	{
 		Paint.ClearPen();
-		Paint.SetBrush( Theme.Blue.Darken( 0.7f ).Desaturate( 0.3f ).WithAlpha( 0.5f ) );
-		Paint.DrawRect( item.Rect.Grow( -2.0f ) );
+		Paint.SetBrush( Color.White.WithAlpha( 0.06f ) );
+		Paint.DrawRect( item.Rect, Theme.ControlRadius );
 	}
 
 	private void SetPenColor( VirtualWidget item )
@@ -364,7 +355,8 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 		Paint.DrawText( item.Rect.Shrink( 32, 0, 0, 0 ), directory.Name, TextFlag.LeftCenter | TextFlag.SingleLine );
 
 		Paint.SetPen( directory.Metadata.Color );
-		Paint.DrawIcon( item.Rect.Shrink( 4, 3 ), "folder", 18, TextFlag.LeftCenter );
+		var icon = Paint.DrawIcon( item.Rect.Shrink( 4, 3 ), "folder", 18, TextFlag.LeftCenter );
+		FolderMark.Paint( icon.Shrink( 0, 1, 0, 0 ), directory.Mark, 9 );
 	}
 
 	private void DrawAssetEntry( VirtualWidget item, AssetEntry asset )
@@ -511,13 +503,13 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 					SetListMode();
 					return;
 				case AssetListViewMode.SmallIcons:
-					SetIconMode( 64, 94 );
+					SetIconMode( 72 );
 					return;
 				case AssetListViewMode.MediumIcons:
-					SetIconMode( 96, 136 );
+					SetIconMode( 104 );
 					return;
 				case AssetListViewMode.LargeIcons:
-					SetIconMode( 128, 172 );
+					SetIconMode( 136 );
 					return;
 			}
 		}

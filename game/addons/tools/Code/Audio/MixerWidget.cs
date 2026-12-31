@@ -81,7 +81,7 @@ public class MixerWidget : Widget
 			Paint.SetBrushAndPen( Theme.ControlBackground.WithAlpha( 0.5f ) );
 
 			if ( selected )
-				Paint.SetBrushAndPen( Theme.Blue.WithAlpha( 0.5f ) );
+				Paint.SetBrushAndPen( Theme.SelectedBackground );
 
 			Paint.DrawRect( headerRect );
 
@@ -96,7 +96,7 @@ public class MixerWidget : Widget
 
 		if ( EditorUtility.InspectorObject == mixer )
 		{
-			Paint.SetBrushAndPen( Color.Transparent, Theme.Blue.WithAlpha( 0.1f ), 2 );
+			Paint.SetBrushAndPen( Color.Transparent, Theme.Focus.WithAlpha( 0.4f ), 2 );
 			Paint.DrawRect( LocalRect );
 		}
 	}

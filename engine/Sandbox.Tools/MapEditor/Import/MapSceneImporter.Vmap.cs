@@ -1,12 +1,21 @@
 using System;
 using System.IO;
-using Editor.MapDoc;
 using System.Text.Json.Nodes;
 
 namespace Editor.MapEditor;
 
 static partial class MapSceneImporter
 {
+	/// <summary>Collects a GameObject stored on its own map node. A copied node can repeat another's ids, so it gets new ones.</summary>
+	internal static Guid AddNodeObject( Dictionary<Guid, JsonObject> objects, JsonObject data )
+	{
+		if ( data["__guid"] is null ) data["__guid"] = Guid.NewGuid();
+		if ( objects.ContainsKey( (Guid)data["__guid"] ) ) SceneUtility.MakeIdGuidsUnique( data );
+		var id = (Guid)data["__guid"];
+		objects.Add( id, data );
+		return id;
+	}
+
 	internal static HashSet<Element> ReadHiddenSelectionNodes( Element root )
 	{
 		// "visbility" is the spelling in the VMAP schema. Hammer restores user and auto
@@ -136,10 +145,9 @@ static partial class MapSceneImporter
 
 				// The asset index can point to a built-in VMAP with the same name as a project prefab.
 				// Follow the file the geometry reader uses, including its own nested references.
-				var document = FindOpenDocument( path );
-				var children = indexed && !document.IsValid() && asset is NativeAsset native && native.native.IsSourceUnchangedSinceCompile()
+				var children = indexed && asset is NativeAsset native && native.native.IsSourceUnchangedSinceCompile()
 					? asset.GetReferences( false ).Where( child => child?.AssetType?.FileExtension == "vmap" ).Select( child => child.Path )
-					: SourceMapReferences( ReadMapFile( path, document, retainForConversion: true ) ).Distinct( StringComparer.OrdinalIgnoreCase );
+					: SourceMapReferences( ReadMapFile( path, retainForConversion: true ) ).Distinct( StringComparer.OrdinalIgnoreCase );
 				foreach ( var child in children )
 					if ( ReferencePath( path, child ) is { } resolved )
 						pending.Push( (resolved, AssetSystem.FindByPath( child )) );
@@ -172,15 +180,8 @@ static partial class MapSceneImporter
 			}
 		}
 
-		unsafe Element[] ReadMapFile( string path, MapDocument document, bool retainForConversion = false )
+		Element[] ReadMapFile( string path, bool retainForConversion = false )
 		{
-			if ( document.IsValid() )
-			{
-				using var buffer = CUtlBuffer.Create();
-				if ( !document.native.SerializeVmap( buffer ) ) throw new InvalidDataException( $"Could not snapshot open VMAP '{path}'." );
-				using var snapshot = new UnmanagedMemoryStream( (byte*)buffer.Base(), buffer.TellMaxPut() );
-				return BinaryVmap.Read( snapshot, path );
-			}
 			bool physical = Path.IsPathFullyQualified( path );
 			if ( physical ) path = Path.GetFullPath( path );
 			if ( dependencyFiles.Remove( path, out var cached ) ) return cached;
@@ -215,20 +216,20 @@ static partial class MapSceneImporter
 		{
 			var path = ReferencePath( filename, asset );
 			if ( path is null ) return null;
-			return ReadWorld( path, FindOpenDocument( path ), asPrefab );
+			return ReadWorld( path, asPrefab );
 		}
 
 		Func<string, SourceNode> SkyboxResolver( string filename ) =>
 			asset => ReadReferencedMap( filename, asset, false );
 
-		public SourceNode ReadWorld( string filename, MapDocument document = null, bool insidePrefab = false )
+		public SourceNode ReadWorld( string filename, bool insidePrefab = false )
 		{
 			if ( Path.IsPathFullyQualified( filename ) ) filename = Path.GetFullPath( filename );
 			var cache = insidePrefab ? prefabWorlds : worlds;
 			if ( cache.TryGetValue( filename, out var existing ) )
 				return existing ?? throw new InvalidDataException( $"Recursive VMAP reference to '{filename}'." );
 			cache.Add( filename, null );
-			var file = ReadMapFile( filename, document );
+			var file = ReadMapFile( filename );
 			if ( file.Length == 0 ) throw new InvalidDataException( $"Empty VMAP '{filename}'." );
 			SourceNode ReadReference( string asset ) => ReadReferencedMap( filename, asset, true );
 
@@ -253,6 +254,7 @@ static partial class MapSceneImporter
 			var instances = new Queue<(SourceNode Instance, Element Target)>();
 			List<SourceNode> proxies = null;
 			List<GridBake> grids = null;
+			Dictionary<Guid, JsonObject> nodeObjects = null;
 			var root = file[0].GetValueOrDefault( "world" ) as Element ?? throw new InvalidDataException( $"Missing world in VMAP '{filename}'." );
 			var hiddenSelection = ReadHiddenSelectionNodes( file[0] );
 			bool tileLibrary = file.Any( e => e.ClassName == "CMapTileSet" );
@@ -328,7 +330,13 @@ static partial class MapSceneImporter
 						break;
 					case "CMapGameObject":
 						node.Kind = NodeKind.GameObject;
-						Guid.TryParse( element.Get<string>( "m_GUID" ), out node.ObjectId );
+						// Older maps store each object on its own node, not together on the world.
+						if ( element.Get<string>( "m_SerializedGameObject", null ) is { Length: > 0 } serialized )
+						{
+							if ( JsonNode.Parse( serialized ) is not JsonObject data ) throw new InvalidDataException( $"Invalid GameObject on node {node.NodeId} in '{filename}'." );
+							node.ObjectId = AddNodeObject( nodeObjects ??= new(), data );
+						}
+						else Guid.TryParse( element.Get<string>( "m_GUID", null ), out node.ObjectId );
 						break;
 					case "CMapProxyInstance":
 					case "CMapInstance":
@@ -514,6 +522,7 @@ static partial class MapSceneImporter
 				return node;
 			}
 			var world = ReadNode( root, null );
+			if ( nodeObjects is not null ) world.EmbeddedObjects = world.EmbeddedObjects.Concat( nodeObjects.Values );
 			world.ChoiceGroups = file[0].Get<Element>( "mapVariables", null )?.Get<Element[]>( "m_ChoiceGroups", null );
 			if ( grids is not null ) AssignGridSkyboxIds( grids, nodes.Values );
 			// Resolve placements after their definitions have inherited properties from their actual parents.

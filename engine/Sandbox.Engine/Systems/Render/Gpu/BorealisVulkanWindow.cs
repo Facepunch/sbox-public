@@ -29,7 +29,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// <summary>The size frames are drawn at, in pixels.</summary>
 	public Vector2 Size { get; private set; }
 
-	/// <summary>The texture the last frame was drawn into: what was presented.</summary>
+	/// <summary>The texture the last frame was drawn into: what was presented, converted first in HDR (<see cref="Hdr"/>).</summary>
 	public Texture Target => target;
 
 	public BorealisVulkanWindow( BorealisVulkanRenderBackend backend, IntPtr window, bool vsync ) : this( backend, WindowSurface.Of( window ), vsync )
@@ -79,25 +79,12 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		}
 	}
 
-	BorealisVulkanWindow( BorealisVulkanRenderBackend backend, SurfaceSource surface, CocoaMetalLayer metalLayer, IntPtr nativeWindow, Vector2 pixelSize, bool vsync )
+	/// <summary>
+	/// Draws frames into <see cref="Target"/> alone, for something else to draw: a view inside a panel window.
+	/// </summary>
+	internal BorealisVulkanWindow( BorealisVulkanRenderBackend backend )
 	{
 		this.backend = backend;
-		this.metalLayer = metalLayer;
-		NativeWindow = nativeWindow;
-		try
-		{
-			swapChain = backend.CreateSwapChain( surface, Math.Max( (int)pixelSize.x, 1 ), Math.Max( (int)pixelSize.y, 1 ), vsync );
-		}
-		catch ( GpuException e ) when ( !e.IsDeviceLost )
-		{
-			// Reported as the game window's is; the editor's widget is left without one, as before
-			BorealisVulkanStartup.SwapChainFailed( backend.Device, e );
-			throw;
-		}
-
-		// Queue widget presents separately so they do not block the editor render thread.
-		swapChain.PresentOnThread = true;
-		Size = pixelSize;
 		timestamps = CreateTimestamps( backend, out timestampMs );
 		lock ( Live ) Live.Add( this );
 	}
@@ -129,74 +116,6 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 		}
 	}
 
-	/// <summary>
-	/// Wraps an externally owned window handle. Accepts a Win32 HWND, an X11 window ID (including Qt via XWayland), or a
-	/// macOS NSView.
-	/// </summary>
-	public static BorealisVulkanWindow FromNativeWindow( BorealisVulkanRenderBackend backend, IntPtr window, Vector2 pixelSize, bool vsync )
-	{
-		if ( window == IntPtr.Zero ) return null;
-		var (surface, metalLayer) = NativeSurfaceOf( window );
-		return new BorealisVulkanWindow( backend, surface, metalLayer, window, pixelSize, vsync );
-	}
-
-	static (SurfaceSource Surface, CocoaMetalLayer MetalLayer) NativeSurfaceOf( IntPtr window )
-	{
-		if ( OperatingSystem.IsWindows() ) return (SurfaceSource.Win32( GetWindowLongPtrW( window, GWLP_HINSTANCE ), window ), null);
-		if ( OperatingSystem.IsLinux() ) return (SurfaceSource.Xlib( X11Display, window ), null);
-		if ( OperatingSystem.IsMacOS() )
-		{
-			var layer = CocoaMetalLayer.ForView( window );
-			return (SurfaceSource.Metal( layer.Layer ), layer);
-		}
-		throw new PlatformNotSupportedException( "Borealis.Vulkan can't present to native windows on this platform" );
-	}
-
-	/// <summary>
-	/// <see cref="FromNativeWindow"/> for a widget whose native window changed, its old one disposed first: null, with a
-	/// warning, when the window can't be presented to, rather than failing the frame that moves it.
-	/// </summary>
-	public static BorealisVulkanWindow MoveToNativeWindow( BorealisVulkanRenderBackend backend, IntPtr window, Vector2 pixelSize )
-	{
-		try
-		{
-			return FromNativeWindow( backend, window, pixelSize, vsync: false );
-		}
-		catch ( GpuException e ) when ( !e.IsDeviceLost )
-		{
-			Log.Warning( $"Borealis.Vulkan: no swap chain on a widget's new native window: {e.Message}" );
-			return null;
-		}
-	}
-
-	/// <summary>The window system handle it presents to, made by <see cref="FromNativeWindow"/>; zero on an SDL window.</summary>
-	public IntPtr NativeWindow { get; }
-
-	const int GWLP_HINSTANCE = -6;
-
-	[System.Runtime.InteropServices.DllImport( "user32.dll" )]
-	static extern IntPtr GetWindowLongPtrW( IntPtr window, int index );
-
-	static IntPtr x11Display;
-
-	/// <summary>
-	/// A connection of our own to the X server Qt's windows are on (<c>DISPLAY</c>, as Qt opens it): window ids belong to
-	/// the server, so a surface made through it presents to Qt's window. Opened once and kept for the process.
-	/// </summary>
-	static IntPtr X11Display
-	{
-		get
-		{
-			if ( x11Display != IntPtr.Zero ) return x11Display;
-			x11Display = XOpenDisplay( IntPtr.Zero );
-			if ( x11Display == IntPtr.Zero ) throw new GpuException( $"Couldn't open the X display '{Environment.GetEnvironmentVariable( "DISPLAY" )}'" );
-			return x11Display;
-		}
-	}
-
-	[System.Runtime.InteropServices.DllImport( "libX11.so.6" )]
-	static extern IntPtr XOpenDisplay( IntPtr name );
-
 	static TimestampQueries CreateTimestamps( BorealisVulkanRenderBackend backend, out double timestampMs )
 	{
 		timestampMs = 0;
@@ -225,19 +144,16 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 
 	readonly Borealis.Sdl.SdlWindow sdl;
 
-	static SurfaceSource SurfaceOf( Borealis.Sdl.SdlNativeWindow native ) => native.Kind switch
-	{
-		Borealis.Sdl.SdlNativeWindow.Kinds.Win32 => SurfaceSource.Win32( native.Display, native.Window ),
-		Borealis.Sdl.SdlNativeWindow.Kinds.X11 => SurfaceSource.Xlib( native.Display, native.Window ),
-		Borealis.Sdl.SdlNativeWindow.Kinds.Wayland => SurfaceSource.Wayland( native.Display, native.Window ),
-		_ => throw new PlatformNotSupportedException( $"Borealis.Vulkan windows can't present on {native.Kind} windows" ),
-	};
-
 	/// <summary>
 	/// Match the window's size in pixels. False while it's zero-sized, with nothing to draw, unless it
 	/// <see cref="DrawsWhileHidden"/>.
 	/// </summary>
-	public bool Update( Vector2 pixelSize )
+	public bool Update( Vector2 pixelSize ) => Update( pixelSize, null );
+
+	/// <summary>
+	/// <see cref="Update(Vector2)"/>, presenting in HDR as <paramref name="hdr"/> says when the surface can (<see cref="Hdr"/>).
+	/// </summary>
+	public bool Update( Vector2 pixelSize, HdrOutput? hdr )
 	{
 		// The frame thread is done with the swap chain before it's looked at (it acquires ahead, HandOverFrame)
 		if ( backend.FrameAhead ) backend.FollowFrame();
@@ -250,11 +166,19 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			{
 				acquiredAhead = false;
 				resizeWanted = true;
-				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
+				if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, this );
 				return DrawHidden();
 			}
 
-			if ( pixelSize != Size ) resizeWanted = true;
+			// Going in or out of HDR waits the same way, asked for here or met by the swap chain as it was made again. Its
+			// brightness doesn't
+			if ( pixelSize != Size || hdr.HasValue != hdrWanted.HasValue || Hdr.HasValue != AvailableHdr.HasValue ) resizeWanted = true;
+			else
+			{
+				hdrWanted = hdr;
+				if ( Hdr is not null ) Hdr = hdr;
+			}
+
 			return true;
 		}
 
@@ -283,37 +207,53 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			if ( swapChain is not null ) Log.Info( "Borealis.Vulkan: the game window can be presented to again" );
 		}
 
-		if ( pixelSize == Size && target is not null ) return true;
-
+		RequestHdr( hdr );
 		if ( pixelSize != Size ) swapChain?.Resize( (int)pixelSize.x, (int)pixelSize.y );
+
+		Hdr = AvailableHdr;
+		var format = Hdr is null ? ImageFormat.RGBA8888 : ImageFormat.RGBA16161616F;
+		if ( pixelSize == Size && target is not null && target.ImageFormat == format ) return true;
+
 		metalLayer?.Fit( sdl?.PixelDensity );
 		Size = pixelSize;
 		target?.Dispose();
-		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan window" );
+		ReleaseHdrTextures();
+		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( format ).Create( "Borealis.Vulkan window" );
 		targetAsRenderTarget = RenderTarget.From( target );
+		if ( Hdr is not null ) _ = ConvertedTarget;
 		return true;
 	}
 
 	/// <summary>
 	/// Draw a frame with <paramref name="draw"/> (see <see cref="Draw(RenderBackend, Texture, Color, bool, Action)"/>) and
-	/// present it. False when there was no image to draw into, minimised.
+	/// present it. False when there was no image to draw into, minimised. With <paramref name="only"/> the rest of
+	/// <see cref="Target"/> stays as the last frame left it.
 	/// </summary>
-	public bool Present( Color background, bool clear, Action draw )
+	public bool Present( Color background, bool clear, Action draw, Rect? only = null )
 	{
 		if ( target is null ) return false;
 		targetAsRenderTarget ??= RenderTarget.From( target );
 		if ( swapChain is null )
 		{
-			Draw( backend, targetAsRenderTarget, background, clear, draw, null );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, null, only );
 			return true;
 		}
 
-		backend.BeforeAcquire( swapChain );
-		if ( !AcquireImage() ) return false;
+		// Acquired on the frame thread after the last frame handed to it (AcquireAhead), or now
+		if ( acquiredAhead )
+		{
+			backend.FollowFrame();
+			acquiredAhead = false;
+		}
+		else
+		{
+			backend.BeforeAcquire( swapChain );
+			if ( !AcquireImage() ) return false;
+		}
 
 		try
 		{
-			Draw( backend, targetAsRenderTarget, background, clear, draw, swapChain );
+			Draw( backend, targetAsRenderTarget, background, clear, draw, this, only );
 		}
 		finally
 		{
@@ -491,7 +431,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		if ( !acquiredAhead ) return;
 		acquiredAhead = false;
-		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, swapChain );
+		if ( target is not null ) Draw( backend, targetAsRenderTarget ??= RenderTarget.From( target ), Color.Black, true, static () => { }, this );
 		if ( swapChain is { Current.IsValid: true } ) swapChain.Present();
 	}
 
@@ -528,7 +468,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 				if ( swapChain is { Current.IsValid: true } chain )
 				{
 					var timed = backend.BeginTimed( "Copy to swap chain" );
-					backend.CopyToSwapChain( target, chain );
+					CopyToImage( chain );
 					backend.EndTimed( timed );
 				}
 				else drawnUnshown = true;
@@ -553,6 +493,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	void DrawOverlay()
 	{
 		Graphics.Attributes.Set( "UIGammaOutput", true );
+		Graphics.Attributes.Set( "UIFrameGrabEncoded", Hdr is not null );
 		var timed = backend.BeginTimed( "Window overlay" );
 		try
 		{
@@ -587,7 +528,11 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 			}
 
 			// The frame as it's presented, for screenshots asked for during it
-			if ( screenshots ) ScreenshotService.ProcessFrame( backend, target );
+			if ( screenshots && ScreenshotService.IsPending )
+			{
+				using var hdrFrame = Hdr10Frame();
+				ScreenshotService.ProcessFrame( backend, StandardFrame(), hdrFrame );
+			}
 		}
 		finally
 		{
@@ -640,21 +585,32 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	/// </summary>
 	public static void Draw( RenderBackend device, Texture target, Color background, bool clear, Action draw ) => Draw( device, RenderTarget.From( target ), background, clear, draw, null );
 
-	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, SwapChain present )
+	static void Draw( RenderBackend device, RenderTarget renderTarget, Color background, bool clear, Action draw, BorealisVulkanWindow present, Rect? only = null )
 	{
-		var target = renderTarget.ColorTarget;
 		using var scope = Graphics.Scope.CreateOn( device );
 		Graphics.RenderTarget = renderTarget;
-		if ( clear ) Graphics.Clear( background, true, false, false );
+		var gpu = device as BorealisVulkanRenderBackend;
+		if ( only is { } part && gpu is not null ) gpu.ClipTo( renderTarget.ColorTarget, part );
+		else if ( clear ) Graphics.Clear( background, true, false, false );
 		scope.Attributes.Set( "UIGammaOutput", true );
+		if ( present?.Hdr is not null ) scope.Attributes.Set( "UIFrameGrabEncoded", true );
+		var timed = gpu?.BeginTimed( "Window UI" ) ?? default;
 		try
 		{
 			draw();
 		}
 		finally
 		{
+			gpu?.EndTimed( timed );
+			gpu?.Unclip();
+
 			// The acquired image has to be presented whatever the drawing did, or the next frame can't acquire
-			if ( present is not null ) ((BorealisVulkanRenderBackend)device).CopyToSwapChain( target, present );
+			if ( present is not null )
+			{
+				timed = gpu.BeginTimed( "Copy to swap chain" );
+				present.CopyToImage( present.swapChain );
+				gpu.EndTimed( timed );
+			}
 		}
 	}
 
@@ -663,9 +619,12 @@ internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindow
 	{
 		// The frame thread may be presenting it again while the main thread is away (PresentAgain)
 		backend.StopKeepPresenting();
+		if ( backend.FrameAhead ) backend.FollowFrame();
+		PresentAhead();
 		target?.Dispose();
 		target = null;
 		targetAsRenderTarget = null;
+		ReleaseHdrTextures();
 	}
 
 	public void Dispose()

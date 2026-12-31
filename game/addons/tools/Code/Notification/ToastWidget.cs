@@ -79,59 +79,29 @@ public class ToastWidget : Widget
 	protected override void OnPaint()
 	{
 		var textColor = Theme.Text.WithAlpha( 0.8f );
-		var borderColor = BorderColor;
-
-		if ( IsRunning )
-		{
-			borderColor = borderColor.Lighten( MathF.Sin( RealTime.Now * 20.0f ) * 0.2f );
-		}
-		else
-		{
-			if ( stopWatch.IsRunning )
-				stopWatch.Stop();
-		}
+		if ( !IsRunning && stopWatch.IsRunning )
+			stopWatch.Stop();
 
 		Paint.Antialiasing = true;
 		Paint.TextAntialiasing = true;
 
-		Paint.ClearPen();
-		Paint.SetBrush( Color.Black.WithAlpha( 0.2f ) );
-
-		var shadow = LocalRect.Shrink( 3, 3, 0, 0 );
-
-		Paint.DrawRect( shadow, 8 );
-
-		var rect = LocalRect.Shrink( 0, 0, 3, 3 );
-
-		Paint.SetPen( borderColor, 2 );
-		Paint.SetBrush( Theme.WindowBackground.WithAlpha( 0.98f ) );
-		Paint.DrawRect( rect.Shrink( 2 ), 4 );
-
-		if ( ProgressDelta > 0 )
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( borderColor.WithAlpha( 0.2f ) );
-
-			var progressRect = rect.Shrink( 5 );
-			progressRect.Width *= ProgressDelta.Clamp( 0, 1 );
-			Paint.DrawRect( progressRect, 2 );
-		}
+		var rect = LocalRect;
+		Theme.DrawPopup( rect );
+		DrawProgress( rect with { Top = rect.Bottom - 2 } );
 
 		var leftColumn = rect;
 		leftColumn.Width = 64;
 
-		Paint.SetPen( borderColor );
+		Paint.SetPen( BorderColor );
 		Paint.DrawIcon( leftColumn.Shrink( 16, 16 ), Icon, 32, TextFlag.LeftTop );
 
 		if ( DrawTimer )
 		{
-			Paint.SetBrush( borderColor );
-			Paint.ClearPen();
-			Paint.SetHeadingFont( 8, 450 );
-			Paint.DrawTextBox( rect.Shrink( 12, 8 ), stopWatch.Elapsed.TotalSeconds < 1d
+			Paint.SetPen( Theme.TextLight );
+			Paint.SetFont( "Roboto Mono", 8 );
+			Paint.DrawText( rect.Shrink( 12, 16 ), stopWatch.Elapsed.TotalSeconds < 1d
 				? $"{Math.Round( stopWatch.Elapsed.TotalMilliseconds / 10 ) * 10:n0}ms"
-				: $"{stopWatch.Elapsed.TotalSeconds:n0}s", borderColor.Darken( 0.7f ), new( 4, 0 ), 4, TextFlag.RightTop );
-
+				: $"{stopWatch.Elapsed.TotalSeconds:n0}s", TextFlag.RightTop );
 		}
 
 		Paint.SetPen( textColor );
@@ -146,6 +116,30 @@ public class ToastWidget : Widget
 		}
 
 		Update();
+	}
+
+	/// <summary>
+	/// A thin line along the bottom: as far as it's got, or going past if there's no telling.
+	/// </summary>
+	void DrawProgress( Rect line )
+	{
+		if ( !IsRunning ) return;
+
+		var length = ProgressDelta.Clamp( 0, 1 ) * line.Width;
+
+		if ( ProgressDelta <= 0 )
+		{
+			length = line.Width * 0.3f;
+			line.Left += (RealTime.Now * 0.9f % 1) * (line.Width + length) - length;
+		}
+
+		var right = MathF.Min( line.Left + length, LocalRect.Right );
+		line.Left = MathF.Max( line.Left, 0 );
+		line.Right = right;
+
+		Paint.ClearPen();
+		Paint.SetBrush( BorderColor );
+		Paint.DrawRect( line );
 	}
 
 	public virtual bool WantsVisible => true;

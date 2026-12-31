@@ -138,6 +138,47 @@ public partial class PlayerControllerTest
 		}
 	}
 
+	[TestMethod]
+	[DataRow( false, false )]
+	[DataRow( true, false )]
+	[DataRow( true, true )]
+	public void ClearingInterpolationResetsCameraStepSmoothing( bool resetParent, bool absolute )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		CreateFloor( scene );
+		var pc = CreatePlayer( scene, Vector3.Up );
+		var other = CreatePlayer( scene, new Vector3( 128, 0, 1 ) );
+		var camera = scene.CreateObject().Components.Create<CameraComponent>();
+		pc.ThirdPerson = false;
+		TickUntilGrounded( scene, pc );
+
+		var platform = scene.CreateObject();
+		pc.GameObject.SetParent( platform, true );
+		if ( absolute ) pc.GameObject.Flags |= GameObjectFlags.Absolute;
+
+		using var time = Time.Scope( 1, 0.01f );
+		var view = new CameraView();
+		var modifier = (ICameraModifier)pc;
+		modifier.ModifyCamera( camera, ref view );
+		var moved = resetParent && !absolute ? platform : pc.GameObject;
+		moved.WorldPosition += Vector3.Up * 12;
+		modifier.ModifyCamera( camera, ref view );
+		Assert.IsTrue( view.Position.z < pc.EyeTransform.Position.z );
+
+		other.Transform.ClearInterpolation();
+		modifier.ModifyCamera( camera, ref view );
+		Assert.IsTrue( view.Position.z < pc.EyeTransform.Position.z );
+
+		var reset = resetParent ? platform : pc.GameObject;
+		reset.Transform.ClearInterpolation();
+		modifier.ModifyCamera( camera, ref view );
+		if ( absolute )
+			Assert.IsTrue( view.Position.z < pc.EyeTransform.Position.z );
+		else
+			Assert.AreEqual( pc.EyeTransform.Position.z, view.Position.z, 0.001f );
+	}
+
 	/// <summary>
 	/// The first-person camera follows the crouch curve even when the player's body is visible.
 	/// </summary>

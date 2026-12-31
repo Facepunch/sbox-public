@@ -174,7 +174,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	{
 		public Model Mesh;
 		public GpuBuffer<Meshlet> VisibleBuffer; // camera culls, grown to fit
-		public GpuBuffer<Meshlet> AllBuffer;     // shadow passes of shaders with unknown bounds, grown to fit
+		public GpuBuffer<Meshlet> AllBuffer;     // shadow passes that draw every node, grown to fit
 		public Meshlet[] ShadowVisible;          // a shadow view's cull, uploaded at once
 	}
 
@@ -376,8 +376,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 
 		if ( shadow )
 		{
-			// Shaders that may move vertices outside the node bounds draw every node
-			DrawShadow( HasKnownShader && Graphics.Backend is BorealisVulkanRenderBackend backend ? backend.Device : null );
+			DrawShadow( Graphics.Backend is BorealisVulkanRenderBackend backend ? backend.Device : null );
 			return;
 		}
 
@@ -388,7 +387,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		}
 	}
 
-	// A shadow view's nodes: the main camera's, culled by the view's side planes when the device and shader allow.
+	// A shadow view's nodes: the main camera's, culled by the view's side planes when there's a device to upload them with.
 	// The caller holds the cull lock.
 	private void DrawShadow( GpuDevice device )
 	{

@@ -382,7 +382,6 @@ public class AdvancedDropdownWidget : Widget
 			Layout.Add( CategoryHeader );
 
 			Scroller = new ScrollArea( this );
-			Scroller.Layout = Layout.Column();
 			Scroller.FocusMode = FocusMode.None;
 			Layout.Add( Scroller, 1 );
 

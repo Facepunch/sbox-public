@@ -69,6 +69,7 @@ public sealed class MaterialFile
 
 	static MaterialFile FromRoot( Dictionary<string, object> root )
 	{
+		var attributes = Pairs( root, "m_intAttributes", "m_nValue", v => (int)Kv.Number( v ), first: false );
 		var material = new MaterialFile
 		{
 			Name = root.Get( "m_materialName" ) as string,
@@ -77,7 +78,7 @@ public sealed class MaterialFile
 			Floats = Pairs( root, "m_floatParams", "m_flValue", v => (float)Kv.Number( v ), first: true ),
 			Vectors = Pairs( root, "m_vectorParams", "m_value", Vector, first: true ),
 			Textures = Pairs( root, "m_textureParams", "m_pValue", v => v as string, first: true, TextureRename ),
-			IntAttributes = Pairs( root, "m_intAttributes", "m_nValue", v => (int)Kv.Number( v ), first: false ),
+			IntAttributes = attributes,
 			FloatAttributes = Pairs( root, "m_floatAttributes", "m_flValue", v => (float)Kv.Number( v ), first: false ),
 			VectorAttributes = Pairs( root, "m_vectorAttributes", "m_value", Vector, first: false ),
 			TextureAttributes = Pairs( root, "m_textureAttributes", "m_pValue", v => v as string, first: false ),
@@ -86,15 +87,20 @@ public sealed class MaterialFile
 			ShaderVersion = (int)Kv.Number( root.Get( "m_shaderVersion" ) ),
 		};
 
-		return IsBark( material.Shader ) ? FromBark( material ) : material;
+		// Mirror BarkMaterialUpgrader for older foliage, including bark converted to foliage.
+		var shader = NormalizeShaderName( material.Shader );
+		if ( (shader is "bark.shader" or "foliage.shader") && root.Get( "m_intAttributes" ) is object[] )
+			attributes.TryAdd( "VertexNeedsPropOrigin", 1 );
+
+		return shader == "bark.shader" ? FromBark( material ) : material;
 	}
 
-	static bool IsBark( string shader )
+	static string NormalizeShaderName( string shader )
 	{
 		var name = shader?.Replace( '\\', '/' ).ToLowerInvariant() ?? "";
 		if ( name.StartsWith( "shaders/" ) ) name = name[8..];
 		if ( name.EndsWith( ".shader_c" ) ) name = name[..^2];
-		return name == "bark.shader";
+		return name;
 	}
 
 	/// <summary>

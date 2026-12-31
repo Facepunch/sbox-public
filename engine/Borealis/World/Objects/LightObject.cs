@@ -1,8 +1,8 @@
 namespace Borealis;
 
 /// <summary>
-/// Point or spot light, equivalent to native's <c>CSceneLightObject</c>.
-/// Uses component units; spotlights point along the transform's forward axis.
+/// Point, spot or area light, equivalent to native's <c>CSceneLightObject</c>.
+/// Uses component units; spot and area lights point along the transform's forward axis.
 /// </summary>
 public sealed class LightObject : RenderObject
 {
@@ -19,6 +19,11 @@ public sealed class LightObject : RenderObject
 		/// Shines a cone along its forward axis, <see cref="ConeOuter"/> wide. Its shadow is one projection.
 		/// </summary>
 		Spot,
+		/// <summary>
+		/// Shines forward from a rectangle, <see cref="Area"/>, through its barn doors. Its shadow is one projection when the doors
+		/// keep the light narrow enough, or else a cube map.
+		/// </summary>
+		Area,
 	}
 
 	LightKind kind;
@@ -26,6 +31,7 @@ public sealed class LightObject : RenderObject
 
 	internal override bool SizeCulled => false;
 	float coneOuter = 45;
+	AreaLightShape area = new();
 
 	/// <summary>
 	/// A light of a kind, at a transform - a spot points along its forward axis.
@@ -38,7 +44,7 @@ public sealed class LightObject : RenderObject
 	}
 
 	/// <summary>
-	/// Point or spot. Changing it changes the bounds.
+	/// Point, spot or area. Changing it changes the bounds.
 	/// </summary>
 	public LightKind Kind
 	{
@@ -56,7 +62,8 @@ public sealed class LightObject : RenderObject
 	public Color Color { get; set; } = Color.White;
 
 	/// <summary>
-	/// How far the light reaches. It fades to exactly zero here.
+	/// How far the light reaches. It fades to exactly zero here. An area light's reach is from its surface, so this is that and
+	/// <see cref="AreaLightShape.HalfDiagonal"/> more.
 	/// </summary>
 	public float Radius
 	{
@@ -124,7 +131,20 @@ public sealed class LightObject : RenderObject
 	internal Features.LightBinnerFeature.GpuLight? NativePacked { get; set; }
 
 	/// <summary>
-	/// Spot lights: the texture projected along the beam, sampled by its bindless index on the device that draws the frame
+	/// Area lights: the emitter and its barn doors.
+	/// </summary>
+	public AreaLightShape Area
+	{
+		get => area;
+		set
+		{
+			area = value;
+			UpdateBounds();
+		}
+	}
+
+	/// <summary>
+	/// Spot lights: the texture projected along the beam. Area lights: the picture their surface gives off. Sampled by its bindless index on the device that draws the frame
 	/// (native's packing holds Source 2's), or null for none.
 	/// </summary>
 	public GpuTexture Cookie { get; set; }
@@ -148,6 +168,16 @@ public sealed class LightObject : RenderObject
 	}
 
 	/// <summary>
+	/// Whether its shadow is one projection, <see cref="ShadowCone"/> wide, rather than a cube map.
+	/// </summary>
+	internal bool ShadowIsProjected => kind == LightKind.Spot || (kind == LightKind.Area && Area.ShadowCone is not null);
+
+	/// <summary>
+	/// Half the angle a projected shadow map covers, in degrees.
+	/// </summary>
+	internal float ShadowCone => kind == LightKind.Area ? Area.ShadowCone ?? 90 : coneOuter;
+
+	/// <summary>
 	/// Fit influence bounds: a spot light's cone (its reach along the axis, sin(cone) of it to the sides), as native's
 	/// <c>LightDesc_t</c> bounds a spot whatever its angle, so a wide spot behind the camera isn't taken as in view.
 	/// </summary>
@@ -157,6 +187,14 @@ public sealed class LightObject : RenderObject
 		{
 			var width = radius * MathF.Sin( coneOuter.DegreeToRadian() );
 			LocalBounds = new BBox( new Vector3( 0, -width, -width ), new Vector3( radius, width, width ) );
+			return;
+		}
+
+		// An area light lights nothing behind it, and only what's past its barn doors
+		if ( kind == LightKind.Area )
+		{
+			var extent = area.BeamExtent( radius );
+			LocalBounds = new BBox( new Vector3( 0, -extent.x, -extent.y ), new Vector3( radius, extent.x, extent.y ) );
 			return;
 		}
 

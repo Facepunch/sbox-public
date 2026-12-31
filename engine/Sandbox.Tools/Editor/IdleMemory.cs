@@ -1,5 +1,4 @@
 using System;
-using Editor.MapEditor;
 using Borealis.Slang.Native;
 
 namespace Editor;
@@ -35,8 +34,7 @@ internal static class IdleMemory
 		{
 			if ( Game.IsPlaying || LoadingScreen.IsVisible ) return true;
 			if ( Project.CompileGroup is { } group && (group.IsBuilding || group.NeedsBuild) ) return true;
-			if ( EditorContentBuild.IsBuilding || GameSlangShaders.IsCompiling || SlangWorkers.Busy ) return true;
-			return Hammer.Open && Hammer.IsBuildingMap;
+			return EditorContentBuild.IsBuilding || GameSlangShaders.IsCompiling || SlangWorkers.Busy;
 		}
 	}
 
@@ -54,7 +52,7 @@ internal static class IdleMemory
 		var cursor = Application.UnscaledCursorPosition;
 		var hovered = cursor != lastCursor && !window.IsMinimized && window.IsUnderMouse;
 		lastCursor = cursor;
-		if ( (Native.QApp.IsApplicationActive() && !window.IsMinimized) || hovered )
+		if ( (Sandbox.Engine.IToolsDll.Current.IsApplicationActive && !window.IsMinimized) || hovered )
 		{
 			lastUse = now;
 			ranThisStretch = false;

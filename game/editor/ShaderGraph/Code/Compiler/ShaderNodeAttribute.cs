@@ -33,13 +33,17 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 		DefaultComponents = components.ToArray();
 	}
 
+	/// <summary>Group related inputs under a collapsible heading. Leave unset for primary controls.</summary>
+	public string Section { get; init; }
 	public string Label { get; init; } = Name;
 	/// <summary>Explain what to connect here, including the units or expected range.</summary>
 	public string Description { get; init; }
 	/// <summary>Present a three-component shader input as an RGB color in the editor.</summary>
 	public bool IsRgb { get; init; }
-	/// <summary>Increment when scrubbing an unplugged value. Zero uses continuous adjustment. Typing stays unrestricted.</summary>
-	public float DragStep { get; init; }
+	/// <summary>Edit unplugged components as non-negative integers. Connected values retain their precision.</summary>
+	public bool IsIndex { get; init; }
+	/// <summary>Increment when scrubbing an unplugged value. Zero uses continuous adjustment. Indices always step by one.</summary>
+	public float DragStep { get => IsInteger ? 1 : field; init; }
 
 	internal const string UvDescription = "2D coordinates. Leave empty to use the primary UVs.";
 	/// <summary>Declare a coordinate input that defaults to the primary UVs.</summary>
@@ -54,6 +58,17 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 	// Resolve scalar defaults once, including a vector splat for a wider socket.
 	private readonly (float? Value, string Code) fallback = ParseDefault( Default, Width );
 	internal float? NumericDefault => fallback.Value;
+	// Match the shader when displaying older stock node values without changing the saved value or wire type.
+	internal Func<float, float> IntegerDisplay { get; init; }
+	internal bool IsInteger => IsIndex || Kind == NumberKind.Int || IntegerDisplay != null;
+
+	internal static bool ValidIntegers( ReadOnlySpan<float> values, bool nonNegative = false )
+	{
+		foreach ( var value in values )
+			if ( !float.IsInteger( value ) || value < (nonNegative ? 0 : int.MinValue) || value >= int.MaxValue )
+				return false;
+		return true;
+	}
 	internal string DefaultCode => fallback.Code;
 
 	private static (float?, string) ParseDefault( string text, int width )
@@ -69,12 +84,12 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 	internal bool IsFunctionArgument { get; init; }
 	internal GraphNode TextureInput { get; init; }
 	internal string TextureKind { get; init; }
-	internal bool IsBoolean { get; init; }
+	internal NumberKind Kind { get; init; }
 	internal string SlangType => TextureKind switch
 	{
 		"TextureSampler" => "Texture2D",
 		{} kind => kind,
-		_ => IsBoolean ? "bool" : SurfaceCompiler.FloatType( Width )
+		_ => Kind.SlangType( Width )
 	};
 	internal string DefaultError { get; init; }
 	/// <summary>Require the authored vector to match Width. Other inputs accept scalar splats or resize vectors.</summary>
@@ -154,6 +169,9 @@ public abstract record ShaderOperation
 				throw new ArgumentException( $"Input '{input?.Name}' needs one to four components." );
 			if ( input.IsRgb && input.Width != 3 )
 				throw new ArgumentException( $"RGB input '{input.Name}' needs three components." );
+			if ( input.IsIndex && (input.Width > 3 || input.NumericDefault is not float index ||
+				!ShaderInput.ValidIntegers( input.DefaultComponents.IsEmpty ? [index] : input.DefaultComponents.Span, true )) )
+				throw new ArgumentException( $"Index input '{input.Name}' needs a non-negative integer default." );
 			AddKey( input.Name );
 			AddKey( input.StorageKey );
 		}
@@ -170,7 +188,9 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 	public string Channels { get; init; }
 
 	/// <summary>A void function writes all of its output sockets in a single call.</summary>
-	internal (string Name, int Width)[] OutParameters { get; init; }
+	internal (string Name, int Width, NumberKind Kind)[] OutParameters { get; init; }
+
+	internal NumberKind ResultKind { get; init; }
 
 	internal override NodeDefinition Define( string name, DisplayInfo display )
 	{
@@ -207,6 +227,7 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 		{
 			Choices = Choice == null ? [] : [Choice], ComponentSource = Channels == null ? null : Output,
 			Reads = reads, WritesOutputs = OutParameters != null,
+			ReturnKinds = OutParameters?.Select( p => p.Kind ).ToArray() ?? (ResultKind == NumberKind.Float ? null : [ResultKind]),
 			Slang = CustomSignature == null ? null : (CustomSignature, declaration)
 		};
 	}
@@ -220,11 +241,11 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 	{
 		var parameters = Inputs.Select( p => $"{p.SlangType} {p.Name}" );
 		if ( OutParameters != null )
-			parameters = parameters.Concat( OutParameters.Select( p => $"out {SurfaceCompiler.FloatType( p.Width )} {p.Name}" ) );
+			parameters = parameters.Concat( OutParameters.Select( p => $"out {p.Kind.SlangType( p.Width )} {p.Name}" ) );
 		if ( Toggle is {} setting ) parameters = parameters.Append( $"bool {setting.Name}" );
 		if ( Choice is {} choice ) parameters = parameters.Append( $"int {choice.Name}" );
 		var body = Body.ReplaceLineEndings( "\n    " );
-		var result = OutParameters == null ? SurfaceCompiler.FloatType( Width ) : "void";
+		var result = OutParameters == null ? ResultKind.SlangType( Width ) : "void";
 		var symbol = CustomSignature == null ? $"sg_{name}" : name;
 		var declaration = $"{result} {symbol}( {string.Join( ", ", parameters )} )\n{{\n    {body}\n}}";
 		return CustomSignature == null ? declaration : $"namespace {CustomNamespace}\n{{\n{declaration}\n}}";
@@ -243,9 +264,6 @@ public sealed record ShaderToggle( string Name, bool Default )
 {
 	/// <summary>Help shown beside the switch in Properties.</summary>
 	public string Description { get; init; }
-
-	/// <summary>Explains why this option cannot be enabled on a vertex path.</summary>
-	internal string VertexRestriction { get; init; }
 
 	internal bool Read( GraphNode node ) => node.Selected( this ) ??
 		throw GraphCompileException.At( node.Id, Name, $"Set {Name} to true or false." );

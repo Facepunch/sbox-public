@@ -20,6 +20,10 @@ namespace Sandbox.BorealisLab;
 /// <item><c>-zoom f</c> - the camera at f times its usual distance.</item>
 /// <item><c>-msaa N</c> - capture into a target with N samples (default 1).</item>
 /// <item><c>-frames N</c> - close the window after N frames.</item>
+/// <item><c>-passes</c> - after each capture, time the GPU's passes over <c>-frames N</c> more frames (300) and print them. <c>-pass-stats</c> adds what each draws.</item>
+/// <item><c>-gpucounters</c> - sample the GPU's hardware counters after each capture too.</item>
+/// <item><c>-shader-stats</c> - write the driver's own registers and instructions for every pipeline to <c>shader-stats.csv</c> in the output folder.</item>
+/// <item><c>-adapter "name"</c> - capture on the GPU with this in its name.</item>
 /// <item><c>-novsync</c> - don't wait for the display.</item>
 /// <item><c>-scene-modules</c> - also start the native modules SceneLab starts (world renderer, animation, physics, sound).
 /// Presets with posed skinned models start them anyway; the window lists those as unavailable without them.</item>

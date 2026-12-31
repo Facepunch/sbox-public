@@ -5,21 +5,21 @@ namespace ToolsTests;
 public class EngineToolsTest
 {
 	[TestMethod]
-	public void UnavailableNativeEditorRemainsListed()
+	public void UnavailableLibraryIsRemembered()
 	{
-		const string library = "hammer";
+		const string library = "modeldoc_service";
 
 		try
 		{
 			Editor.EngineTools.SetUnavailable( library );
-
 			Assert.IsFalse( Editor.EngineTools.IsAvailable( library ) );
-			Assert.IsTrue( Editor.EngineTools.All.Any( x => x.Library == library ) );
 		}
 		finally
 		{
 			Editor.EngineTools.SetAvailable( library );
 		}
+
+		Assert.IsTrue( Editor.EngineTools.IsAvailable( library ) );
 	}
 
 	[TestMethod]

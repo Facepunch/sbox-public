@@ -231,6 +231,7 @@ public partial class Window
 
 		return selected switch
 		{
+			StateMachineNode.State state => new( state.LayerGraph, state.Name, "State Layer Data", "layers", GraphColors.Red, $"{machine.Identifier}:state:{state.Name}" ),
 			StateMachineNode.Conduit conduit => new( conduit.Graph, $"{conduit.From} → {conduit.To}", "Transition", "route", GraphColors.Pink, $"{machine.Identifier}:transition:{conduit.From}:{conduit.To}" ),
 			StateMachineCanvas.SharedSelection shared => new( shared.GetGraph( machine ), shared.Title, "State Machine", shared.Icon, GraphColors.Pink, $"{machine.Identifier}:{shared.Key}" ),
 			_ => null

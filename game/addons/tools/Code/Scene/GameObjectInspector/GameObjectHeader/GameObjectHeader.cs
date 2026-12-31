@@ -1,8 +1,15 @@
-﻿namespace Editor;
+namespace Editor;
 
+/// <summary>
+/// What an object is: its name, whether it's on, and buttons for its tags, its networking and what few objects need. The
+/// tags have a row of their own when there are any.
+/// </summary>
 class GameObjectHeader : Widget
 {
 	public SerializedObject Target { get; }
+
+	readonly TagSetControlWidget _tags;
+	readonly SerializedProperty _tagsProperty;
 
 	public GameObjectHeader( Widget parent, SerializedObject targetObject ) : base( parent )
 	{
@@ -12,51 +19,44 @@ class GameObjectHeader : Widget
 		VerticalSizeMode = SizeMode.CanShrink;
 
 		Layout = Layout.Column();
-		Layout.Margin = 0;
-		Layout.Spacing = 0;
+		Layout.Margin = new Sandbox.UI.Margin( 6, 6, 6, 0 );
+		Layout.Spacing = 4;
 
-		//var networkModeControl = new NetworkModeControlWidget( targetObject );
+		_tagsProperty = targetObject.GetProperty( nameof( GameObject.Tags ) );
+		_tags = new TagSetControlWidget( _tagsProperty ) { HasButton = false, Visible = HasTags };
 
-		// top section
+		var top = Layout.AddRow();
+		top.Spacing = 4;
+		top.Add( new GameObjectIcon( this ) );
+		top.Add( new GameObjectEnabledWidget( targetObject.GetProperty( nameof( GameObject.Enabled ) ) ) );
+		var name = top.Add( ControlWidget.Create( targetObject.GetProperty( nameof( GameObject.Name ) ) ), 1 );
+		name.HorizontalSizeMode = SizeMode.Flexible;
+
+		var buttons = top.AddRow();
+		var tags = buttons.Add( new EditorToolButton { FixedSize = Theme.ControlHeight, GetIcon = () => "sell", ToolTip = "Tags" } );
+		tags.Action = () => _tags.OpenPopup( tags );
+		buttons.Add( new NetworkModeControlWidget( targetObject ) { FixedSize = Theme.ControlHeight } );
+		buttons.Add( new GameObjectFlagsWidget( targetObject ) );
+
+		Layout.Add( _tags );
+	}
+
+	bool HasTags
+	{
+		get
 		{
-			var topRow = Layout.AddRow();
-			topRow.Spacing = 4;
-			topRow.Margin = 8;
-
-			// big icon left
-			{
-				var left = topRow.AddRow();
-				left.Add( new GameObjectIconButton( this ) );
-			}
-
-			// 2 rows right
-			{
-				var right = topRow.AddColumn();
-				right.Spacing = 2;
-
-				{
-					var top = right.AddRow();
-					top.Spacing = 4;
-					top.Add( new GameObjectEnabledWidget( targetObject.GetProperty( nameof( GameObject.Enabled ) ) ) );
-					var s = top.Add( ControlWidget.Create( targetObject.GetProperty( nameof( GameObject.Name ) ) ), 1 );
-					s.HorizontalSizeMode = SizeMode.Flexible;
-					top.Add( new GameObjectStaticWidget( targetObject.GetProperty( nameof( GameObject.IsStatic ) ) ) );
-					top.Add( new GameObjectFlagsWidget( targetObject ) );
-				}
-
-				{
-					var bottom = right.AddRow();
-					bottom.Spacing = 4;
-					//bottom.Add( networkModeControl );
-					// TODO: Remove these
-					//bottom.Add( new BoolControlWidget( targetObject.GetProperty( nameof( GameObject.NetworkInterpolation ) ) ) { Icon = "linear_scale" } );
-					//bottom.Add( new AdvancedNetworkControlWidget( targetObject ) );
-					bottom.Add( new NetworkModeControlWidget( targetObject ) );
-					var s = bottom.Add( ControlWidget.Create( targetObject.GetProperty( nameof( GameObject.Tags ) ) ), 1 );
-					s.HorizontalSizeMode = SizeMode.Flexible;
-				}
-			}
+			if ( !_tagsProperty.IsMultipleValues ) return _tagsProperty.GetValue<ITagSet>()?.TryGetAll().Any() ?? false;
+			return _tagsProperty.MultipleProperties.Any( x => x.GetValue<ITagSet>()?.TryGetAll().Any() ?? false );
 		}
+	}
+
+	[EditorEvent.Frame]
+	void Frame()
+	{
+		if ( !Target.IsValid() ) return;
+
+		var show = HasTags;
+		if ( _tags.Hidden == show ) _tags.Visible = show;
 	}
 
 	protected override void OnPaint()
@@ -67,29 +67,31 @@ class GameObjectHeader : Widget
 		Paint.SetBrush( Theme.SurfaceBackground );
 		Paint.DrawRect( LocalRect );
 	}
-
 }
 
 /// <summary>
-/// Draggable icon.
+/// The icon of the object's main component. It can be dragged to where an object's wanted, and clicking it does nothing, so
+/// it doesn't look like a button.
 /// </summary>
-file sealed class GameObjectIconButton : IconButton
+file sealed class GameObjectIcon : Widget
 {
 	private readonly GameObjectHeader _parent;
 
 	private Drag _drag;
+	private string _icon = "layers";
+	private Color _color = Theme.TextControl;
 
-	public GameObjectIconButton( GameObjectHeader parent )
-		: base( "📦" )
+	public GameObjectIcon( GameObjectHeader parent )
 	{
 		_parent = parent;
 
-		FixedHeight = Theme.RowHeight * 2;
-		FixedWidth = Theme.RowHeight * 2;
-		IconSize = 27;
-		Background = Color.Transparent;
+		FixedSize = Theme.RowHeight;
 
 		IsDraggable = !parent.Target.IsMultipleTargets;
+		if ( !IsDraggable ) return;
+
+		Cursor = CursorShape.OpenHand;
+		ToolTip = "Drag to use this object somewhere else";
 	}
 
 	protected override void OnDragStart()
@@ -110,41 +112,26 @@ file sealed class GameObjectIconButton : IconButton
 
 	protected override void OnPaint()
 	{
-		Background = _drag.IsValid() ? Theme.Pink.WithAlpha( 0.6f ) : Color.Transparent;
-
-		base.OnPaint();
-
 		if ( _drag.IsValid() )
 		{
+			Paint.Antialiasing = true;
+			Paint.ClearPen();
+			Paint.SetBrush( Theme.Pink.WithAlpha( 0.6f ) );
+			Paint.DrawRect( LocalRect, Theme.ControlRadius );
 			Update();
 		}
-	}
-}
 
-file sealed class GameObjectStaticWidget : BoolControlWidget
-{
-	public GameObjectStaticWidget( SerializedProperty property )
-		: base( property )
-	{
-		ToolTip = "Static - this object never moves during gameplay";
-		MinimumWidth = 64;
-		Icon = "";
+		Paint.ClearBrush();
+		Paint.SetPen( _color );
+		Paint.DrawIcon( LocalRect, _icon, 18 );
 	}
 
-	protected override Vector2 SizeHint() => new( 64, Theme.RowHeight );
-
-	protected override void OnPaint()
+	[EditorEvent.Frame]
+	void Frame()
 	{
-		// base paints the background, checked fill and hover ring; we add icon + label
-		base.OnPaint();
-
-		var rect = LocalRect.Shrink( 8, 2 );
-		var isOn = !SerializedProperty.IsMultipleDifferentValues && IsChecked;
-
-		Paint.SetPen( isOn ? Tint : Theme.Text.WithAlpha( 0.7f ) );
-		Paint.DrawIcon( rect, "anchor", 13, TextFlag.LeftCenter );
-		Paint.SetDefaultFont();
-		Paint.DrawText( rect, "Static", TextFlag.RightCenter );
+		var component = _parent.Target.IsMultipleTargets ? null : _parent.Target.Targets.OfType<GameObject>().FirstOrDefault() is { IsValid: true } target ? HierarchyTree.MainComponentOf( target ) : null;
+		(_icon, _color) = component is null ? ("layers", Theme.TextControl) : HierarchyTree.IconOf( component );
+		SetContentHash( HashCode.Combine( _icon, _color ), 0.1f );
 	}
 }
 

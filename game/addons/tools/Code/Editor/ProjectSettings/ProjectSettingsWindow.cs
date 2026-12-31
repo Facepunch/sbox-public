@@ -104,7 +104,7 @@ internal sealed class ProjectSettingsWindow : Window
 		TreeView.OnPaintOverride = () =>
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
+			Paint.SetBrush( Theme.WidgetBackground );
 			Paint.DrawRect( TreeView.LocalRect, Theme.ControlRadius );
 
 			return false;
@@ -115,7 +115,6 @@ internal sealed class ProjectSettingsWindow : Window
 
 		// Right side: Scroller for properties
 		Scroller = new ScrollArea( this );
-		Scroller.Layout = Layout.Column();
 		Scroller.FocusMode = FocusMode.None;
 
 		splitLayout.Add( Scroller, 1 );

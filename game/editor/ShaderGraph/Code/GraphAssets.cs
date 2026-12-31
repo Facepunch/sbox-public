@@ -281,10 +281,10 @@ internal static partial class GraphAssets
 	}
 
 	/// <summary>A new graph has no live edits. Generate off-thread and register the files on the editor thread.</summary>
-	internal static async Task<string> CreateAsync( string path, GraphDocument graph )
+	internal static async Task<string> CreateAsync( string path, GraphDocument graph, FileRevision expected = null )
 	{
 		SavedOutput output = null;
-		await PublishAsync( path, () => SaveFiles( path, graph, null, out output ) );
+		await PublishAsync( path, () => SaveFiles( path, graph, expected, out output ) );
 		return output.Revision;
 	}
 
@@ -308,7 +308,8 @@ internal static partial class GraphAssets
 		CheckCopyPath( page.FilePath, destination );
 		var (asset, output) = await PrepareAsync( page, destination, 0 );
 		if ( !page.IsOpen ) return null;
-		if ( ShaderGraphWindow.FindOpenGraph( destination ) != null ) throw new IOException( "Close the destination graph before replacing it." );
+		if ( expected != null ) ShaderGraphWindow.CheckDestination( destination );
+		else if ( ShaderGraphWindow.FindOpenGraph( destination ) != null ) throw new IOException( "Close the destination graph before replacing it." );
 		await PublishAsync( destination, expected, asset, output );
 		return output.Files;
 	}
@@ -317,7 +318,10 @@ internal static partial class GraphAssets
 	internal static Task PublishAsync( string path, FileRevision expected, byte[] asset, SavedOutput prepared ) =>
 		PublishAsync( path, () => PublishFiles( path, expected, asset, prepared ) );
 
-	private static async Task PublishAsync( string path, Func<Changes> publish )
+	private static Task PublishAsync( string path, Func<Changes> publish ) =>
+		QueueWrite( path, async () => await RegisterChanges( await Task.Run( publish ) ) );
+
+	private static async Task QueueWrite( string path, Func<Task> write )
 	{
 		// Queue the write before yielding so a new open waits for every save already requested.
 		var previous = PendingWrite( path );
@@ -327,7 +331,7 @@ internal static partial class GraphAssets
 		{
 			if ( previous != null ) await previous;
 			else ShaderGraphWindow.InvalidateLoad( path );
-			await RegisterChanges( await Task.Run( publish ) );
+			await write();
 		}
 		finally
 		{
@@ -343,7 +347,7 @@ internal static partial class GraphAssets
 		return RebuildCallers( changed );
 	}
 
-	private static Changes PublishFiles( string path, FileRevision expected, byte[] asset, SavedOutput prepared )
+	private static Changes PublishFiles( string path, FileRevision expected, byte[] asset, SavedOutput prepared, string graphBackup = null )
 	{
 		// Checkpoints are private snapshots. Only WriteRecovery may replace them.
 		if ( GraphRecovery.IsCopy( path ) ) throw new IOException( "Choose a destination outside the recovery folder using Save As." );
@@ -379,7 +383,7 @@ internal static partial class GraphAssets
 			if ( shaderChanged ) ReplaceFile( sibling, temp => File.WriteAllText( temp, prepared.Shader ), diskShader != null, backup );
 			try
 			{
-				if ( graphChanged ) ReplaceFile( path, temp => File.WriteAllBytes( temp, asset ), expected != null );
+				if ( graphChanged ) ReplaceFile( path, temp => File.WriteAllBytes( temp, asset ), expected != null, graphBackup );
 			}
 			catch
 			{
@@ -515,6 +519,17 @@ internal static partial class GraphAssets
 			// Windows permits replacement while a snapshot reader still holds the old file open.
 			if ( overwrite ) File.Replace( temp, path, backup );
 			else File.Move( temp, path );
+		}
+		catch ( IOException ) when ( backup != null && File.Exists( backup ) && !File.Exists( path ) )
+		{
+			// Windows can move the original to the backup before the replacement fails.
+			// Move it back without overwriting a file created in the meantime.
+			try { File.Move( backup, path ); }
+			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+			{
+				throw new IOException( $"Could not restore '{path}'. The original file is backed up at '{backup}'.", e );
+			}
+			throw;
 		}
 		finally { File.Delete( temp ); }
 	}

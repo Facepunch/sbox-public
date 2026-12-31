@@ -114,6 +114,11 @@ public readonly ref partial struct Painter
 		/// </summary>
 		public readonly bool HasArea => (double)Transform.M11 * Transform.M22 != (double)Transform.M12 * Transform.M21;
 
+		/// <summary>
+		/// Draw rectangles and textures without smoothing their edges, for ones already placed on whole pixels.
+		/// </summary>
+		public bool HardEdges;
+
 		public Stroke Stroke;
 		public Vector4 FillInsets;
 		public Texture FillMask;

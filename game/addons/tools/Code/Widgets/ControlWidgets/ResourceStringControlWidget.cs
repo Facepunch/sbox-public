@@ -103,8 +103,8 @@ public class ResourceStringControlWidget : ControlWidget
 			var textRect = rect.Shrink( 0, 3 );
 
 			Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
-			Paint.SetHeadingFont( 8, 450 );
-			var t = Paint.DrawText( textRect, $"{asset.Name}", TextFlag.LeftTop );
+			Paint.SetDefaultFont( 8, 450 );
+			var t = Paint.DrawText( textRect, $"{asset.Name}", TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );
@@ -128,12 +128,12 @@ public class ResourceStringControlWidget : ControlWidget
 			else if ( icon != null ) Paint.Draw( iconRect, icon );
 
 			Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
-			Paint.SetHeadingFont( 8, 450 );
+			Paint.SetDefaultFont( 8, 450 );
 			var title = $"Missing {pickerName}";
 			if ( isWorkshopMap ) title = _workshopTitle ?? $"Workshop {pickerName}";
 			else if ( isPackage ) title = Package.TryGetCached( resource, out Package package ) ? $"{package.Title} ☁️" : $"Cloud {pickerName}";
 
-			var t = Paint.DrawText( textRect, title, TextFlag.LeftTop );
+			var t = Paint.DrawText( textRect, title, TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );

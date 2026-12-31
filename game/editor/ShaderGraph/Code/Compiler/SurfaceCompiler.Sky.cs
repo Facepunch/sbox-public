@@ -69,12 +69,12 @@ internal sealed partial class SurfaceCompiler
 		return Finish();
 	}
 
-	private void WriteSkyParameter( GraphNode model, string name, string key, int width, string literal, bool boolean )
+	private void WriteSkyParameter( GraphNode model, string name, string key, int width, string literal, NumberKind kind )
 	{
 		// The material schema reads numeric defaults even for checkboxes.
-		if ( boolean ) literal = literal == "true" ? "1" : "0";
-		var type = boolean ? "bool" : FloatType( width );
-		var value = width == 1 ? $"Default( {literal} )" : $"Default{literal.AsSpan( "float".Length )}";
+		if ( kind == NumberKind.Bool ) literal = literal == "true" ? "1" : "0";
+		var type = kind.SlangType( width );
+		var value = width == 1 ? $"Default( {literal} )" : $"Default{width}{literal.AsSpan( type.Length )}";
 		fields.Append( $"{type} {key} < {value}; " );
 		if ( model.UsesRenderAttribute ) fields.Append( $"Attribute( \"{Escape( name )}\" ); " );
 		else

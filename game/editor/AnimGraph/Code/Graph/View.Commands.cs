@@ -28,9 +28,15 @@ public sealed partial class View
 		menu.AddOption( "Cut", "content_cut", CutSelection ).Enabled = node.CanClone && node.CanRemove;
 		menu.AddOption( "Copy", "content_copy", CopySelection ).Enabled = node.CanClone;
 		menu.AddOption( "Duplicate", "file_copy", DuplicateSelection ).Enabled = node.CanClone;
-		menu.AddOption( "Delete", "delete", DeleteSelection ).Enabled = node.CanRemove;
+		var dissolve = menu.AddOption( "Dissolve", "linear_scale", () => DeleteSelection( dissolve: true ) );
+		dissolve.Shortcut = "Shift+X";
+		dissolve.Enabled = node.CanRemove;
+		menu.AddOption( "Delete", "delete", () => DeleteSelection() ).Enabled = node.CanRemove;
 		menu.AddSeparator();
 		menu.AddOption( "Comment Selection", "notes", () => AddComment( node.Position ) );
+		var remove = menu.AddOption( "Remove from Comment", "link_off", RemoveFromComment );
+		remove.Shortcut = "Alt+P";
+		remove.Enabled = GetCommentRemovals().Any();
 		var canExtract = TryCreateExtractionPlan( out var plan, out var reason );
 		var extract = menu.AddOption( "Extract to AnimGraph...", "account_tree", () => ExtractSelection( plan ) );
 		extract.Enabled = canExtract;
@@ -56,6 +62,20 @@ public sealed partial class View
 		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
 	}
 
+	private void RemoveFromComment()
+	{
+		var changes = GetCommentRemovals().ToArray();
+		if ( changes.Length == 0 ) return;
+		foreach ( var (frame, excluded) in changes )
+		{
+			if ( frame is not Card { Node: CommentNode comment } ) continue;
+			FreezeComment( comment );
+			comment.ExcludedNodes = excluded;
+		}
+		InvalidateComments();
+		_window.CommitChange( "Remove from Comment", GraphChangeScope.EditorOnly );
+	}
+
 	private void AddComment( Vector2 point )
 	{
 		var area = Selection.Count > 0 ? CommentSelectionBounds : new Rect( point, new Vector2( 320, 180 ) );
@@ -73,15 +93,15 @@ public sealed partial class View
 	private void OpenPalette( GraphSocket socket, Vector2 point )
 	{
 		var origin = (socket as Port)?.Plug;
-		var choices = new List<ChoicePopup.Choice>();
+		var choices = new List<GraphSearch.Result>();
 		if ( origin == null )
 		{
-			choices.Add( new( "Comment", "notes", "Organize", () => AddComment( point ) ) );
-			choices.Add( new( "Fit View", "fit_screen", "View", FitView ) );
-			if ( CanPasteSelection() ) choices.Add( new( "Paste", "content_paste", "Edit", () => PasteSelection() ) );
+			choices.Add( new( "Comment", "notes", "Organize", null, () => AddComment( point ), Pinned: true ) );
+			choices.Add( new( "Fit View", "fit_screen", "View", null, FitView, Pinned: true ) );
+			if ( CanPasteSelection() ) choices.Add( new( "Paste", "content_paste", "Edit", null, () => PasteSelection(), Pinned: true ) );
 		}
 
-		choices.Add( new( "Reroute", "route", "Organize", () => Create( new RerouteNode() ) ) );
+		choices.Add( new( "Reroute", "route", "Organize", null, () => Create( new RerouteNode() ), Pinned: true ) );
 		foreach ( var type in Graph.GetRelevantNodes().OrderBy( t => t.DisplayInfo.Group ).ThenBy( t => t.DisplayInfo.Name ) )
 		{
 			if ( origin != null && origin.Type != typeof( object ) )
@@ -90,7 +110,10 @@ public sealed partial class View
 				if ( origin is AnimPlugOut && !type.TryGetInput( origin.Type, out _ ) ) continue;
 			}
 			var info = type.DisplayInfo;
-			choices.Add( new( info.Name, info.Icon, info.Group, () => Create( type.CreateNode( Graph ) ), info.Description ) );
+			choices.Add( new( info.Name, info.Icon, info.Group, null, () => Create( type.CreateNode( Graph ) ) )
+			{
+				OnTooltip = DocumentationTooltip( info.Description )
+			} );
 		}
 
 		if ( origin is not AnimPlugOut )
@@ -98,10 +121,20 @@ public sealed partial class View
 			foreach ( var parameter in Graph.Root.AllParameters )
 			{
 				if ( origin != null && origin.Type != typeof( object ) && ParameterReference( parameter ).Outputs.First().Type != origin.Type ) continue;
-				choices.Add( new( parameter.Name, "tune", "Parameters", () => Create( ParameterReference( parameter ) ) ) );
+				choices.Add( new( parameter.Name, "tune", "Parameters", null, () => Create( ParameterReference( parameter ) ) ) );
 			}
 		}
-		new ChoicePopup( this, "Add node", choices );
+
+		var cursor = PanelPositionToScreenPosition( CanvasToScreen( point ) );
+		var popup = new AnimationPopup( this, 360, UI.Popup.PositionMode.BelowLeft, new Rect( cursor, Vector2.Zero ) );
+		_ = new GraphSearch( popup, origin == null ? "Search nodes" : "Search compatible nodes", Search, folderCookie: "AnimGraph.BrowseFolders" );
+
+		IEnumerable<GraphSearch.Result> Search( string query, bool _ )
+		{
+			query = query.Trim();
+			return choices.Where( item => item.Title.Contains( query, StringComparison.OrdinalIgnoreCase ) ||
+				item.Detail?.Contains( query, StringComparison.OrdinalIgnoreCase ) == true );
+		}
 
 		void Create( Node node )
 		{
@@ -121,23 +154,25 @@ public sealed partial class View
 		}
 	}
 
-	internal void PlaceParameter( IParameter parameter, Vector2 screen )
+	protected override void OnDrop( UI.PanelEvent e )
 	{
-		if ( !Box.Rect.IsInside( screen ) || !IsVisible ) return;
-		var node = ParameterReference( parameter );
-		node.Position = SnapPosition( ScreenToCanvas( screen - Box.Rect.Position ) );
-		AddNodes( [node], "Add Parameter Reference" );
-	}
+		if ( Graph is null || e.Target is not UI.TreeRow { Tree: {} tree } row || row.RowIndex < 0 || row.RowIndex >= tree.RowCount )
+			return;
 
-	internal void PlaceClips( IReadOnlyList<string> clips, Vector2 screen )
-	{
-		if ( !Box.Rect.IsInside( screen ) || !IsVisible || Graph.IsValueGraph ) return;
-		var point = SnapPosition( ScreenToCanvas( screen - Box.Rect.Position ) );
-		AddNodes( clips.Select( (clip, i) => new AnimationClipNode
+		var point = SnapPosition( ScreenToCanvas( MousePosition ) );
+		if ( tree.Parent is ClipList clips && !Graph.IsValueGraph )
 		{
-			AnimationName = clip,
-			Position = point + new Vector2( 0, i * 112 )
-		} ).ToArray(), "Add Animation Clips" );
+			AddNodes( clips.CreateNodes( row.RowIndex, point ), "Add Animation Clips" );
+		}
+		else if ( tree is UI.TreeView { Parent: ParameterList } parameters && parameters.GetRowItem( row.RowIndex ) is IParameter parameter )
+		{
+			var node = ParameterReference( parameter );
+			node.Position = point;
+			AddNodes( [node], "Add Parameter Reference" );
+		}
+		else return;
+
+		e.StopPropagation();
 	}
 
 	private static ParameterNode ParameterReference( IParameter parameter )

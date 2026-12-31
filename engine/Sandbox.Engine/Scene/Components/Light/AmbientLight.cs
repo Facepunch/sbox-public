@@ -5,7 +5,8 @@ namespace Sandbox;
 /// </summary>
 [Title( "Color Ambient Light" )]
 [Category( "Light" )]
-[Icon( "visibility" )]
+[Icon( "wb_twilight" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/directionallight.png" )]
 public class AmbientLight : Component, Component.ExecuteInEditor
 {

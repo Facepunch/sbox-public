@@ -201,20 +201,24 @@ public class VerticalTab : Button
 			return;
 		}
 
-		if ( Paint.HasMouseOver )
-		{
-			Paint.SetBrush( Theme.SurfaceBackground );
-			Paint.DrawRect( LocalRect );
-		}
+		var box = LocalRect.Shrink( 2 );
 
 		if ( IsActive )
 		{
-			Paint.SetBrush( Theme.Primary );
-			Paint.DrawRect( LocalRect );
+			Paint.Antialiasing = true;
+			Paint.ClearPen();
+			Paint.SetBrush( Theme.SurfaceBackground );
+			Paint.DrawRect( box, Theme.ControlRadius );
+
+			// Square on the left, where the line is
+			Paint.DrawRect( box with { Width = Theme.ControlRadius } );
+			Paint.SetBrush( Theme.Active );
+			Paint.DrawRect( box with { Width = 2 } );
 		}
+		else Theme.DrawHover( box );
 
 		Paint.ClearBrush();
-		Paint.SetPen( Theme.TextControl );
+		Paint.SetPen( IsActive ? Theme.TextSelected : Theme.TextControl );
 		Paint.DrawIcon( LocalRect, Icon, 16.0f );
 	}
 }

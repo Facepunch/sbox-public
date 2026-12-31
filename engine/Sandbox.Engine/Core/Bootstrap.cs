@@ -490,6 +490,13 @@ internal static class Bootstrap
 					var cmd = ConVarSystem.Find( sw.Key );
 					if ( cmd is null || !cmd.IsConCommand ) continue;
 
+					// Commands don't check this themselves. +sv_cheats 1 was applied when the ConVars were registered.
+					if ( cmd.IsCheat && !Game.CheatsEnabled )
+					{
+						Log.Info( $"Can't run '{cmd.Name}' from the command line, cheats are not enabled." );
+						continue;
+					}
+
 					cmd.Run( sw.Value );
 				}
 			}
