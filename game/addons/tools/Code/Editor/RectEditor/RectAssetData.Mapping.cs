@@ -37,7 +37,11 @@ public partial class RectAssetData
 	internal const int Resolution = 1 << 15;
 	const float Tol = 1f / 32f;
 
-	internal readonly record struct SelectedRect( Vector2 Min, Vector2 Max, bool Rotated, bool Tiling )
+	/// <summary>
+	/// A hotspot in normalized UV coordinates. If <see cref="Rotated"/> is true, rotate
+	/// the island by 90 degrees before fitting it to these bounds.
+	/// </summary>
+	public readonly record struct SelectedRect( Vector2 Min, Vector2 Max, bool Rotated, bool Tiling )
 	{
 		// Only a full sheet axis can repeat. A full sheet uses U.
 		public bool TileU => Tiling && Min.x == 0 && Max.x == 1;
@@ -73,7 +77,17 @@ public partial class RectAssetData
 		aspectFactor = MathF.Min( aspectX, aspectY );
 	}
 
-	internal bool TryFindSubrect( Vector2 size, Vector2 mappingSize, Vector2 currentMin, Vector2 currentMax, bool useTiling, out SelectedRect result )
+	/// <summary>
+	/// Finds the best matching hotspot for an island. Cycles through equally good matches
+	/// using the island's current UV bounds. Returns false for invalid sizes or an empty layout.
+	/// </summary>
+	/// <param name="size">Island width and height in world units.</param>
+	/// <param name="mappingSize">Width and height of the full texture in world units.</param>
+	/// <param name="currentMin">Minimum of the island's current normalized UVs.</param>
+	/// <param name="currentMax">Maximum of the island's current normalized UVs.</param>
+	/// <param name="useTiling">Allow tiling on rectangles that support it.</param>
+	/// <param name="result">The selected rectangle, or the default value if no match was found.</param>
+	public bool TryFindSubrect( Vector2 size, Vector2 mappingSize, Vector2 currentMin, Vector2 currentMax, bool useTiling, out SelectedRect result )
 	{
 		result = default;
 		if ( !size.IsFinite || size.x <= 0 || size.y <= 0 ) return false;
