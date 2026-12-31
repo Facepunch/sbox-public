@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		Compiles source assets (textures, sounds, models, animation, physics, KV3 data) to Source 2 resources, all in C#.
+		Needs no native engine and no editor, so content workers, the editor and tests run the same compilers.
+		See docs/reference/assets.md.
+	-->
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<AssemblyName>Sandbox.AssetCompiler</AssemblyName>
+		<RootNamespace>Sandbox.AssetCompiler</RootNamespace>
+		<OutputPath>..\..\game\bin\managed</OutputPath>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>disable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<LangVersion>15</LangVersion>
+		<NoWarn>1701;1702;1591</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="System.IO.Hashing" Version="11.0.0" />
+		<PackageReference Include="SkiaSharp" Version="4.157.2" />
+		<PackageReference Include="Svg.Skia" Version="2.0.0.4" />
+		<InternalsVisibleTo Include="Sandbox.Tools" />
+		<InternalsVisibleTo Include="Sandbox.Test.AssetCompiler" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Sandbox.System\Sandbox.System.csproj" Private="false" />
+		<ProjectReference Include="..\Borealis.Source2\Borealis.Source2.csproj" Private="false" />
+	</ItemGroup>
+
+</Project>

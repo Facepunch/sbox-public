@@ -14,6 +14,9 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Borealis.Test" )]
 [assembly: InternalsVisibleTo( "Benchmark" )]
 
+[assembly: InternalsVisibleTo( "Sandbox.AssetCompiler" )]
+[assembly: InternalsVisibleTo( "Sandbox.Test.AssetCompiler" )]
+
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
 [assembly: InternalsVisibleTo( "Sandbox.Compiling" )]
 [assembly: InternalsVisibleTo( "Sandbox.Graphics" )]

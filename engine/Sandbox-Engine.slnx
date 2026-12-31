@@ -72,6 +72,7 @@
   <Folder Name="/Sandbox/Content/">
     <Project Path="Sandbox.Mounting/Sandbox.Mounting.csproj" />
     <Project Path="Sandbox.ContentBuild/Sandbox.ContentBuild.csproj" />
+    <Project Path="Sandbox.AssetCompiler/Sandbox.AssetCompiler.csproj" />
   </Folder>
   <Folder Name="/Sandbox/Services/">
     <Project Path="Sandbox.Services/Sandbox.Services.csproj" />
@@ -83,6 +84,7 @@
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Tests/Sandbox.Test.Unit/Sandbox.Test.Unit.csproj" />
+    <Project Path="Tests/Sandbox.Test.AssetCompiler/Sandbox.Test.AssetCompiler.csproj" />
     <Project Path="Tests/Sandbox.Test.Text/Sandbox.Test.Text.csproj" />
     <Project Path="Tests/Sandbox.Desktop.Test/Sandbox.Desktop.Test.csproj" />
     <Project Path="Tests/Sandbox.Test.Engine/Sandbox.Test.Engine.csproj" />

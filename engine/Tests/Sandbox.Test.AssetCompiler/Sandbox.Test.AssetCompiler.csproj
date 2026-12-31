@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		Tests of the asset compilers. References nothing else of the engine - keep it that way: compilers need neither that nor the
+		editor.
+	-->
+
+	<PropertyGroup>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<LangVersion>15</LangVersion>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\Sandbox.AssetCompiler\Sandbox.AssetCompiler.csproj" />
+		<ProjectReference Include="..\..\Borealis.Source2\Borealis.Source2.csproj" />
+		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" />
+	</ItemGroup>
+
+</Project>
