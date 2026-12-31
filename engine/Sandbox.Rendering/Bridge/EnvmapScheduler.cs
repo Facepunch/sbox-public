@@ -27,22 +27,39 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 	/// </summary>
 	public static float AfterLoadSeconds { get; set; } = 4;
 
-	/// <summary>The budget a frame earns in the <see cref="AfterLoadSeconds"/> after a load, either budget's when larger.</summary>
-	public static float AfterLoadBudgetMs { get; set; } = 6;
+	/// <summary>
+	/// The budget a frame earns in the <see cref="AfterLoadSeconds"/> after a load, either budget's when larger. A joined
+	/// server's first seconds are its slowest (dxura.rp: 25-55 fps), so no more than first captures get.
+	/// </summary>
+	public static float AfterLoadBudgetMs { get; set; } = 4;
 
 	/// <summary>
 	/// The budget a frame earns while any of the scene's probes waits for its first capture, any other's when larger: a load
 	/// leaves every probe to capture (Construct's 141), and until each has been, the reflections it lights are black. Several
 	/// captures start a frame when their faces fit it (<see cref="SceneBridge.FaceMs"/>), those the camera sees first, then
-	/// the rest, nearest first.
+	/// the rest, nearest first. The most it grows to (<see cref="FirstCaptureFrameMs"/>): at 20, a join's captures took 40-50%
+	/// of the render thread for seconds and frames of 115-150 ms; at 6, 15-20% and 30-40 ms (dxura.rp's 97 probes), their
+	/// reflections filling in a few seconds later.
 	/// </summary>
-	public static float FirstCaptureBudgetMs { get; set; } = 20;
+	public static float FirstCaptureBudgetMs { get; set; } = 6;
 
 	/// <summary>
-	/// The frame time first captures fill frames up to (<see cref="FirstCaptureBudgetMs"/> at most, the usual budget at
-	/// least): the last frame's time less what its drawing spent on faces is what the frame takes without them.
+	/// The frame time first captures fill frames up to: their budget grows while frames take less and shrinks while they take
+	/// more (<see cref="NextFirstCaptureBudget"/>), between <see cref="FirstCaptureMinMs"/> and <see cref="FirstCaptureBudgetMs"/>.
+	/// 60 fps. It used to fill frames to 25 ms, measured as the frame's time less what its faces took; but faces render on the
+	/// render thread beside the main thread's frame, so the more they took the more room that left, and a busy server's game
+	/// (dxura.rp, 97 probes) went from 60-70 fps to 41-53 for the seconds its probes took.
 	/// </summary>
-	public static float FirstCaptureFrameMs { get; set; } = 25;
+	public static float FirstCaptureFrameMs { get; set; } = 1000f / 60;
+
+	/// <summary>
+	/// The least a frame earns while probes wait for their first capture (the usual budget's when larger), however long frames
+	/// take: their reflections are black until then. dxura.rp's were done about 12 s after joining at 4 ms a frame.
+	/// </summary>
+	public static float FirstCaptureMinMs { get; set; } = 4;
+
+	/// <summary>How fast the first-capture budget follows the frame time: this much of each millisecond a frame is under or over.</summary>
+	const float FirstCaptureGain = 0.5f;
 
 	/// <summary>
 	/// Milliseconds of captures a frame takes while a loaded scene waits behind its loading screen for its probes' first captures
@@ -88,9 +105,12 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 	float credit;
 	float lastCost = 12;
 
-	// When the scheduler's last frame started, how long that frame took, and what its drawing spent on faces
+	// What first captures earn a frame now (NextFirstCaptureBudget), from FirstCaptureMinMs
+	float firstBudget = FirstCaptureMinMs;
+
+	// When the scheduler's last frame started, and how long that frame took, faces and all
 	long frameStart;
-	float frameMs, frameDrawnMs;
+	float frameMs;
 
 	// The engine frame the scheduler last ran in: it runs once for each scene (Scene.RenderAllEnvmaps)
 	ulong ranFrame;
@@ -119,7 +139,6 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 				var now = System.Diagnostics.Stopwatch.GetTimestamp();
 				frameMs = frameStart == 0 ? 0 : (float)System.Diagnostics.Stopwatch.GetElapsedTime( frameStart, now ).TotalMilliseconds;
 				frameStart = now;
-				frameDrawnMs = drawn;
 				credit -= drawn;
 				CaptureMs += drawn;
 				bridge.DrawingBudgetMs = 0;
@@ -166,8 +185,9 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 		// Settled, nearly every frame: no probe dirty and none quick, so there's nothing to look for (one pass, not one per kind)
 		var anyDirty = AnyDirty( scene );
 		var firsts = anyDirty && AwaitsFirstCapture( scene );
-		var budget = FrameBudget( inDrawing, firsts );
-		if ( firsts ) budget = Math.Max( FrameBudget( inDrawing ), Math.Min( budget, FirstCaptureFit( frameMs, frameDrawnMs ) ) );
+		var budget = FrameBudget( inDrawing );
+		if ( firsts ) budget = firstBudget = NextFirstCaptureBudget( firstBudget, budget, frameMs );
+		else firstBudget = FirstCaptureMinMs;
 		credit = inDrawing ? Math.Min( credit + budget, budget ) : Math.Min( credit + budget, Math.Max( budget, lastCost * 2 ) );
 		if ( credit <= 0 ) return;
 
@@ -330,11 +350,17 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 	}
 
 	/// <summary>
-	/// Milliseconds of first captures a frame has room for: <see cref="FirstCaptureFrameMs"/> less what the last frame took
-	/// without its faces (<paramref name="frameMs"/> less <paramref name="drawnMs"/>). Unbounded before the first frame's
-	/// time is known.
+	/// What first captures earn this frame, from what they earned the last (<paramref name="current"/>) and how long that frame
+	/// took, faces and all (<paramref name="frameMs"/>, 0 when not known yet): more while frames take under
+	/// <see cref="FirstCaptureFrameMs"/>, less while over, between <see cref="FirstCaptureMinMs"/> (or the usual budget,
+	/// <paramref name="usualBudget"/>, when larger) and <see cref="FirstCaptureBudgetMs"/>.
 	/// </summary>
-	internal static float FirstCaptureFit( float frameMs, float drawnMs ) => frameMs <= 0 ? float.MaxValue : FirstCaptureFrameMs - Math.Max( frameMs - drawnMs, 0 );
+	internal static float NextFirstCaptureBudget( float current, float usualBudget, float frameMs )
+	{
+		var next = frameMs > 0 ? current + (FirstCaptureFrameMs - frameMs) * FirstCaptureGain : current;
+		var least = Math.Max( usualBudget, FirstCaptureMinMs );
+		return Math.Clamp( next, least, Math.Max( least, FirstCaptureBudgetMs ) );
+	}
 
 	/// <summary>Count <paramref name="envmap"/> as captured: its next capture is a refresh. For tests.</summary>
 	internal void MarkCaptured( EnvmapProbe envmap ) => captured.AddOrUpdate( envmap, null );

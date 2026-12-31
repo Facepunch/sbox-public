@@ -40,6 +40,12 @@ public sealed unsafe partial class Device
 
 	internal void ExitGate() => Interlocked.Decrement( ref gateUsers );
 
+	/// <summary>
+	/// Whether a move (a relocation, texture replacements, new sampler settings) has the gate closed: a list begun on another
+	/// thread now waits for it, and it waits for the GPU to finish what was sent.
+	/// </summary>
+	public bool Moving => Volatile.Read( ref gateMoving ) != 0;
+
 	/// <summary>Number of active gate users.</summary>
 	internal int GateUsers => Volatile.Read( ref gateUsers );
 
@@ -70,6 +76,13 @@ public sealed unsafe partial class Device
 			Volatile.Write( ref gateMoving, 0 );
 			Monitor.PulseAll( gateOpened );
 		}
+	}
+
+	/// <inheritdoc cref="MemoryAllocator.DefragmentAbove"/>
+	public double DefragmentAbove
+	{
+		get => Allocator.DefragmentAbove;
+		set => Allocator.DefragmentAbove = value;
 	}
 
 	/// <summary>Suspend relocation during loading to avoid draining the GPU between uploads.</summary>

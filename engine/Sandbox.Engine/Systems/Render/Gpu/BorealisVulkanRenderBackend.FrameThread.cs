@@ -396,6 +396,15 @@ internal sealed partial class BorealisVulkanRenderBackend
 	}
 
 	/// <summary>
+	/// Whether the frame thread, done drawing the frame handed to it, is still starting the next device frame, with nothing
+	/// recording here: switching to it (<see cref="WaitForAheadSwitch"/>), or moving resources as it starts it (relocations,
+	/// texture replacements: <see cref="Borealis.Vulkan.Device.Moving"/>), which waits for the GPU to finish what it was sent
+	/// with the device's gate closed. Uploads begun now wait for that: following players on dxrp, the game's write of a few
+	/// sprites waited 2 to 5 ms at the gate about once a second.
+	/// </summary>
+	bool SwitchingFrame => !drawing && list is null && FrameAhead && (gpu.FrameNumber < aheadDeviceFrame || (gpu.Moving && uploads is null));
+
+	/// <summary>
 	/// Waits only for the slot switch so new upload lists belong to the next frame. Joins if the frame thread finishes or
 	/// fails.
 	/// </summary>

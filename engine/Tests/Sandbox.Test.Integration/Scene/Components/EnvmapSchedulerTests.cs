@@ -227,18 +227,36 @@ public class EnvmapSchedulerTests
 	}
 
 	/// <summary>
-	/// While probes wait for their first capture a frame earns up to <see cref="EnvmapScheduler.FirstCaptureBudgetMs"/>, as much as
-	/// fills it to <see cref="EnvmapScheduler.FirstCaptureFrameMs"/>.
+	/// While probes wait for their first capture a frame earns more: up to <see cref="EnvmapScheduler.FirstCaptureBudgetMs"/>
+	/// while frames stay under <see cref="EnvmapScheduler.FirstCaptureFrameMs"/> (60 fps), and back to
+	/// <see cref="EnvmapScheduler.FirstCaptureMinMs"/> while they're over, as a busy server's are.
 	/// </summary>
 	[TestMethod]
-	public void FirstCapturesEarnMore()
+	public void FirstCapturesEarnMoreWhileFramesHaveRoom()
 	{
 		Assert.AreEqual( EnvmapScheduler.FirstCaptureBudgetMs, EnvmapScheduler.FrameBudget( inDrawing: true, firstCaptures: true ) );
-		Assert.IsTrue( EnvmapScheduler.FrameBudget( inDrawing: true, firstCaptures: true ) > EnvmapScheduler.FrameBudget( inDrawing: true ) );
+		Assert.IsTrue( EnvmapScheduler.FirstCaptureMinMs > EnvmapScheduler.DrawingBudgetMs );
+		Assert.IsTrue( EnvmapScheduler.FirstCaptureBudgetMs > EnvmapScheduler.FirstCaptureMinMs );
 
-		// What a frame has room for: a 10 ms frame that spent 4 on faces takes 6 without them
-		Assert.AreEqual( EnvmapScheduler.FirstCaptureFrameMs - 6, EnvmapScheduler.FirstCaptureFit( 10, 4 ) );
-		Assert.AreEqual( float.MaxValue, EnvmapScheduler.FirstCaptureFit( 0, 0 ), "before a frame's time is known" );
+		var min = EnvmapScheduler.FirstCaptureMinMs;
+		var max = EnvmapScheduler.FirstCaptureBudgetMs;
+
+		// Light frames: it grows, frame by frame, to the most
+		var budget = min;
+		for ( int i = 0; i < 100; i++ ) budget = EnvmapScheduler.NextFirstCaptureBudget( budget, 1.5f, 5 );
+		Assert.AreEqual( max, budget );
+
+		// Frames over 60 fps's time, faces and all: back down to the least, never under it
+		for ( int i = 0; i < 100; i++ ) budget = EnvmapScheduler.NextFirstCaptureBudget( budget, 1.5f, 30 );
+		Assert.AreEqual( min, budget );
+
+		// The usual budget when that's larger (just after a load), and no change before a frame's time is known
+		Assert.AreEqual( 8, EnvmapScheduler.NextFirstCaptureBudget( min, 8, 30 ) );
+		var between = (min + max) / 2;
+		Assert.AreEqual( between, EnvmapScheduler.NextFirstCaptureBudget( between, 1.5f, 0 ) );
+
+		// A frame right at the target keeps it
+		Assert.AreEqual( between, EnvmapScheduler.NextFirstCaptureBudget( between, 1.5f, EnvmapScheduler.FirstCaptureFrameMs ), 0.001f );
 	}
 
 	/// <summary>

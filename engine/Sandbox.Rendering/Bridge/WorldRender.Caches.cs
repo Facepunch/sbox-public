@@ -85,8 +85,9 @@ internal sealed partial class WorldRender
 	readonly List<CachedMesh> idle = new();
 	readonly List<RenderMesh.DrawState> drawStates = new();
 
-	// The held materials the draw states being read resolved (VariantFor)
+	// The held materials the draw states being read resolved (VariantFor), and those still being read
 	readonly List<string> resolved = new();
+	readonly List<string> waiting = new();
 	readonly List<SceneObjectDraw> objectDraws = new();
 	int variantCount;
 	ulong nextSweep;
@@ -151,14 +152,19 @@ internal sealed partial class WorldRender
 	/// The mesh an object draws: its model's, with the object's effective draw states applied, shared with every object in the
 	/// same states so they still instance.
 	/// </summary>
-	RenderMesh VariantFor( SceneObject sceneObject, CachedModel model )
+	RenderMesh VariantFor( SceneObject sceneObject, CachedModel model, out bool waitsForMaterials )
 	{
+		waitsForMaterials = false;
 		if ( model?.Mesh is not { } mesh ) return null;
 
-		// Worked out in managed code. The held materials it resolves are noted, for a variant made of them to hold
+		// Worked out in managed code. The held materials it resolves are noted, for a variant made of them to hold; those still
+		// being read, for the object to wait for (null, drawing what it drew of the same model meanwhile: ApplyMesh)
 		resolved.Clear();
+		waiting.Clear();
 		var outer = resolvingMaterials;
+		var outerWaiting = waitingMaterials;
 		resolvingMaterials = resolved;
+		waitingMaterials = MirrorContent.Gpu is { AsyncModels: true } ? waiting : null;
 		try
 		{
 			if ( sceneObject.ResolvesDraws ) SceneNative.ReadManagedDraws( sceneObject, objectDraws, drawStates, MaterialResolver );
@@ -167,6 +173,14 @@ internal sealed partial class WorldRender
 		finally
 		{
 			resolvingMaterials = outer;
+			waitingMaterials = outerWaiting;
+		}
+
+		if ( waiting.Count > 0 )
+		{
+			foreach ( var path in waiting ) WaitForTexture( path, sceneObject, SceneObjectChange.Material );
+			waitsForMaterials = true;
+			return null;
 		}
 
 		if ( drawStates.Count == 0 ) return mesh;
@@ -349,6 +363,9 @@ internal sealed partial class WorldRender
 	{
 		if ( failedWaiters.ContainsKey( model ) ) retryFailed.Add( model );
 	}
+
+	/// <summary>Whether <paramref name="mesh"/>, one an object draws, is <paramref name="model"/>'s own or a variant of it.</summary>
+	bool DrawsModel( RenderMesh mesh, Model model ) => mesh is not null && held.TryGetValue( mesh, out var cached ) && (cached as CachedModel ?? (cached as CachedVariant)?.Model)?.Model == model;
 
 	/// <summary>
 	/// Whether an object whose model changed to <paramref name="model"/>, still being made, keeps drawing <paramref name="mesh"/>,

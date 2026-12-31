@@ -452,9 +452,13 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 	// The held materials' paths a variant being made resolved (VariantFor), on the thread making it
 	[ThreadStatic] static List<string> resolvingMaterials;
 
-	// Under the held materials' lock: the device's material for a path the world holds, held the first time. What's asked
-	// for each frame (the sky's, fog's) is read on a worker the first time, while loading asynchronously, and is null until
-	// it's read; an object's draws (a variant's, resolved once) wait for theirs
+	// The materials the draw states being read (VariantFor) wait for, read on a worker: none of them is made in the frame
+	[ThreadStatic] static List<string> waitingMaterials;
+
+	// Under the held materials' lock: the device's material for a path the world holds, held the first time. While loading
+	// asynchronously one not made yet is read on a worker the first time, and is null until it's read: what's asked for each
+	// frame (the sky's, fog's) asks again, and an object's draws (VariantFor) note it in waitingMaterials and wait for it. A
+	// first-use material read and made in the frame cost 2 to 11 ms (its file and textures found among a server's packages)
 	GpuMaterial HoldMaterial( Borealis.Backend.BackendDevice gpu, string path )
 	{
 		if ( heldMaterials.TryGetValue( path, out var entry ) )
@@ -465,10 +469,14 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		}
 
 		GpuMaterial material;
-		if ( resolvingMaterials is null && gpu.AsyncModels )
+		if ( (resolvingMaterials is null || waitingMaterials is not null) && gpu.AsyncModels )
 		{
 			material = gpu.ModelMaterialAsync( path, out var pending );
-			if ( pending ) return null;
+			if ( pending )
+			{
+				waitingMaterials?.Add( path );
+				return null;
+			}
 		}
 		else
 		{
@@ -529,7 +537,19 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 	/// </summary>
 	public GpuMaterial WorldMaterial( Material material )
 	{
-		if ( MirrorContent.Gpu is not { } gpu || material?.FilePath is not { Length: > 0 } path || material.ChangedInCode ) return MirrorContent.Material( material );
+		if ( MirrorContent.Gpu is not { } gpu || material?.FilePath is not { Length: > 0 } path ) return MirrorContent.Material( material );
+		if ( material.ChangedInCode )
+		{
+			// A copy code set values on (a picture frame's image): its file read on a worker before it's made, as a file's is
+			if ( waitingMaterials is not null && gpu.AsyncModels && !MirrorContent.MadeFromCode( material ) && !gpu.MaterialRead( path ) )
+			{
+				waitingMaterials.Add( path );
+				return null;
+			}
+
+			return MirrorContent.Material( material );
+		}
+
 		lock ( heldMaterials ) return HoldMaterial( gpu, path );
 	}
 
@@ -730,13 +750,15 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		if ( (change & Draws) != 0 )
 		{
 			var drawnModel = sceneObject.Model ?? sceneObject.BufferObjectModel;
-			var drawn = sceneObject.RenderingEnabled ? VariantFor( sceneObject, ModelFor( drawnModel ) ) : null;
-			var waiting = drawn is null && drawnModel is not null && sceneObject.RenderingEnabled;
+			var materials = false;
+			var drawn = sceneObject.RenderingEnabled ? VariantFor( sceneObject, ModelFor( drawnModel ), out materials ) : null;
+			var waiting = drawn is null && drawnModel is not null && sceneObject.RenderingEnabled && !materials;
 			if ( waiting ) WaitFor( drawnModel, sceneObject );
 
 			// A new model still being made keeps the mesh it replaces drawn until it's ready (CheckLoaded applies it then): a
-			// game rebuilding a voxel chunk's model every few frames left a hole where the chunk was in the meantime
-			if ( drawn != mesh.Mesh && !(waiting && KeepsWhileMade( mesh.Mesh, drawnModel )) )
+			// game rebuilding a voxel chunk's model every few frames left a hole where the chunk was in the meantime. So does
+			// one whose materials are being read, if it drew the same model
+			if ( drawn != mesh.Mesh && !(waiting && KeepsWhileMade( mesh.Mesh, drawnModel )) && !(materials && DrawsModel( mesh.Mesh, drawnModel )) )
 			{
 				Release( mesh.Mesh );
 				Hold( drawn );
@@ -926,12 +948,13 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		if ( (change & Draws) != 0 )
 		{
 			var drawnModel = sceneObject.Model;
-			var drawn = sceneObject.RenderingEnabled ? VariantFor( sceneObject, ModelFor( drawnModel ) ) : null;
-			var waiting = drawn is null && drawnModel is not null && sceneObject.RenderingEnabled;
+			var materials = false;
+			var drawn = sceneObject.RenderingEnabled ? VariantFor( sceneObject, ModelFor( drawnModel ), out materials ) : null;
+			var waiting = drawn is null && drawnModel is not null && sceneObject.RenderingEnabled && !materials;
 			if ( waiting ) WaitFor( drawnModel, sceneObject );
 
 			// A new model still being made keeps the mesh it replaces drawn until it's ready, as a mesh object does
-			if ( drawn != instances.Mesh && !(waiting && KeepsWhileMade( instances.Mesh, drawnModel )) )
+			if ( drawn != instances.Mesh && !(waiting && KeepsWhileMade( instances.Mesh, drawnModel )) && !(materials && DrawsModel( instances.Mesh, drawnModel )) )
 			{
 				Release( instances.Mesh );
 				Hold( drawn );
