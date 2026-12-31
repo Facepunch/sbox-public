@@ -390,7 +390,7 @@ public class ClutterEntriesGridWidget : ControlWidget
 			// Hover highlight
 			if ( Paint.HasMouseOver )
 			{
-				Paint.SetBrush( Theme.Blue.WithAlpha( 0.2f ) );
+				Paint.SetBrush( Color.White.WithAlpha( 0.06f ) );
 				Paint.ClearPen();
 				Paint.DrawRect( item.Rect, 4 );
 			}
@@ -410,7 +410,7 @@ public class ClutterEntriesGridWidget : ControlWidget
 			if ( item.Selected )
 			{
 				Paint.ClearBrush();
-				Paint.SetPen( Theme.Blue, 2f );
+				Paint.SetPen( Theme.Focus, 2f );
 				Paint.DrawRect( item.Rect.Shrink( 1 ), 4 );
 			}
 

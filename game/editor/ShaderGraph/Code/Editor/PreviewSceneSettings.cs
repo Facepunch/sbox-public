@@ -20,6 +20,12 @@ internal sealed class PreviewSceneSettings( GraphDocument document )
 	[Property, Title( "Backfaces" ), Description( "Show both sides of the mesh in the preview. The material has its own two-sided setting." )]
 	public bool RenderBackfaces { get => State.RenderBackfaces; set => Set( State with { RenderBackfaces = value } ); }
 
+	[Property, Title( "Sun color" ), Description( "Tint the direct light on the preview model and ground." )]
+	public Color SunColor { get => State.SunColor; set => Set( State with { SunColor = value } ); }
+
+	[Property, Title( "Ambient color" ), Description( "Set the light that fills the shadows in the preview scene." )]
+	public Color AmbientColor { get => State.AmbientColor; set => Set( State with { AmbientColor = value } ); }
+
 	[Property, Title( "Background" ), Description( "Choose the clear color visible when the skybox is hidden." )]
 	public Color BackgroundColor { get => State.BackgroundColor; set => Set( State with { BackgroundColor = value } ); }
 

@@ -8,7 +8,7 @@ public class ErrorReportTest
 	/// <summary>
 	/// In unit-test builds Sentry is disabled, so Initialize and Flush are
 	/// guard-clause smoke checks. The one observable side effect headless is
-	/// that ReportException always increments Application.ExceptionCount.
+	/// that Report always increments Application.ExceptionCount.
 	/// </summary>
 	[TestMethod]
 	public void BasicReport()
@@ -23,7 +23,7 @@ public class ErrorReportTest
 		}
 		catch ( System.Exception e )
 		{
-			ErrorReporter.ReportException( e );
+			Assert.IsNull( ErrorReporter.Report( e ), "nothing is sent, so there's nothing to comment on" );
 		}
 
 		Assert.AreEqual( countBefore + 1, Sandbox.Application.ExceptionCount );

@@ -89,6 +89,7 @@ internal sealed partial class GraphPage
 		tile.Style.Width = tile.Style.Height = size;
 		tile.Style.AlignSelf = Align.Center;
 		tile.Style.PointerEvents = PointerEvents.None;
+		tile.Style.MarginTop = 2;
 		tile.Style.MarginBottom = 4;
 		// Keep the sockets accessible in tightly stacked rows. A preview is a view
 		// preference, so opening it should never move nodes in the document.

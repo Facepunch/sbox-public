@@ -51,6 +51,7 @@ internal sealed class RemotePackage : Package
 		VotesDown = p.VotesDown;
 		Public = p.Public;
 		TypeName = p.TypeName;
+		ListedFileSize = p.FileSize;
 		Flair = PackageFlair.FromDto( p.Flair );
 
 		Interaction = new PackageInteraction

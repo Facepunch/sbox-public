@@ -43,7 +43,7 @@ public class FeatureTabWidget : Widget
 			IconButton add = new IconButton( "add", OpenAddFeaturesMenu );
 			add.Background = Color.Transparent;
 			add.Foreground = Color.White.WithAlpha( 0.6f );
-			add.ForegroundActive = Theme.Primary;
+			add.ForegroundActive = Theme.Text;
 			add.IconSize = 15;
 			TopRowLayout.Add( add );
 		}

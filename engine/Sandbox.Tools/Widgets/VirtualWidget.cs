@@ -29,15 +29,12 @@ public class VirtualWidget
 
 		if ( Hovered )
 		{
-			Paint.SetPen( Color.Lerp( c, Theme.Blue, 0.8f ), 1, PenStyle.Dot );
-			r = r.Shrink( 1 );
-			c = Color.Lerp( c, Theme.Blue, 0.3f );
+			c = Color.Lerp( c, Color.White.WithAlpha( System.Math.Max( c.a, 0.06f ) ), 0.08f );
 		}
 
 		if ( Selected )
 		{
-			Paint.SetPen( Theme.Blue, 1 );
-			c = Color.Lerp( c, Theme.Blue, 0.3f );
+			c = Theme.SelectedBackground;
 		}
 
 		if ( c.a > 0 )
@@ -52,6 +49,6 @@ public class VirtualWidget
 	/// </summary>
 	public Color GetForegroundColor()
 	{
-		return Theme.Text;
+		return Selected ? Theme.TextSelected : Theme.Text;
 	}
 }

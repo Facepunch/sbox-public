@@ -1,8 +1,11 @@
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
 using System.IO;
 
 namespace Editor.AnimGraph;
 
-internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
+internal sealed class CreateGraphDialog : AnimationDialog, AssetSystem.IEventListener
 {
 	private readonly Session _session = Session.Create();
 	private readonly Nodes.AnimationClipNode _clip = new();
@@ -10,12 +13,11 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 	private readonly string _directory;
 	private readonly ClipList _clips;
 	private readonly PropertiesPreview _preview;
-	private readonly Label _status;
-	private readonly Button _create;
-	private readonly Button _clearAnimation;
-	private readonly WarningBox _error;
+	private readonly UI.Label _status;
+	private readonly UI.Button _create;
+	private readonly UI.Button _clearAnimation;
 	private readonly SerializedProperty _skeletonProperty;
-	private readonly Button _skeletonMatches;
+	private readonly UI.Button _skeletonMatches;
 	private string[] _matchingSkeletons = [];
 
 	[Event( "asset.createoptions" )]
@@ -31,7 +33,7 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 		} );
 	}
 
-	public CreateGraphDialog( string directory ) : base( EditorWindow )
+	public CreateGraphDialog( string directory ) : base( "New Animation Graph", "account_tree", new( 960, 640 ), new( 760, 500 ) )
 	{
 		_directory = directory;
 		_session.Graph.AddNode( _clip );
@@ -41,60 +43,38 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 			Output = nameof( Nodes.AnimationClipNode.Result )
 		};
 
-		Window.WindowTitle = "New Animation Graph";
-		Window.Size = new Vector2( 960, 640 );
-		Window.MinimumSize = new Vector2( 760, 500 );
-		Window.SetWindowIcon( "account_tree" );
-
-		Layout = Layout.Column();
-		Layout.Margin = 12;
-		Layout.Spacing = 8;
-		Layout.Add( new Label( "Choose a model and its skeleton. You can start with an animation or add one later.", this ) { WordWrap = true } );
-
-		var content = Layout.AddRow( 1 );
-		content.Spacing = 12;
-		var settings = content.AddColumn( 1 );
-		settings.Spacing = 8;
-
+		Body.Add.Label( "Choose a model and its skeleton. You can start with an animation or add one later." );
+		var content = Body.Add.Panel();
+		content.Style.FlexGrow = 1;
+		content.Style.MinHeight = 0;
+		content.Style.ColumnGap = 12;
+		var settings = content.Add.Panel();
+		settings.Style.Width = Length.Percent( 45 );
+		settings.Style.FlexDirection = FlexDirection.Column;
+		settings.Style.RowGap = 6;
 		var serialized = EditorTypeLibrary.GetSerializedObject( _session.Graph );
-		var targets = settings.AddColumn();
-		targets.Spacing = 0;
-		var sheet = new ControlSheet();
-		sheet.AddRow( serialized.GetProperty( nameof( Data.TargetModel ) ) );
-		targets.Add( sheet );
-
-		var skeletonRow = targets.AddRow();
-		skeletonRow.Spacing = 4;
-		var skeletonSheet = new ControlSheet();
+		Sheet( settings, serialized, nameof( Data.TargetModelPath ) ).Style.FlexGrow = 0;
+		var skeletonRow = settings.Add.Panel();
 		_skeletonProperty = serialized.GetProperty( nameof( Data.TargetSkeleton ) );
-		skeletonSheet.AddRow( _skeletonProperty );
-		skeletonRow.Add( skeletonSheet, 1 );
-		_skeletonMatches = skeletonRow.Add( new Button( "Matches", "arrow_drop_down", this )
-		{
-			Clicked = ShowMatchingSkeletons,
-			ToolTip = "Choose a skeleton compatible with this model"
-		} );
-
-		_clips = new ClipList( _session.Graph, editing: false );
-		_clips.OnClipSelected = SelectClip;
-		var status = settings.AddRow();
-		status.Spacing = 8;
-		_status = status.Add( new Label( this ) { WordWrap = true }, 1 );
-		_clearAnimation = status.Add( new Button( "Clear", "close", this ) { Clicked = _clips.ClearSelection, ToolTip = "Create without a starting animation" } );
-		settings.Add( _clips, 1 );
-		_preview = content.Add( new PropertiesPreview( this, _session.Graph ), 1 );
-		_error = Layout.Add( new WarningBox( this ) { BackgroundColor = Theme.Red, Icon = "error_outline", Visible = false } );
-
-		var buttons = Layout.AddRow();
-		buttons.Spacing = 8;
-		buttons.AddStretchCell();
-		buttons.Add( new Button( "Cancel", this ) { Clicked = Close } );
-		_create = buttons.Add( new Button.Primary( "Create Graph...", "add", this ) { Clicked = Create } );
-
+		Sheet( skeletonRow, serialized, nameof( Data.TargetSkeleton ) );
+		_skeletonMatches = skeletonRow.AddChild( new UI.Button( "Matches", "arrow_drop_down", ShowMatchingSkeletons ) );
+		_skeletonMatches.Tooltip = "Choose a skeleton compatible with this model";
+		_clips = new ClipList( _session.Graph, editing: false ) { OnClipSelected = SelectClip };
+		var status = settings.Add.Panel();
+		_status = status.Add.Label( "" );
+		_status.Style.FlexGrow = 1;
+		_clearAnimation = status.AddChild( new UI.Button( "Clear", "close", _clips.ClearSelection ) );
+		_clearAnimation.Tooltip = "Create without a starting animation";
+		settings.AddChild( _clips ).Style.FlexGrow = 1;
+		_preview = content.AddChild( new PropertiesPreview( _session.Graph ) );
+		_preview.Style.FlexGrow = 1;
+		Actions.AddButton( "Cancel", "close", Close );
+		_create = Actions.AddButton( "Create Graph...", "add", Create );
+		EditorEvent.Register( this );
 		serialized.OnPropertyChanged += property =>
 		{
-			_error.Visible = false;
-			RefreshTargets( property.Name == nameof( Data.TargetModel ) );
+			HideError();
+			RefreshTargets( property.Name == nameof( Data.TargetModelPath ) );
 		};
 		RefreshTargets( true );
 	}
@@ -112,9 +92,10 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 			if ( modelChanged && string.IsNullOrWhiteSpace( _session.Graph.TargetSkeleton ) && _matchingSkeletons.Length == 1 )
 				_session.Graph.TargetSkeleton = _matchingSkeletons[0];
 		}
-		_skeletonMatches.Visible = _matchingSkeletons.Length > 1
+		var matches = _matchingSkeletons.Length > 1
 			|| (_matchingSkeletons.Length == 1 && string.IsNullOrWhiteSpace( _session.Graph.TargetSkeleton ));
 
+		_skeletonMatches.Style.Display = matches ? DisplayMode.Flex : DisplayMode.None;
 		if ( !_session.Graph.SelectedVariation.CompatibleClips.Contains( _clip.AnimationName, StringComparer.OrdinalIgnoreCase ) )
 			_clip.AnimationName = "";
 		_clips.Rebuild();
@@ -161,7 +142,7 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 
 	private void ShowMatchingSkeletons()
 	{
-		var menu = new Menu( this );
+		var menu = new UI.Menu();
 		foreach ( var path in _matchingSkeletons )
 		{
 			menu.AddOption( path, "account_tree", () =>
@@ -171,12 +152,12 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 				_skeletonProperty.Parent.NoteFinishEdit( _skeletonProperty );
 			} );
 		}
-		menu.OpenAtCursor();
+		menu.Open( _skeletonMatches, UI.Popup.PositionMode.BelowLeft );
 	}
 
 	private void SelectClip( string animation )
 	{
-		_error.Visible = false;
+		HideError();
 		_clip.AnimationName = animation;
 		UpdateSelection();
 	}
@@ -230,12 +211,12 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 	private void UpdateSelection()
 	{
 		var hasAnimation = !string.IsNullOrWhiteSpace( _clip.AnimationName );
-		_clearAnimation.Enabled = hasAnimation;
+		_clearAnimation.Disabled = !hasAnimation;
 		var message = ValidateSelection();
 		var valid = message is null;
-		_create.Enabled = valid;
-		_create.ToolTip = message ?? "Choose where to save the new animation graph";
-		_status.Color = Theme.TextLight;
+		_create.Disabled = !valid;
+		_create.Tooltip = message ?? "Choose where to save the new animation graph";
+		_status.Style.FontColor = GraphColors.Muted;
 		if ( message is null && hasAnimation )
 		{
 			var clip = Clip.Load( _clip.AnimationName );
@@ -247,38 +228,24 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 		_preview.SetAnimation( valid && hasAnimation ? _clip.AnimationName : null );
 	}
 
-	private void Create()
+	private async void Create()
 	{
 		UpdateSelection();
-		if ( !_create.Enabled )
-			return;
-
-		var dialog = new FileDialog( Window )
-		{
-			Title = "Create Animation Graph",
-			Directory = _directory,
-			DefaultSuffix = ".ag"
-		};
-		dialog.SetFindFile();
-		dialog.SetModeSave();
-		dialog.SetNameFilter( "Animation Graph (*.ag)" );
-		dialog.SelectFile( $"{Path.GetFileNameWithoutExtension( _session.Graph.TargetModel.ResourcePath )}.ag" );
-
-		if ( !dialog.Execute() || string.IsNullOrWhiteSpace( dialog.SelectedFile ) )
-			return;
-
-		Save( dialog.SelectedFile );
+		if ( _create.Disabled ) return;
+		var suggested = Path.Combine( _directory, Path.GetFileNameWithoutExtension( _session.Graph.TargetModel.ResourcePath ) + ".ag" );
+		var path = await Host.PickSaveFile( suggested, "Animation graph|ag" );
+		if ( IsValid && !string.IsNullOrWhiteSpace( path ) ) Save( Path.HasExtension( path ) ? path : path + ".ag" );
 	}
 
 	private void Save( string path )
 	{
 		UpdateSelection();
-		if ( !_create.Enabled )
+		if ( _create.Disabled )
 			return;
 
 		try
 		{
-			_error.Visible = false;
+			HideError();
 			path = Path.GetFullPath( path );
 			var relative = Path.GetRelativePath( Project.Current.GetAssetsPath(), path );
 			if ( Path.IsPathRooted( relative ) || relative == ".." || relative.StartsWith( $"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal )
@@ -327,10 +294,10 @@ internal sealed class CreateGraphDialog : Dialog, AssetSystem.IEventListener
 		Close();
 	}
 
-	private void ShowError( string message )
+	public override void OnDeleted()
 	{
-		_error.Label.Text = message;
-		_error.Visible = true;
+		EditorEvent.Unregister( this );
+		base.OnDeleted();
 	}
 
 	void AssetSystem.IEventListener.OnAssetSystemChanges() => RefreshTargets( refreshSkeletons: true );

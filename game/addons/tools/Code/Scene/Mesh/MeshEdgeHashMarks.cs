@@ -5,7 +5,7 @@ readonly record struct MeshEdgeHashMarks( Vector3 Start, Vector3 End, Vector3 No
 	public static bool TryCreate( MeshEdge edge, out MeshEdgeHashMarks marks )
 	{
 		marks = default;
-		if ( !edge.IsValid() )
+		if ( !edge.IsValid )
 			return false;
 
 		var mesh = edge.Component.Mesh;

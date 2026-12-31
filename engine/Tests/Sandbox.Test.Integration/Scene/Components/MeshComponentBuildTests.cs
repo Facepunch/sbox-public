@@ -65,12 +65,7 @@ public class MeshComponentBuildTests
 	static List<PolygonMesh.MeshVertex>[] SubmeshVertices( PolygonMesh mesh )
 	{
 		var submeshes = (IEnumerable)typeof( PolygonMesh ).GetField( "_submeshes", BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( mesh );
-		return submeshes.Cast<object>().Select( x => (List<PolygonMesh.MeshVertex>)x.GetType().GetProperty( "Vertices" ).GetValue( x ) ).ToArray();
-	}
-
-	static int PaintedVertexRefCount( PolygonMesh mesh )
-	{
-		return ((ICollection)typeof( PolygonMesh ).GetField( "_halfEdgeToMeshVertices", BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( mesh )).Count;
+		return submeshes.Cast<object>().Select( x => (List<PolygonMesh.MeshVertex>)x.GetType().GetField( "Vertices" ).GetValue( x ) ).ToArray();
 	}
 
 	static void AssertCollision( MeshComponent component, MeshComponent.CollisionType collision )
@@ -125,6 +120,98 @@ public class MeshComponentBuildTests
 			Assert.AreSame( enabledModel, component.Model );
 			component.RebuildMesh();
 			Assert.AreSame( enabledModel, component.Model );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void CollisionMeshSharesVerticesBetweenFaces()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			component.Collision = MeshComponent.CollisionType.Mesh;
+			component.Mesh = CreateBox();
+
+			AssertCollision( component, MeshComponent.CollisionType.Mesh );
+			var part = component.Model.Physics.Parts.Single().Meshes.Single();
+			Assert.AreEqual( 8, part.GetVertices().Length );
+			Assert.AreEqual( 36, part.GetIndices().Length );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// Bodies used to catch on the seams between faces and get kicked off a smooth slide.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void BodySlidesSmoothlyOverCurvedMesh( bool sphere )
+	{
+		const float radius = 512;
+		const int rows = 48;
+		const int columns = 8;
+		const float width = 32;
+
+		// A quarter pipe, falling from the left and flattening out to the right
+		var mesh = new PolygonMesh();
+		var vertices = new HalfEdgeMesh.VertexHandle[rows + 1, columns + 1];
+		for ( int row = 0; row <= rows; row++ )
+		{
+			var angle = MathF.PI * 0.5f * row / rows;
+			for ( int column = 0; column <= columns; column++ )
+				vertices[row, column] = mesh.AddVertex( new Vector3( -radius * MathF.Cos( angle ), (column - columns * 0.5f) * width, radius - radius * MathF.Sin( angle ) ) );
+		}
+		for ( int row = 0; row < rows; row++ )
+			for ( int column = 0; column < columns; column++ )
+				mesh.AddFace( vertices[row, column], vertices[row + 1, column], vertices[row + 1, column + 1], vertices[row, column + 1] );
+
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			component.Collision = MeshComponent.CollisionType.Mesh;
+			component.Mesh = mesh;
+			component.Enabled = false;
+			component.Enabled = true;
+			Assert.AreEqual( 1, component.Shapes.Count );
+
+			const float size = 16;
+			var world = scene.PhysicsWorld;
+			world.Gravity = new Vector3( 0, 0, -800 );
+			var center = new Vector3( 0, 0, radius );
+			var start = MathF.PI * 0.15f;
+			var body = new PhysicsBody( world )
+			{
+				BodyType = PhysicsBodyType.Dynamic,
+				Position = center + new Vector3( -MathF.Cos( start ), 0, -MathF.Sin( start ) ) * (radius - size - 1),
+				Rotation = Rotation.FromPitch( 90 - start.RadianToDegree() ),
+				GravityEnabled = true
+			};
+			var shape = sphere ? body.AddSphereShape( Vector3.Zero, size ) : body.AddBoxShape( Vector3.Zero, Rotation.Identity, size );
+			shape.Friction = 0;
+
+			float kick = 0;
+			for ( int step = 0; step < 200 && body.Position.x < -radius * 0.5f; step++ )
+			{
+				world.Step( 1f / 100 );
+				var normal = (center - body.Position).WithY( 0 ).Normal;
+				kick = MathF.Max( kick, body.Velocity.Dot( normal ) );
+			}
+
+			Assert.IsTrue( body.Position.x >= -radius * 0.5f, $"Body didn't slide down: position {body.Position}, velocity {body.Velocity}" );
+			Assert.IsTrue( kick < 10, $"Body was kicked off the surface at {kick}" );
+			Assert.IsTrue( body.AngularVelocity.Length < 5, $"Body was spun by the surface: {body.AngularVelocity}" );
 		}
 		finally
 		{
@@ -519,8 +606,7 @@ public class MeshComponentBuildTests
 			var component = scene.CreateObject().AddComponent<MeshComponent>();
 			component.Mesh = CreateBox();
 			AssertCollision( component, MeshComponent.CollisionType.Mesh );
-			Assert.AreEqual( 0, PaintedVertexRefCount( component.Mesh ) );
-			Assert.IsTrue( SubmeshVertices( component.Mesh ).All( x => x.Count == 0 && x.Capacity == 0 ) );
+			Assert.IsTrue( SubmeshVertices( component.Mesh ).All( x => x is null ) );
 		}
 		finally
 		{
@@ -564,7 +650,137 @@ public class MeshComponentBuildTests
 	}
 
 	[TestMethod]
-	public void FirstPaintRestoresVertexDataInPlace()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void DisplaceBakedVerticesOnlyRebuildsOnRelease( bool collapseEdge )
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			var mesh = CreateBox();
+			var face = mesh.FaceHandles.Last();
+			mesh.SetSubdivisionLevel( face, 3 );
+			mesh.BakeSubdivision( mesh.FaceHandles );
+			component.Mesh = mesh;
+			var model = component.Model;
+			var obj = scene.SceneWorld.SceneObjects.Single( x => x.Component == component );
+			var vertex = mesh.VertexHandles.First();
+			var start = mesh.GetVertexPosition( vertex );
+			uint[] previewIndices = null;
+			using ( var stroke = new PolygonMesh.DisplacementStroke( mesh ) )
+			{
+				stroke.SetVertexPosition( vertex, start );
+				Assert.IsFalse( mesh.IsVertexDataDirty );
+				for ( int i = 1; i <= 3; i++ )
+				{
+					// The baked edge has a vertex two units above the corner.
+					var position = start + (collapseEdge ? Vector3.Up * (2f * i / 3f) : -Vector3.One * i);
+					stroke.SetVertexPosition( vertex, position );
+					component.RebuildMesh();
+					Assert.AreSame( model, component.Model );
+					Assert.AreSame( model, obj.Model.TraceSource );
+					var data = obj.Model.ReadRenderModel( null ).Meshes.Single().VertexBuffers.Single().Data;
+					var rendered = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() );
+					Assert.IsTrue( rendered.ToArray().Any( v => v.Position == position ) );
+					Assert.IsFalse( rendered.ToArray().Any( v => v.Position == start ) );
+					previewIndices = obj.Model.GetIndices();
+				}
+			}
+			component.RebuildMesh();
+			if ( collapseEdge )
+				Assert.IsTrue( component.Model.GetIndices().Length < previewIndices.Length );
+			else
+				CollectionAssert.AreEqual( previewIndices, component.Model.GetIndices() );
+			Assert.AreNotSame( model, component.Model );
+			Assert.AreSame( component.Model, obj.Model );
+			AssertCollision( component, MeshComponent.CollisionType.Mesh );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void SculptUpdatesVisibleMeshAndCommitsCollisionOnRelease()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			var mesh = CreateBox();
+			var face = mesh.FaceHandles.Last();
+			mesh.SetSubdivisionLevel( face, 3 );
+			component.Mesh = mesh;
+			var model = component.Model;
+			var obj = scene.SceneWorld.SceneObjects.Single( x => x.Component == component );
+			mesh.ComputeFaceNormal( face, out var normal );
+			var center = mesh.GetFaceCenter( face );
+			using ( var stroke = new PolygonMesh.DisplacementStroke( mesh ) )
+			{
+				for ( int i = 1; i <= 3; i++ )
+				{
+					stroke.EditOffsets( face )[^1] = normal * i;
+					component.RebuildMesh();
+					Assert.AreSame( model, component.Model );
+					Assert.AreSame( model, obj.Model.TraceSource );
+					Assert.AreEqual( center + normal * i, mesh.GetSubdivisionSurface( face ).Positions[^1] );
+					var data = obj.Model.ReadRenderModel( null ).Meshes.Single().VertexBuffers.Single().Data;
+					var rendered = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() );
+					Assert.IsTrue( rendered.ToArray().Any( v => v.Position == center + normal * i ) );
+				}
+			}
+			component.RebuildMesh();
+			Assert.AreNotSame( model, component.Model );
+			Assert.AreSame( component.Model, obj.Model );
+			AssertCollision( component, MeshComponent.CollisionType.Mesh );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void PaintingSubdivisionReusesCollisionAndUpdatesTheRenderedCenter()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			var mesh = CreateBox();
+			var face = mesh.FaceHandles.First();
+			mesh.SetSubdivisionLevel( face, 3 );
+			component.Mesh = mesh;
+			var model = component.Model;
+			var meshes = RenderMeshes( mesh );
+			mesh.EditSubdivisionPaint( face, false )[^1] = Color.Red;
+			component.RebuildMesh();
+			mesh.EditSubdivisionPaint( face, true )[^1] = Color.Green;
+			component.RebuildMesh();
+
+			Assert.AreSame( model, component.Model );
+			AssertCollision( component, MeshComponent.CollisionType.Mesh );
+			CollectionAssert.AreEqual( meshes, RenderMeshes( mesh ) );
+			var obj = scene.SceneWorld.SceneObjects.Single( x => x.Component == component );
+			var data = obj.Model.ReadRenderModel( null ).Meshes.Single().VertexBuffers.Single().Data;
+			var painted = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() );
+			var center = painted.ToArray().Single( x => x.Position == mesh.GetFaceCenter( face ) );
+			Assert.AreEqual( (Color32)Color.Red, center.Color );
+			Assert.AreEqual( (Color32)Color.Green, center.Blend );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void PaintPreservesRenderDataWithoutRetainingBuildBuffers()
 	{
 		var scene = Scene.CreateEditorScene();
 		try
@@ -585,22 +801,26 @@ public class MeshComponentBuildTests
 			Assert.IsFalse( component.Mesh.IsDirty );
 			Assert.AreSame( model, component.Model );
 			Assert.AreNotSame( model, obj.Model );
-			var snapshot = obj.Model.ReadRenderModel( null );
-			var data = snapshot.Meshes.Single().VertexBuffers.Single().Data;
-			var painted = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() );
-			Assert.IsTrue( painted.ToArray().Any( v => v.Color == (Color32)Color.Red ) );
 			CollectionAssert.AreEqual( meshes, RenderMeshes( component.Mesh ) );
-			Assert.AreEqual( 24, PaintedVertexRefCount( component.Mesh ) );
-			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Red ) );
+			AssertPaint( Color.Red );
 
-			// Painted meshes keep their vertex data through rebuilds
 			component.Mesh.SetVertexColor( vertices[1], Color.Blue );
 			component.Mesh.IsDirty = true;
 			component.RebuildMesh();
 			Assert.AreNotSame( model, component.Model );
 			Assert.AreSame( component.Model, obj.Model );
-			Assert.AreEqual( 24, PaintedVertexRefCount( component.Mesh ) );
-			Assert.IsTrue( SubmeshVertices( component.Mesh ).SelectMany( x => x ).Any( x => x.Color == (Color32)Color.Blue ) );
+			AssertPaint( Color.Red, Color.Blue );
+
+			void AssertPaint( params Color32[] colors )
+			{
+				var snapshot = obj.Model.ReadRenderModel( null );
+				var data = snapshot.Meshes.Single().VertexBuffers.Single().Data;
+				var vertices = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, PolygonMesh.MeshVertex>( data.AsSpan() ).ToArray();
+				Assert.AreEqual( 24, vertices.Length );
+				foreach ( var color in colors )
+					Assert.IsTrue( vertices.Any( v => v.Color == color ) );
+				Assert.IsTrue( SubmeshVertices( component.Mesh ).All( x => x is null ) );
+			}
 		}
 		finally
 		{

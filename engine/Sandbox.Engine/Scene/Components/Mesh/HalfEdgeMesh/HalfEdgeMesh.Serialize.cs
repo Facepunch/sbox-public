@@ -83,6 +83,10 @@ partial class Mesh
 		var edgeCount = reader.ReadInt32();
 		var faceCount = reader.ReadInt32();
 
+		var remaining = reader.BaseStream.Length - reader.BaseStream.Position;
+		if ( vertexCount < 0 || edgeCount < 0 || faceCount < 0 || vertexCount * 4L + edgeCount * 16L + faceCount * 4L > remaining )
+			throw new InvalidDataException( $"{vertexCount} vertices, {edgeCount} edges and {faceCount} faces don't fit in {remaining} bytes" );
+
 		VertexList.Reserve( vertexCount );
 		HalfEdgeList.Reserve( edgeCount );
 		FaceList.Reserve( faceCount );

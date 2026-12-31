@@ -660,7 +660,7 @@ internal sealed partial class BackendContext
 					{
 						var arg = InstanceArguments( batch, geometry, 0 );
 						var firstIndex = pooled.FirstIndex + arg.FirstIndex;
-						var draw = tables.Draw( pooled.GeometryRecord, vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot );
+						var draw = tables.Draw( pooled.RecordAt( arg.BaseVertex ), vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot );
 						commands[issued++] = new GpuBuffer.IndirectDrawIndexedArguments
 						{
 							IndexCount = arg.IndexCount,
@@ -695,7 +695,7 @@ internal sealed partial class BackendContext
 							uint draw;
 							if ( owned is null )
 							{
-								draw = tables.Draw( pooled.GeometryRecord, vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot );
+								draw = tables.Draw( pooled.RecordAt( arg.BaseVertex ), vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot );
 							}
 							else
 							{
@@ -704,7 +704,7 @@ internal sealed partial class BackendContext
 
 								ref var entry = ref owned.Draws[slot];
 								if ( entry.IndexCount != arg.IndexCount || entry.FirstIndex != firstIndex || entry.BaseVertex != arg.BaseVertex )
-									entry = new GpuDrivenTables.OwnerDraw( firstIndex, arg.IndexCount, arg.BaseVertex, tables.Draw( pooled.GeometryRecord, vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot ) );
+									entry = new GpuDrivenTables.OwnerDraw( firstIndex, arg.IndexCount, arg.BaseVertex, tables.Draw( pooled.RecordAt( arg.BaseVertex ), vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot ) );
 								draw = entry.Draw;
 							}
 
@@ -1171,7 +1171,7 @@ internal sealed partial class BackendContext
 						if ( positions && ReadsOnlyPositions( bucket.CpuDriven, geometry.Layout ) ) pooled = pooled with { GeometryRecord = pooled.PositionsRecord };
 						var (vertexMaterial, pixelMaterial) = Records( tables, bucket, material, geometry.UncompressedTangentFrame, vertexAttributes, pixelAttributes );
 						fragmentCount = batch.Count;
-						cullBatch.First = tables.Draw( pooled.GeometryRecord, vertexMaterial, pixelMaterial, flags, pooled.FirstIndex + (uint)batch.Draw.StartIndex, (uint)batch.Draw.IndexCount, geometry.BaseVertex, pooled.IndexPageSlot );
+						cullBatch.First = tables.Draw( pooled.RecordAt( geometry.BaseVertex ), vertexMaterial, pixelMaterial, flags, pooled.FirstIndex + (uint)batch.Draw.StartIndex, (uint)batch.Draw.IndexCount, geometry.BaseVertex, pooled.IndexPageSlot );
 						if ( boxes )
 						{
 							var bounds = batch.Mesh.Bounds;
@@ -1206,7 +1206,7 @@ internal sealed partial class BackendContext
 						var slotOffset = tinted ? meshes.TintOffsets[batch.Lod] + batch.FirstArg : 0;
 						if ( meshes.FadesLods ) device.WantLodFade();
 						cullBatch.First = tables.FragmentsOf( tinted ? keys[batch.FirstArg] : meshes, 0, 0, 0, 0, fragmentCount + 1, (Meshes: meshes, Offset: slotOffset), static ( s, bytes ) => WriteResidentMeshes( s.Meshes, s.Offset, bytes ), releasable: true );
-						cullBatch.Transform = tables.Draw( pooled.GeometryRecord, vertexMaterial, pixelMaterial, flags, pooled.FirstIndex + (uint)batch.Draw.StartIndex, (uint)batch.Draw.IndexCount, geometry.BaseVertex, pooled.IndexPageSlot );
+						cullBatch.Transform = tables.Draw( pooled.RecordAt( geometry.BaseVertex ), vertexMaterial, pixelMaterial, flags, pooled.FirstIndex + (uint)batch.Draw.StartIndex, (uint)batch.Draw.IndexCount, geometry.BaseVertex, pooled.IndexPageSlot );
 
 						// Meshes that differ in their lighting: a draw record each, listed in the fragment table (bit 31)
 						if ( batch.MeshLighting is { } meshLighting && meshLighting.Length == fragmentCount && (uint)batch.FirstArg < (uint)keys.Length )
@@ -3155,7 +3155,7 @@ internal sealed partial class BackendContext
 		{
 			var arg = fragment.Args;
 			var range = pooled.Range( arg.FirstIndex, arg.IndexCount, arg.BaseVertex );
-			store.Request( range, source with { IndexBase = source.IndexBase + (int)arg.FirstIndex, VertexBase = source.VertexBase + arg.BaseVertex } );
+			store.Request( range, source.At( (int)arg.FirstIndex, arg.BaseVertex ) );
 		}
 	}
 
@@ -3168,7 +3168,7 @@ internal sealed partial class BackendContext
 		if ( !model.FirstMeshletRequest( draw.Mesh, draw.DrawCall ) ) return;
 		if ( Meshlets.MeshletStore.SourceOf( model, draw.Mesh, draw.DrawCall, pooled.IndexPage, pooled.IndexFormat ) is not { } source ) return;
 		var range = pooled.Range( (uint)draw.StartIndex, (uint)draw.IndexCount, baseVertex );
-		store.Request( range, source with { IndexBase = source.IndexBase + draw.StartIndex, VertexBase = source.VertexBase + baseVertex } );
+		store.Request( range, source.At( draw.StartIndex, baseVertex ) );
 	}
 
 	/// <summary>
@@ -3185,7 +3185,7 @@ internal sealed partial class BackendContext
 			var arg = fragments[i].Args;
 			var range = pooled.Range( arg.FirstIndex, arg.IndexCount, arg.BaseVertex );
 			var label = material is null ? default : new Lods.LodStore.Label( material, aggregate.Centers[i], aggregate.Extents[i] );
-			store.Request( range, source with { IndexBase = source.IndexBase + (int)arg.FirstIndex, VertexBase = source.VertexBase + arg.BaseVertex }, color, label );
+			store.Request( range, source.At( (int)arg.FirstIndex, arg.BaseVertex ), color, label );
 		}
 	}
 
@@ -3198,7 +3198,7 @@ internal sealed partial class BackendContext
 		if ( Meshlets.MeshletStore.SourceOf( model, draw.Mesh, draw.DrawCall, pooled.IndexPage, pooled.IndexFormat ) is not { } source ) return;
 		var range = pooled.Range( (uint)draw.StartIndex, (uint)draw.IndexCount, baseVertex );
 		var label = store.Labelled ? new Lods.LodStore.Label( model.File.Meshes[draw.Mesh].DrawCalls[draw.DrawCall].Material, default, default ) : default;
-		store.Request( range, source with { IndexBase = source.IndexBase + draw.StartIndex, VertexBase = source.VertexBase + baseVertex }, color, label );
+		store.Request( range, source.At( draw.StartIndex, baseVertex ), color, label );
 	}
 
 	static void WriteFragments( GpuDrivenTables tables, AggregateObject aggregate, PooledGeometry pooled, uint vertexMaterial, uint pixelMaterial, uint flags, Span<byte> bytes )
@@ -3214,7 +3214,7 @@ internal sealed partial class BackendContext
 			records[i] = new FragmentRecord
 			{
 				Center = centers[i],
-				Draw = tables.Draw( pooled.GeometryRecord, vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot ),
+				Draw = tables.Draw( pooled.RecordAt( arg.BaseVertex ), vertexMaterial, pixelMaterial, flags, firstIndex, arg.IndexCount, arg.BaseVertex, pooled.IndexPageSlot ),
 				Extents = extents[i],
 				Instance = arg.FirstInstance | ((fragments[i].Flags & FragmentFlags.DoNotCastShadows) != 0 ? 0x80000000u : 0u),
 			};
@@ -3269,7 +3269,7 @@ internal sealed partial class BackendContext
 		}
 
 		var key = flags | (uint)versions.ToHashCode() << 8;
-		var state = (Context: this, Tables: tables, Lighting: lighting, Restore: restore, Draw: (pooled.GeometryRecord, vertexMaterial, pixelMaterial, flags, firstIndex, indexCount, baseVertex, pooled.IndexPageSlot));
+		var state = (Context: this, Tables: tables, Lighting: lighting, Restore: restore, Draw: (pooled.RecordAt( baseVertex ), vertexMaterial, pixelMaterial, flags, firstIndex, indexCount, baseVertex, pooled.IndexPageSlot));
 		return tables.FragmentsOf( owner, pooled.GeometryRecord, vertexMaterial, pixelMaterial, key, (lighting.Length + 7) / 8, state,
 			static ( s, bytes ) => s.Context.WriteMeshLightingDraws( s.Tables, s.Lighting, s.Restore, s.Draw, MemoryMarshal.Cast<byte, uint>( bytes ) ), releasable: true, indexPage: pooled.IndexPageSlot );
 	}

@@ -1,5 +1,6 @@
 using NativeEngine;
 using Sandbox.Engine;
+using System;
 using System.Text.Json.Nodes;
 
 namespace EngineTests;
@@ -78,6 +79,46 @@ public class KeyBindingsTests
 		Assert.AreEqual( "say hello", KeyBindings.GetBinding( ButtonCode.KEY_B ) );
 	}
 
+	/// <summary>
+	/// Native startup aborts when loading the defaults throws, and KeyValues allows a key to be repeated.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "F1" )]
+	[DataRow( "f1" )]
+	public void RepeatedKeyInDefaultsFileUsesTheLastBinding( string repeated )
+	{
+		var text = "\"config\" { \"bindings\" { \"F1\" \"first\" \"F2\" \"other\" \"" + repeated + "\" \"last\" } }";
+		var loaded = false;
+		Exception error = null;
+		try
+		{
+			loaded = KeyBindings.LoadLegacyDefaults( text );
+		}
+		catch ( Exception e )
+		{
+			error = e;
+		}
+
+		Assert.IsNull( error, $"Loading the defaults threw: {error?.Message}" );
+		Assert.IsTrue( loaded );
+		KeyBindings.ResetToDefaults();
+		Assert.AreEqual( "last", KeyBindings.GetBinding( ButtonCode.KEY_F1 ) );
+		Assert.AreEqual( "other", KeyBindings.GetBinding( ButtonCode.KEY_F2 ) );
+	}
+
+	/// <summary>
+	/// Defaults that aren't strings bind their JSON text, so booleans stay lowercase.
+	/// </summary>
+	[TestMethod]
+	public void BooleanAndNumberDefaultsBindTheirJsonText()
+	{
+		KeyBindings.LoadDefaults( """{"bindings":{"F1":true,"F2":false,"F3":5}}""" );
+		KeyBindings.ResetToDefaults();
+		Assert.AreEqual( "true", KeyBindings.GetBinding( ButtonCode.KEY_F1 ) );
+		Assert.AreEqual( "false", KeyBindings.GetBinding( ButtonCode.KEY_F2 ) );
+		Assert.AreEqual( "5", KeyBindings.GetBinding( ButtonCode.KEY_F3 ) );
+	}
+
 	[TestMethod]
 	public void InvalidJsonDoesNotReplaceBindings()
 	{
@@ -96,5 +137,62 @@ public class KeyBindingsTests
 		KeyBindings.SetBinding( (ButtonCode)int.MaxValue, "invalid" );
 		Assert.AreEqual( "first", KeyBindings.GetBinding( ButtonCode.KEY_A ) );
 		Assert.IsNull( KeyBindings.GetBinding( ButtonCode.BUTTON_CODE_INVALID ) );
+	}
+}
+
+[TestClass, DoNotParallelize]
+public class MouseLookTests
+{
+	/// <summary>
+	/// The same mouse movement turns the view by the same amount whatever size the game window is.
+	/// https://github.com/Facepunch/sbox-public/issues/1647
+	/// </summary>
+	[TestMethod]
+	public void MouseLookIgnoresWindowSize()
+	{
+		var screenSize = Screen.Size;
+		var sensitivity = Preferences.Sensitivity;
+		var invertPitch = Preferences.InvertMousePitch;
+		var invertYaw = Preferences.InvertMouseYaw;
+		var suppressed = Sandbox.Input.Suppressed;
+		var swipe = new Vector2( 96, -48 );
+		var frame = Sandbox.Input.Context.Create( "Test.Look" );
+		using var context = frame.Push();
+		try
+		{
+			Preferences.Sensitivity = 8;
+			Preferences.InvertMousePitch = Preferences.InvertMouseYaw = false;
+			Sandbox.Input.Suppressed = false;
+
+			foreach ( var size in new Vector2[] { new( 1920, 1080 ), new( 640, 360 ), new( 3840, 2160 ), new( 500, 1400 ) } )
+			{
+				Screen.Size = size;
+				Sandbox.Input.AddMouseMovement( swipe );
+				frame.Flip();
+
+				// Other contexts accumulate the movement too, so take it back out of them
+				Sandbox.Input.AddMouseMovement( -swipe );
+
+				Angles look;
+				using ( Sandbox.Input.PlayerScope( Sandbox.Input.PlayerIndex.KeyboardAndMouse ) )
+				{
+					look = Sandbox.Input.AnalogLook;
+				}
+
+				// Leave nothing accumulated for the next size
+				frame.Flip();
+
+				Assert.AreEqual( -4f, look.pitch, 0.001f, $"Pitch at {size}" );
+				Assert.AreEqual( -8f, look.yaw, 0.001f, $"Yaw at {size}" );
+			}
+		}
+		finally
+		{
+			Screen.Size = screenSize;
+			Preferences.Sensitivity = sensitivity;
+			Preferences.InvertMousePitch = invertPitch;
+			Preferences.InvertMouseYaw = invertYaw;
+			Sandbox.Input.Suppressed = suppressed;
+		}
 	}
 }

@@ -434,6 +434,7 @@ public sealed unsafe partial class Device
 		{
 			var shaders = kind is PipelineParts.PreRasterization or PipelineParts.FragmentShader;
 			bool make, record, guessUsed;
+			bool recordMultisampling = false;
 			UInt128 shader = 0, task = 0;
 			long started = 0;
 
@@ -489,6 +490,7 @@ public sealed unsafe partial class Device
 					started = System.Diagnostics.Stopwatch.GetTimestamp();
 					MakePart( cache, part, info, layout, started );
 				}
+				if ( record && kind == PipelineParts.FragmentShader ) recordMultisampling = NeedsFragmentMultisampling( info );
 			}
 			finally
 			{
@@ -505,7 +507,7 @@ public sealed unsafe partial class Device
 				}
 			}
 
-			if ( record ) Record( kind, info, shader );
+			if ( record ) Record( kind, info, shader, recordMultisampling );
 			if ( guessUsed )
 			{
 				Interlocked.Increment( ref guessesUsed );
@@ -585,7 +587,7 @@ public sealed unsafe partial class Device
 		}
 	}
 
-	void Record( PipelineParts kind, in GraphicsPipelineInfo info, UInt128 shader )
+	void Record( PipelineParts kind, in GraphicsPipelineInfo info, UInt128 shader, bool fragmentMultisampling )
 	{
 		// A mesh pipeline's pre-rasterisation part needs its task and mesh modules both: the manifest replays parts of one
 		if ( kind == PipelineParts.PreRasterization && info.MeshShader.IsValid ) return;
@@ -601,7 +603,7 @@ public sealed unsafe partial class Device
 			return;
 		}
 
-		if ( PipelinePartManifest.Write( kind, info, shader, sets ) is { } line ) partManifest.Use( line, shader );
+		if ( PipelinePartManifest.Write( kind, info, shader, sets, fragmentMultisampling ) is { } line ) partManifest.Use( line, shader );
 	}
 
 	PartKey VertexInputKey( in GraphicsPipelineInfo info )
@@ -668,6 +670,11 @@ public sealed unsafe partial class Device
 		key.Add( info.FragmentShader.IsValid ? info.FragmentEntry ?? "main" : null );
 		key.Add( info.FragmentShader.IsValid ? info.FragmentConstants : null );
 		key.Add( info.FragmentShader.IsValid && UsesFragmentWave32( info ) );
+		if ( NeedsFragmentMultisampling( info ) )
+		{
+			key.Add( Math.Max( info.Samples, 1 ) );
+			key.Add( info.AlphaToCoverage );
+		}
 		key.Add( LayoutHash( layout ) );
 		return key.Key();
 	}
@@ -1036,7 +1043,7 @@ public sealed unsafe partial class Device
 			pInputAssemblyState = vertexInputPart && !meshPipeline ? &inputAssembly : null,
 			pViewportState = preRasterizationPart ? &viewport : null,
 			pRasterizationState = preRasterizationPart ? &raster : null,
-			pMultisampleState = outputPart ? &multisample : null,
+			pMultisampleState = outputPart || (fragmentPart && NeedsFragmentMultisampling( info )) ? &multisample : null,
 			pDepthStencilState = fragmentPart ? &depthStencil : null,
 			pColorBlendState = outputPart ? &colorBlend : null,
 			pDynamicState = dynamicCount > 0 ? &dynamic : null,
@@ -1088,6 +1095,23 @@ public sealed unsafe partial class Device
 		Interlocked.Add( ref wholeTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started );
 		Interlocked.Increment( ref wholeMade );
 		return pipeline;
+	}
+
+	// A fragment library reading SampleId needs the raster sample count when compiled.
+	// Supplying it only at link time can leave every invocation reading sample zero.
+	bool NeedsFragmentMultisampling( in GraphicsPipelineInfo info ) =>
+		info.FragmentShader.IsValid && Shaders.Get( info.FragmentShader.Index, info.FragmentShader.Generation ).SampleRateShading;
+
+	static bool UsesSampleRateShading( ReadOnlySpan<byte> spirv )
+	{
+		// OpCapability instructions come first after the five-word SPIR-V header.
+		const uint opCapability = (2u << 16) | 17;
+		const uint sampleRateShading = 35;
+		var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>( spirv );
+		for ( int i = 5; i + 1 < words.Length && words[i] == opCapability; i += 2 )
+			if ( words[i + 1] == sampleRateShading ) return true;
+
+		return false;
 	}
 
 	/// <summary>Whether SPIR-V has an instruction that discards: OpKill, OpTerminateInvocation or OpDemoteToHelperInvocation.</summary>

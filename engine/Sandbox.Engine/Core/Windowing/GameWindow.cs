@@ -102,6 +102,7 @@ internal sealed partial class GameWindow : IDisposable
 			borealis = existing ?? new BorealisVulkanWindow( device, window.Handle, WindowVSync( mode ) );
 			borealis.SetVSync( WindowVSync( mode ) );
 			borealis.Samples = SampleCount( mode.Multisample );
+			hdrMode = mode.Hdr;
 
 			// Scene changes are written at the sync point, unless the game runs serially
 			// and a frame's drawing runs on the render thread while the main thread records the next one
@@ -257,12 +258,25 @@ internal sealed partial class GameWindow : IDisposable
 		{
 			borealis.SetVSync( WindowVSync( video ) );
 			borealis.Samples = SampleCount( video.Multisample );
+			hdrMode = video.Hdr;
 		}
 		if ( pendingMode == video ) pendingMode = null;
 	}
 
 	/// <summary>Whether the window waits for vertical sync: never in VR, where the headset paces the frames (VRSystem.BeginRenderFrame).</summary>
 	static bool WindowVSync( VideoMode mode ) => mode.VSync && !VR.VRSystem.IsActive;
+
+	// The HDR settings applied, read every frame
+	HdrMode hdrMode;
+
+	/// <summary>Whether the display the window is on is in HDR.</summary>
+	internal bool OnHdrDisplay => window?.HdrDisplay is not null;
+
+	/// <summary>
+	/// How the next frame is presented in HDR, or null in SDR: asked every frame, as the window can move to another display and
+	/// the desktop's HDR and brightness can change. Never in VR, where the window mirrors the headset.
+	/// </summary>
+	HdrOutput? WantedHdr => hdrMode.Enabled && !VR.VRSystem.IsActive ? hdrMode.For( window.HdrDisplay ) : null;
 
 	/// <summary>Samples per pixel a game window's scenes render with on Borealis.Vulkan: the setting, as the device allows it.</summary>
 	static int SampleCount( RenderMultisampleType multisample ) => Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( multisample ) );

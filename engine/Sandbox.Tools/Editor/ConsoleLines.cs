@@ -1,7 +1,7 @@
 namespace Editor;
 
 /// <summary>
-/// The text a console output shows its lines in, a block each (<see cref="ConsoleLines"/>): the Qt document, or a test's.
+/// The text a console output shows its lines in, a block each (<see cref="ConsoleLines"/>): the text box, or a test's.
 /// </summary>
 internal interface IConsoleText
 {

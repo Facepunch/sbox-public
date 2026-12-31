@@ -23,9 +23,6 @@ internal static class ContentCompilerHost
 	internal static void InitializeInterop()
 	{
 		Managed.SourceAssetSytem.NativeInterop.Initialize();
-
-		// The tools' game data classes, which a model's game data compiles with
-		Managed.SourceTools.NativeInterop.Initialize();
 	}
 
 	static IReadOnlyList<Assembly> deferredCompilerAssemblies;

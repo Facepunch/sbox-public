@@ -482,14 +482,13 @@ public class ModelInspector : Widget, IAssetInspector
 			{
 				fg = Color.White;
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.5f ) );
+				Paint.SetBrush( Theme.SelectedBackground );
 				Paint.DrawRect( rect, 2 );
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.4f ) );
 			}
 			else if ( Paint.HasMouseOver )
 			{
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.25f ) );
+				Paint.SetBrush( Color.White.WithAlpha( 0.06f ) );
 				Paint.DrawRect( rect, 2 );
 			}
 
@@ -777,14 +776,14 @@ public class AnimationParameterList : Widget
 			ToolTip = "Clear all parameter overrides",
 			IconSize = 14,
 			Background = Theme.ControlBackground,
-			Foreground = Theme.Primary
+			Foreground = Theme.TextHighlight
 		} );
 		toolbar.Add( new IconButton( "casino", () => EditParameters( Randomize ) )
 		{
 			ToolTip = "Randomize all parameters",
 			IconSize = 14,
 			Background = Theme.ControlBackground,
-			Foreground = Theme.Primary
+			Foreground = Theme.TextHighlight
 		} );
 
 		var scroller = Layout.Add( new ScrollArea( this )
@@ -1014,7 +1013,7 @@ file class IdParamControlWidget : ControlWidget
 
 		var value = SerializedProperty.GetValue<string>();
 
-		var color = IsControlHovered ? Theme.Blue : Theme.TextControl;
+		var color = IsControlHovered ? Theme.Text : Theme.TextControl;
 		if ( IsControlDisabled ) color = color.WithAlpha( 0.5f );
 
 		var rect = LocalRect;
@@ -1131,7 +1130,7 @@ file class IdMenuOption : Widget
 	{
 		if ( Paint.HasMouseOver || HasValue() )
 		{
-			Paint.SetBrushAndPen( Theme.Blue.WithAlpha( HasValue() ? 0.3f : 0.1f ) );
+			Paint.SetBrushAndPen( HasValue() ? Theme.SelectedBackground : Color.White.WithAlpha( 0.06f ) );
 			Paint.DrawRect( LocalRect.Shrink( 2 ), 2 );
 		}
 	}

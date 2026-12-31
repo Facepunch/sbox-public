@@ -168,11 +168,33 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	}
 
 	/// <summary>
-	/// Create the components the model needs, reusing procedural ones that are still wanted (a cloned or
-	/// deserialized prop already has them) and destroying the rest.
+	/// Rebuild the procedural components and network what changed.
 	/// </summary>
 	void RebuildProcedurals()
 	{
+		var destroyed = BuildProcedurals();
+
+		if ( destroyed is not null )
+		{
+			foreach ( var p in destroyed )
+				Network?.Refresh( p );
+		}
+
+		if ( ProceduralComponents is not null )
+		{
+			foreach ( var p in ProceduralComponents )
+				Network?.Refresh( p );
+		}
+	}
+
+	/// <summary>
+	/// Create the components the model needs, reusing procedural ones that are still wanted (a cloned or
+	/// deserialized prop already has them) and destroying the rest. Returns the ones it destroyed, if any.
+	/// </summary>
+	List<Component> BuildProcedurals()
+	{
+		List<Component> destroyed = null;
+
 		var previous = ProceduralComponents;
 		ProceduralComponents = null;
 		ModelRenderer = null;
@@ -186,7 +208,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 			{
 				if ( previous[i] is ModelRenderer renderer && (renderer is SkinnedModelRenderer) != skinned )
 				{
-					DestroyProcedural( renderer );
+					DestroyProcedural( renderer, ref destroyed );
 					previous.RemoveAt( i );
 				}
 			}
@@ -195,21 +217,23 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		UpdateComponents();
 
 		if ( previous is null )
-			return;
+			return destroyed;
 
 		foreach ( var p in previous )
 		{
 			if ( ProceduralComponents?.Contains( p ) != true )
-				DestroyProcedural( p );
+				DestroyProcedural( p, ref destroyed );
 		}
+
+		return destroyed;
 	}
 
-	void DestroyProcedural( Component p )
+	static void DestroyProcedural( Component p, ref List<Component> destroyed )
 	{
 		if ( !p.IsValid() ) return;
 
 		p.Destroy();
-		Network?.Refresh( p );
+		(destroyed ??= new()).Add( p );
 	}
 
 	void AddProcedural( Component p )
@@ -222,18 +246,20 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		{
 			ProceduralComponents.Add( p );
 		}
-
-		Network?.Refresh( p );
 	}
 
 	internal override void OnEnabledInternal()
 	{
 		base.OnEnabledInternal();
 
-		if ( !IsProxy )
-		{
+		if ( IsProxy )
+			return;
+
+		// Just cloned under a networked object: nobody else has us yet, we go out whole when it's refreshed
+		if ( GameObject.IsRegisteredWithNetworkRoot )
 			RebuildProcedurals();
-		}
+		else
+			BuildProcedurals();
 	}
 
 	internal override void OnDisabledInternal()
@@ -726,7 +752,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 				gib.WorldRotation = WorldRotation;
 				gib.WorldScale = WorldScale;
 
-				foreach ( var tag in breakModel.CollisionTags.Split( ' ', StringSplitOptions.RemoveEmptyEntries ) )
+				// Break pieces don't have to set collision tags
+				foreach ( var tag in breakModel.CollisionTags?.Split( ' ', StringSplitOptions.RemoveEmptyEntries ) ?? [] )
 				{
 					gib.Tags.Add( tag );
 				}

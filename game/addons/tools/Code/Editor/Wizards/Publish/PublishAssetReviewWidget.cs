@@ -106,7 +106,7 @@ internal sealed class PublishAssetReviewWidget : Widget
 		error = null;
 		content.Enabled = Manifest is not null;
 		status.Text = "Updating preview…";
-		status.Color = Theme.Primary;
+		status.Color = Theme.TextHighlight;
 		PreviewStateChanged?.Invoke();
 		try
 		{
@@ -165,7 +165,7 @@ internal sealed class PublishAssetReviewWidget : Widget
 	public void Rebuild()
 	{
 		status.Text = refreshing ? "Updating preview…" : IsCurrent ? "Up to date" : "Preview unavailable";
-		status.Color = refreshing ? Theme.Primary : Theme.TextLight;
+		status.Color = refreshing ? Theme.TextHighlight : Theme.TextLight;
 		if ( refreshing ) return;
 
 		var warningScroll = suggestions is not null && warningList.IsValid() ? warningList.VerticalScrollbar.Value : 0;
@@ -864,7 +864,7 @@ internal sealed class PublishAssetReviewWidget : Widget
 			}
 
 			Paint.SetDefaultFont( 10, weight: header is not null ? 500 : 400 );
-			Paint.SetPen( item.Selected ? Theme.Primary : header is not null ? Theme.Text : Theme.TextControl );
+			Paint.SetPen( item.Selected ? Theme.TextHighlight : header is not null ? Theme.Text : Theme.TextControl );
 			if ( details ) rect.Height = 22;
 			if ( header is not null )
 			{

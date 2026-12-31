@@ -14,7 +14,6 @@ class NetworkModeControlWidget : Widget
 		MinimumWidth = Theme.RowHeight;
 		HorizontalSizeMode = SizeMode.CanShrink;
 		ModeProperty = Target.GetProperty( nameof( GameObject.NetworkMode ) );
-		ToolTip = "View Network Settings";
 	}
 
 
@@ -39,42 +38,33 @@ class NetworkModeControlWidget : Widget
 
 	protected override void OnPaint()
 	{
-		Paint.Antialiasing = true;
-		Paint.TextAntialiasing = true;
-
 		if ( ModeProperty is null ) return;
 
-		var rect = LocalRect.Shrink( 2 );
-		var icon = "wifi_off";
+		var mode = Mode;
+		Theme.DrawHover( LocalRect );
 
-		var value = (NetworkMode)ModeProperty.As.Int;
-
-		if ( value == NetworkMode.Object )
-			icon = "wifi";
-		else if ( value == NetworkMode.Snapshot )
-			icon = "network_wifi_2_bar";
-
-		if ( value != NetworkMode.Never )
+		Paint.SetPen( mode switch
 		{
-			Paint.SetPen( Theme.Blue.WithAlpha( 0.3f ), 1 );
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.2f ) );
-			Paint.DrawRect( rect, 2 );
+			NetworkMode.Object => Theme.Blue,
+			NetworkMode.Never => Theme.TextLight,
+			_ => Theme.TextControl,
+		} );
+		Paint.DrawIcon( LocalRect, mode == NetworkMode.Never ? "wifi_off" : "wifi", 16 );
+	}
 
-			Paint.SetPen( Theme.Blue );
-			Paint.DrawIcon( rect, icon, 13 );
-		}
-		else
-		{
-			Paint.SetPen( Theme.Blue.WithAlpha( 0.3f ) );
-			Paint.DrawIcon( rect, icon, 13 );
-		}
+	NetworkMode Mode => (NetworkMode)ModeProperty.As.Int;
 
-		if ( IsUnderMouse )
+	[EditorEvent.Frame]
+	void Frame()
+	{
+		if ( ModeProperty is null || !SetContentHash( ModeProperty.As.Int, 0.1f ) ) return;
+
+		ToolTip = Mode switch
 		{
-			Paint.SetPen( Theme.Blue.WithAlpha( 0.5f ), 1 );
-			Paint.ClearBrush();
-			Paint.DrawRect( rect, 1 );
-		}
+			NetworkMode.Object => "Networked as its own object",
+			NetworkMode.Never => "Not networked",
+			_ => "Networked with the scene",
+		};
 	}
 
 	void OpenNetworkSettings()

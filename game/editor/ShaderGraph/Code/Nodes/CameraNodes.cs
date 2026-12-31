@@ -26,7 +26,7 @@ internal static class CameraNodes
 			_ => new( c.PostProcess ? "g_flFarPlane" : "i.FarPlane" )
 		}, OutputWidths: [3, 3, 1, 1], Category: "Camera" )
 		{
-			PixelOutputs = ["Direction", "NearPlane", "FarPlane"],
+			IsContextInput = true, PixelOutputs = ["Direction", "NearPlane", "FarPlane"],
 			PortLabels = new() { [("WorldPosition", true)] = "World Position", [("NearPlane", true)] = "Near Plane", [("FarPlane", true)] = "Far Plane" },
 			Description = "Read the camera position and direction in world space and the distances to its near and far planes.",
 			OutputDescriptions = new()
@@ -107,7 +107,9 @@ internal sealed partial class SurfaceCompiler
 	{
 		// The legacy socket is named UV, but its coordinates are render-target pixels.
 		var pixel = ConnectedInput( node, "UV" )?.As( 2 ) ?? PixelCoordinates;
-		if ( !PostProcess ) Declare( "resource:depth", "[Attribute( \"DepthChainDownsample\" )] Texture2D sg_depth;" );
+		if ( !PostProcess ) Declare( "resource:depth", Sky
+			? "Texture2D sg_depth < Attribute( \"DepthChainDownsample\" ); >;"
+			: "[Attribute( \"DepthChainDownsample\" )] Texture2D sg_depth;" );
 		var depth = PostProcess ? $"Depth::Get( {pixel} )" : $"sg_depth.Load( int3( {pixel}, 0 ) ).r";
 		if ( linear ) return new( EyeDepth( pixel, depth ) );
 

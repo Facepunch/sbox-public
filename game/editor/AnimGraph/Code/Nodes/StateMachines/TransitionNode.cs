@@ -4,6 +4,7 @@ namespace Editor.AnimGraph.Nodes;
 /// Defines one conditional route through a conduit, including blend timing, easing, root-motion blending, time matching, and an optional progressive bone mask.
 /// <br/><br/><b>Use when:</b>&#160;Defining exactly how and when one state can move to another.
 /// <br/><b>Important:</b>&#160;An unconnected condition disables the transition. Multiple transitions in a conduit are checked in graph order.
+/// <br/><br/>To wait for the incoming blend to finish, enable <b>Is Fully In State</b> on a source state event. Use an <b>And</b> node to combine your condition with a <b>Graph Event Condition</b> matching that ID and the <b>Fully In State</b> type.
 /// </summary>
 [Title( "Transition" ), Group( "State Machine" ), Icon( "route" )]
 [AvailableIn( GraphKind.TransitionConduit )]
@@ -77,7 +78,8 @@ public class TransitionNode : Node
 	public bool ClampDurationToSource { get; set; }
 
 	/// <summary>
-	/// Allow this transition to interrupt an in-progress transition to its source state.
+	/// Allow a return to a state that is still blending out. During A → B, this lets B → A start early.
+	/// B → C can start with this option off if C isn't already blending.
 	/// </summary>
 	[Property]
 	public bool CanBeForced { get; set; }
@@ -88,7 +90,7 @@ public class TransitionNode : Node
 	[Property, Title( "Bone Mask Blend In %" ), Range( 0, 1 )]
 	public float BoneMaskBlendInTimePercentage { get; set; } = 0.33f;
 
-	public override Color PrimaryColor => Theme.Pink;
+	public override Color PrimaryColor => GraphColors.Pink;
 
 	protected override DisplayInfo DefaultDisplayInfo
 	{

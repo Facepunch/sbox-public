@@ -6,7 +6,7 @@ namespace Editor.AnimGraph;
 /// </summary>
 internal sealed class TreadmillGround
 {
-	// dev measure tiles every 100 units - scale down for a denser pattern, wrap to match
+	// The plane repeats its UVs every 100 units. Wrap by one scaled repeat.
 	private const float Scale = 0.5f;
 	private const float Tile = 100f * Scale;
 
@@ -22,7 +22,7 @@ internal sealed class TreadmillGround
 		_ground = new GameObject( true, "ground" );
 		var renderer = _ground.AddComponent<ModelRenderer>();
 		renderer.Model = Model.Load( "models/dev/plane_large.vmdl" );
-		renderer.MaterialOverride = Material.Load( "materials/dev/dev_measuregeneric01b.vmat" );
+		renderer.MaterialOverride = Material.Load( "materials/dev/simple/simple_tile.vmat" );
 		_ground.WorldScale = Scale;
 	}
 

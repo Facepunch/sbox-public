@@ -79,9 +79,9 @@ public static class Makefile
 			var antlrStamp = Antlr( make, module, objDir );
 			var generators = new[] { schemaSentinel, antlrStamp }.Where( s => s is not null ).ToList();
 
-			// Files carrying a build step (Qt moc/uic/rcc) generate sources the rest of the module needs.
+			// Files carrying a build step generate sources the rest of the module needs.
 			// One rule per step; every object then waits on the outputs order-only, the same way it waits
-			// on schema, so a moc is up before anything that includes its result compiles.
+			// on schema, so a generated file is up before anything that includes it compiles.
 			foreach ( var built in module.ResolvedFiles.Where( f => f.Build is not null ) )
 			{
 				var cb = built.Build;

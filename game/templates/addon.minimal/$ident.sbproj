@@ -26,7 +26,7 @@
     "PerMapRanking": false,
     "LeaderboardType": "None",
     "CsProjName": "",
-    "StartupScene": "scenes/minimal.scene",
+    "StartupScene": "scenes/playground.scene",
     "ProjectTemplate": {
       "Icon": "extension",
       "Order": 100,

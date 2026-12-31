@@ -1,3 +1,4 @@
+using Editor.AnimGraph;
 using Sandbox.Animation;
 
 namespace Editor.Assets;
@@ -94,8 +95,8 @@ public class PreviewClip( Asset asset ) : AssetPreview( asset )
 
 		var root = PrimaryObject.WorldTransform;
 
-		var boneColor = Theme.Blue;
-		var jointColor = Theme.Yellow;
+		var boneColor = GraphColors.Blue;
+		var jointColor = GraphColors.Yellow;
 
 		foreach ( var bone in _bones )
 		{

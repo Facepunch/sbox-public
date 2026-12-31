@@ -1,4 +1,5 @@
-using Editor.AnimGraph.Nodes;
+using Sandbox.UI;
+using UI = Sandbox.UI;
 
 namespace Editor.AnimGraph;
 
@@ -10,461 +11,126 @@ internal readonly record struct SecondaryGraphInfo(
 	Color Tint,
 	string Key );
 
-internal sealed class Workspace : Widget
+/// <summary>Primary editor and the selected node's optional child graph.</summary>
+internal sealed class Workspace : Panel
 {
-	private sealed class Handle : Widget
-	{
-		private readonly Workspace _workspace;
-		private bool _dragging;
-		private bool _startedCollapsed;
-		private float _startY;
-		private float _startHeight;
-
-		public Handle( Workspace workspace ) : base( workspace )
-		{
-			_workspace = workspace;
-			Cursor = CursorShape.SizeV;
-		}
-
-		protected override void OnMousePress( MouseEvent e )
-		{
-			if ( !e.LeftMouseButton )
-				return;
-
-			_dragging = true;
-			_startY = e.ScreenPosition.y;
-			_startHeight = _workspace.SecondaryHeight;
-			_startedCollapsed = _workspace.IsCollapsed;
-			_workspace.BeginResize();
-			e.Accepted = true;
-		}
-
-		protected override void OnMouseMove( MouseEvent e )
-		{
-			if ( !_dragging )
-				return;
-
-			var height = _startHeight - (e.ScreenPosition.y - _startY);
-			if ( _startedCollapsed && height > SecondaryHeaderHeight )
-				height = Math.Max( height, MinimumExpandedHeight );
-			else if ( !_startedCollapsed && height < MinimumExpandedHeight )
-				height = SecondaryHeaderHeight;
-
-			_workspace.SecondaryHeight = height;
-			e.Accepted = true;
-		}
-
-		protected override void OnMouseReleased( MouseEvent e )
-		{
-			_dragging = false;
-			_workspace.EndResize();
-			e.Accepted = true;
-		}
-
-		protected override void OnPaint()
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.WidgetBackground );
-			Paint.DrawRect( LocalRect );
-		}
-	}
-
-	private const float HandleHeight = 4;
-	private const float MinimumPrimaryHeight = 100;
-	private const float MinimumExpandedHeight = 96;
-	private static float SecondaryHeaderHeight => Theme.RowHeight + 2;
-
 	private readonly Window _window;
-	private readonly Handle _handle;
-	private readonly Widget _secondaryPanel;
-	private readonly View _secondaryView;
-	private readonly Widget _secondaryHeader;
-	private readonly BreadcrumbButton _secondaryOwner;
-	private readonly Label _secondaryChevron;
-	private readonly BreadcrumbButton _secondaryGraphType;
-	private readonly IconButton _secondaryFit;
-	private readonly IconButton _secondaryOpen;
-	private readonly IconButton _secondaryToggle;
-	private readonly Widget _empty;
-	private readonly Dictionary<string, (Vector2 Center, float Scale)> _viewMemory = new();
-
-	private Widget _primary;
+	private readonly UI.SplitContainer _split;
+	private readonly UI.Toolbar _header;
+	private readonly UI.Button _owner, _fit, _open, _toggle;
+	private readonly Dictionary<string, (Vector2 Center, float Zoom)> _viewMemory = new();
 	private SecondaryGraphInfo? _secondary;
-	private string _shownGraph;
-	private string _pendingFrameGraph;
-	private bool _rebuilding;
+	private bool _enabled = true;
 	private bool _collapsed;
-	private bool _preserveCenter;
-	private bool _finishResize;
-	private Vector2 _secondaryCenter;
-	private float _lastExpandedHeight;
-	private float _requestedSecondaryHeight;
-	private float _actualSecondaryHeight;
-	private bool _secondaryViewEnabled = true;
+	private bool _rebuilding;
 
-	internal View SecondaryView => _secondaryView;
-	internal bool IsCollapsed => _actualSecondaryHeight <= SecondaryHeaderHeight + 1;
+	internal View SecondaryView { get; }
+	internal Panel Primary => _split.Left;
+	internal bool IsCollapsed => _collapsed;
 	internal bool SecondaryViewEnabled
 	{
-		get => _secondaryViewEnabled;
+		get => _enabled;
 		set
 		{
-			if ( _secondaryViewEnabled == value )
-				return;
-
-			_secondaryViewEnabled = value;
-			_handle.Visible = value;
-			_secondaryPanel.Visible = value;
-			LayoutChildren();
+			_enabled = value;
+			UpdateVisibility();
 		}
 	}
 
-	private float SecondaryHeight
-	{
-		get => _actualSecondaryHeight;
-		set
-		{
-			_requestedSecondaryHeight = Math.Max( SecondaryHeaderHeight, value );
-			LayoutChildren();
-		}
-	}
-
-	internal Workspace( Widget parent, Window window ) : base( parent )
+	internal Workspace( Window window )
 	{
 		_window = window;
-		_handle = new Handle( this );
-
-		_secondaryPanel = new Widget( this ) { MinimumHeight = SecondaryHeaderHeight };
-		_secondaryPanel.Layout = Layout.Column();
-
-		_secondaryHeader = new Widget( _secondaryPanel ) { FixedHeight = SecondaryHeaderHeight };
-		_secondaryHeader.OnPaintOverride = () =>
+		Style.FlexGrow = 1;
+		Style.MinHeight = 0;
+		Style.FlexDirection = FlexDirection.Column;
+		_split = AddChild( new UI.SplitContainer { Vertical = true } );
+		_split.Style.MinHeight = 0;
+		_split.Left.Style.FlexDirection = _split.Right.Style.FlexDirection = FlexDirection.Column;
+		_split.Left.Style.MinHeight = _split.Right.Style.MinHeight = 0;
+		_split.UpdateSplitFraction( 0.7f );
+		_split.FractionCookie = "AnimGraph.SecondaryFraction";
+		_header = _split.Right.AddChild<UI.Toolbar>();
+		_owner = _header.AddButton( "Secondary View", "account_tree", OpenSecondaryGraph );
+		_header.AddSpacer();
+		_fit = _header.AddButton( "", "fit_screen", () => SecondaryView.FitView() );
+		_fit.Tooltip = "Fit view";
+		_open = _header.AddButton( "", "open_in_full", OpenSecondaryGraph );
+		_open.Tooltip = "Open full graph";
+		_toggle = _header.AddButton( "", "expand_more", ToggleSecondaryView );
+		SecondaryView = _split.Right.AddChild( new View( window ) );
+		SecondaryView.SelectionChanged += () =>
 		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.SurfaceBackground );
-			Paint.DrawRect( _secondaryHeader.LocalRect );
-			return true;
+			if ( !_rebuilding && SecondaryView.Selection.Count == 0 ) _window.RestorePrimarySelection();
 		};
-
-		var header = _secondaryHeader.Layout = Layout.Row();
-		header.Margin = new Sandbox.UI.Margin( 4, 0 );
-		header.Spacing = 4;
-
-		_secondaryOwner = header.Add( new BreadcrumbButton( "", "", null, null, false ) );
-		_secondaryChevron = header.Add( new Label( "›", _secondaryHeader ) );
-		_secondaryChevron.Color = Theme.TextControl.WithAlpha( 0.5f );
-		_secondaryGraphType = header.Add( new BreadcrumbButton( "", "", null, null, true ) );
-		header.AddStretchCell();
-		_secondaryFit = header.Add( new IconButton( "fit_screen", () => _secondaryView.FitView(), _secondaryHeader )
-		{
-			Background = Color.Transparent,
-			Foreground = Theme.TextControl,
-			IconSize = 14,
-			ToolTip = "Fit View",
-			Visible = false
-		} );
-		_secondaryOpen = header.Add( new IconButton( "open_in_full", OpenSecondaryGraph, _secondaryHeader )
-		{
-			Background = Color.Transparent,
-			Foreground = Theme.TextControl,
-			IconSize = 14,
-			ToolTip = "Open Full Graph",
-			Visible = false
-		} );
-		_secondaryToggle = header.Add( new IconButton( "expand_more", ToggleSecondaryView, _secondaryHeader )
-		{
-			Background = Color.Transparent,
-			Foreground = Theme.TextControl,
-			IconSize = 14,
-			ToolTip = "Collapse Secondary View"
-		} );
-
-		_secondaryView = new View( window, _secondaryPanel ) { Visible = false };
-		_secondaryView.OnSelectionChanged += RestorePrimarySelection;
-
-		_empty = new Widget( _secondaryPanel );
-		_empty.OnPaintOverride = () =>
-		{
-			var width = _empty.Width;
-			var centerY = _empty.Height * 0.5f;
-
-			Paint.SetPen( Theme.TextControl.WithAlpha( 0.12f ) );
-			Paint.DrawIcon( new Rect( 0, centerY - 62, width, 48 ), "ads_click", 44, TextFlag.Center );
-
-			Paint.SetPen( Theme.TextControl.WithAlpha( 0.55f ) );
-			Paint.SetFont( Theme.DefaultFont, 11, 600 );
-			Paint.DrawText( new Rect( 0, centerY - 8, width, 20 ), "Nothing Selected", TextFlag.Center );
-
-			Paint.SetPen( Theme.TextControl.WithAlpha( 0.3f ) );
-			Paint.SetFont( Theme.DefaultFont, 9, 400 );
-			Paint.DrawText( new Rect( 0, centerY + 14, width, 18 ), "Select something with a secondary graph to edit it here", TextFlag.Center );
-
-			return true;
-		};
-
-		_secondaryPanel.Layout.Add( _secondaryHeader );
-		_secondaryPanel.Layout.Add( _secondaryView, 1 );
-		_secondaryPanel.Layout.Add( _empty, 1 );
-
-		_lastExpandedHeight = ProjectCookie.Get(
-			"AnimGraph.SecondaryHeight",
-			ProjectCookie.Get( "AnimGraph.StateMachineSecondaryHeight", 160f ) );
-		_collapsed = ProjectCookie.Get(
-			"AnimGraph.SecondaryCollapsed",
-			ProjectCookie.Get( "AnimGraph.StateMachineSecondaryCollapsed", false ) );
-		_requestedSecondaryHeight = _collapsed ? SecondaryHeaderHeight : _lastExpandedHeight;
-
-		UpdateCollapsedState();
-	}
-
-	internal void SetPrimary( Widget primary )
-	{
-		_primary = primary;
-		LayoutChildren();
+		_collapsed = ProjectCookie.Get( "AnimGraph.SecondaryCollapsed", false );
+		UpdateVisibility();
 	}
 
 	internal void Show( object context, object selected )
 	{
-		using var _ = SuspendUpdates.For( _secondaryPanel );
+		var next = _window.ResolveSecondaryGraph( context, selected );
+		if ( _secondary?.Key == next?.Key && ReferenceEquals( _secondary?.Graph, next?.Graph ) ) return;
 
-		if ( _window.ResolveSecondaryGraph( context, selected ) is not { } secondary )
+		if ( _secondary is {} previous && SecondaryView.ViewZoom > 0 )
+			_viewMemory[previous.Key] = (SecondaryView.ViewCenter, SecondaryView.ViewZoom);
+
+		_secondary = next;
+		_owner.Text = next is {} current ? $"{current.Title}  ›  {current.Kind}" : "Secondary View";
+		_owner.Icon = next?.Icon ?? "account_tree";
+		_owner.Disabled = next == null;
+		_owner.Style.FontColor = next?.Tint;
+		_rebuilding = true;
+		try
 		{
-			RememberView();
-			_secondary = null;
-			_shownGraph = null;
-			_pendingFrameGraph = null;
-			_secondaryOwner.SetContent( "Secondary View", "account_tree" );
-			_secondaryChevron.Visible = false;
-			_secondaryGraphType.Visible = false;
-			_secondaryFit.Visible = false;
-			_secondaryOpen.Visible = false;
-			UpdateVisibility();
-			return;
+			using ( SecondaryView.SuppressSelectionForwarding() )
+				SecondaryView.Graph = next?.Graph;
 		}
-
-		_secondary = secondary;
-		_secondaryOwner.SetContent( secondary.Title, secondary.Icon, secondary.Tint );
-		_secondaryChevron.Visible = true;
-		_secondaryGraphType.Visible = true;
-		_secondaryFit.Visible = !_collapsed;
-		_secondaryOpen.Visible = true;
-		_secondaryGraphType.SetContent( secondary.Kind, "" );
-
-		if ( _shownGraph != secondary.Key || !ReferenceEquals( _secondaryView.Graph, secondary.Graph ) )
-		{
-			RememberView();
-			_shownGraph = secondary.Key;
-
-			_rebuilding = true;
-			try
-			{
-				using ( _secondaryView.SuppressSelectionForwarding() )
-				{
-					if ( ReferenceEquals( _secondaryView.Graph, secondary.Graph ) )
-						_secondaryView.RebuildFromGraph();
-					else
-						_secondaryView.Graph = secondary.Graph;
-				}
-			}
-			finally
-			{
-				_rebuilding = false;
-			}
-
-			if ( _viewMemory.TryGetValue( secondary.Key, out var view ) )
-			{
-				_pendingFrameGraph = null;
-				_secondaryView.SetView( view.Center, view.Scale );
-			}
-			else
-			{
-				_pendingFrameGraph = secondary.Key;
-			}
-		}
+		finally { _rebuilding = false; }
 
 		UpdateVisibility();
-		TryFrameSecondaryView();
+		if ( next == null ) return;
+		if ( _viewMemory.TryGetValue( next.Value.Key, out var view ) )
+			SecondaryView.RestoreView( view.Center, view.Zoom );
+		else
+			SecondaryView.FitView();
 	}
 
 	internal void FocusSecondaryNode( Node node )
 	{
-		if ( _collapsed )
-			ToggleSecondaryView();
-
-		_pendingFrameGraph = null;
-		_preserveCenter = false;
-		_finishResize = false;
-		_secondaryView.SelectNode( node );
-		_secondaryView.CenterOnSelection();
-		_secondaryView.Focus();
+		if ( _collapsed ) ToggleSecondaryView();
+		SecondaryView.SelectNode( node );
+		SecondaryView.CenterOnSelection();
+		SecondaryView.Focus();
 	}
 
 	private void OpenSecondaryGraph()
 	{
-		if ( _secondary is not { } secondary )
-			return;
-
-		_window.NavigateInto( secondary.Graph, secondary.Title, secondary.Icon );
+		if ( _secondary is {} secondary )
+			_window.NavigateInto( secondary.Graph, secondary.Title, secondary.Icon );
 	}
 
 	private void ToggleSecondaryView()
 	{
-		PreserveCenter();
-
-		if ( !_collapsed )
-			_lastExpandedHeight = _secondaryPanel.Height;
-
-		SecondaryHeight = _collapsed ? _lastExpandedHeight : SecondaryHeaderHeight;
-		FinishResize();
-	}
-
-	private void UpdateCollapsedState()
-	{
-		_secondaryToggle.Icon = _collapsed ? "expand_less" : "expand_more";
-		_secondaryToggle.ToolTip = _collapsed ? "Expand Secondary View" : "Collapse Secondary View";
-		_secondaryFit.Visible = _secondary is not null && !_collapsed;
+		_collapsed = !_collapsed;
+		ProjectCookie.Set( "AnimGraph.SecondaryCollapsed", _collapsed );
 		UpdateVisibility();
 	}
 
 	private void UpdateVisibility()
 	{
-		var hasGraph = _shownGraph is not null;
-		_secondaryView.Visible = hasGraph && !_collapsed;
-		_empty.Visible = !hasGraph && !_collapsed;
-	}
-
-	private void RestorePrimarySelection()
-	{
-		if ( !_rebuilding && !_secondaryView.SelectedItems.OfType<NodeEditor.NodeUI>().Any() )
-			_window.RestorePrimarySelection();
-	}
-
-	private void RememberView()
-	{
-		if ( _shownGraph is not null && _secondaryView.Scale.x > 0 )
-			_viewMemory[_shownGraph] = (_secondaryView.Center, _secondaryView.Scale.x);
-	}
-
-	private void PreserveCenter()
-	{
-		if ( !_secondaryView.Visible || _secondaryView.Graph is null )
-			return;
-
-		_secondaryCenter = _secondaryView.Center;
-		_preserveCenter = true;
-	}
-
-	private void BeginResize() => PreserveCenter();
-
-	private void EndResize() => FinishResize();
-
-	private void FinishResize()
-	{
-		_finishResize = _preserveCenter;
-		SaveState();
-	}
-
-	private void SaveState()
-	{
-		ProjectCookie.Set( "AnimGraph.SecondaryHeight", _lastExpandedHeight );
-		ProjectCookie.Set( "AnimGraph.SecondaryCollapsed", _collapsed );
-	}
-
-	protected override void OnResize()
-	{
-		base.OnResize();
-		LayoutChildren();
-	}
-
-	public override void OnDestroyed()
-	{
-		SaveState();
-		base.OnDestroyed();
-	}
-
-	private void LayoutChildren()
-	{
-		if ( _primary is null || Width <= 0 || Height <= 0 )
-			return;
-
-		if ( !_secondaryViewEnabled )
+		// Keep the split fraction intact while the header is collapsed.
+		var visible = _enabled && _secondary.HasValue;
+		var expanded = visible && !_collapsed;
+		var parent = expanded ? _split.Right : this;
+		if ( _header.Parent != parent )
 		{
-			_primary.Position = Vector2.Zero;
-			_primary.Size = Size;
-			return;
+			_header.Parent = parent;
+			if ( expanded ) parent.SortChildren( panel => panel == _header ? 0 : 1 );
 		}
-
-		var available = Math.Max( 0, Height - HandleHeight );
-		var minimumPrimaryHeight = Math.Max( MinimumPrimaryHeight, _primary.MinimumHeight );
-		var maximumSecondaryHeight = Math.Max( SecondaryHeaderHeight, available - minimumPrimaryHeight );
-		var desiredHeight = _requestedSecondaryHeight;
-
-		if ( maximumSecondaryHeight < MinimumExpandedHeight
-			|| desiredHeight > SecondaryHeaderHeight && desiredHeight < MinimumExpandedHeight )
-			desiredHeight = SecondaryHeaderHeight;
-
-		var secondaryHeight = Math.Clamp( desiredHeight, SecondaryHeaderHeight, maximumSecondaryHeight );
-		var primaryHeight = Math.Max( 0, available - secondaryHeight );
-
-		_primary.Position = Vector2.Zero;
-		_primary.Size = new Vector2( Width, primaryHeight );
-		_handle.Position = new Vector2( 0, primaryHeight );
-		_handle.Size = new Vector2( Width, HandleHeight );
-		_secondaryPanel.Position = new Vector2( 0, primaryHeight + HandleHeight );
-		_secondaryPanel.Size = new Vector2( Width, secondaryHeight );
-
-		if ( _actualSecondaryHeight == secondaryHeight )
-			return;
-
-		_actualSecondaryHeight = secondaryHeight;
-		var collapsed = IsCollapsed;
-		if ( _collapsed != collapsed )
-		{
-			_collapsed = collapsed;
-			UpdateCollapsedState();
-		}
-
-		if ( !collapsed )
-			_lastExpandedHeight = secondaryHeight;
-	}
-
-	[EditorEvent.Frame]
-	private void TryFrameSecondaryView()
-	{
-		if ( _preserveCenter )
-		{
-			_secondaryView.CenterOn( _secondaryCenter );
-
-			if ( _finishResize )
-			{
-				_preserveCenter = false;
-				_finishResize = false;
-			}
-		}
-
-		if ( _pendingFrameGraph is null
-			|| _pendingFrameGraph != _shownGraph
-			|| _collapsed
-			|| _secondaryView.Width <= 0
-			|| _secondaryView.Height <= 0 )
-			return;
-
-		var nodes = _secondaryView.Items.OfType<NodeEditor.NodeUI>().ToArray();
-		if ( nodes.Length == 0 )
-		{
-			_pendingFrameGraph = null;
-			return;
-		}
-
-		var bounds = nodes[0].SceneRect;
-		foreach ( var node in nodes.Skip( 1 ) )
-			bounds.Add( node.SceneRect );
-
-		var viewport = Vector2.Max( new Vector2( _secondaryView.Width, _secondaryView.Height ) - 32, new Vector2( 1 ) );
-		var span = Vector2.Max( bounds.Size, new Vector2( 1 ) );
-		var scale = Math.Clamp( MathF.Min( viewport.x / span.x, viewport.y / span.y ), 0.65f, 1 );
-
-		_secondaryView.SetView( bounds.Center, scale );
-		_pendingFrameGraph = null;
+		_header.Style.Display = visible ? DisplayMode.Flex : DisplayMode.None;
+		_split.Right.Style.Display = _split.Splitter.Style.Display = expanded ? DisplayMode.Flex : DisplayMode.None;
+		_toggle.Icon = _collapsed ? "expand_less" : "expand_more";
+		_toggle.Tooltip = _collapsed ? "Expand secondary graph" : "Collapse secondary graph";
+		_fit.Style.Display = expanded ? DisplayMode.Flex : DisplayMode.None;
 	}
 }

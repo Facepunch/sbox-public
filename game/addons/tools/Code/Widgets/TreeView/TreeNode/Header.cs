@@ -29,16 +29,16 @@ public partial class TreeNode
 			{
 				var r = new Rect( 0, item.Rect.Top, item.Rect.Right, item.Rect.Height );
 
-				Paint.SetPen( Theme.Primary.WithAlpha( 0.9f ) );
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.1f ) );
-				Paint.DrawRect( r.Shrink( 2 ) );
+				Paint.ClearPen();
+				Paint.SetBrush( Theme.SelectedBackground );
+				Paint.DrawRect( r );
 			}
 			else if ( item.Hovered )
 			{
 				var r = new Rect( 0, item.Rect.Top, item.Rect.Right, item.Rect.Height );
 
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.SurfaceBackground.WithAlpha( 0.1f ) );
+				Paint.SetBrush( Color.White.WithAlpha( 0.05f ) );
 				Paint.DrawRect( r );
 			}
 

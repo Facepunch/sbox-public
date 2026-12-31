@@ -132,6 +132,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 				popup.Decided = true;
 				popup.Destroy();
+				SaveLayout();
 				Destroy();
 
 				foreach ( var session in saveableScenes )
@@ -141,7 +142,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 			}
 		} );
 
-		popup.ButtonLayout.Add( new Button( "Don't Save" ) { Clicked = () => { popup.Decided = true; Destroy(); popup.Destroy(); } } );
+		popup.ButtonLayout.Add( new Button( "Don't Save" ) { Clicked = () => { popup.Decided = true; SaveLayout(); Destroy(); popup.Destroy(); } } );
 		popup.ButtonLayout.Add( new Button( "Cancel" ) { Clicked = () => { popup.Decided = true; popup.Cancelled(); popup.Destroy(); } } );
 
 		popup.SetModal( true, true );
@@ -153,6 +154,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 	internal SceneTabWidget SceneTabs { get; }
 	readonly DockWidget _centralDock;
+	readonly StatusBarCommand _command;
 
 	private Option save;
 	private Option saveAs;
@@ -235,12 +237,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 		{
 			MenuBar.AddMenu( "Settings" );
-			var debug = MenuBar.AddMenu( "Debug" );
-
-			debug.AddOption( "Widget Debugger", null, () => g_pBindSystemGlobalHotkeys.Cmd_ShowWidgetDebugger() );
-			debug.AddOption( "Input Debugger", null, () => g_pBindSystemGlobalHotkeys.Cmd_ShowInputDebugger() );
-
-			debug.AddSeparator();
+			MenuBar.AddMenu( "Debug" );
 
 			var help = MenuBar.AddMenu( "Help" );
 
@@ -294,7 +291,11 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 			}
 		}
 
-		StatusBar.Corner = new AssetCompileStatus( StatusBar );
+		StatusBar.AddWidgetStart( new DockDrawerBar( DockManager ) );
+		StatusBar.AddWidgetStart( _command = new StatusBarCommand( StatusBar ) );
+		StatusBar.AddWidgetRight( new AssetCompileStatus( StatusBar ) );
+		StatusBar.AddWidgetRight( new OfflineStatus( StatusBar ) );
+		StatusBar.AddWidgetRight( new UnsavedStatus( StatusBar ) );
 
 		EditorWindow = this;
 	}
@@ -363,7 +364,7 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		if ( Game.IsPlaying )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Overlay );
+			Paint.SetBrush( Theme.StatusBarBackground );
 			Paint.DrawRect( LocalRect );
 			return;
 		}
@@ -388,48 +389,14 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 		SetVisible( true );
 
-		if ( OperatingSystem.IsWindows() ) UseExeIconForWindowClass( _widget.winId() );
-
-		// Register the main editor window as an SDL window and tell the input system it's the main window,
-		// needed for relative mouse capture mode. SDL adopts it as its keyboard focus window only if it
-		// holds OS focus when wrapped, so register right after showing - before the layout restore below
-		// hands focus to a native dock child (e.g. a viewport).
-		var sdlWindow = Sandbox.Engine.QtSdlBridge.Register( _widget.winId(), isEditorMainWindow: true );
-		Sandbox.Engine.WindowInput.SetEditorMainWindow( sdlWindow );
-
 		// This will attempt to restore the last used layout (or default layout if first time)
 		// Which means it will create dock widgets and move them around
 		StateCookie = "SboxSceneEditor";
-
-		// A layout saved before Lighting was added has no dock area for it yet.
-		if ( DockManager.FindDockWidget( "Lighting" ) is { } lighting && lighting.GetDockAreaWidget().IsNull
-			&& DockManager.FindDockWidget( "Inspector" ) is { IsClosed: false } inspector )
-		{
-			DockManager.OpenDock( "Lighting", DockArea.Center, inspector );
-			inspector.SetAsCurrentTab();
-		}
 
 		EditorEvent.Run( "editor.created", this );
 
 		RebuildApps();
 	}
-
-	/// <summary>
-	/// Qt's window class looks for an "IDI_ICON1" resource and otherwise falls back to Windows' generic application icon.
-	/// The taskbar shows that class icon whenever the main thread is too busy to answer its WM_GETICON in time.
-	/// </summary>
-	static void UseExeIconForWindowClass( IntPtr hwnd )
-	{
-		const int GCLP_HICON = -14;
-		const int IDI_APPLICATION = 32512; // where .NET puts the launcher's ApplicationIcon
-
-		var icon = LoadIconW( GetModuleHandleW( IntPtr.Zero ), IDI_APPLICATION );
-		if ( icon != IntPtr.Zero ) SetClassLongPtrW( hwnd, GCLP_HICON, icon );
-	}
-
-	[DllImport( "kernel32.dll" )] static extern IntPtr GetModuleHandleW( IntPtr name );
-	[DllImport( "user32.dll" )] static extern IntPtr LoadIconW( IntPtr instance, nint name );
-	[DllImport( "user32.dll" )] static extern IntPtr SetClassLongPtrW( IntPtr hwnd, int index, IntPtr value );
 
 	public override void SaveToStateCookie()
 	{
@@ -440,16 +407,29 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 	protected override void BuildDefaultLayout()
 	{
-		// classic layout: hierarchy left, inspector right, asset browser + console under the scene
-		var hierarchy = DockManager.OpenDock( "Hierarchy", DockArea.Left );
-		var inspector = DockManager.OpenDock( "Inspector", DockArea.Right );
+		// The scene has everything but a column on the right, with the hierarchy over the inspector. The asset browser and
+		// console are drawers, opened from the status bar.
+		var hierarchy = DockManager.OpenDock( "Hierarchy", DockArea.Right );
+		DockManager.SetSplitterProportions( hierarchy, 0.77f, 0.23f );
+
+		var inspector = DockManager.OpenDock( "Inspector", DockArea.Bottom, hierarchy );
 		DockManager.OpenDock( "Lighting", DockArea.Center, inspector );
 		inspector?.SetAsCurrentTab();
-		var browser = DockManager.OpenDock( "Asset Browser", DockArea.Bottom, _centralDock );
-		DockManager.OpenDock( "Console", DockArea.Center, browser );
 
-		DockManager.SetSplitterProportions( hierarchy, 0.2f, 0.6f, 0.2f );
-		DockManager.SetSplitterProportions( browser, 0.75f, 0.25f );
+		DockManager.SetSplitterProportions( hierarchy, 0.35f, 0.65f );
+
+		var drawerLength = Math.Clamp( (int)(DockManager.Height * 0.4f), 260, 480 );
+		DockManager.SetPinnedLength( DockManager.OpenDock( "Asset Browser", DockArea.AutoHideBottom ), drawerLength );
+		DockManager.SetPinnedLength( DockManager.OpenDock( "Console", DockArea.AutoHideBottom ), drawerLength );
+	}
+
+	private protected override int LayoutVersion => 4;
+
+	[Shortcut( "editor.asset-drawer", "CTRL+SHIFT+SPACE", ShortcutType.Window )]
+	static void ToggleAssetDrawer()
+	{
+		if ( Current?.DockManager is not { } docks ) return;
+		if ( !docks.ToggleDrawer( "Asset Browser" ) ) docks.RaiseDock( "Asset Browser" );
 	}
 
 	/// <summary>
@@ -468,7 +448,10 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		if ( Console?.Visible ?? false )
 		{
 			Console.Input.Focus();
+			return;
 		}
+
+		_command.Focus();
 	}
 
 	internal static bool showLauncherOnExit = false;
@@ -496,7 +479,6 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 	{
 		Size = new Vector2( 1920, 1080 );
 
-		g_pToolFramework2.SetStallMonitorMainThreadWindow( _widget );
 
 		OnStartupLoadingFinished();
 	}
@@ -505,16 +487,6 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 	void RebuildApps()
 	{
 		AppsMenu?.Clear();
-
-		foreach ( var tool in EngineTools.All )
-		{
-			var option = AppsMenu.AddOption( tool.Name, tool.Icon, () => EngineTools.ShowTool( tool ) );
-			option.Enabled = EngineTools.IsAvailable( tool.Library );
-			option.StatusTip = tool.Description;
-			option.ToolTip = $"{tool.Name} - {tool.Description}";
-		}
-
-		AppsMenu.AddSeparator();
 
 		foreach ( var tool in EditorTypeLibrary.GetAttributes<EditorAppAttribute>().OrderBy( x => x.Title ) )
 		{

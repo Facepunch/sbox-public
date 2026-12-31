@@ -9,7 +9,7 @@ namespace Sandbox;
 [Expose]
 [Title( "Rigid Body" )]
 [Category( "Physics" )]
-[Icon( "panorama_fish_eye" )]
+[Icon( "fitness_center" )]
 [Alias( "PhysicsComponent" )]
 sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IGameObjectNetworkEvents, IScenePhysicsEvents
 {
@@ -228,6 +228,8 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		get;
 		set
 		{
+			if ( !value.IsFinite ) return;
+
 			_lastVelocity = value;
 			field = value;
 		}
@@ -239,6 +241,8 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		get;
 		set
 		{
+			if ( !value.IsFinite ) return;
+
 			_lastAngularVelocity = value;
 			field = value;
 		}
@@ -255,6 +259,12 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		}
 		set
 		{
+			if ( !value.IsFinite )
+			{
+				ExceptionThrottle.WarnInvalidValue( GameObject, nameof( Velocity ) );
+				return;
+			}
+
 			if ( _body.IsValid() && !IsProxy )
 			{
 				// Leave _lastVelocity as the last networked value, so PrePhysicsStep sees this change and syncs it
@@ -272,6 +282,12 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		get => IsProxy ? NetworkedAngularVelocity : _body?.AngularVelocity ?? default;
 		set
 		{
+			if ( !value.IsFinite )
+			{
+				ExceptionThrottle.WarnInvalidValue( GameObject, nameof( AngularVelocity ) );
+				return;
+			}
+
 			if ( _body.IsValid() && !IsProxy )
 			{
 				_body.AngularVelocity = value;
@@ -640,6 +656,9 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 			target.Position = target.Position.WithZ( tx.Position.z );
 
 		if ( target == tx ) return;
+
+		// A body spawned this step has already been simulated, show it moving from where it was placed
+		Transform.FinishPlacing();
 
 		isUpdatingFromPhysics = true;
 		WorldTransform = target;

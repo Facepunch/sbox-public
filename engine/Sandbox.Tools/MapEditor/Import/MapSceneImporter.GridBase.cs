@@ -23,7 +23,7 @@ static partial class MapSceneImporter
 			if ( !baseLayers.TryGetValue( file, out var definition ) )
 			{
 				// Hammer reads the referenced document's saved grid. Its other meshes, prefabs and base map do not participate.
-				var elements = ReadMapFile( file, FindOpenDocument( file ) );
+				var elements = ReadMapFile( file );
 				var root = elements.FirstOrDefault()?.Get<Element>( "world", null ) ?? throw new InvalidDataException( $"Missing world in grid base '{file}'." );
 				if ( FirstGrid( root, new() ) is { } source )
 					definition = (AuthoredLayers( source ), source.Get( "origin", System.Numerics.Vector3.Zero ));

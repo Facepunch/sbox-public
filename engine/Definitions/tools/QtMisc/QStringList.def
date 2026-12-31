@@ -1,9 +1,0 @@
-﻿
-[SharedDataPointer]
-native class QStringList as Editor.QStringList
-{
-    void Dispose(); [delete]
-
-    int size();
-    string at( int i );
-}

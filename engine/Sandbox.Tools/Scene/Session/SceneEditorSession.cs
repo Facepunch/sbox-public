@@ -568,21 +568,24 @@ public partial class SceneEditorSession : Scene.ISceneEditorSession, AssetSystem
 
 		scene.Name = "Untitled Scene";
 
-		{
-			var go = scene.CreateObject();
-			go.Name = "Main Camera";
-			go.LocalTransform = new Transform( Vector3.Up * 100 + Vector3.Backward * 300 );
-			go.Components.Create<CameraComponent>();
-		}
-
-		{
-			var go = scene.CreateObject();
-			go.Name = "Directional Light";
-			go.LocalTransform = new Transform( Vector3.Up * 200, Rotation.From( 80, 45, 0 ) );
-			go.Components.Create<DirectionalLight>();
-		}
+		DefaultScene.Populate( scene );
 
 		return new SceneEditorSession( scene );
+	}
+
+	/// <summary>
+	/// Create a scene asset that starts with the same objects as <see cref="CreateDefault"/>.
+	/// </summary>
+	/// <returns>The new asset, the existing one if there's already a scene there, or null if it couldn't be created.</returns>
+	public static Asset CreateDefaultAsset( string absoluteFilename )
+	{
+		var exists = File.Exists( absoluteFilename );
+		var asset = AssetSystem.CreateResource( "scene", absoluteFilename );
+
+		if ( asset is not null && !exists )
+			SceneSource.Save( asset, DefaultScene.CreateFile() );
+
+		return asset;
 	}
 
 	/// <summary>

@@ -82,7 +82,7 @@ internal sealed partial class SurfacePreview
 						_ => Texture.Create( 1, 1 ).Finish()
 					};
 					if ( image.Kind is not ("Texture3D" or "Texture2DArray") ) texture.Clear( pixel );
-					previewMesh.Attributes.Set( field, texture );
+					Attributes.Set( field, texture );
 					owned.Texture?.Dispose();
 				}
 				else
@@ -103,7 +103,7 @@ internal sealed partial class SurfacePreview
 
 	private void SetTexture( string field, Texture texture )
 	{
-		previewMesh.Attributes.Set( field, texture );
+		Attributes.Set( field, texture );
 		if ( fallbackTextures.Remove( field, out var old ) ) old.Texture.Dispose();
 	}
 
@@ -136,7 +136,7 @@ internal sealed partial class SurfacePreview
 		{
 			if ( string.IsNullOrWhiteSpace( image.Path ) ) continue;
 			if ( ResourceLibrary.Get<Texture>( image.Path ) is { IsValid: true, IsLoaded: true } texture &&
-				previewMesh.Attributes.GetTexture( field ) == texture &&
+				Attributes.GetTexture( field ) == texture &&
 				GraphAssets.TextureError( texture, image.Path, image.Kind ) == null ) continue;
 
 			(pending ??= new()).Add( field, LoadImage( image, revision ) );

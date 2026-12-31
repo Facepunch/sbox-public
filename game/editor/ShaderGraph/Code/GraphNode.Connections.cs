@@ -72,6 +72,11 @@ internal sealed partial class GraphNode
 	// and reuse decoded positions and endpoints when duplicating a live selection.
 	internal void RemapCopy( Dictionary<string, string> ids, GraphNode original = null )
 	{
+		if ( Kind == "CommentNode" && Comment.ExcludedNodes is {} excluded )
+		{
+			var copies = excluded.Where( ids.ContainsKey ).Select( id => ids[id] ).ToHashSet();
+			Comment = Comment with { ExcludedNodes = copies.Count == 0 ? null : copies };
+		}
 		if ( original != null )
 		{
 			position = original.position;

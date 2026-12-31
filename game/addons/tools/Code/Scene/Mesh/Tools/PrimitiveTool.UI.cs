@@ -15,8 +15,7 @@ partial class PrimitiveTool
 		readonly Widget _settingsWidget;
 		readonly Button _createButton;
 		readonly Button _cancelButton;
-		readonly IconButton _iconLabel;
-		readonly Label.Header _titleLabel;
+		readonly SidebarTitle _title;
 
 		void OnEditorSelected( Type type )
 		{
@@ -67,31 +66,19 @@ partial class PrimitiveTool
 			var type = EditorTypeLibrary.GetType( _tool.Editor?.GetType() );
 			if ( type is null ) return;
 
-			_iconLabel?.Icon = type.Icon;
-			_titleLabel?.Text = $"Create {type.Title}";
+			_title.Icon = type.Icon;
+			_title.Title = $"Create {type.Title}";
 		}
 
 		public PrimitiveToolWidget( PrimitiveTool tool ) : base()
 		{
 			_tool = tool;
 
-			{
-				var titleRow = Layout.AddRow();
-				titleRow.Margin = new Margin( 0, 0, 0, 8 );
-				titleRow.Spacing = 4;
-
-				_iconLabel = titleRow.Add( new IconButton( null ), 0 );
-				_iconLabel.IconSize = 18;
-				_iconLabel.Background = Color.Transparent;
-				_iconLabel.Foreground = Theme.Blue;
-				_titleLabel = titleRow.Add( new Label.Header( null ), 1 );
-
-				UpdateTitle();
-			}
+			_title = AddTitleWidget( null, null );
+			UpdateTitle();
 
 			{
-				var group = AddGroup( "Creation Mode" );
-				var picker = group.Add( new PrimitiveTypePicker( this, "Primitive" ) );
+				var picker = AddLabeled( "Make", new PrimitiveTypePicker( this, "Primitive" ) );
 				picker.SetItems( GetBuilderTypes() );
 				picker.SelectType( tool.Editor?.GetType() );
 				picker.TypeSelected = type => OnEditorSelected( type.TargetType );
@@ -99,7 +86,7 @@ partial class PrimitiveTool
 
 			{
 				_settingsWidget = new ToolSidebarWidget( this );
-				_settingsWidget.Layout.Margin = 0;
+				_settingsWidget.Layout.Margin = new Margin( 0, 2, 0, 0 );
 				Layout.Add( _settingsWidget );
 
 				BuildSettings();
@@ -111,16 +98,16 @@ partial class PrimitiveTool
 				var row = Layout.AddRow();
 				row.Spacing = 4;
 
-				_createButton = row.Add( new Button( "Create", "done" )
+				_createButton = row.Add( new ToolActionButton( "Create", "done", Theme.Green )
 				{
 					Clicked = Create,
-					ToolTip = "[Create " + EditorShortcuts.GetKeys( "mesh.primitive-tool-create" ) + "]",
+					ToolTip = ShortcutTip( "Create", "mesh.primitive-tool-create" ),
 				} );
 
-				_cancelButton = row.Add( new Button( "Cancel", "close" )
+				_cancelButton = row.Add( new ToolActionButton( "Cancel", "close" )
 				{
 					Clicked = Cancel,
-					ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.primitive-tool-cancel" ) + "]"
+					ToolTip = ShortcutTip( "Cancel", "mesh.primitive-tool-cancel" )
 				} );
 
 				UpdateButtons();
@@ -131,6 +118,9 @@ partial class PrimitiveTool
 
 		[Shortcut( "mesh.primitive-tool-create", "enter", typeof( SceneViewWidget ) )]
 		void Create() => _tool.Create();
+
+		[Shortcut( "mesh.confirm", "Space", typeof( SceneViewWidget ) )]
+		void Confirm() => Create();
 
 		[Shortcut( "mesh.primitive-tool-cancel", "ESC", typeof( SceneViewWidget ) )]
 		void Cancel() => _tool.Cancel();
@@ -158,6 +148,21 @@ internal sealed class PrimitiveTypePicker : Button
 		Clicked = OpenPicker;
 	}
 
+	protected override void OnPaint()
+	{
+		Theme.DrawButtonBox( LocalRect, Theme.ButtonBackground, Enabled );
+
+		var rect = LocalRect.Shrink( 8, 0 );
+		var color = Color.Lerp( Theme.Text, Color.White, Paint.HoverAmount );
+
+		Paint.SetPen( color );
+		Paint.DrawIcon( rect with { Width = 16 }, Icon, 16 );
+		Paint.DrawIcon( rect with { Left = rect.Right - 14 }, "expand_more", 14 );
+
+		Paint.SetDefaultFont();
+		Paint.DrawText( rect.Shrink( 22, 0, 18, 0 ), Text, TextFlag.LeftCenter | TextFlag.SingleLine );
+	}
+
 	public void SetItems( IEnumerable<TypeDescription> items )
 	{
 		_items = items.OrderBy( x => x.Title ).ToArray();
@@ -166,7 +171,7 @@ internal sealed class PrimitiveTypePicker : Button
 	public void SelectType( Type type )
 	{
 		var selected = _items.FirstOrDefault( x => x.TargetType == type );
-		Text = selected is null ? $"Select {_typeName}..." : $"{selected.Title}  ▾";
+		Text = selected is null ? $"Select {_typeName}..." : selected.Title;
 		Icon = selected?.Icon ?? "category";
 		ToolTip = selected?.Description;
 	}

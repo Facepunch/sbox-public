@@ -1,4 +1,4 @@
-﻿
+
 namespace Editor.MeshEditor;
 
 /// <summary>
@@ -16,6 +16,31 @@ public sealed class ScaleMode : MoveMode
 	private Vector3 _size;
 	private Vector3 _origin;
 	private Rotation _basis;
+
+	Vector3 _lastOrigin;
+	Rotation _lastBasis;
+	Vector3 _dragScale = Vector3.One;
+	Vector3 _lastScale = Vector3.One;
+
+	internal override string AdjustmentLabel => _dragScale == Vector3.One || _dragScale.x <= 0 || _dragScale.y <= 0 || _dragScale.z <= 0
+		? null : "Last scale factor";
+
+	internal override void ApplyAdjustment( SelectionTool tool, float? value )
+	{
+		var scale = _lastScale;
+		if ( value.HasValue )
+		{
+			for ( int i = 0; i < 3; i++ )
+				if ( _dragScale[i] != 1 ) scale[i] = value.Value;
+		}
+
+		var delta = value.HasValue ? scale / _lastScale : scale;
+		if ( delta == Vector3.One ) return;
+
+		tool.StartDrag();
+		tool.Scale( _lastOrigin, _lastBasis, delta );
+		_lastScale = scale;
+	}
 
 	public override void OnBegin( SelectionTool tool )
 	{
@@ -51,6 +76,8 @@ public sealed class ScaleMode : MoveMode
 				if ( tool.DragStarted || scale != Vector3.One )
 				{
 					tool.StartDrag();
+					(_lastOrigin, _lastBasis) = (_origin, _basis);
+					_dragScale = _lastScale = scale;
 					tool.Scale( _origin, _basis, scale );
 					tool.UpdateDrag();
 				}

@@ -32,6 +32,7 @@ public sealed partial class PolygonMesh
 		if ( CanConnectVertexPath( vertices ) != ConnectVerticesResult.Success )
 			return false;
 
+		using var edit = BeginSubdivisionEdit();
 		var result = CreateVertexPath( vertices );
 		Assert.True( result == ConnectVerticesResult.Success );
 		return result == ConnectVerticesResult.Success;

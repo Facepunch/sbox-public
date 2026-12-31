@@ -511,6 +511,8 @@ public static partial class Networking
 
 	/// <summary>
 	/// Try to join the best lobby. Return true on success.
+	/// Dedicated servers missing both revision and mapident are tried last and require
+	/// a player query reply. Waiting for these replies can take up to five extra seconds.
 	/// </summary>
 	public static async Task<bool> JoinBestLobby( string ident )
 	{
@@ -519,7 +521,11 @@ public static partial class Networking
 		//
 		// try to join most populated with the fewest historic hosts
 		//
-		foreach ( var lobby in lobbies.OrderByDescending( x => x.Members - x.Get( "hostcount" ).ToInt( 0 ) ) )
+		var checks = Services.ServerPlayerChecks.Shared;
+		var ordered = lobbies.OrderBy( checks.Failed )
+			.ThenBy( x => x.JoinOrder )
+			.ThenByDescending( x => x.Members - x.Get( "hostcount" ).ToInt( 0 ) );
+		await foreach ( var lobby in checks.QuickPlayCandidates( ordered ) )
 		{
 			Log.Info( $"Trying to connect to {lobby.LobbyId} ({lobby.Name}).." );
 			if ( await TryConnectSteamId( lobby.LobbyId ) )
@@ -770,6 +776,9 @@ public static partial class Networking
 		lobbyCts?.Cancel();
 		lobbyCts = null;
 
+		// Joining starts by leaving the last session, even when there isn't one, and a join that fails is left the same way
+		LoadingScreen.EndJoin();
+
 		if ( System is null ) return;
 
 		if ( handoffHost )
@@ -952,58 +961,122 @@ public static partial class Networking
 		OnTryConnect( target );
 		token.ThrowIfCancellationRequested();
 
-		string failureReason = null;
+		// Nothing between us and a game on this machine to flood, and it answers at once if it's there
+		if ( target == "local" )
+		{
+			return await ConnectWithRetries( "Could not establish a connection to local", "Connecting to local client..", retries, 3, false, () =>
+			{
+				System = new( "localclient", IGameInstanceDll.Current.TypeLibrary );
+				System.Connect( new TcpChannel( "127.0.0.1", LocalPort ) );
+				LastConnectionString = target;
+			}, token );
+		}
 
+		// replace localhost
+		target = target.Replace( "localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase );
+
+		// append port if needed
+		if ( !target.Contains( ':' ) )
+			target = $"{target}:{Port}";
+
+		return await ConnectWithRetries( $"Could not establish a connection to {target}", $"Connecting to {target}..", retries, InitialConnectionTimeout, true, () =>
+		{
+			System = new( "client", IGameInstanceDll.Current.TypeLibrary );
+			System.Connect( new SteamNetwork.IpConnection( target ) );
+			LastConnectionString = target;
+		}, token );
+	}
+
+	/// <summary>
+	/// Seconds we keep starting new attempts to connect for.
+	/// </summary>
+	const double ConnectRetryTime = 90;
+
+	/// <summary>
+	/// How long to wait after this many failed attempts, in seconds. It grows, and it's random so that everyone a server
+	/// dropped at once doesn't come back at once.
+	/// </summary>
+	internal static double RetryDelay( int failed ) => Math.Min( 8, Math.Pow( 2, failed - 1 ) ) * (0.5 + Random.Shared.NextDouble());
+
+	/// <summary>
+	/// Attempt to connect until it works, or we run out of tries or time. <paramref name="connect"/> sets <see cref="System"/>.
+	/// </summary>
+	internal static async Task<ConnectResult> ConnectWithRetries( string error, string connecting, int retries, double timeout, bool backOff, Action connect, CancellationToken token )
+	{
+		string failureReason = null;
+		var timer = Stopwatch.StartNew();
 		var count = 0;
+
 		while ( count < retries )
 		{
+			Log.Info( connecting );
 			lock ( NetworkThreadLock )
 			{
-				if ( target == "local" )
-				{
-					Log.Info( $"Connecting to local client.." );
-
-					System = new( "localclient", IGameInstanceDll.Current.TypeLibrary );
-					System.Connect( new TcpChannel( "127.0.0.1", LocalPort ) );
-				}
-				else
-				{
-					// replace localhost
-					target = target.Replace( "localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase );
-
-					// append port if needed
-					if ( !target.Contains( ':' ) )
-						target = $"{target}:{Port}";
-
-					Log.Info( $"Connecting to {target}.." );
-					System = new( "client", IGameInstanceDll.Current.TypeLibrary );
-					System.Connect( new SteamNetwork.IpConnection( target ) );
-				}
-
-				LastConnectionString = target;
+				connect();
 			}
 
 			var attemptSystem = System;
-			var success = await AwaitSuccessfulConnection( token );
+			var success = await AwaitSuccessfulConnection( token, timeout );
 			if ( success ) return ConnectResult.Ok;
 
 			if ( !ReferenceEquals( System, attemptSystem ) )
 				return ConnectResult.Interrupted;
 
-			Log.Info( $"Couldn't connect, retrying ({count}/{retries})" );
 			count++;
-
 			failureReason = attemptSystem?.FailureReason;
+
+			var delay = backOff ? RetryDelay( count ) : 0;
+			if ( count >= retries || timer.Elapsed.TotalSeconds + delay >= ConnectRetryTime )
+			{
+				Disconnect();
+				break;
+			}
+
+			Log.Info( $"Couldn't connect, retrying in {delay:0.0}s ({count}/{retries})" );
+
+			// The failed attempt stays current while we wait, so leaving or joining something else still interrupts us
+			if ( !await WaitToRetry( attemptSystem, delay, token ) )
+				return ConnectResult.Interrupted;
+
 			Disconnect();
 		}
 
 		failureReason ??= "No initial game handshake was received.";
-		return ConnectResult.Fail( $"Could not establish a connection to {target} after {retries} attempts. {failureReason}" );
+		return ConnectResult.Fail( $"{error} after {count} {(count == 1 ? "attempt" : "attempts")}. {failureReason}" );
 	}
 
+	/// <summary>
+	/// False if something else took over from the failed attempt while we waited.
+	/// </summary>
+	static async Task<bool> WaitToRetry( NetworkSystem attempt, double delay, CancellationToken token )
+	{
+		var timer = Stopwatch.StartNew();
+		while ( timer.Elapsed.TotalSeconds < delay )
+		{
+			try
+			{
+				await Task.Delay( 100, token );
+			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				if ( ReferenceEquals( System, attempt ) ) Disconnect( handoffHost: false );
+				throw;
+			}
+
+			if ( !ReferenceEquals( System, attempt ) ) return false;
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// Seconds to give one attempt. Steam gives up sooner, after 10 seconds without an answer and 10 more without a route,
+	/// and tells the server when it does. If we give up first the server isn't told, and keeps answering an attempt that's
+	/// gone. With enough players retrying, that stops anyone getting through.
+	/// </summary>
 	internal const double InitialConnectionTimeout = 30;
 
-	static async Task<bool> AwaitSuccessfulConnection( CancellationToken token = default, double timeout = 3 )
+	static async Task<bool> AwaitSuccessfulConnection( CancellationToken token, double timeout )
 	{
 		var system = System;
 		var timer = global::System.Diagnostics.Stopwatch.StartNew();
@@ -1080,34 +1153,11 @@ public static partial class Networking
 			return await JoinSteamLobbyServer( steamId, retries, lobbyCts.Token );
 		}
 
-		string failureReason = null;
-
-		var count = 0;
-		while ( count < retries )
+		return await ConnectWithRetries( "Could not establish a Steam connection", $"Connecting to {steamId}..", retries, InitialConnectionTimeout, true, () =>
 		{
-			Log.Info( $"Connecting to {steamId}.." );
-			lock ( NetworkThreadLock )
-			{
-				System = new( "steamclient", IGameInstanceDll.Current.TypeLibrary );
-				System.Connect( new SteamNetwork.IdConnection( steamId, 77 ) );
-			}
-
-			var attemptSystem = System;
-			var success = await AwaitSuccessfulConnection( token );
-			if ( success ) return ConnectResult.Ok;
-
-			if ( !ReferenceEquals( System, attemptSystem ) )
-				return ConnectResult.Interrupted;
-
-			Log.Info( $"Couldn't connect, retrying ({count}/{retries})" );
-			count++;
-
-			failureReason = attemptSystem?.FailureReason;
-			Disconnect();
-		}
-
-		failureReason ??= "No initial game handshake was received.";
-		return ConnectResult.Fail( $"Could not establish a Steam connection after {retries} attempts. {failureReason}" );
+			System = new( "steamclient", IGameInstanceDll.Current.TypeLibrary );
+			System.Connect( new SteamNetwork.IdConnection( steamId, 77 ) );
+		}, token );
 	}
 
 	static readonly SemaphoreSlim _lobbyJoinLock = new( 1, 1 );
@@ -1250,6 +1300,9 @@ public static partial class Networking
 		var sameGame = data.Game is null || string.Equals( Game.Ident?.Split( '#' )[0], data.Game.Split( '#' )[0], StringComparison.OrdinalIgnoreCase );
 		Api.Activity.GameRequested( new( sameGame ? "reload" : "game", data.Game ) );
 
+		// Everyone's told at once. The more of us there are, the more we spread out.
+		var spread = Math.Min( 5, (System?.ConnectionInfo.All.Count ?? 0) * 0.1 );
+
 		LeaveCurrentGame();
 
 		string address = LastConnectionString;
@@ -1264,7 +1317,7 @@ public static partial class Networking
 		LoadingScreen.IsVisible = true;
 		LoadingScreen.Media = null;
 		LoadingScreen.Title = "Server Restarting";
-		await Task.Delay( 4000 ); // pause to allow server to restart
+		await Task.Delay( TimeSpan.FromSeconds( 4 + Random.Shared.NextDouble() * spread ) ); // pause to allow server to restart
 
 		return await TryConnect( address );
 	}

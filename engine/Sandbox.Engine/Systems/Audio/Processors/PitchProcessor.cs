@@ -1,50 +1,37 @@
-﻿namespace Sandbox.Audio;
+using NativeEngine;
+
+namespace Sandbox.Audio;
 
 [Expose]
 public sealed class PitchProcessor : AudioProcessor<PitchProcessor.State>
 {
 	[Range( 0.5f, 2.0f )]
-	public float Pitch { get; set; }
+	public float Pitch { get; set; } = 1;
 
 	public class State : ListenerState
 	{
-		internal CAudioProcessor _native;
-
-		internal PerChannel<float> PreviousInput;
-		internal PerChannel<float> PreviousOutput;
-
-		private float _pitch = 1.0f;
-		internal float Pitch
-		{
-			get => _pitch;
-			set
-			{
-				if ( _pitch == value ) return;
-				_pitch = value;
-				_native.SetControlParameter( "pitchScale", value );
-			}
-		}
-
-		public State()
-		{
-			_native = CAudioProcessor.CreatePitchShift( AudioEngine.ChannelCount );
-		}
+		readonly PitchShift[] shifts = new PitchShift[8];
 
 		protected override void OnDestroy()
 		{
-			MainThread.QueueDispose( _native );
-			_native = default;
+			foreach ( var shift in shifts )
+				if ( shift.IsValid ) MainThread.QueueDispose( shift );
+			Array.Clear( shifts );
 		}
 
-		internal void Process( MultiChannelBuffer input, MultiChannelBuffer output )
+		internal unsafe void Process( MultiChannelBuffer input, MultiChannelBuffer output, float pitch )
 		{
-			_native.Process( input._native, output._native, Math.Min( input.ChannelCount, output.ChannelCount ) );
+			int channels = Math.Min( input.ChannelCount, output.ChannelCount );
+			for ( int c = 0; c < channels; ++c )
+			{
+				if ( shifts[c].IsNull ) shifts[c] = PitchShift.Create();
+				fixed ( float* src = input.Get( c ).Buffer, dst = output.Get( c ).Buffer )
+					shifts[c].Process( (IntPtr)src, (IntPtr)dst, pitch );
+			}
+			GC.KeepAlive( this );
 		}
 	}
 
 	internal override void Process( MultiChannelBuffer input, MultiChannelBuffer output )
-	{
-		CurrentState.Pitch = Pitch;
-		CurrentState.Process( input, output );
-	}
+		=> CurrentState.Process( input, output, Pitch );
 }

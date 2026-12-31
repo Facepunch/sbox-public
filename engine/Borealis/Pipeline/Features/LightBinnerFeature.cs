@@ -27,6 +27,7 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 	static readonly StringToken LightBufferName = new( "BinnedLightBufferV2" );
 	static readonly StringToken NoBakedLightShadowsName = new( "NoBakedLightShadows" );
 	static readonly StringToken NoClusteredLightShadowsName = new( "NoClusteredLightShadows" );
+	static readonly StringToken NoAreaLightsName = new( "NoAreaLights" );
 	static readonly StringToken EnvMapBufferName = new( "BinnedEnvMapBuffer" );
 	static readonly StringToken ClusterConstantsName = new( "ClusteredLightingConstants" );
 
@@ -155,7 +156,9 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 			if ( light.Cookie is { } cookie )
 			{
 				lights[Count].LightCookieTextureIndex = Borealis.Gpu.GpuContext.BindlessIndex( cookie );
-				lights[Count].Flags |= LightCookieEnabled;
+
+				// An area light's is its emitter's picture, not projected along the beam
+				if ( light.Kind != LightObject.LightKind.Area ) lights[Count].Flags |= LightCookieEnabled;
 			}
 
 			Count++;
@@ -244,6 +247,19 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 	}
 
 	/// <summary>
+	/// Whether any of the view's lights, clustered or baked, is an area light.
+	/// </summary>
+	bool HasAreaLights()
+	{
+		for ( int i = 0; i < Count; i++ )
+		{
+			if ( (lights[i].Flags & AreaLight) != 0 ) return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>
 	/// Where each bake index's light is in the light buffer, for <c>ViewLightingConfigV2.BakedLightIndexMapping</c>.
 	/// </summary>
 	internal ReadOnlySpan<int> BakedIndexMapping => bakedIndexMapping;
@@ -273,6 +289,7 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 		// A specialization constant: the baked loop leaves the shadow filters out when no light it reaches has a map
 		attributes.Set( NoBakedLightShadowsName, BakedLightsShadowed() ? 0 : 1 );
 		attributes.Set( NoClusteredLightShadowsName, ClusteredLightsShadowed() ? 0 : 1 );
+		attributes.Set( NoAreaLightsName, HasAreaLights() ? 0 : 1 );
 
 		ResolveCubemaps();
 

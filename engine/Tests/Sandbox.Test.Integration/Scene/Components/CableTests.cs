@@ -88,14 +88,8 @@ public class CableComponentTest
 	}
 
 	/// <summary>
-	/// A cable with two node children generates its mesh on the first update: it creates
-	/// a MeshComponent sibling tagged "world" holding a fast-preview PolygonMesh - the
-	/// first build always runs in editing mode, so path detail is capped at 1, giving
-	/// 3 rings of 8 vertices and 16 quad faces with no end caps - whose bounds span the
-	/// node positions plus the default 8 unit radius. Because the MeshComponent was
-	/// created (and thus enabled) before the mesh was assigned, and the render mesh only
-	/// builds inside OnEnabled outside the editor, the runtime-generated cable is pure
-	/// data: no render Model, no scene object and no physics shapes exist.
+	/// The first update builds the full cable, including end caps. Outside the editor a
+	/// MeshComponent enabled before the mesh is assigned only holds the generated data.
 	/// </summary>
 	[TestMethod]
 	public void GeneratesMeshDataOnFirstUpdate()
@@ -119,8 +113,8 @@ public class CableComponentTest
 
 		var mesh = meshComponent.Mesh;
 		Assert.IsNotNull( mesh, "The generated PolygonMesh should be assigned" );
-		Assert.AreEqual( 24, mesh.VertexHandles.Count(), "Fast preview: 3 path rings x 8 sides" );
-		Assert.AreEqual( 16, mesh.FaceHandles.Count(), "Fast preview: 2 segments x 8 sides, no caps" );
+		Assert.AreEqual( 80, mesh.VertexHandles.Count(), "8 path rings and 2 caps of 8 vertices" );
+		Assert.AreEqual( 58, mesh.FaceHandles.Count(), "7 segments of 8 sides and 2 caps" );
 
 		var bounds = mesh.CalculateBounds();
 		Assert.IsTrue( bounds.Mins.Distance( new Vector3( 0, -8, -8 ) ) < 0.01f, $"Bounds mins should be the start node minus the radius, got {bounds.Mins}" );
@@ -150,13 +144,14 @@ public class CableComponentTest
 		var go = scene.CreateObject();
 		var cable = go.Components.Create<CableComponent>();
 		CreateNode( scene, go, new Vector3( 0, 0, 0 ) );
-		CreateNode( scene, go, new Vector3( 100, 0, 0 ) );
+		var end = CreateNode( scene, go, new Vector3( 100, 0, 0 ) );
 
 		scene.GameTick();
 
 		var meshComponent = go.Components.Get<MeshComponent>( true );
-		var preview = meshComponent.Mesh;
-		Assert.AreEqual( 24, preview.VertexHandles.Count(), "The first build is a fast preview" );
+		end.LocalPosition = new Vector3( 120, 0, 0 );
+		var preview = TickUntilRebuilt( scene, meshComponent, meshComponent.Mesh );
+		Assert.AreEqual( 24, preview.VertexHandles.Count(), "Moving a node starts a fast preview" );
 
 		var settled = TickUntilRebuilt( scene, meshComponent, preview );
 		Assert.AreEqual( 80, settled.VertexHandles.Count(), "Full detail: 8 rings x 8 sides plus 2 caps x 8 vertices" );
@@ -318,7 +313,7 @@ public class CableComponentTest
 	/// A cable carrying only legacy ControlPoints migrates them on its first update:
 	/// one child GameObject named "Cable Node N" with a CableNodeComponent is created
 	/// per point at that local position, the ControlPoints array is emptied, and the
-	/// mesh generates from the new nodes (3 nodes -> 5 fast-preview rings of 8 vertices).
+	/// mesh generates from the new nodes (3 nodes -> 15 rings and 2 caps).
 	/// </summary>
 	[TestMethod]
 	public void LegacyControlPointsMigrateToNodeChildren()
@@ -345,7 +340,7 @@ public class CableComponentTest
 
 		var meshComponent = go.Components.Get<MeshComponent>( true );
 		Assert.IsNotNull( meshComponent, "The migrated nodes generate a mesh in the same update" );
-		Assert.AreEqual( 40, meshComponent.Mesh.VertexHandles.Count(), "Fast preview: 5 path rings x 8 sides for 3 nodes" );
+		Assert.AreEqual( 136, meshComponent.Mesh.VertexHandles.Count(), "15 path rings and 2 caps of 8 vertices" );
 
 		go.Destroy();
 		scene.ProcessDeletes();

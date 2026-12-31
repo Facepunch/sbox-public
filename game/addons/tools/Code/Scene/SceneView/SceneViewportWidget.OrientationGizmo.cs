@@ -37,7 +37,8 @@ public partial class SceneViewportWidget
 		get
 		{
 			var inset = GizmoRadius + GizmoBallRadius + 20f * Renderer.DpiScale;
-			return new Vector2( Renderer.Size.x * Renderer.DpiScale - inset, inset );
+			var bar = Overlay.IsValid() ? Overlay.BarHeight * Renderer.DpiScale : 0;
+			return new Vector2( Renderer.Size.x * Renderer.DpiScale - inset, inset + bar );
 		}
 	}
 

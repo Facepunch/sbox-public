@@ -22,7 +22,7 @@ public class StateCompletedConditionNode : Node, ITransitionScopedNode
 	[Property]
 	public bool AtClipEnd { get; set; }
 
-	public override Color PrimaryColor => Theme.Pink;
+	public override Color PrimaryColor => GraphColors.Pink;
 
 
 	internal override GraphBuilder.Node Compile( Compiler compiler )

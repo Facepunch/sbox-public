@@ -62,6 +62,7 @@ internal sealed class SimTrafficStats
 	/// </summary>
 	public long DroppedBytes;
 	public readonly Dictionary<InternalMessageType, (long Bytes, long Messages, long Uncompressed)> ByType = new();
+	public readonly Dictionary<InternalMessageType, int> Largest = new();
 
 	public void Add( InternalMessageType type, int bytes, int uncompressed )
 	{
@@ -69,12 +70,14 @@ internal sealed class SimTrafficStats
 		Messages++;
 		ByType.TryGetValue( type, out var t );
 		ByType[type] = (t.Bytes + bytes, t.Messages + 1, t.Uncompressed + uncompressed);
+		Largest[type] = Math.Max( Largest.GetValueOrDefault( type ), bytes );
 	}
 
 	public void Clear()
 	{
 		Bytes = Messages = Dropped = DroppedBytes = 0;
 		ByType.Clear();
+		Largest.Clear();
 	}
 }
 
@@ -89,7 +92,7 @@ internal sealed class SimConnection : Connection
 	public SimConnection Remote { get; set; }
 
 	readonly SimTransport _transport;
-	readonly Queue<(byte[] Data, int Length)> _inbox = new();
+	readonly Queue<(byte[] Data, int Length, double Arrived)> _inbox = new();
 
 	public override string Address => $"sim:{RemotePeer.Name}";
 
@@ -101,7 +104,7 @@ internal sealed class SimConnection : Connection
 		Id = id;
 	}
 
-	internal void Deliver( byte[] data, int length ) => _inbox.Enqueue( (data, length) );
+	internal void Deliver( byte[] data, int length, double arrived ) => _inbox.Enqueue( (data, length, arrived) );
 
 	internal override void InternalSend( NetPacket packet, NetFlags flags ) => _transport.Send( this, packet, flags );
 
@@ -109,7 +112,7 @@ internal sealed class SimConnection : Connection
 	{
 		while ( _inbox.TryDequeue( out var packet ) )
 		{
-			OnRawPacketReceived( packet.Data.AsSpan( 0, packet.Length ), handler );
+			OnRawPacketReceived( packet.Data.AsSpan( 0, packet.Length ), handler, packet.Arrived );
 			SimTransport.Pool.Return( packet.Data );
 		}
 	}
@@ -295,7 +298,7 @@ internal sealed class SimTransport
 			// Pooled, the copy is the transport's and shouldn't count as the receiver's allocation
 			var copy = Pool.Rent( packet.Length );
 			packet.Span.CopyTo( copy );
-			_inFlight[due].Target.Deliver( copy, packet.Length );
+			_inFlight[due].Target.Deliver( copy, packet.Length, _inFlight[due].DeliverAt );
 			packet.Release();
 			due++;
 		}

@@ -34,6 +34,7 @@ public static class PoseDebug
 	/// graphical part of the pose debug, shared by the graph canvas and the properties dock.
 	/// </summary>
 	public static void PaintBar(
+		Painter painter,
 		Rect rect,
 		bool hasInfo,
 		GraphDebug.NodeInfo info,
@@ -44,12 +45,12 @@ public static class PoseDebug
 		var markerSize = 4.0f * scale;
 		var bar = new Rect( rect.Left, rect.Top, rect.Width, barHeight );
 
-		Paint.ClearPen();
+		painter.Stroke = default;
 
 		if ( !hasInfo )
 		{
-			Paint.SetBrush( AlternateEventColor );
-			Paint.DrawRect( bar );
+			painter.Fill = AlternateEventColor;
+			painter.Rect( bar );
 			return;
 		}
 
@@ -66,33 +67,33 @@ public static class PoseDebug
 
 			if ( i == 0 && syncEvent.StartTime != 0.0f )
 			{
-				Paint.SetBrush( events.Count % 2 == 0 ? AlternateEventColor : Color.White );
-				Paint.DrawRect( new Rect( bar.Left, bar.Top, eventRect.Left - bar.Left, bar.Height ) );
+				painter.Fill = events.Count % 2 == 0 ? AlternateEventColor : Color.White;
+				painter.Rect( new Rect( bar.Left, bar.Top, eventRect.Left - bar.Left, bar.Height ) );
 
-				Paint.SetPen( OverflowEventColor, 2.0f * scale );
-				Paint.DrawLine( eventRect.TopLeft, eventRect.BottomLeft );
-				Paint.ClearPen();
+				painter.Stroke = Stroke.Solid( OverflowEventColor, 2.0f * scale );
+				painter.Line( eventRect.TopLeft, eventRect.BottomLeft );
+				painter.Stroke = default;
 			}
 
-			Paint.SetBrush( i % 2 == 0 ? Color.White : AlternateEventColor );
-			Paint.DrawRect( eventRect );
+			painter.Fill = i % 2 == 0 ? Color.White : AlternateEventColor;
+			painter.Rect( eventRect );
 		}
 
 		var progress = info.NormalizedTime.Clamp( 0.0f, 1.0f );
 		var progressX = bar.Left + MathF.Floor( bar.Width * progress );
 
-		Paint.SetBrush( ActiveColor.WithAlpha( 0.65f ) );
-		Paint.DrawRect( new Rect( bar.Left, bar.Top, progressX - bar.Left, bar.Height ) );
+		painter.Fill = ActiveColor.WithAlpha( 0.65f );
+		painter.Rect( new Rect( bar.Left, bar.Top, progressX - bar.Left, bar.Height ) );
 
-		Paint.SetPen( ActiveColor, 1.0f * scale );
-		Paint.DrawLine( new Vector2( progressX, bar.Top ), new Vector2( progressX, bar.Bottom ) );
+		painter.Stroke = Stroke.Solid( ActiveColor, 1.0f * scale );
+		painter.Line( new Vector2( progressX, bar.Top ), new Vector2( progressX, bar.Bottom ) );
 
-		Paint.ClearPen();
-		Paint.SetBrush( ActiveColor );
-		Paint.DrawPolygon(
+		painter.Stroke = default;
+		painter.Fill = ActiveColor;
+		painter.Polygon( [
 			new Vector2( progressX, bar.Bottom ),
 			new Vector2( progressX - markerSize, bar.Bottom + markerSize ),
-			new Vector2( progressX + markerSize, bar.Bottom + markerSize ) );
+			new Vector2( progressX + markerSize, bar.Bottom + markerSize ) ] );
 	}
 
 	/// <summary>
@@ -122,9 +123,10 @@ public static class PoseDebug
 
 	/// <summary>
 	/// Paints the bar and its text readout. Shared by the zoomable graph canvas and the
-	/// properties dock's Debug section (see <see cref="BuildDebugWidgets" />).
+	/// properties dock's Debug section (see <see cref="BuildReadout" />).
 	/// </summary>
 	public static void PaintDebugInfo(
+		Painter painter,
 		Rect rect,
 		bool hasInfo,
 		GraphDebug.NodeInfo info,
@@ -132,31 +134,22 @@ public static class PoseDebug
 		string currentEventID,
 		float scale = 1.0f )
 	{
-		PaintBar( rect, hasInfo, info, events, scale );
+		PaintBar( painter, rect, hasInfo, info, events, scale );
 
 		var textTop = rect.Top + (12.0f + 4.0f + 2.0f) * scale;
 		var lineHeight = 16.0f * scale;
 
-		Paint.ClearBrush();
-		Paint.SetPen( Theme.Text );
-		Paint.SetDefaultFont( 8.0f * scale );
-
+		painter.TextStyle = new() { FontSize = 11 * scale, Alignment = TextFlag.LeftCenter };
 		for ( var i = 0; i < LineCount; i++ )
 		{
-			Paint.DrawText(
-				new Rect( rect.Left, textTop + lineHeight * i, rect.Width, lineHeight ),
-				InfoLine( i, hasInfo, info, currentEventID ),
-				TextFlag.LeftCenter );
+			painter.Text( InfoLine( i, hasInfo, info, currentEventID ),
+				new Rect( rect.Left, textTop + lineHeight * i, rect.Width, lineHeight ) );
 		}
 	}
 
-	/// <summary>Adds the live sync-track bar and text readout to a node's Debug section.</summary>
-	public static void BuildDebugWidgets( Widget parent, Node node )
-		=> parent.Layout.Add( new InfoCanvas( parent, node ) );
-
-	private sealed class InfoCanvas( Widget parent, Node node ) : LiveCanvas( parent, PoseDebug.Height )
+	internal static void BuildReadout( Sandbox.UI.Panel parent, Node node )
 	{
-		protected override void PaintContent( Rect rect )
-			=> PaintDebugInfo( rect, node.IsPoseLive, node.LiveDebugInfo, node.LiveSyncTrackEvents, node.LiveSyncEventID );
+		parent.AddChild( new DebugPreview( Height, ( painter, rect ) =>
+			PaintDebugInfo( painter, rect, node.IsPoseLive, node.LiveDebugInfo, node.LiveSyncTrackEvents, node.LiveSyncEventID ) ) );
 	}
 }

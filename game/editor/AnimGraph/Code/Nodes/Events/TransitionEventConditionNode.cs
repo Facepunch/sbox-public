@@ -36,7 +36,7 @@ public class TransitionEventConditionNode : Node
 	[JsonIgnore]
 	public object Result => default;
 
-	public override Color PrimaryColor => Theme.Pink;
+	public override Color PrimaryColor => GraphColors.Pink;
 
 
 	internal override GraphBuilder.Node Compile( Compiler compiler )

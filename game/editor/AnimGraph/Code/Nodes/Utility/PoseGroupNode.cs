@@ -27,7 +27,7 @@ public sealed class PoseGroupNode : Node
 
 	private readonly Dictionary<GroupInputNode, AnimPlugIn> _inputs = [];
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{

@@ -9,6 +9,9 @@ public sealed class CompiledSound
 {
 	readonly SoundResource sound;
 
+	// Compiled loop ends are inclusive. Runtime clips use an exclusive end.
+	int LoopEnd => sound.LoopEnd is > 0 and < int.MaxValue ? sound.LoopEnd + 1 : 0;
+
 	CompiledSound( byte[] bytes )
 	{
 		sound = SoundResource.Read( bytes );
@@ -37,11 +40,11 @@ public sealed class CompiledSound
 
 			var (pcm, frames) = SoundData.DecodeAdpcm( sound.WaveHeader, sound.Samples.Span, null );
 			return SoundFile.Create( path, pcm, sound.Channels, (uint)sound.Rate, (int)SoundFormat.PCM16,
-				frames, frames / (float)sound.Rate, sound.LoopStart, sound.LoopEnd );
+				frames, frames / (float)sound.Rate, sound.LoopStart, LoopEnd );
 		}
 
 		return SoundFile.Create( path, sound.Samples.Span, sound.Channels, (uint)sound.Rate, (int)sound.Format,
-			(uint)sound.SampleCount, sound.Duration, sound.LoopStart, sound.LoopEnd );
+			(uint)sound.SampleCount, sound.Duration, sound.LoopStart, LoopEnd );
 	}
 
 	/// <summary>Decode packetized audio using the source rate, frame count and loop points.</summary>
@@ -55,7 +58,7 @@ public sealed class CompiledSound
 			Channels = sound.Channels,
 			Rate = (uint)sound.Rate,
 			LoopStart = sound.LoopStart,
-			LoopEnd = sound.LoopEnd
+			LoopEnd = LoopEnd
 		};
 		return SoundFile.FromOpusPackets( path, packets, options, preSkip, sound.SampleCount );
 	}

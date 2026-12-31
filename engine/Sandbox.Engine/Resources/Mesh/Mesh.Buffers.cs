@@ -13,9 +13,21 @@ internal sealed class MeshBuffers
 {
 	public VertexBufferHandle Vertices;
 	public List<VertexBufferHandle> AdditionalStreams;
+
+	/// <summary>
+	/// The first vertex each draw reads from the additional streams, where draws share the first stream's vertices but not
+	/// theirs. Null when a draw reads the same range of every stream.
+	/// </summary>
+	public int[] DrawStreamStarts;
 	public IndexBufferHandle Indices;
 	public Dictionary<string, MorphDelta[]> Morphs;
 	public MorphSet CompiledMorphs;
+
+	/// <summary>
+	/// Each draw's material, in the native mesh's order. The native mesh only refers to a material's native side, and values set
+	/// in code are on the managed one, so it's kept as long as a model draws the mesh.
+	/// </summary>
+	public readonly List<Material> Materials = [];
 
 	// Set under lock ( this ) once a model gave the mesh its native morph set, which is never replaced: Morphs stop changing
 	public bool MorphsPublished;

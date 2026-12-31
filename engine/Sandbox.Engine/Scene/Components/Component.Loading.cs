@@ -30,6 +30,10 @@ public partial class Component
 		if ( scene is PrefabCacheScene )
 			return;
 
+		// Editor scenes only run callbacks for components that opt in with ExecuteInEditor - loading included.
+		if ( scene is { IsEditor: true } && this is not ExecuteInEditor )
+			return;
+
 		var loadContext = new LoadingContext();
 
 		Task task;

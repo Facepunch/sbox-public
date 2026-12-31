@@ -90,6 +90,10 @@ public partial class TerrainEditorTool : EditorTool
 			var rndRot = group.Add( ControlSheetRow.Create( so.GetProperty( nameof( BrushSettings.RandomRotation ) ) ) );
 			group.Add( ControlSheetRow.Create( so.GetProperty( nameof( BrushSettings.ShowGridPreview ) ) ) );
 
+			var simple = this.GetSerialized();
+			simple.OnPropertyChanged += _ => SaveSimpleBrush();
+			group.Add( ControlSheetRow.Create( simple.GetProperty( nameof( SimpleBrushMode ) ) ) );
+
 			// Flatten only option, the sidebar is rebuilt whenever the subtool changes
 			if ( CurrentTool is FlattenTool flatten )
 			{
@@ -473,7 +477,7 @@ internal class TerrainMaterialButton : Widget
 				Paint.SetBrush( Theme.ControlBackground.WithAlpha( 0.8f ) );
 				Paint.DrawRect( badgeRect, 4 );
 
-				Paint.SetPen( Theme.Primary );
+				Paint.SetPen( Theme.TextHighlight );
 				Paint.SetDefaultFont( 9, 600 );
 				Paint.DrawText( badgeRect, $"{selectedIndex}", TextFlag.Center );
 
@@ -589,7 +593,7 @@ internal class TerrainMaterialGridView : ListView
 		// Draw selection/hover background
 		if ( item.Selected || Paint.HasMouseOver )
 		{
-			Paint.SetBrush( Theme.Blue.WithAlpha( item.Selected ? 0.5f : 0.2f ) );
+			Paint.SetBrush( item.Selected ? Theme.SelectedBackground : Color.White.WithAlpha( 0.06f ) );
 			Paint.ClearPen();
 			Paint.DrawRect( item.Rect, 4 );
 		}
@@ -604,7 +608,7 @@ internal class TerrainMaterialGridView : ListView
 		Paint.SetBrush( Theme.ControlBackground.WithAlpha( 0.8f ) );
 		Paint.DrawRect( badgeRect, 4 );
 
-		Paint.SetPen( item.Selected ? Theme.Primary : Theme.Text );
+		Paint.SetPen( item.Selected ? Theme.TextSelected : Theme.Text );
 		Paint.SetDefaultFont( 10, 600 );
 		Paint.DrawText( badgeRect, $"{itemIndex}", TextFlag.Center );
 

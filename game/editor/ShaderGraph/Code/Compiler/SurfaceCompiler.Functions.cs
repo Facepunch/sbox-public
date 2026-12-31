@@ -13,14 +13,13 @@ internal sealed partial class SurfaceCompiler
 		public readonly Dictionary<(string Node, string Port), string> Body = new();
 		// A call has its own uniform even when it currently follows the shared default.
 		public Dictionary<string, (string LocalCall, ShaderInput Input)> Defaults;
-		// Only callers that actually reach this toggle in the vertex stage need to revalidate it.
-		public HashSet<(string Node, string Port)> VertexRestrictions;
 	}
 
 	private readonly FunctionSlots slots;
 
-	private sealed record Function( string Name, string Output, int Width, SurfaceCompiler Body )
+	private sealed record Function( string Name, string Output, int Width, NumberKind Kind, SurfaceCompiler Body )
 	{
+		public BoundTexture? Texture { get; init; }
 		public bool ForwardsArgument => Name == null;
 		public OrderedDictionary<string, ShaderInput> Arguments => Body.arguments;
 		public FunctionSlots Slots => Body.slots;
@@ -32,7 +31,7 @@ internal sealed partial class SurfaceCompiler
 		public readonly Dictionary<string, IShaderGraph> Documents = documents ?? new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<(IShaderGraph, string, bool), Function> Outputs = new();
 		// Different public outputs may expose the same typed socket inside a function.
-		public Dictionary<(IShaderGraph Graph, OutputSocket Source, int Width, bool Vertex), Function> SharedReturns;
+		public Dictionary<(IShaderGraph Graph, OutputSocket Source, int Width, NumberKind Kind, bool Vertex), Function> SharedReturns;
 		public readonly HashSet<IShaderGraph> Active = new();
 		public readonly StringBuilder Methods = new();
 		// Aliases and passthroughs emit no method and must not renumber later calls.
@@ -81,8 +80,11 @@ internal sealed partial class SurfaceCompiler
 	private readonly string functionAsset;
 	internal Func<string, IShaderGraph> ReadFunction { get; init; } = GraphAssets.ReadShaderGraph;
 	private bool vertexStage;
+
+	internal readonly record struct FunctionUsage( string[] Inputs, NodeDefinition Uniform, NodeDefinition Lighting );
+
 	// A fresh compiler checks one return using the same stage and argument traversal as final emission.
-	internal string[] FunctionInputs( GraphNode call, string output, Dictionary<string, IShaderGraph> documents, NodeDomain target, bool vertex )
+	internal FunctionUsage FunctionInputs( GraphNode call, string output, Dictionary<string, IShaderGraph> documents, NodeDomain target, bool vertex )
 	{
 		domain = target;
 		vertexStage = vertex;
@@ -91,7 +93,7 @@ internal sealed partial class SurfaceCompiler
 		ResolveFunction( call, output );
 		if ( !TryGetFunction( call, output, out var function ) )
 			throw GraphCompileException.At( call.Id, output, $"Missing output '{output}'." );
-		return function.Arguments.Keys.ToArray();
+		return new( function.Arguments.Keys.ToArray(), function.Body.uniformDependency, function.Body.lightingDependency );
 	}
 	private readonly OrderedDictionary<string, ShaderInput> arguments;
 
@@ -178,9 +180,16 @@ internal sealed partial class SurfaceCompiler
 				throw new InvalidDataException( "The shader function needs a Function Result node." );
 			// A removed output leaves a broken wire in the caller. Let that graph report its input.
 			if ( result.Returns.Find( output ) is not {} port ) yield break;
+			if ( FunctionGraph.TextureKind( port.Type ) != null )
+			{
+				var body = new SurfaceCompiler( document, this, asset );
+				var resource = body.TextureArgument( result, result.FunctionSockets.Parameter( output ), body );
+				library.Outputs.Add( key, new Function( null, output, 0, default, body ) { Texture = resource } );
+				yield break;
+			}
 			var (wire, width) = ReturnSocket( result, port );
 			wire = TraceSource( document, wire ).Wire;
-			var source = (document, wire.Source, width, vertexStage);
+			var source = (document, wire.Source, width, port.Kind, vertexStage);
 			var returns = result.Returns.HasMultiple ? library.SharedReturns ??= new() : null;
 			if ( returns != null && returns.TryGetValue( source, out var shared ) )
 			{
@@ -191,27 +200,29 @@ internal sealed partial class SurfaceCompiler
 			var compiler = new SurfaceCompiler( document, this, asset );
 			foreach ( var dependency in compiler.EmitDependencies( wire ) ) yield return dependency;
 			var value = compiler.Read( wire );
-			compiler.Program?.Return( value, width );
+			compiler.Program?.Return( value, width, port.Kind );
 			string name = null;
 			// Identity returns can pass through nested calls and reroutes. A width conversion still needs its expression.
-			if ( compiler.arguments.Count != 1 || compiler.body.Length != 0 || value != new Value( "arg0", width ) )
+			if ( port.Kind != NumberKind.Float || compiler.arguments.Count != 1 || compiler.body.Length != 0 || value != new Value( "arg0", width ) )
 			{
 				name = $"sg_external_{library.MethodCount++}";
 				var context = PostProcess ? "PostInput" : vertexStage ? "WorldVertexInput" : "SurfaceInput<Varyings>";
 				var varyings = vertexStage ? ", Varyings varyings" : "";
 				var methods = library.Methods;
-				methods.Append( $"    {FloatType( width )} {name}( {context} i{varyings}" );
+				methods.Append( $"    {port.Kind.SlangType( width )} {name}( {context} i{varyings}" );
+				if ( compiler.lightingInput == MaterialInputs.Light ) methods.Append( ", LightSample light" );
+				if ( compiler.lightingInput == MaterialInputs.Composite ) methods.Append( ", float4 shaded" );
 				int index = 0;
 				foreach ( var argument in compiler.arguments.Values )
 				{
 					methods.Append( $", {argument.SlangType} arg{index}" );
-					if ( argument.TextureInput != null && PreviewProcessor ) methods.Append( $", float arg{index}_processor" );
+					if ( argument.TextureKind != null && PreviewProcessor ) methods.Append( $", float arg{index}_processor" );
 					index++;
 				}
 				methods.Append( " )\n    {\n" ).Append( compiler.body );
-				methods.AppendLine( $"        return {value.As( width )};\n    }}" );
+				methods.AppendLine( $"        return {port.Kind.Argument( value.As( width ), width )};\n    }}" );
 			}
-			var function = new Function( name, output, width, compiler );
+			var function = new Function( name, output, width, port.Kind, compiler );
 			returns?.Add( source, function );
 			library.Outputs.Add( key, function );
 		}
@@ -228,15 +239,33 @@ internal sealed partial class SurfaceCompiler
 		library = new();
 		library.Documents.Add( path, graph );
 		library.Active.Add( graph );
-		var compiler = new SurfaceCompiler( graph, this );
-		foreach ( var port in result.Returns.Declared )
-			compiler.FunctionReturn( result, port );
+
+		// Resolve the preview pass first so a broken sibling cannot hide a valid preview.
+		var channels = result.PreviewChannels( MaterialInputs.For( domain, settings.Shading ) );
+		if ( channels.TryGetValue( "Albedo", out var albedo ) )
+			PreviewLighting = ValidateReturn( albedo );
+
+		var outputs = result.Returns;
+		for ( int i = 0; i < outputs.Count; i++ )
+		{
+			if ( outputs[i].Name != albedo.Name ) ValidateReturn( outputs[i] );
+		}
+
+		ShaderInput ValidateReturn( FunctionOutput output )
+		{
+			var compiler = new SurfaceCompiler( graph, this );
+			if ( FunctionGraph.TextureKind( output.Type ) != null )
+				compiler.TextureArgument( result, result.FunctionSockets.Parameter( output.Name ), compiler );
+			else
+				compiler.FunctionReturn( result, output );
+			return compiler.lightingInput;
+		}
 	}
 
 	private Value FunctionReturn( GraphNode result, FunctionOutput port )
 	{
 		var (wire, width) = ReturnSocket( result, port );
-		return Cast( Read( wire ), width );
+		return Cast( Read( wire ), width, port.Kind );
 	}
 
 	private static (Wire Wire, int Width) ReturnSocket( GraphNode result, FunctionOutput port )
@@ -249,6 +278,33 @@ internal sealed partial class SurfaceCompiler
 		return (wire, width);
 	}
 
+	// A texture return is either an image owned by the function or a forwarded input.
+	// Keep that binding at the call site instead of emitting a shader that returns a resource.
+	private HashSet<OutputSocket> resolvingTextures;
+
+	private BoundTexture FunctionTexture( GraphNode call, string output, string expected )
+	{
+		var socket = new OutputSocket( call.Id, output );
+		if ( !(resolvingTextures ??= new()).Add( socket ) ) throw FeedbackLoop( socket );
+		try
+		{
+			if ( call.Kind == "SubgraphInput" )
+				return TextureArgument( call, call.FunctionSockets.Parameter( "PreviewInput" ), this );
+
+			ResolveFunction( call, output );
+			if ( !TryGetFunction( call, output, out var function ) || function.Texture is not {} texture ||
+				FunctionGraph.TextureKind( function.Body.graph.MaterialOutput.Returns.Find( output )?.Type ) != expected )
+				throw GraphCompileException.At( call.Id, output, $"Expected a {FunctionGraph.TextureType( expected )} output." );
+
+			if ( function.Arguments.Count == 0 ) return texture;
+			return TextureArgument( call, function.Arguments.GetAt( 0 ).Value, function.Body );
+		}
+		finally
+		{
+			resolvingTextures.Remove( socket );
+		}
+	}
+
 	// Passing a resource never evaluates the source node's UVs or emits a redundant sample.
 	private BoundTexture TextureArgument( GraphNode call, ShaderInput input, SurfaceCompiler body )
 	{
@@ -258,10 +314,18 @@ internal sealed partial class SurfaceCompiler
 			return body.BindTexture( input.TextureInput, fallback: true );
 		}
 		var (wire, node) = TraceSource( graph, source, ReferencedNodes );
-		var type = node?.Kind == null ? null : NodeCatalog.Find( node.Kind );
+		if ( node?.Kind == "SubgraphNode" )
+		{
+			ReferencedNodes?.Add( node.Id );
+			return FunctionTexture( node, wire.Source.Output, input.TextureKind );
+		}
+
+		var type = node?.Kind == null ? null : FunctionGraph.Describe( node, node.Kind );
 		if ( type?.TextureOutput( wire.Source.Output ) != input.TextureKind )
 			throw GraphCompileException.At( call.Id, input.Name, $"Connect a {input.SlangType} to '{input.Label ?? input.Name}'." );
 		ReferencedNodes?.Add( node.Id );
+		if ( node.Kind == "SubgraphInput" )
+			return arguments != null ? TextureParameter( node.FunctionArgument() ) : FunctionTexture( node, wire.Source.Output, input.TextureKind );
 		if ( type.ReferenceKind != null )
 		{
 			if ( node.ParameterSource == null || graph.FindNodeOrDefault( node.ParameterSource ) is not {} owner || owner.Kind != type.ReferenceKind )
@@ -301,17 +365,17 @@ internal sealed partial class SurfaceCompiler
 		if ( model.OverrideError is {} error ) throw GraphCompileException.At( model.Id, "DefaultValues", error );
 		string Bind( string name, ShaderInput input )
 		{
-			if ( input.TextureInput != null )
+			if ( input.TextureKind != null )
 			{
 				var texture = TextureArgument( model, input, function.Body );
-				return PreviewProcessor ? $"{texture.Resource}, {texture.Processor}" : texture.Resource;
+				return PreviewProcessor ? $"{texture.Resource}, {texture.Processor ?? Number( NoProcessor )}" : texture.Resource;
 			}
-			if ( Link( model, name ) is {} socket ) return Read( socket ).As( input.Width );
+			if ( Link( model, name ) is {} socket ) return input.Kind.Argument( Read( socket ).As( input.Width ), input.Width );
 			var value = UnwiredOperand( model, input );
 			// Local overrides can change without recompiling. Nested overrides belong to the compiled snapshot.
 			if ( function.Slots != null && (this == surface || !model.HasOverride( input )) )
 				(function.Slots.Defaults ??= new())[value.Expression] = (this == surface ? model.Id : null, input);
-			return value.Code;
+			return input.Kind.Argument( value.Code, input.Width );
 		}
 		if ( function.ForwardsArgument )
 		{
@@ -322,8 +386,10 @@ internal sealed partial class SurfaceCompiler
 		// Dependencies have already been emitted. Reuse the buffer for each call in this body.
 		var expression = Work.BeginExpression().Append( function.Name ).Append( "( i" );
 		if ( vertexStage ) expression.Append( ", varyings" );
+		if ( function.Body.lightingInput == MaterialInputs.Light ) expression.Append( ", light" );
+		if ( function.Body.lightingInput == MaterialInputs.Composite ) expression.Append( ", shaded" );
 		foreach ( var (name, argument) in function.Arguments ) expression.Append( ", " ).Append( Bind( name, argument ) );
-		return new( expression.Append( " )" ).ToString(), function.Width );
+		return new( function.Kind.AsFloat( expression.Append( " )" ).ToString(), function.Width ), function.Width );
 	}
 
 	internal static string FloatType( int width ) => width switch

@@ -144,18 +144,15 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 			else if ( hb.Shape is Capsule capsule )
 			{
 				shape = body.AddCapsuleShape( capsule.CenterA * tx.Scale, capsule.CenterB * tx.Scale, capsule.Radius * tx.UniformScale );
-				shape.Tags.SetFrom( GameObject.Tags );
 			}
 			else if ( hb.Shape is Cone cone )
 			{
 				shape = body.AddConeShape( cone.CenterA * tx.Scale, cone.CenterB * tx.Scale, cone.RadiusA * tx.UniformScale, cone.RadiusB * tx.UniformScale );
-				shape.Tags.SetFrom( GameObject.Tags );
 			}
 			else if ( hb.Shape is BBox box )
 			{
 				box = new BBox( box.Mins * tx.Scale, box.Maxs * tx.Scale );
 				shape = body.AddBoxShape( box.Center, Rotation.Identity, box.Extents );
-				shape.Tags.SetFrom( GameObject.Tags );
 				hitbox.Bounds = box;
 			}
 			else if ( hb.Shape is HitboxSet.Hull hull )
@@ -180,8 +177,7 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 			}
 			else
 			{
-				hitbox?.Dispose();
-				body.Remove();
+				hitbox.Dispose();
 			}
 		}
 	}

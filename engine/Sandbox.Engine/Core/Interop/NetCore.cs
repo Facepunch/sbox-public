@@ -51,9 +51,12 @@ internal static class NetCore
 		Borealis.Slang.LegacyShaders.Embedded = NativeEngine.EngineGlue.GetLegacyShaderSource;
 
 		// Initialize native crash reporting (crashpad) as early as possible.
-		if ( Sandbox.Engine.ErrorReporter.IsUsingSentry )
+		// Engines we built ourselves show their crashes but don't send them.
+		if ( !Sandbox.Application.IsStandalone && !Sandbox.Application.IsUnitTest )
 		{
-			NativeErrorReporter.Init();
+			NativeErrorReporter.Init( Sandbox.Engine.ErrorReporter.IsUsingSentry );
+			Sandbox.Engine.CrashStack.Install();
+			if ( Sandbox.Engine.CrashDialog.IsUnattended ) NativeErrorReporter.SetTag( "unattended", "yes" );
 		}
 
 		// set engine paths etc

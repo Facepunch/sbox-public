@@ -1,13 +1,16 @@
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
 using System.IO;
 using System.Text.Json.Nodes;
 
 namespace Editor.AnimGraph;
 
-internal sealed class ImportSkeletonDialog : Dialog
+internal sealed class ImportSkeletonDialog : AnimationDialog
 {
 	private sealed class ImportSettings
 	{
-		[Property, Title( "Skeleton File" ), FilePath( Extension = "fbx,dmx,smd" )]
+		[Property, Title( "Skeleton File" ), Editor( "animgraph.source" ), FilePath( Extension = "fbx,dmx,smd" )]
 		public string SourceFilename { get; set; } = "";
 
 		[Property, Title( "Import Scale" ), Editor( "importscale" )]
@@ -23,9 +26,8 @@ internal sealed class ImportSkeletonDialog : Dialog
 	private readonly ImportSettings _settings;
 	private readonly string _directory;
 	private readonly string _assetsDirectory;
-	private readonly Label _status;
-	private readonly WarningBox _error;
-	private readonly Button _import;
+	private readonly UI.Label _status;
+	private readonly UI.Button _import;
 	private string _filePath;
 
 	[Event( "asset.createoptions" )]
@@ -54,70 +56,25 @@ internal sealed class ImportSkeletonDialog : Dialog
 			() => new ImportSkeletonDialog( Path.GetDirectoryName( source ), source ).Show() );
 	}
 
-	public ImportSkeletonDialog( string directory, string source = "", Widget parent = null ) : base( parent ?? EditorWindow )
+	public ImportSkeletonDialog( string directory, string source = "" ) : base( "Import Skeleton", "accessibility_new", new( 620, 395 ), new( 540, 330 ) )
 	{
 		_assetsDirectory = Path.GetFullPath( Project.Current.GetAssetsPath() );
 		_directory = IsProjectAsset( directory ) ? directory : _assetsDirectory;
 		_settings = new ImportSettings { SourceFilename = source };
 
-		Window.WindowTitle = "Import Skeleton";
-		Window.Size = new Vector2( 600, 300 );
-		Window.MinimumSize = new Vector2( 540, 280 );
-		Window.SetWindowIcon( "accessibility_new" );
-
-		Layout = Layout.Column();
-		Layout.Margin = 12;
-		Layout.Spacing = 8;
-		Layout.Add( new Label( "Import a skeleton from an FBX, DMX or SMD file.", this ) { WordWrap = true } );
-
+		Body.Add.Label( "Import a skeleton from an FBX, DMX or SMD file." );
 		var serialized = EditorTypeLibrary.GetSerializedObject( _settings );
-		var sourceRow = Layout.AddRow();
-		sourceRow.Spacing = 8;
-		var sourceSheet = new ControlSheet();
-		sourceSheet.AddRow( serialized.GetProperty( nameof( ImportSettings.SourceFilename ) ) );
-		sourceRow.Add( sourceSheet, 1 );
-		sourceRow.Add( new Button( "Browse...", "folder_open", this ) { Clicked = ChooseSource } );
-
-		var sheet = new ControlSheet();
-		sheet.AddRow( serialized.GetProperty( nameof( ImportSettings.Scale ) ) );
-		sheet.AddRow( serialized.GetProperty( nameof( ImportSettings.RootBone ) ) );
-		sheet.AddRow( serialized.GetProperty( nameof( ImportSettings.PreviewModel ) ) );
-		Layout.Add( sheet );
-		Layout.Add( new Label( "Files outside your project are copied into Assets so the skeleton stays with your project.", this )
-		{
-			WordWrap = true,
-			Color = Theme.TextLight
-		} );
-		Layout.AddStretchCell();
-		_status = Layout.Add( new Label( this ) { WordWrap = true, Color = Theme.TextLight } );
-		_error = Layout.Add( new WarningBox( this ) { BackgroundColor = Theme.Red, Icon = "error_outline", Visible = false } );
-
-		var buttons = Layout.AddRow();
-		buttons.Spacing = 8;
-		buttons.AddStretchCell();
-		buttons.Add( new Button( "Cancel", this ) { Clicked = Close } );
-		_import = buttons.Add( new Button.Primary( "Import...", "file_download", this ) { Clicked = Import } );
-
+		Sheet( Body, serialized, nameof( ImportSettings.SourceFilename ), nameof( ImportSettings.Scale ), nameof( ImportSettings.RootBone ), nameof( ImportSettings.PreviewModel ) );
+		Body.Add.Label( "Files outside your project are copied into Assets." );
+		_status = Body.Add.Label( "" );
+		Actions.AddButton( "Cancel", "close", Close );
+		_import = Actions.AddButton( "Import...", "file_download", Import );
 		serialized.OnPropertyChanged += _ =>
 		{
-			_error.Visible = false;
+			HideError();
 			UpdateValidation();
 		};
 		UpdateValidation();
-	}
-
-	private void ChooseSource()
-	{
-		var dialog = new FileDialog( Window ) { Title = "Choose Skeleton File", Directory = _directory };
-		dialog.SetFindExistingFile();
-		dialog.SetModeOpen();
-		dialog.SetNameFilter( "Skeleton Source (*.fbx *.dmx *.smd)" );
-		if ( dialog.Execute() && !string.IsNullOrWhiteSpace( dialog.SelectedFile ) )
-		{
-			_settings.SourceFilename = dialog.SelectedFile;
-			_error.Visible = false;
-			UpdateValidation();
-		}
 	}
 
 	private string ValidateSettings( out string source )
@@ -148,12 +105,12 @@ internal sealed class ImportSkeletonDialog : Dialog
 	private void UpdateValidation()
 	{
 		var message = ValidateSettings( out _ );
-		_import.Enabled = message is null;
-		_import.ToolTip = message ?? "Choose where to save the new skeleton";
+		_import.Disabled = message != null;
+		_import.Tooltip = message ?? "Choose where to save the new skeleton";
 		_status.Text = message ?? "Ready to import.";
 	}
 
-	private void Import()
+	private async void Import()
 	{
 		try
 		{
@@ -163,22 +120,12 @@ internal sealed class ImportSkeletonDialog : Dialog
 				ShowError( validation );
 				return;
 			}
-			_error.Visible = false;
+			HideError();
 
-			var dialog = new FileDialog( Window )
-			{
-				Title = "Create Skeleton",
-				Directory = _filePath is null ? _directory : Path.GetDirectoryName( _filePath ),
-				DefaultSuffix = ".skel"
-			};
-			dialog.SetFindFile();
-			dialog.SetModeSave();
-			dialog.SetNameFilter( "Skeleton (*.skel)" );
-			dialog.SelectFile( _filePath is null ? $"{Path.GetFileNameWithoutExtension( source )}.skel" : Path.GetFileName( _filePath ) );
-			if ( !dialog.Execute() || string.IsNullOrWhiteSpace( dialog.SelectedFile ) )
-				return;
-
-			var path = Path.GetFullPath( dialog.SelectedFile );
+			var suggested = _filePath ?? Path.Combine( _directory, Path.GetFileNameWithoutExtension( source ) + ".skel" );
+			var path = await Host.PickSaveFile( suggested, "Skeleton|skel" );
+			if ( !IsValid || string.IsNullOrWhiteSpace( path ) ) return;
+			path = Path.GetFullPath( Path.HasExtension( path ) ? path : path + ".skel" );
 			if ( !IsProjectAsset( path ) || !Path.GetExtension( path ).Equals( ".skel", StringComparison.OrdinalIgnoreCase ) )
 			{
 				ShowError( "Save the .skel skeleton inside this project's Assets folder." );
@@ -264,11 +211,5 @@ internal sealed class ImportSkeletonDialog : Dialog
 	{
 		var relative = Path.GetRelativePath( _assetsDirectory, path );
 		return !Path.IsPathRooted( relative ) && relative != ".." && !relative.StartsWith( $"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal );
-	}
-
-	private void ShowError( string message )
-	{
-		_error.Label.Text = message;
-		_error.Visible = true;
 	}
 }

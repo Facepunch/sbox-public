@@ -7,10 +7,10 @@ namespace Editor.Utility;
 /// </summary>
 public static class PlaceholderIcon
 {
-	// taken from sbox.web 
-	static (Color start, Color end) GetGradientColors()
+	// taken from sbox.web, and always the same ones for a name
+	static (Color start, Color end) GetGradientColors( string name )
 	{
-		var i = Random.Shared.Next( 10 );
+		var i = (uint)name.FastHash() % 10;
 
 		// Use smoother, more harmonious color gradients
 		return i switch
@@ -55,7 +55,7 @@ public static class PlaceholderIcon
 	public static Pixmap Generate( string name, int size, string fontFamily = "Verdana" )
 	{
 		var initials = GetInitials( name );
-		var (start, end) = GetGradientColors();
+		var (start, end) = GetGradientColors( name );
 
 		using var bitmap = new Bitmap( size, size, false );
 

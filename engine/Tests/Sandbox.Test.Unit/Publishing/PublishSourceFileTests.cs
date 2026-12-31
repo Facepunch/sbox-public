@@ -10,6 +10,46 @@ using System.Reflection;
 public class PublishSourceFileTests
 {
 	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void HotspotLayoutsShipWithDirectAndReferencedMaterials( bool referenced )
+	{
+		var directory = Directory.CreateTempSubdirectory();
+		var byPath = (ConcurrentDictionary<string, Asset>)typeof( AssetSystem ).GetField( "assetsByPath", BindingFlags.Static | BindingFlags.NonPublic ).GetValue( null );
+		var layout = new PublishAsset( directory.FullName, $"{Guid.NewGuid():N}.rect", "unused" );
+		var material = new PublishAsset( directory.FullName, "trim.vmat", "trim.vmat_c" ) { Layout = layout.Path };
+		var model = new PublishAsset( directory.FullName, "trim.vmdl", "trim.vmdl_c" );
+		model.References.Add( material );
+		var previous = Project.Current;
+		var project = new Project( directory ) { Config = new Sandbox.DataModel.ProjectConfig { Type = "game" } };
+		try
+		{
+			Project.Current = project;
+			Assert.IsTrue( byPath.TryAdd( layout.Path, layout ) );
+			File.WriteAllText( layout.AbsolutePath, "{}" );
+
+			var manifest = new ProjectPublisher.PackageManifest();
+			var root = referenced ? model : material;
+			Sandbox.Tasks.AsyncPump.RunSynchronously( () => manifest.BuildFrom( root ) );
+			CollectionAssert.AreEqual( Array.Empty<string>(), manifest.Errors.ToArray() );
+			var expected = new List<string> { "trim.vmat_c", layout.Path };
+			if ( referenced ) expected.Add( "trim.vmdl_c" );
+			CollectionAssert.AreEquivalent( expected, manifest.Assets.Select( x => x.Name ).ToArray() );
+
+			var build = typeof( ProjectPublisher.PackageManifest ).GetMethod( "BuildReviewSizes", BindingFlags.Instance | BindingFlags.NonPublic );
+			Sandbox.Tasks.AsyncPump.RunSynchronously( () => (Task)build.Invoke( manifest, [new Asset[] { root }, expected.ToHashSet(), System.Threading.CancellationToken.None] ) );
+			Assert.AreEqual( manifest.Assets.Sum( x => x.Size ), manifest.GetPublishFootprint( [root.Path] ).TotalBytes );
+		}
+		finally
+		{
+			Project.Current = previous;
+			project.Dispose();
+			byPath.TryRemove( new KeyValuePair<string, Asset>( layout.Path, layout ) );
+			directory.Delete( recursive: true );
+		}
+	}
+
+	[TestMethod]
 	public async Task SourceImageAliasesHaveTheSameNonzeroPublishEstimate()
 	{
 		var directory = Path.Combine( Path.GetTempPath(), $"publish_image_estimate_{Guid.NewGuid():N}" );
@@ -214,8 +254,10 @@ public class PublishSourceFileTests
 			AbsolutePath = AbsoluteSourcePath = System.IO.Path.Combine( root, source ).Replace( '\\', '/' );
 			AbsoluteCompiledPath = System.IO.Path.Combine( root, compiled ).Replace( '\\', '/' );
 			CompiledPath = compiled;
-			AssetType = new AssetType();
+			AssetType = new AssetType { FileExtension = System.IO.Path.GetExtension( source ).TrimStart( '.' ) };
 		}
+		public string Layout { get; init; }
+		public override string FindStringEditInfo( string name ) => name == "SubrectDefinition" ? Layout : null;
 		string CompiledPath { get; }
 		public override string GetSourceFile( bool absolute = false ) => absolute ? AbsolutePath : RelativePath;
 		public override string GetCompiledFile( bool absolute = false ) => !File.Exists( AbsoluteCompiledPath ) ? null : absolute ? AbsoluteCompiledPath : CompiledPath;

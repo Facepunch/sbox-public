@@ -218,9 +218,14 @@ public static partial class Gizmo
 		/// <summary>
 		/// A 2d sprite hitbox
 		/// </summary>
-		public void Sprite( Vector3 center, float size, bool worldspace = true )
+		public void Sprite( Vector3 center, float size, bool worldspace = true ) => Sprite( center, new Vector2( size ), worldspace );
+
+		/// <summary>
+		/// A 2d sprite hitbox with its own width and height
+		/// </summary>
+		internal void Sprite( Vector3 center, Vector2 size, bool worldspace )
 		{
-			if ( Record( new( HitShapeType.Sprite, center, Size: size, WorldSpace: worldspace ) ) ) return;
+			if ( Record( new( HitShapeType.Sprite, center, size, WorldSpace: worldspace ) ) ) return;
 			var position = Transform.Position + center;
 			var halfSize = size * 0.5f;
 			var plane = new Plane( position, Camera.Rotation.Forward );
@@ -231,15 +236,15 @@ public static partial class Gizmo
 				if ( worldspace )
 				{
 					var toHitPoint = hitPoint - position;
-					hit = Math.Abs( Vector3.Dot( toHitPoint, Camera.Rotation.Right ) ) <= halfSize &&
-						  Math.Abs( Vector3.Dot( toHitPoint, Camera.Rotation.Up ) ) <= halfSize;
+					hit = Math.Abs( Vector3.Dot( toHitPoint, Camera.Rotation.Right ) ) <= halfSize.x &&
+						  Math.Abs( Vector3.Dot( toHitPoint, Camera.Rotation.Up ) ) <= halfSize.y;
 				}
 				else
 				{
 					var hitScreenPos = Camera.ToScreen( hitPoint );
 					var centerScreenPos = Camera.ToScreen( position );
-					hit = Math.Abs( hitScreenPos.x - centerScreenPos.x ) <= halfSize &&
-						  Math.Abs( hitScreenPos.y - centerScreenPos.y ) <= halfSize;
+					hit = Math.Abs( hitScreenPos.x - centerScreenPos.x ) <= halfSize.x &&
+						  Math.Abs( hitScreenPos.y - centerScreenPos.y ) <= halfSize.y;
 				}
 			}
 

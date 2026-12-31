@@ -74,6 +74,12 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		NormalMap = null;
 		_normalBakeCs = null;
 		_normalBakeDirty = false;
+
+		_heightBounds = null;
+		_lodTree = null;
+		_lodTreeBuild = null;
+		_staleErrors = null;
+		_unread.Clear();
 	}
 
 	void OnTerrainChanged()
@@ -88,6 +94,9 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		if ( !_so.IsValid() )
 			return;
 
+		_so.ReleaseRetired();
+		ApplyLodTree();
+
 		if ( _normalBakeDirty && _normalBakeCs is not null )
 		{
 			_normalBakeDirty = false;
@@ -96,12 +105,10 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 
 		_so.Attributes.Set( "VertexDisplacement", UseVertexDisplacement );
 
-		var cam = Scene.IsEditor ? Application.Editor.Camera : Scene.Camera;
-		if ( cam.IsValid() )
-			_so.UpdateClipCamera( cam.WorldPosition );
-
 		if ( Storage is null )
 			return;
+
+		_so.Lod = GetLodInputs();
 
 		foreach ( var material in Storage.Materials )
 		{
@@ -264,6 +271,7 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 			.Finish();
 
 		UpdateHoleState( new RectInt( 0, 0, Storage.Resolution, Storage.Resolution ) );
+		BuildHeightData();
 		RebakeNormalMap();
 	}
 }

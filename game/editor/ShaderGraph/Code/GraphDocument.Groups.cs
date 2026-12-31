@@ -69,7 +69,7 @@ internal sealed partial class GraphDocument
 		var groupId = model.Id;
 		Reparent( members, groupId );
 		// Remember the initial interface even after the last external wire is removed.
-		model.SetGroupPorts( this, InitialPorts( groupId ) );
+		model.SetGroupPorts( this, InitialPorts( groupId, members.Length == 1 ) );
 		if ( History.PendingEdit is {} edit ) edit.VisibleNodes = (parent, ids, [groupId]);
 		return groupId;
 	}
@@ -77,13 +77,14 @@ internal sealed partial class GraphDocument
 	/// <summary>Paste a detached selection. Only the outermost nodes move to the new canvas.</summary>
 	internal string[] Paste( string text, string path, string parent, Vector2 position )
 	{
-		if ( string.IsNullOrWhiteSpace( text ) || !text.AsSpan().TrimStart().StartsWith( "[" ) ||
-			JsonNode.Parse( text ) is not JsonArray { Count: > 0 } nodes || nodes.Any( n => n is not JsonObject o || o["_class"] == null ) )
+		var (assets, source) = ReadSelection( text );
+		if ( assets == null )
 			throw new InvalidDataException( "Copy one or more shader nodes before pasting." );
 
-		var assets = nodes.Cast<JsonObject>().ToArray();
-		nodes.Clear();
-		var remapped = PrepareCopies( assets );
+		if ( source == clipboardId ) assets = RefreshGroups( assets );
+		LinkGroupCopies( assets, parent, source == clipboardId );
+		var shared = source == clipboardId ? SharePastedParameters( assets ) : null;
+		var remapped = PrepareCopies( assets, shared: shared );
 		var copies = Array.ConvertAll( assets, GraphNode.Read );
 		foreach ( var node in copies )
 		{
@@ -114,7 +115,7 @@ internal sealed partial class GraphDocument
 	}
 
 	/// <summary>Reserve names and assign IDs for the whole selection before reconnecting its internal wires.</summary>
-	private Dictionary<string, string> PrepareCopies( IEnumerable<JsonObject> copies, string parentGroup = null )
+	private Dictionary<string, string> PrepareCopies( IEnumerable<JsonObject> copies, string parentGroup = null, HashSet<string> shared = null )
 	{
 		PreparePastedInputs( copies );
 		PreparePastedBindings( copies );
@@ -126,7 +127,7 @@ internal sealed partial class GraphDocument
 			else if ( parentGroup != null ) data["GroupId"] = parentGroup;
 			else data.Remove( "GroupId" );
 			if ( (string)data["_class"] == GroupType ) GraphNode.RemapGroupPorts( data, ids );
-			if ( GraphNode.ReadParameterSource( data ) is {} source )
+			if ( GraphNode.ReadParameterSource( data ) is {} source && shared?.Contains( source ) != true )
 			{
 				if ( ids.TryGetValue( source, out var owner ) ) data["ParameterSource"] = owner;
 				else if ( !Contains( source ) ) throw new InvalidDataException( "Copy the parameter together with its references." );
@@ -153,6 +154,7 @@ internal sealed partial class GraphDocument
 
 		var originals = WithContents( roots ).ToArray();
 		var copies = Array.ConvertAll( originals, n => n.Export( copy: true ) );
+		LinkGroupCopies( copies, parent, true );
 		var ids = PrepareCopies( copies, parent );
 		for ( int i = 0; i < copies.Length; i++ )
 		{
@@ -168,10 +170,19 @@ internal sealed partial class GraphDocument
 		return ids;
 	}
 
+	private IEnumerable<GraphNode> GroupInstances( GraphNode group ) =>
+		History.UpdateInstances == null ? [group] : nodes.Where( n => n.IsInstanceOf( group ) );
+
+	internal void SetGroupDescription( GraphNode group, string value )
+	{
+		if ( string.IsNullOrWhiteSpace( value ) ) value = null;
+		foreach ( var peer in GroupInstances( group ) ) peer.SetGroupDescription( this, value );
+	}
+
 	public void RenameGroup( string id, string name )
 	{
 		if ( string.IsNullOrWhiteSpace( name ) ) throw new ArgumentException( "Enter a group name." );
-		FindGroup( id ).SetTitle( this, name );
+		SetTitle( FindGroup( id ), name );
 	}
 
 	/// <summary>Dissolve sibling groups together. Return their direct children for canvas selection.</summary>
@@ -204,6 +215,7 @@ internal sealed partial class GraphDocument
 			}
 			members.Add( model );
 		}
+		if ( History.UpdateInstances != null ) UnlinkMembers( groups.Values, members );
 		Reparent( members, parent );
 		foreach ( var group in groups.Values ) Detach( group );
 		var memberIds = members.Select( n => n.Id ).ToList();
@@ -368,6 +380,28 @@ internal sealed partial class GraphDocument
 				Description = $"{origin} / {socket}\n{string.Join( "\n", destinations )}"
 			};
 		}
+	}
+
+	internal void MoveGroupPort( string id, bool output, (string Node, string Port) from, (string Node, string Port) to )
+	{
+		var group = FindGroup( id );
+		// Imported groups may have external wires with no explicit pin yet.
+		var ports = group.DeclaredPorts.Union( Boundary( id ).Ports() ).ToList();
+
+		int Index( (string Node, string Port) key ) => ports.FindIndex( p => p.Output == output && (p.Node, p.Port) == key );
+		var source = Index( from );
+		var target = Index( to );
+		if ( source < 0 || target < 0 || source == target ) return;
+
+		// All destinations of a shared input travel with its visible pin.
+		var pin = ports[source];
+		var destination = ports[target];
+		static bool SamePin( GroupPort p, GroupPort other ) => p == other || (p.Shared != 0 && p.Shared == other.Shared);
+		var moved = ports.FindAll( p => SamePin( p, pin ) );
+		ports.RemoveAll( p => SamePin( p, pin ) );
+		var index = source < target ? ports.FindLastIndex( p => SamePin( p, destination ) ) + 1 : ports.IndexOf( destination );
+		ports.InsertRange( index, moved );
+		group.SetGroupPorts( this, ports.ToArray() );
 	}
 
 	internal void SetGroupPort( string id, string node, string port, bool output, string name, bool visible = true )

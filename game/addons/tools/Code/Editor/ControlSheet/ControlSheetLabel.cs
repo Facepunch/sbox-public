@@ -13,7 +13,6 @@ class ControlSheetLabel : Widget
 		Property = property;
 
 		MinimumHeight = Theme.RowHeight;
-		MinimumWidth = 140f;
 		HorizontalSizeMode = SizeMode.Flexible;
 
 		IsDraggable = IsDraggableProperty( property );
@@ -50,7 +49,8 @@ class ControlSheetLabel : Widget
 
 		var contentRect = LocalRect.Shrink( 4f );
 
-		Paint.DrawText( contentRect, Property.DisplayName.AutoLocalize(), TextFlag.LeftTop );
+		var name = Property.DisplayName.AutoLocalize();
+		Paint.DrawText( contentRect, Paint.GetElidedText( name, contentRect.Width, flags: TextFlag.LeftTop ), TextFlag.LeftTop );
 
 		if ( !IsDraggable ) return;
 

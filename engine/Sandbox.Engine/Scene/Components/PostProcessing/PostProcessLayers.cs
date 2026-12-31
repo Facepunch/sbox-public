@@ -76,7 +76,7 @@ internal partial class PostProcessLayers
 		if ( !Layers.TryGetValue( stage, out var list ) )
 			return;
 
-		list.Sort();
+		SortForDrawing( list );
 
 		foreach ( var entry in list )
 		{
@@ -172,7 +172,7 @@ internal partial class PostProcessLayers
 	{
 		if ( !Layers.TryGetValue( stage, out var list ) ) return;
 
-		list.Sort();
+		SortForDrawing( list );
 
 		foreach ( var entry in list )
 		{
@@ -180,6 +180,22 @@ internal partial class PostProcessLayers
 
 			entry.Render();
 			entry.RanEarly = true;
+		}
+	}
+
+	/// <summary>
+	/// Put a stage's layers in drawing order, leaving a list already in it untouched. The build leaves them in order
+	/// (<see cref="FoldUberLayers"/>), and sorting changes a list even then, so a render thread drawing the layers would break
+	/// the main thread's reading of them (<see cref="Inputs"/>, for a camera updated mid-frame as a video export's is).
+	/// </summary>
+	static void SortForDrawing( List<PostProcessLayer> list )
+	{
+		for ( int i = 1; i < list.Count; i++ )
+		{
+			if ( list[i - 1].CompareTo( list[i] ) <= 0 ) continue;
+
+			list.Sort();
+			return;
 		}
 	}
 }

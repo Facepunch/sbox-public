@@ -5,6 +5,8 @@ namespace Editor;
 
 public class SearchWidget : Widget
 {
+	const float FilterGap = 4;
+
 	private LineEdit LineEdit;
 	private ToolButton ClearButton;
 
@@ -71,6 +73,7 @@ public class SearchWidget : Widget
 				Update();
 			};
 
+			Layout.AddSpacingCell( FilterGap );
 			Layout.Add( AssetTypes );
 		}
 	}
@@ -259,7 +262,9 @@ public class SearchWidget : Widget
 		Paint.ClearBrush();
 		Paint.ClearPen();
 
+		// The filter button has a background of its own
 		var rect = LocalRect;
+		if ( AssetTypes.IsValid() ) rect.Right = AssetTypes.Position.x - FilterGap;
 
 		Paint.SetBrush( Theme.ControlBackground );
 		Paint.DrawRect( rect, Theme.ControlRadius );

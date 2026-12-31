@@ -45,6 +45,24 @@ public class MaterialDocumentTests
 	}
 
 	[TestMethod]
+	public void RectangleDefinitionSurvivesUnrelatedEdits()
+	{
+		const string path = "materials/trim sheets/metal.rect";
+		var document = MaterialDocument.FromText( Rock );
+		document.Set( "SubrectDefinition", path, "ToolAttributes" );
+
+		var reopened = MaterialDocument.FromBytes( document.ToBytes() );
+		reopened.Set( "WorldMappingWidth", "128", "SystemAttributes" );
+		reopened.SetFloat( "g_flMetalness", 1 );
+
+		var saved = MaterialDocument.FromBytes( reopened.ToBytes() );
+		Assert.AreEqual( path, saved.Get( "SubrectDefinition", "ToolAttributes" ) );
+		saved.Set( "SubrectDefinition", null, "ToolAttributes" );
+		Assert.IsNull( saved.Get( "SubrectDefinition", "ToolAttributes" ) );
+		Assert.AreEqual( "128", saved.Get( "WorldMappingWidth", "SystemAttributes" ) );
+	}
+
+	[TestMethod]
 	public void AByteOrderMarkIsKept()
 	{
 		byte[] bytes = [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes( Rock )];

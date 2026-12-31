@@ -147,7 +147,14 @@ public sealed class ModelMesh
 		}
 
 		if ( draws.Count == 0 ) mins = maxs = Vector3.Zero;
-		if ( mergeStreams ) vertexBuffers = MergeDrawStreams( draws, vertexBuffers );
+		if ( mergeStreams )
+		{
+			// A skinned mesh's vertices are each written into the vertex cache, so its draws can't share them
+			var hasBones = root.Get( "m_skeleton" ) is Dictionary<string, object> s && Kv.Objects( s.Get( "m_bones" ) ).Any();
+			if ( !hasBones && !morphs ) vertexBuffers = ShareDrawStreams( draws, vertexBuffers, indexBuffers );
+			vertexBuffers = MergeDrawStreams( draws, vertexBuffers );
+		}
+
 		EmptyDraws( draws, vertexBuffers, indexBuffers );
 		indexBuffers = IndexUnindexedDraws( draws, indexBuffers );
 
@@ -225,12 +232,7 @@ public sealed class ModelMesh
 				foreach ( var (buffer, offset) in streams )
 				{
 					var source = vertexBuffers[buffer];
-					foreach ( var field in source.Fields )
-					{
-						if ( fields.Any( x => x.SemanticIndex == field.SemanticIndex && string.Equals( x.Semantic, field.Semantic, StringComparison.OrdinalIgnoreCase ) ) ) continue;
-						fields.Add( field with { Offset = field.Offset + at, Slot = 0 } );
-					}
-
+					AddFields( fields, source, at );
 					parts.Add( (source, offset) );
 					at += source.Stride;
 				}
@@ -246,6 +248,107 @@ public sealed class ModelMesh
 		}
 
 		return added is null ? vertexBuffers : [.. vertexBuffers, .. added];
+	}
+
+	/// <summary>
+	/// Draws of the same indices over the same vertices with one material are copies of a prop a map compiler stored once,
+	/// each with its own transform and, in a second buffer, its own lightmap coordinates. They and the draws that bind the same
+	/// buffers read a buffer added to the mesh's, which numbers each draw's vertices apart but isn't stored
+	/// (<see cref="MeshVertexBuffer.Shared"/>): the renderer reads the shared ones through each draw's geometry record.
+	/// </summary>
+	internal static MeshVertexBuffer[] ShareDrawStreams( List<MeshDrawCall> draws, MeshVertexBuffer[] vertexBuffers, MeshIndexBuffer[] indexBuffers )
+	{
+		var first = new Dictionary<(int Buffer, long Vertex, (int, int) IndexBuffer, int StartIndex, int IndexCount, string Material), MeshDrawCall>();
+		List<int[]> shared = null;
+		foreach ( var draw in draws )
+		{
+			if ( !Readable( draw ) ) continue;
+			var (buffer, offset) = draw.VertexBuffers[0];
+			var key = (buffer, offset + (long)draw.BaseVertex * vertexBuffers[buffer].Stride, draw.IndexBuffer, draw.StartIndex, draw.IndexCount, draw.Material);
+			if ( first.TryAdd( key, draw ) ) continue;
+			shared ??= new();
+			if ( !shared.Exists( x => Binds( draw, x ) ) ) shared.Add( draw.VertexBuffers.Select( x => x.Buffer ).ToArray() );
+		}
+
+		if ( shared is null ) return vertexBuffers;
+
+		var added = new List<MeshVertexBuffer>();
+		var reaches = new Dictionary<((int, int) IndexBuffer, int StartIndex, int IndexCount), int>();
+		foreach ( var buffers in shared )
+		{
+			var sources = buffers.Select( x => vertexBuffers[x] ).ToArray();
+			var fields = new List<VertexField>();
+			var stride = 0;
+			foreach ( var source in sources )
+			{
+				AddFields( fields, source, stride );
+				stride += source.Stride;
+			}
+
+			var copies = new List<SharedVertices.Copy>();
+			var index = vertexBuffers.Length + added.Count;
+			var count = 0;
+			var compressed = fields.FirstOrDefault( x => string.Equals( x.Semantic, "NORMAL", StringComparison.OrdinalIgnoreCase ) ).PacksTangentFrame;
+			for ( int i = 0; i < draws.Count; i++ )
+			{
+				var draw = draws[i];
+				if ( !Readable( draw ) || !Binds( draw, buffers ) ) continue;
+
+				// As many vertices as its indices reach, which every buffer has from where the draw reads it
+				var vertices = Reach( draw );
+				var offsets = new int[buffers.Length];
+				for ( int s = 0; s < offsets.Length; s++ )
+				{
+					offsets[s] = draw.VertexBuffers[s].Offset + draw.BaseVertex * sources[s].Stride;
+					vertices = Math.Min( vertices, sources[s].Count - offsets[s] / sources[s].Stride );
+				}
+
+				vertices = Math.Max( vertices, 0 );
+				copies.Add( new SharedVertices.Copy( count, vertices, offsets ) );
+				draws[i] = draw with { VertexBuffers = [(index, 0)], BaseVertex = count, CompressedTangentFrame = compressed };
+				count = checked(count + vertices);
+			}
+
+			var made = new SharedVertices( buffers, sources, [.. copies] );
+			added.Add( new MeshVertexBuffer( count, stride, [.. fields], null ) { Shared = made, Again = () => made.Expand( stride ) } );
+		}
+
+		return [.. vertexBuffers, .. added];
+
+		static bool Binds( MeshDrawCall draw, int[] buffers ) => draw.VertexBuffers.Count == buffers.Length && draw.VertexBuffers.Select( x => x.Buffer ).SequenceEqual( buffers );
+
+		int Reach( MeshDrawCall draw )
+		{
+			var key = (draw.IndexBuffer, draw.StartIndex, draw.IndexCount);
+			if ( reaches.TryGetValue( key, out var reach ) ) return reach;
+			var indices = indexBuffers[draw.IndexBuffer.Buffer];
+			var values = indices.GetReader();
+			var at = draw.IndexBuffer.Offset / indices.Size + draw.StartIndex;
+			var end = Math.Min( at + draw.IndexCount, indices.Count );
+			for ( ; at < end; at++ ) reach = Math.Max( reach, (int)values[at] + 1 );
+			return reaches[key] = reach;
+		}
+
+		bool Readable( MeshDrawCall draw )
+		{
+			if ( draw.IndexCount <= 0 || draw.VertexBuffers.Count == 0 || (uint)draw.IndexBuffer.Buffer >= (uint)indexBuffers.Length || indexBuffers[draw.IndexBuffer.Buffer].Size == 0 ) return false;
+			foreach ( var (buffer, _) in draw.VertexBuffers )
+			{
+				if ( (uint)buffer >= (uint)vertexBuffers.Length || vertexBuffers[buffer].Stride == 0 || vertexBuffers[buffer].Fields.Any( x => x.PerInstance ) ) return false;
+			}
+
+			return true;
+		}
+	}
+
+	/// <summary>Adds a buffer's fields, <paramref name="at"/> bytes into a vertex that has several buffers' side by side; a semantic already given is left out.</summary>
+	static void AddFields( List<VertexField> fields, MeshVertexBuffer source, int at )
+	{
+		foreach ( var field in source.Fields )
+		{
+			if ( fields.Any( x => x.SemanticIndex == field.SemanticIndex && string.Equals( x.Semantic, field.Semantic, StringComparison.OrdinalIgnoreCase ) ) ) continue;
+			fields.Add( field with { Offset = field.Offset + at, Slot = 0 } );
+		}
 	}
 
 	/// <summary>The streams' vertices side by side, each from where its draw binds it.</summary>
@@ -451,6 +554,13 @@ public sealed record MeshVertexBuffer( int Count, int Stride, VertexField[] Fiel
 
 	/// <summary>Let go of the bytes once they're on the GPU, when <see cref="Again"/> can get them back: nothing holds them until the next read.</summary>
 	internal void Release() => data.Release();
+
+	/// <summary>
+	/// What the buffer is made of when the file doesn't have it: draws that share vertices (<see cref="ModelMesh.ShareDrawStreams"/>).
+	/// <see cref="Data"/> writes every draw's out, so read them where they're stored (<see cref="SharedVertices.Stored"/>)
+	/// where that will do. Null for a buffer the file has.
+	/// </summary>
+	public SharedVertices Shared { get; init; }
 
 	/// <summary>The field with a semantic (case doesn't matter, as native matches them) and index, or null.</summary>
 	public VertexField? Find( string semantic, int index = 0 )

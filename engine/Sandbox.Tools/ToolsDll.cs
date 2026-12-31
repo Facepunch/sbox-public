@@ -11,9 +11,7 @@ namespace Sandbox;
 
 internal class ToolsDll : IToolsDll
 {
-	static readonly ProfileScope CpuNativeFrame = new( "Editor.NativeFrame" );
-	static readonly ProfileScope CpuIdle = new( "Editor.Idle" );
-	static readonly ProfileScope CpuUnload = new( "Editor.UnloadPending" );
+	static readonly ProfileScope CpuAssetSystem = new( "Editor.AssetSystem" );
 
 	static Logger log = new Logger( "ToolsDll" );
 
@@ -30,10 +28,7 @@ internal class ToolsDll : IToolsDll
 	}
 
 	/// <inheritdoc />
-	public void SetRelativeMouseOverride( bool relative ) => g_pToolFramework2.SetOverrideCursor( relative );
-
-	/// <inheritdoc />
-	public bool IsApplicationActive => Native.QApp.IsApplicationActive();
+	public bool IsApplicationActive => Borealis.Sdl.SdlApi.GetKeyboardFocus() != 0;
 
 	async Task<Bitmap> IToolsDll.LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token )
 	{
@@ -53,6 +48,12 @@ internal class ToolsDll : IToolsDll
 			return null;
 		}
 	}
+
+	/// <inheritdoc />
+	public void Startup() => ManagedTools.Startup();
+
+	/// <inheritdoc />
+	public void Shutdown() => ManagedTools.Shutdown();
 
 	/// <summary>
 	/// Initialize editor services and register the tools assembly.
@@ -304,7 +305,7 @@ internal class ToolsDll : IToolsDll
 		if ( context == "game" && package.Package is not LocalPackage { TypeName: "addon" or "mount" } ) return;
 
 		// only load if a tools context
-		if ( context != "tools" && context != "hammer" && package.Package is not LocalPackage ) return;
+		if ( context != "tools" && package.Package is not LocalPackage ) return;
 
 		// The menu addon should never leak into other projects, its loading is handled in MenuDll.
 		if ( package.Package is LocalPackage { Project.Config.Ident: "menu" } && Project.Current?.Config?.Ident != "menu" ) return;
@@ -324,7 +325,7 @@ internal class ToolsDll : IToolsDll
 
 		EditorShortcuts.Invoke( keys, true );
 
-		// This is really just here for F5, if we stop the game session and defocus the game window, Qt is going to then run it's event
+		// This is really just here for F5, if we stop the game session and defocus the game window, the editor gets the key too
 		// The other option is, do we need to run EditorShortcuts from game mode? What is there other than F5?
 		EditorShortcuts._timeSinceGlobalShortcut = 0;
 	}
@@ -341,7 +342,13 @@ internal class ToolsDll : IToolsDll
 	public void Tick()
 	{
 		// close progress windows if compile has finished
-		CompileStatus.CloseProgress();
+
+		// Only a game scene's tick starts a frame for Task.Frame(), and none ticks while the editor isn't playing,
+		// so start it here or anything awaiting the next frame in the editor waits until play mode.
+		if ( !Game.IsPlaying )
+		{
+			Sandbox.Tasks.SyncContext.FrameStage.Update.Trigger();
+		}
 
 		// Make sure we agree about Time.Now during editor events while in play mode
 		if ( Game.IsPlaying && Game.ActiveScene is { } scene )
@@ -373,7 +380,7 @@ internal class ToolsDll : IToolsDll
 	/// <summary>
 	/// Registers exclusive Sandbox.Tools <see cref="Sandbox.IHandle"/> types
 	/// </summary>
-	public int RegisterHandle( IntPtr ptr, uint type ) => HandleTypes.RegisterHandle( ptr, type );
+	public int RegisterHandle( IntPtr ptr, uint type ) => -1;
 
 	public object InspectedObject
 	{
@@ -391,13 +398,12 @@ internal class ToolsDll : IToolsDll
 		get
 		{
 			var playWidget = GameMode.PlayWidget;
-			var window = playWidget is not null ? GameMode.PlayWindow : WindowInput.GetEditorMainWindow();
 
-			// No SDL window wraps the play widget here (Linux, macOS): its size and scale are Qt's to give
-			if ( playWidget is not null && window == IntPtr.Zero )
-				return new( window, RenderSettings.Instance.VSync, playWidget.Size * playWidget.DpiScale, playWidget.DpiScale );
-
-			return new( window, RenderSettings.Instance.VSync );
+			// The game is part of its window
+			var host = (playWidget ?? (Widget)EditorMainWindow.Current)?.GetWindow().Host?.Native as WidgetWindow;
+			var handle = host?.Handle ?? IntPtr.Zero;
+			if ( playWidget is null ) return new( handle, RenderSettings.Instance.VSync );
+			return new( handle, RenderSettings.Instance.VSync, playWidget.PixelSize, playWidget.DpiScale );
 		}
 	}
 
@@ -410,9 +416,16 @@ internal class ToolsDll : IToolsDll
 	{
 		using ( Sandbox.Diagnostics.PerformanceStats.Timings.Editor.Scope() )
 		{
-			using ( CpuNativeFrame.Start() ) g_pToolFramework2.Tools_RunFrame();
-			using ( CpuIdle.Start() ) g_pToolFramework2.Tools_OnIdle( 0 );
-			using ( CpuUnload.Start() ) g_pToolFramework2.Tools_UnloadPending();
+			Editor.Application.IsInFrame = true;
+			try
+			{
+				ManagedTools.RunFrame();
+				using ( CpuAssetSystem.Start() ) IAssetSystem.RunFrame();
+			}
+			finally
+			{
+				Editor.Application.IsInFrame = false;
+			}
 		}
 	}
 

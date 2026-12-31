@@ -52,6 +52,39 @@ internal class PrefabInstanceData
 	/// </summary>
 	public ReadOnlyDictionary<Guid, Guid> PrefabToInstanceLookup => _prefabGuidToInstanceGuid.AsReadOnly();
 
+	[ThreadStatic] private static Dictionary<Guid, Guid> _sortedLookup;
+
+	/// <summary>
+	/// Serializes <see cref="PrefabToInstanceLookup"/> in prefab guid order. The lookup's own order changes when
+	/// the prefab reloads, so this keeps unchanged instances saving identically. Sorts in reused buffers.
+	/// </summary>
+	internal JsonNode SerializeSortedLookup()
+	{
+		var count = _prefabGuidToInstanceGuid.Count;
+		using var keyBuffer = new PooledSpan<Guid>( count );
+		using var valueBuffer = new PooledSpan<Guid>( count );
+		var keys = keyBuffer.Span;
+		var values = valueBuffer.Span;
+
+		var i = 0;
+		foreach ( var (prefabGuid, instanceGuid) in _prefabGuidToInstanceGuid )
+		{
+			keys[i] = prefabGuid;
+			values[i++] = instanceGuid;
+		}
+
+		keys.Sort( values );
+
+		// A cleared dictionary enumerates in the order it's filled.
+		var sorted = _sortedLookup ??= new();
+		sorted.Clear();
+		sorted.EnsureCapacity( count );
+		for ( i = 0; i < count; i++ )
+			sorted.Add( keys[i], values[i] );
+
+		return Json.ToNode( sorted );
+	}
+
 	/// <summary>
 	/// A prefab instance that is nested only contains the prefab source and lookup data, no patch.
 	/// </summary>

@@ -11,7 +11,7 @@ partial class ObjectSelection
 		return new ObjectSelectionWidget( GetSerializedSelection(), this );
 	}
 
-	public class ObjectSelectionWidget : ToolSidebarWidget
+	public partial class ObjectSelectionWidget : ToolSidebarWidget
 	{
 		readonly MeshComponent[] _meshes;
 		readonly ModelRenderer[] _modelRenderers;
@@ -36,13 +36,6 @@ partial class ObjectSelection
 
 			_gos = so.Targets.OfType<GameObject>()
 				.ToArray();
-
-			{
-				var group = AddGroup( "Move Mode" );
-				var row = group.AddRow();
-				row.Spacing = 8;
-				tool.Tool.CreateMoveModeButtons( row );
-			}
 
 			{
 				var group = AddGroup( "Operations" );
@@ -91,12 +84,14 @@ partial class ObjectSelection
 				CreateButton( "Clipping Tool", "meshtools/face_tool/clipping_tool.png", "mesh.open-clipping-tool", OpenClippingTool, _meshes.Length > 0, grid );
 				CreateButton( "Mirror Tool", "meshtools/object_selection_buttons/mirror_tool.png", "mesh.mirror-tool", OpenMirrorTool, _gos.Length > 0, grid );
 				CreateButton( "Boolean Tool", "meshtools/object_selection_buttons/boolean_tool.png", "mesh.boolean-tool", OpenBooleanTool, _meshes.Length == 2, grid );
+				this.AddProjectMeshButton( tool, _meshes.Length > 0, grid );
 
 				grid.AddStretchCell();
 
 				group.Add( grid );
 			}
 
+			AddDeformers();
 			Layout.AddStretchCell();
 
 			{
@@ -105,6 +100,13 @@ partial class ObjectSelection
 					tool.GetSerialized().GetProperty( nameof( ShowSelectionBounds ) )
 				) );
 			}
+		}
+
+		[Shortcut( "mesh.exit-instance", "CTRL+Backspace", typeof( SceneViewWidget ) )]
+		void ExitInstance()
+		{
+			if ( SceneViewWidget.Current?.ExitEditInPlace() != true )
+				EditorShortcuts.PassShortcut = true;
 		}
 
 		[Shortcut( "mesh.separate-components", "ALT+N", typeof( SceneViewWidget ) )]
@@ -216,6 +218,13 @@ partial class ObjectSelection
 		public void SetOriginToPivot()
 		{
 			using var scope = SceneEditorSession.Scope();
+
+			var session = SceneEditorSession.Active;
+			if ( _gos.Length == 1 && session.IsInstance( _gos[0] ) )
+			{
+				session.SetInstanceOrigin( _gos[0], _tool.Pivot.Position );
+				return;
+			}
 
 			var boundsObjects = _gos
 				.Where( x => x.IsValid() && x.GetComponent<MeshComponent>() is null )

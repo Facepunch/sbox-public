@@ -356,6 +356,27 @@ public class CrashReportTests
 		}, markers: true );
 	}
 
+	[TestMethod]
+	[Timeout( 60_000 )]
+	public void HeldListsCannotEstablishGpuProgress()
+	{
+		WithDevice( ( device, reporter ) =>
+		{
+			// Push the device's startup submissions out of the ring with lists still recording on the CPU.
+			device.Wait( device.LastFlushed( QueueType.Graphics ) );
+			for ( int i = 0; i < Device.MarkerSlots; i++ ) device.TakeMarkerSlot( "Recording" );
+			device.SubmitLater( device.BeginCommandList( QueueType.Graphics, "Held" ) );
+			device.MarkLost( "Lost before flush" );
+			device.Flush();
+			var report = device.ReportLoss();
+			Assert.AreEqual( Device.BreadcrumbOutcome.Unknown, report.Progress );
+			Assert.AreEqual( "1", reporter.Tag( "gpu_graphics_held" ) );
+			Assert.AreEqual( "0", reporter.Tag( "gpu_graphics_outstanding" ) );
+			StringAssert.Contains( report.Diagnostics, "no submitted lists retained on graphics" );
+			StringAssert.Contains( report.Conclusion, "the retained markers don't establish" );
+		}, markers: true );
+	}
+
 	/// <summary>
 	/// A timeline read past everything submitted (what AMD's driver gives after a loss, UINT64_MAX, before any call returns
 	/// VK_ERROR_DEVICE_LOST) is the driver's loss: the report reads its fault report, asking the driver first, rather than

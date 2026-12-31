@@ -130,7 +130,7 @@ internal sealed class DesktopWindowRenderer : IDesktopWindowRenderer
 		return true;
 	}
 
-	public bool Present( Color background, bool clear, Action draw )
+	public bool Present( Color background, bool clear, Action draw, Rect? only = null )
 	{
 		ObjectDisposedException.ThrowIf( disposed, this );
 		if ( target is null ) return false;
@@ -154,13 +154,15 @@ internal sealed class DesktopWindowRenderer : IDesktopWindowRenderer
 			try
 			{
 				device.Target( target );
-				if ( clear ) device.Context.Clear( new Num.Vector4( background.r, background.g, background.b, background.a ) );
+				if ( only is { } part ) device.Context.ClipTo( device.TextureOf( target ), new Num.Vector4( part.Left, part.Top, part.Width, part.Height ) );
+				else if ( clear ) device.Context.Clear( new Num.Vector4( background.r, background.g, background.b, background.a ) );
 				draw();
 			}
 			finally
 			{
 				try
 				{
+					device.Context.Unclip();
 					if ( chain is not null ) device.Context.CopyToPresent( device.TextureOf( target ), chain.Current );
 				}
 				finally

@@ -592,6 +592,22 @@ namespace Sandbox
 			SetVertexRange( 0, vb.ElementCount );
 		}
 
+		/// <summary>
+		/// Add a stream each draw reads from its own vertex of (<paramref name="starts"/>, in draw order), so draws can share
+		/// the mesh's vertices and differ in what this holds. A draw's start can't be before its first vertex.
+		/// </summary>
+		internal void AddDrawStream<T>( Span<T> data, int[] starts ) where T : unmanaged
+		{
+			lock ( Buffers )
+			{
+				if ( !vb.IsValid )
+					throw new InvalidOperationException( "The mesh needs its vertex buffer first" );
+
+				(Buffers.AdditionalStreams ??= new()).Add( VertexBufferHandle.Create( data.Length, data ) );
+				Buffers.DrawStreamStarts = starts;
+			}
+		}
+
 		private VertexAttribute[] vertexLayout;
 		private Type vertexType;
 

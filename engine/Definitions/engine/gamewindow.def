@@ -3,11 +3,6 @@
 
 native static class GameWindowGlue as NativeEngine.GameWindowNative
 {
-	inline void* FromNativeHandle( CastTo[OsSpecificWindowHandle_t] IntPtr window )
-	{
-		return (void*)Plat_OsSpecificHandleToPlatWindow( window );
-	}
-
 	inline void Attach( CastTo[PlatWindow_t] IntPtr window, SwapChainHandle_t swapChain )
 	{
 		Plat_RegisterWindow( window );
@@ -20,11 +15,6 @@ native static class GameWindowGlue as NativeEngine.GameWindowNative
 		g_pInputSystem->DetachFromWindow( Plat_WindowToOsSpecificHandle( window ) );
 		CEngineServiceMgr::ResetEngineState();
 		Plat_UnregisterWindow( window );
-	}
-
-	inline void SetRenderTarget( CastTo[PlatWindow_t] IntPtr window, SwapChainHandle_t swapChain )
-	{
-		CEngineServiceMgr::SetEngineState( window, swapChain );
 	}
 }
 

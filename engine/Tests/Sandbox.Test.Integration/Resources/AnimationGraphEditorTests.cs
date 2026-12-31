@@ -197,6 +197,30 @@ public partial class AnimationGraphEditorTests
 	}
 
 	[TestMethod]
+	[DataRow( "Data", "TargetModel" )]
+	[DataRow( "PreviewAttachment", "Model" )]
+	public void ModelPickersExposePathsWithoutExpandingModelProperties( string type, string name )
+	{
+		var target = Activator.CreateInstance( EditorType( type ) );
+		var properties = GlobalToolsNamespace.EditorTypeLibrary.GetSerializedObject( target );
+		var path = properties.GetProperty( name + "Path" );
+		Assert.AreEqual( typeof( string ), path.PropertyType );
+		Assert.AreEqual( "resource:vmdl", path.GetAttributes<Sandbox.ResourceTypeAttribute>().Single().Type );
+		Assert.IsFalse( properties.Any( p => p.Name == name && !p.HasAttribute<Sandbox.HideAttribute>() ) );
+	}
+
+	[TestMethod]
+	public void PreviewAttachmentOnlyShowsApplicableModelOptions()
+	{
+		var attachment = Activator.CreateInstance( EditorType( "PreviewAttachment" ) );
+		var properties = GlobalToolsNamespace.EditorTypeLibrary.GetSerializedObject( attachment );
+		var options = properties.Where( p => !p.IsMethod && !p.HasAttribute<Sandbox.HideAttribute>() ).ToArray();
+		CollectionAssert.AreEquivalent( new[] { "ModelPath", "BodyGroups", "MaterialGroup" }, options.Select( p => p.Name ).ToArray() );
+		var visible = options.Where( p => !p.GetAttributes<Sandbox.InspectorVisibilityAttribute>().Any( x => x.TestCondition( properties ) ) );
+		CollectionAssert.AreEqual( new[] { "ModelPath" }, visible.Select( p => p.Name ).ToArray() );
+	}
+
+	[TestMethod]
 	public void GraphClonePreservesNodeVariationAndAttachmentIdentities()
 	{
 		var model = Json.ToNode( new ResourceId { Guid = Guid.NewGuid(), Path = "" } );

@@ -177,6 +177,26 @@ public class DeltaSnapshotTests
 	/// One object turned away doesn't make the host name the others in full again. Snapshot ids count per object,
 	/// so here they all share them.
 	/// </summary>
+	/// <summary>
+	/// Anyone can send a snapshot of any object with any slots. From someone who doesn't control it nothing is kept.
+	/// </summary>
+	[TestMethod]
+	public void NothingIsRememberedOfSnapshotsFromTheWrongPeer()
+	{
+		var sim = new DeltaSnapshotSim( new SimSettings { Objects = 20, Clients = 1 } );
+		foreach ( var obj in sim.HostObjects ) sim.SetDistrusting( obj, 0, true );
+
+		for ( var i = 0; i < 30; i++ ) sim.Tick();
+
+		var remembered = sim.ClientSystems[0].GetConnection( sim.HostConnection ).RemoteSnapshotStates;
+		Assert.AreEqual( 0, remembered.Count );
+		Assert.IsTrue( sim.ClientObjects[0].Values.All( x => x.Received.Count == 0 ) );
+
+		foreach ( var obj in sim.HostObjects ) sim.SetDistrusting( obj, 0, false );
+		RunAndSettle( sim, 30 );
+		Assert.AreEqual( 20, remembered.Count );
+	}
+
 	[TestMethod]
 	public void RejectedObjectKeepsOthersShort()
 	{

@@ -22,7 +22,7 @@ public partial class BaseWindow : Widget
 			var r = new Rect( 0, 0, 128, 128 );
 
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Primary );
+			Paint.SetBrush( Theme.HeaderBackground );
 			Paint.DrawRect( r, 16 );
 
 			Paint.SetPen( Theme.Text );
@@ -45,20 +45,9 @@ public partial class BaseWindow : Widget
 
 	protected override void OnPaint()
 	{
-		Paint.Antialiasing = true;
-
-		Paint.SetPen( Theme.Primary.WithAlpha( 0.2f ), 3 );
-		Paint.SetBrush( Theme.WindowBackground );
-		Paint.DrawRect( LocalRect.Shrink( 1 ), 3 );
-
-		Paint.SetPen( Theme.WindowBackground.WithAlpha( 0.9f ), 1 );
-		Paint.ClearBrush();
-		Paint.DrawRect( LocalRect.Shrink( 0 ), 1 );
-
-		var l = LocalRect.Shrink( 1 );
-
+		Paint.ClearPen();
 		Paint.SetBrush( Theme.WidgetBackground );
-		Paint.DrawRect( l, 1 );
+		Paint.DrawRect( LocalRect );
 	}
 
 	public override void Show()

@@ -1,121 +1,102 @@
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
-internal sealed class BreadcrumbBar : Widget
+[StyleSheet.Inline( "animation-breadcrumb", """
+	BreadcrumbBar > .button {
+		width: 28px; padding: 0; justify-content: center;
+	}
+	BreadcrumbBar {
+		align-items: center; flex-grow: 1; flex-shrink: 1; flex-basis: 0px;
+		min-width: 28px; overflow: hidden;
+	}
+	BreadcrumbBar > .crumb { align-items: center; flex-shrink: 0; }
+	BreadcrumbBar .crumb > .button { flex-grow: 1; min-width: 0px; padding: 0 6px; }
+	BreadcrumbBar .crumb > .button > .icon { flex-shrink: 0; }
+	BreadcrumbBar .button-right-column { flex-grow: 1; flex-shrink: 1; min-width: 0px; }
+	BreadcrumbBar .button-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	""" )]
+internal sealed class BreadcrumbBar : Panel
 {
 	internal record Item( string Title, string Icon, Color? Tint, Action Navigate );
 
-	private const float SeparatorWidth = 16;
-	private const float OverflowWidth = 24;
-	private readonly IconButton _overflow;
-	private readonly List<(Item Item, BreadcrumbButton Button)> _items = new();
-	private int _firstVisible;
-
-	public BreadcrumbBar( Widget parent ) : base( parent )
-	{
-		HorizontalSizeMode = SizeMode.Flexible;
-		MinimumWidth = 80;
-		_overflow = new IconButton( "more_horiz", OpenOverflow, this )
-		{
-			Background = Color.Transparent,
-			Foreground = Theme.TextControl,
-			IconSize = 16,
-			ToolTip = "Show hidden parent pages",
-			Visible = false
-		};
-	}
+	private readonly List<(Item Item, Panel Panel, float Width)> _crumbs = new();
+	private UI.Button _more;
+	private float _width, _menuWidth;
+	private int _first;
 
 	public void SetItems( IEnumerable<Item> items )
 	{
-		foreach ( var entry in _items )
-			entry.Button.Destroy();
+		DeleteChildren( true );
+		_crumbs.Clear();
+		_width = _menuWidth = 0;
+		_more = AddChild( new UI.Button( "", "more_horiz", "flatbutton", ShowParents ) );
+		_more.Tooltip = "Show parent graphs";
+		_more.Style.FlexShrink = 0;
 
-		_items.Clear();
 		foreach ( var item in items )
 		{
-			var button = new BreadcrumbButton( item.Title, item.Icon, item.Tint, item.Navigate ) { Parent = this };
-			_items.Add( (item, button) );
-		}
+			var crumb = Add.Panel( "crumb" );
+			var button = crumb.AddChild( new UI.Button( item.Title, item.Icon, "flatbutton", item.Navigate ) );
+			if ( item.Tint is {} tint && button.Children.OfType<IconPanel>().FirstOrDefault() is {} icon )
+				icon.Style.FontColor = tint;
 
-		LayoutChildren();
-	}
-
-	protected override void OnResize()
-	{
-		base.OnResize();
-		LayoutChildren();
-	}
-
-	private void LayoutChildren()
-	{
-		if ( _items.Count == 0 )
-		{
-			_overflow.Visible = false;
-			return;
-		}
-
-		var available = Math.Max( 0, Width );
-		var total = _items.Sum( entry => entry.Button.ContentWidth ) + SeparatorWidth * (_items.Count - 1);
-		var currentWidth = Math.Min( _items[^1].Button.ContentWidth, available );
-		_firstVisible = 0;
-
-		if ( total > available && _items.Count > 1 )
-		{
-			_firstVisible = _items.Count - 1;
-			available = Math.Max( 0, available - OverflowWidth - SeparatorWidth );
-			currentWidth = Math.Min( currentWidth, available );
-			var used = currentWidth;
-
-			while ( _firstVisible > 0 )
+			if ( item.Navigate is not null ) crumb.Add.Icon( "chevron_right" );
+			else
 			{
-				var width = _items[_firstVisible - 1].Button.ContentWidth + SeparatorWidth;
-				if ( used + width > available )
-					break;
+				button.Tooltip = item.Title;
+				button.Style.Cursor = "default";
+			}
+			_crumbs.Add( (item, crumb, 0) );
+		}
+	}
 
-				used += width;
-				_firstVisible--;
+	private void ShowParents()
+	{
+		var menu = new UI.Menu();
+		for ( int i = 0; i < _first; i++ )
+		{
+			var item = _crumbs[i].Item;
+			menu.AddOption( item.Title, item.Icon, item.Navigate );
+		}
+		menu.Open( _more, UI.Popup.PositionMode.BelowLeft );
+	}
+
+	public override void FinalLayout( Vector2 offset )
+	{
+		base.FinalLayout( offset );
+		var width = Box.Rect.Width * ScaleFromScreen;
+		if ( width <= 0 || width == _width || _crumbs.Count == 0 ) return;
+
+		// Measure once with every crumb visible, so resizing can restore hidden parents.
+		if ( _menuWidth == 0 )
+		{
+			_menuWidth = _more.Box.Rect.Width * ScaleFromScreen;
+			for ( int i = 0; i < _crumbs.Count; i++ )
+			{
+				var (item, panel, _) = _crumbs[i];
+				_crumbs[i] = (item, panel, panel.Box.Rect.Width * ScaleFromScreen);
 			}
 		}
 
-		_overflow.Visible = _firstVisible > 0;
-		_overflow.Position = Vector2.Zero;
-		_overflow.FixedSize = new Vector2( OverflowWidth, Height );
-		var x = _firstVisible > 0 ? OverflowWidth + SeparatorWidth : 0;
-
-		for ( var i = 0; i < _items.Count; i++ )
+		_width = width;
+		var total = _crumbs.Sum( x => x.Width );
+		_first = 0;
+		if ( total > width && _crumbs.Count > 1 )
 		{
-			var button = _items[i].Button;
-			button.Visible = i >= _firstVisible;
-			if ( i < _firstVisible )
-				continue;
-
-			button.FixedWidth = i == _items.Count - 1 ? currentWidth : button.ContentWidth;
-			button.Position = new Vector2( x, 0 );
-			button.Size = new Vector2( button.FixedWidth, Height );
-			x += button.Width + SeparatorWidth;
+			width -= _menuWidth;
+			while ( total > width && _first < _crumbs.Count - 1 )
+				total -= _crumbs[_first++].Width;
 		}
 
-		Update();
-	}
+		_more.Style.Display = _first == 0 ? DisplayMode.None : DisplayMode.Flex;
+		for ( int i = 0; i < _crumbs.Count; i++ )
+			_crumbs[i].Panel.Style.Display = i < _first ? DisplayMode.None : DisplayMode.Flex;
 
-	private void OpenOverflow()
-	{
-		var menu = new Menu( this );
-		for ( var i = 0; i < _firstVisible; i++ )
-		{
-			var item = _items[i].Item;
-			menu.AddOption( item.Title, item.Icon, item.Navigate );
-		}
-
-		menu.OpenAt( _overflow.ScreenRect.BottomLeft );
-	}
-
-	protected override void OnPaint()
-	{
-		Paint.SetPen( Theme.TextControl.WithAlpha( 0.5f ) );
-		for ( var i = Math.Max( 1, _firstVisible ); i < _items.Count; i++ )
-		{
-			var x = _items[i].Button.Position.x - SeparatorWidth;
-			Paint.DrawIcon( new Rect( x, 0, SeparatorWidth, Height ), "chevron_right", 12, TextFlag.Center );
-		}
+		var current = _crumbs[^1];
+		current.Panel.Style.MinWidth = Math.Clamp( width, 0, current.Width );
+		current.Panel.Style.MaxWidth = Math.Max( 0, width );
 	}
 }

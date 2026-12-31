@@ -48,7 +48,7 @@ public class Blend1DNode : Node
 	[JsonIgnore]
 	public object Result => default;
 
-	public override Color PrimaryColor => Theme.Blue;
+	public override Color PrimaryColor => GraphColors.Blue;
 
 	private const float PreviewHeight = 56;
 	private static readonly Color LiveBlendColor = new( 0.68f, 1.0f, 0.18f );
@@ -119,24 +119,17 @@ public class Blend1DNode : Node
 		return $"{name}  ({point.Value:0.##})";
 	}
 
-	internal override void BuildDebugWidgets( Widget parent )
+	internal override void BuildDebugPanel( Sandbox.UI.Panel parent )
 	{
-		parent.Layout.Add( new PreviewCanvas( parent, this ) );
-		base.BuildDebugWidgets( parent );
+		parent.AddChild( new DebugPreview( PreviewHeight, PaintDebugPreview ) );
+		base.BuildDebugPanel( parent );
 	}
 
-	private sealed class PreviewCanvas( Widget parent, Blend1DNode node ) : LiveCanvas( parent, PreviewHeight )
+	private void PaintDebugPreview( Painter painter, Rect area )
 	{
-		protected override void PaintContent( Rect rect ) => node.PaintDebugPreview( rect );
-	}
-
-	private void PaintDebugPreview( Rect area )
-	{
-		Paint.Antialiasing = true;
-
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.WidgetBackground );
-		Paint.DrawRect( area, 4 );
+		painter.Stroke = default;
+		painter.Fill = GraphColors.Panel;
+		painter.Rect( area, 4 );
 
 		if ( Points.Count < 2 )
 			return;
@@ -150,9 +143,9 @@ public class Blend1DNode : Node
 
 		float ToScreenX( float value ) => inner.Left + (value - min) / range * inner.Width;
 
-		Paint.ClearBrush();
-		Paint.SetPen( Theme.Green.WithAlpha( 0.4f ) );
-		Paint.DrawLine( new Vector2( inner.Left, axisY ), new Vector2( inner.Right, axisY ) );
+		painter.Fill = default;
+		painter.Stroke = Stroke.Solid( GraphColors.Green.WithAlpha( 0.4f ) );
+		painter.Line( new Vector2( inner.Left, axisY ), new Vector2( inner.Right, axisY ) );
 
 		for ( var i = 0; i < Points.Count; i++ )
 		{
@@ -161,14 +154,14 @@ public class Blend1DNode : Node
 
 			if ( weight > 0.001f )
 			{
-				Paint.ClearPen();
-				Paint.SetBrush( LiveBlendColor.WithAlpha( 0.15f + weight * 0.35f ) );
-				Paint.DrawCircle( new Vector2( x, axisY ), 6.0f + weight * 10.0f );
+				painter.Stroke = default;
+				painter.Fill = LiveBlendColor.WithAlpha( 0.15f + weight * 0.35f );
+				painter.Circle( new Vector2( x, axisY ), 6.0f + weight * 10.0f );
 			}
 
-			Paint.ClearPen();
-			Paint.SetBrush( weight > 0.001f ? Color.Lerp( Theme.Green, LiveBlendColor, weight ) : Theme.Green );
-			Paint.DrawCircle( new Vector2( x, axisY ), 4.0f + weight * 3.0f );
+			painter.Stroke = default;
+			painter.Fill = weight > 0.001f ? Color.Lerp( GraphColors.Green, LiveBlendColor, weight ) : GraphColors.Green;
+			painter.Circle( new Vector2( x, axisY ), 4.0f + weight * 3.0f );
 		}
 
 		if ( !HasLiveBlendDebug || LiveSourcePoint0 < 0 )
@@ -179,12 +172,12 @@ public class Blend1DNode : Node
 			? start
 			: start + (ToScreenX( Points[LiveSourcePoint1].Value ) - start) * LiveBlendWeight;
 
-		Paint.SetPen( Theme.WidgetBackground, 2 );
-		Paint.SetBrush( LiveBlendColor );
-		Paint.DrawCircle( new Vector2( markerX, axisY ), 6.0f );
+		painter.Stroke = Stroke.Solid( GraphColors.Panel, 2 );
+		painter.Fill = LiveBlendColor;
+		painter.Circle( new Vector2( markerX, axisY ), 6.0f );
 
 		var text = string.Join( "\n", LiveContributions().Select( c => $"{PointTitle( c.Point )}  {c.Weight * 100.0f:0}%" ) );
-		DebugMarker.PaintReadout( area, new Vector2( markerX, axisY ), text );
+		DebugPreview.Readout( painter, area, new Vector2( markerX, axisY ), text );
 	}
 
 	private float PointWeight( int index )

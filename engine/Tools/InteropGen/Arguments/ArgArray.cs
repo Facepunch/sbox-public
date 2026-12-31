@@ -26,7 +26,7 @@ public class ArgArray : ArgWrapper
 /// <summary>
 /// A managed span pinned for the duration of a native call.
 /// </summary>
-internal sealed class ArgSpanInput( string elementType, string nativeConversion = null ) : Arg
+internal sealed class ArgSpanInput( string elementType ) : Arg
 {
 	/// <inheritdoc/>
 	public override string NativeType => "InteropBytes";
@@ -43,12 +43,6 @@ internal sealed class ArgSpanInput( string elementType, string nativeConversion 
 		return side == Side.Managed
 			? $"new global::Sandbox.InteropData( _pin_{Name}, _bytes_{Name}.Length )"
 			: base.ToInterop( side, code );
-	}
-
-	/// <inheritdoc/>
-	public override string FromInterop( Side side, string code = null )
-	{
-		return side == Side.Native && nativeConversion != null ? $"{nativeConversion}( {code ?? Name} )" : base.FromInterop( side, code );
 	}
 
 	/// <inheritdoc/>

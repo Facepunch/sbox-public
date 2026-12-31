@@ -1,8 +1,6 @@
 ident "assetsystem"
 nativedll assetsystem.dll
 inherit "engine.def"
-inherit "tools.def"
-skipall "tools.def"
 
 
 // A static function to report exceptions to in C#
@@ -19,5 +17,4 @@ cs	"../Sandbox.Tools/Interop.AssetSystem.cs"
 include "tier3"
 include "common/*"
 include "resources"
-include "tools/*"
 include "assetsystem/*"

@@ -39,7 +39,7 @@ public static partial class Rpc
 
 	static void FinishMessage<TArgs>( ref ByteStream bs, in WrappedMethod m, in TArgs args ) where TArgs : struct, IRpcArguments, allows ref struct
 	{
-		bs.Write( m.MethodIdentity );
+		bs.Write( ToWireId( m.MethodIdentity ) );
 
 		var generics = GlobalContext.Current.TypeLibrary.ToIdentities( m.GenericArguments );
 		bs.Write( (byte)(generics?.Length ?? 0) );
@@ -113,7 +113,7 @@ public static partial class Rpc
 		var target = bs.Read<RpcTarget>();
 		var objectId = target == RpcTarget.Static ? Guid.Empty : bs.Read<Guid>();
 		var componentId = target == RpcTarget.Object ? bs.Read<Guid>() : Guid.Empty;
-		var methodIdentity = bs.Read<int>();
+		var methodIdentity = FromWireId( bs.Read<int>() );
 
 		var genericCount = bs.Read<byte>();
 		int[] generics = null;
@@ -233,15 +233,15 @@ public static partial class Rpc
 				if ( generics is not null )
 				{
 					var genericMethod = method.MakeGenericMethod( GlobalContext.Current.TypeLibrary.FromIdentities( generics ) );
-					genericMethod.Invoke( instance, ReadArguments( ref bs, method, argCount ) );
+					genericMethod.Invoke( instance, ReadArguments( ref bs, method, argCount, GlobalContext.Current.TypeLibrary ) );
 				}
-				else if ( RpcInvoker.Get( method ) is { } invoker && invoker.ParameterCount == argCount )
+				else if ( RpcInvoker.Get( method ) is { } invoker && (invoker.ParameterCount == argCount || (invoker.ParameterCount < argCount && IsEngineRpc( method ))) )
 				{
 					invoker.Invoke( instance, GlobalContext.Current.TypeLibrary, ref bs );
 				}
 				else
 				{
-					method.Invoke( instance, ReadArguments( ref bs, method, argCount ) );
+					method.Invoke( instance, ReadArguments( ref bs, method, argCount, GlobalContext.Current.TypeLibrary ) );
 				}
 			}
 			catch ( Exception e )
@@ -254,16 +254,31 @@ public static partial class Rpc
 		}
 	}
 
-	static object[] ReadArguments( ref ByteStream bs, MethodInfo method, int count )
+	static bool IsEngineRpc( MethodInfo method ) => method.DeclaringType.Assembly == typeof( Rpc ).Assembly;
+
+	internal static object[] ReadArguments( ref ByteStream bs, MethodInfo method, int count, TypeLibrary library )
 	{
 		var parameters = method.GetParameters();
-		var args = new object[count];
+		if ( count != parameters.Length && !IsEngineRpc( method ) )
+			throw new TargetParameterCountException();
 
-		for ( var i = 0; i < count; i++ )
+		// Each RPC owns its message. Leave any unknown trailing arguments unread.
+		var args = new object[parameters.Length];
+		for ( var i = 0; i < parameters.Length; i++ )
 		{
+			var parameter = parameters[i];
+			if ( i >= count )
+			{
+				if ( !parameter.HasDefaultValue )
+					throw new TargetParameterCountException();
+
+				args[i] = parameter.DefaultValue;
+				continue;
+			}
+
 			// The sender picks generic arguments, so those parameters aren't declared types
-			var declared = i < parameters.Length && !parameters[i].ParameterType.ContainsGenericParameters ? parameters[i].ParameterType : null;
-			args[i] = GlobalContext.Current.TypeLibrary.FromBytes( ref bs, declared );
+			var declared = parameter.ParameterType.ContainsGenericParameters ? null : parameter.ParameterType;
+			args[i] = library.FromBytes( ref bs, declared );
 		}
 
 		return args;

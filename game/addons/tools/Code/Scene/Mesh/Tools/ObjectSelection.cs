@@ -12,8 +12,29 @@ namespace Editor.MeshEditor;
 [Group( "5" )]
 public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( tool )
 {
+	internal override IEnumerable<MeshVertex> GetProjectionVertices()
+	{
+		foreach ( var go in Selection.OfType<GameObject>() )
+		{
+			var component = go.GetComponent<MeshComponent>();
+			if ( component?.Mesh is not { } mesh ) continue;
+
+			foreach ( var vertex in mesh.VertexHandles )
+				yield return new MeshVertex( component, vertex );
+		}
+	}
+
 	readonly Dictionary<GameObject, Transform> _startPoints = [];
-	readonly Dictionary<MeshVertex, Vector3> _transformVertices = [];
+	MeshResize[] _resize;
+
+	sealed class MeshResize( MeshComponent component )
+	{
+		public readonly MeshComponent Component = component;
+		public readonly PolygonMesh.DisplacementStroke Stroke = new( component.Mesh );
+		public readonly (VertexHandle Handle, Vector3 Position)[] Vertices = component.Mesh.VertexHandles
+			.Select( v => (v, component.WorldTransform.PointToWorld( component.Mesh.GetVertexPosition( v ) )) ).ToArray();
+	}
+
 	IDisposable _undoScope;
 
 	MeshComponent[] _meshes = [];
@@ -50,6 +71,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			AddMenuOption( ops, "Merge Meshes", "meshtools/object_selection_buttons/merge_meshes.png", "mesh.merge-meshes", manyMeshes );
 			AddMenuOption( ops, "Boolean Tool", "meshtools/object_selection_buttons/boolean_tool.png", "mesh.boolean-tool", manyMeshes );
 			AddMenuOption( ops, "Convert To Mesh", "meshtools/object_selection_buttons/convert_to_mesh.png", "mesh.convert-model-to-mesh", convertible );
+			AddMenuOption( ops, "Apply Material", "format_color_fill", "mesh.apply-material", hasMeshes );
 			AddMenuOption( ops, "Flip Faces", "meshtools/object_selection_buttons/flip_faces.png", "mesh.flip-all-mesh-faces", hasMeshes );
 		}
 
@@ -57,6 +79,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		{
 			var transform = menu.AddMenu( "Transform", "straighten" );
 			AddMenuOption( transform, "Bake Scale", "meshtools/object_selection_buttons/bake_scale.png", "mesh.bake-scale", true );
+			AddMenuOption( transform, "Bake Rotation", "rotate_right", "mesh.bake-rotation", true );
 			AddMenuOption( transform, "Set Origin To Pivot", "meshtools/object_selection_buttons/set_origin_to_pivot.png", "mesh.set-origin-to-pivot", hasObjects );
 			AddMenuOption( transform, "Center Origin", "meshtools/object_selection_buttons/center_origin.png", "mesh.center-origin", true );
 			AddMenuOption( transform, "Align To View", "visibility", "gameObject.align-to-view", true );
@@ -106,16 +129,10 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			_startPoints[go] = go.WorldTransform;
 		}
 
-		_startFaceParameters.Clear();
+		if ( Tool?.MoveMode is ResizeMode ) return;
 
 		foreach ( var mesh in _meshes )
 		{
-			foreach ( var vertex in mesh.Mesh.VertexHandles )
-			{
-				var v = new MeshVertex( mesh, vertex );
-				_transformVertices[v] = mesh.WorldTransform.PointToWorld( mesh.Mesh.GetVertexPosition( vertex ) );
-			}
-
 			var parameters = new List<FaceTextureParameters>();
 
 			foreach ( var face in mesh.Mesh.FaceHandles )
@@ -130,6 +147,18 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 	protected override void OnEndDrag()
 	{
+		if ( _resize is not null )
+		{
+			foreach ( var edit in _resize )
+			{
+				edit.Stroke.Dispose();
+				if ( !edit.Component.IsValid() ) continue;
+				if ( ShouldLockTexture() ) edit.Component.Mesh.ComputeFaceTextureParametersFromCoordinates();
+				edit.Component.RebuildMesh();
+			}
+			_resize = null;
+		}
+
 		_startPoints.Clear();
 		_startFaceParameters.Clear();
 		_transformKind = TextureLockTransform.Move;
@@ -197,46 +226,37 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 	{
 		_transformKind = TextureLockTransform.Scale;
 
-		var invBasis = basis.Inverse;
+		_resize ??= _meshes.Select( mesh => new MeshResize( mesh ) ).ToArray();
 
-		foreach ( var entry in _startPoints )
+		var inverse = basis.Inverse;
+		Vector3 ResizePoint( Vector3 point ) => origin + basis * ((inverse * (point - origin)) * scale);
+
+		foreach ( var (obj, start) in _startPoints )
 		{
-			var start = entry.Value;
-			var local = invBasis * (start.Position - origin);
-			local *= scale;
-			var position = origin + (basis * local);
-
-			if ( entry.Key.GetComponent<MeshComponent>() is { } mc && mc.IsValid() )
-			{
-				mc.Mesh.SetTransform( mc.WorldTransform.WithPosition( position ) );
-			}
+			var position = ResizePoint( start.Position );
+			if ( obj.GetComponent<MeshComponent>() is { } component && component.IsValid() )
+				component.Mesh.SetTransform( start.WithPosition( position ) );
 			else
-			{
-				entry.Key.WorldTransform = new Transform( position, start.Rotation, start.Scale * scale );
-			}
+				obj.WorldTransform = new Transform( position, start.Rotation, start.Scale * scale );
 		}
 
-		foreach ( var entry in _transformVertices )
+		foreach ( var edit in _resize )
 		{
-			var local = invBasis * (entry.Value - origin);
-			local *= scale;
-			var worldPos = origin + (basis * local);
-			var mesh = entry.Key.Component.Mesh;
-			mesh.SetVertexPosition( entry.Key.Handle, mesh.Transform.PointToLocal( worldPos ) );
-		}
+			var component = edit.Component;
+			var mesh = component.Mesh;
+			component.WorldTransform = mesh.Transform;
 
-		foreach ( var start in _startPoints )
-		{
-			if ( start.Key.GetComponent<MeshComponent>() is not { } mc || !mc.IsValid() ) continue;
+			foreach ( var (vertex, position) in edit.Vertices )
+				edit.Stroke.SetVertexPosition( vertex, mesh.Transform.PointToLocal( ResizePoint( position ) ) );
 
-			mc.WorldTransform = mc.Mesh.Transform;
-			mc.RebuildMesh();
+			if ( !ShouldLockTexture() ) mesh.ComputeFaceTextureCoordinatesFromParameters();
+			component.RebuildMesh();
 		}
 	}
 
 	protected override void OnUpdateDrag()
 	{
-		if ( ShouldLockTexture() )
+		if ( _resize is not null || ShouldLockTexture() )
 			return;
 
 		foreach ( var (mesh, parameters) in _startFaceParameters )
@@ -378,7 +398,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			.ToArray();
 
 		var connectedObjects = Selection.OfType<IMeshElement>()
-			.Select( x => x.Component.GameObject )
+			.Select( x => InstanceOrObject( x.Component.GameObject ) ).Distinct()
 			.ToArray();
 
 		Selection.Clear();
@@ -387,7 +407,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		foreach ( var go in connectedObjects ) Selection.Add( go );
 
 		// Only restore previous selection if we don't have any selected objects ready to go.
-		if ( !Selection.OfType<GameObject>().Any() )
+		if ( Manager.CurrentSession.EditingInstance is null && !Selection.OfType<GameObject>().Any() )
 		{
 			RestorePreviousSelection<GameObject>();
 		}
@@ -399,12 +419,26 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 	public override void OnDisabled()
 	{
+		if ( DragStarted ) EndDrag();
 		UnsubscribeUndo();
 
 		SaveCurrentSelection<GameObject>();
 	}
 
+	internal override bool MovesVertex( MeshVertex vertex )
+	{
+		foreach ( var obj in _objects )
+		{
+			if ( vertex.Component.GameObject.IsAncestor( obj ) ) return true;
+		}
+
+		return false;
+	}
+
 	protected override void OnAfterUndoRedo() => RebuildSelectionCache();
+
+	public override bool CancelOperation() => base.CancelOperation()
+		|| (Selection.Count == 0 && Manager.CurrentViewport?.SceneView.ExitEditInPlace() == true);
 
 	public override void OnUpdate()
 	{
@@ -413,10 +447,9 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		Pivot.Update();
 		UpdateMoveMode();
 		UpdateHovered();
-		UpdateSelectionMode();
+		if ( IsAllowedToSelect ) DeselectOnEmptyClick();
 
-		if ( ShowSelectionBounds )
-			DrawBounds();
+		DrawBounds();
 	}
 
 	void UpdateMoveMode()
@@ -470,17 +503,6 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			.Select( x => x.GetComponent<MeshComponent>() )
 			.Where( x => x.IsValid() )
 			.ToArray();
-
-		_transformVertices.Clear();
-
-		foreach ( var mesh in _meshes )
-		{
-			foreach ( var vertex in mesh.Mesh.VertexHandles )
-			{
-				var v = new MeshVertex( mesh, vertex );
-				_transformVertices[v] = mesh.WorldTransform.PointToWorld( mesh.Mesh.GetVertexPosition( vertex ) );
-			}
-		}
 	}
 
 	public void SelectSimilar()
@@ -504,9 +526,10 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 			.UndoScope( "Select Similar Objects" )
 			.Push();
 
-		foreach ( var go in Scene.GetAllObjects( true ) )
+		var root = Manager.CurrentSession.EditingInstance ?? Scene;
+		foreach ( var go in root.GetAllObjects( true ) )
 		{
-			if ( go == Scene || go.Tags.Has( "hidden" ) )
+			if ( go == root || go.Tags.Has( "hidden" ) )
 				continue;
 
 			bool matchingMesh = go.GetComponent<MeshComponent>() is { } meshComponent
@@ -535,18 +558,14 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		);
 	}
 
-	void UpdateSelectionMode()
+	GameObject InstanceOrObject( GameObject go )
 	{
-		if ( !Gizmo.HasMouseFocus ) return;
-		if ( !IsAllowedToSelect ) return;
+		var result = go;
+		var root = Manager.CurrentSession.EditingInstance;
+		for ( var parent = go.Parent; parent.IsValid() && parent != Scene && parent != root; parent = parent.Parent )
+			if ( Manager.CurrentSession.IsInstance( parent ) ) result = parent;
 
-		if ( Gizmo.WasLeftMouseReleased && !Gizmo.Pressed.Any && !IsBoxSelecting )
-		{
-			using ( Scene.Editor?.UndoScope( "Deselect all" ).Push() )
-			{
-				EditorScene.Selection.Clear();
-			}
-		}
+		return result;
 	}
 
 	void UpdateHovered()
@@ -559,15 +578,17 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 		if ( !tr.Hit ) return;
 		if ( tr.Component is not MeshComponent component ) return;
+		if ( Manager.CurrentSession.EditingInstance is { } root && tr.GameObject.Parent?.IsAncestor( root ) != true ) return;
 
-		using ( Gizmo.ObjectScope( tr.GameObject, tr.GameObject.WorldTransform ) )
+		var target = InstanceOrObject( tr.GameObject );
+		using ( Gizmo.ObjectScope( target, tr.GameObject.WorldTransform ) )
 		{
 			Gizmo.Hitbox.DepthBias = 1;
 			Gizmo.Hitbox.TrySetHovered( tr.Distance );
 
 			if ( !Gizmo.IsHovered ) return;
 
-			if ( component.IsValid() && component.Model.IsValid() && !Selection.Contains( tr.GameObject ) )
+			if ( component.IsValid() && component.Model.IsValid() && !Selection.Contains( target ) )
 			{
 				Gizmo.Draw.Color = Gizmo.Colors.Active.WithAlpha( MathF.Sin( RealTime.Now * 20.0f ).Remap( -1, 1, 0.3f, 0.8f ) );
 				Gizmo.Draw.LineBBox( component.Model.Bounds );
@@ -580,13 +601,18 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		SelectObjectsInBox( frustum, isFinal );
 	}
 
-	private void DrawBounds()
+	public override void SelectAll()
 	{
-		using ( Gizmo.Scope( "Bounds" ) )
+		if ( Manager.CurrentSession.EditingInstance is not { } root )
 		{
-			var box = CalculateSelectionBounds();
-			DimensionDisplay.DrawBounds( box );
+			base.SelectAll();
+			return;
 		}
+
+		using var undo = Manager.CurrentSession.UndoScope( "Select All" ).Push();
+		Selection.Clear();
+		foreach ( var child in root.Children )
+			if ( child.Active && !child.Tags.Has( "hidden" ) ) Selection.Add( child );
 	}
 
 	public override bool HasBoxSelectionMode() => true;

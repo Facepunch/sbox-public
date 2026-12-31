@@ -7,6 +7,7 @@ internal sealed partial class GraphHistory
 	// Dragging across nested comments can change the stacking order of several annotations many times.
 	private sealed class CommentChange( GraphNode node ) : IValueChange
 	{
+		public GraphNode Target => node;
 		private readonly CommentState start = node.Comment;
 		public CommentState End;
 		public bool Changed => start != End;

@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Editor;
 
-[Dock( "Editor", "Hierarchy", "list", DockArea.Right )]
+[Dock( "Editor", "Hierarchy", "list", DockArea.Left )]
 public partial class SceneTreeWidget : Widget
 {
 	public TreeView TreeView { get; private set; }
@@ -35,15 +35,13 @@ public partial class SceneTreeWidget : Widget
 		Header = Layout.AddColumn();
 
 		SubHeader = Layout.AddRow();
-		SubHeader.Spacing = 2;
-		SubHeader.Margin = new Sandbox.UI.Margin( 0, 2 );
+		SubHeader.Spacing = 4;
+		SubHeader.Margin = new Sandbox.UI.Margin( 6, 6 );
 		SubHeader.Alignment = TextFlag.LeftCenter;
-
-		var add = SubHeader.Add( new AddButton( "add" ) );
-		add.MouseLeftPress = CreateGameObjectMenu;
 
 		Search = SubHeader.Add( new LineEdit(), 1 );
 		Search.PlaceholderText = "⌕  Search";
+		_searchedObjects = -1;
 		Search.Layout = Layout.Row();
 		Search.Layout.AddStretchCell( 1 );
 		Search.TextChanged += x => queryDirty = true;
@@ -70,7 +68,17 @@ public partial class SceneTreeWidget : Widget
 		};
 		SearchClear.Visible = false;
 
-		TreeView = new TreeView();
+		EditorToolButton add = null;
+		add = SubHeader.Add( new EditorToolButton
+		{
+			GetIcon = () => "add",
+			IconSize = 18,
+			Color = Theme.Green,
+			ToolTip = "Add an object",
+			Action = () => OpenCreateMenu( add.ScreenRect.BottomLeft )
+		} );
+
+		TreeView = new HierarchyTree();
 		TreeView.MultiSelect = true;
 		TreeView.BodyDropTarget = TreeView.DragDropTarget.LastRoot;
 		TreeView.BodyContextMenu = OpenTreeViewContextMenu;
@@ -89,8 +97,8 @@ public partial class SceneTreeWidget : Widget
 		TreeView.OnPaintOverride = () =>
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( TreeView.LocalRect, Theme.ControlRadius );
+			Paint.SetBrush( Theme.WidgetBackground );
+			Paint.DrawRect( TreeView.LocalRect );
 
 			return false;
 		};
@@ -104,7 +112,30 @@ public partial class SceneTreeWidget : Widget
 		EditorUtility.OnInspect += OnInspect;
 	}
 
-	void CreateGameObjectMenu()
+	int _searchedObjects = -1;
+	RealTimeSince _sinceCounted = 10;
+
+	/// <summary>
+	/// The search box says how many objects there are to search.
+	/// </summary>
+	[EditorEvent.Frame]
+	void CountObjects()
+	{
+		// Counting means going through them all
+		if ( !Visible || _sinceCounted < 0.5f || SceneEditorSession.Active?.Scene is not { IsValid: true } scene ) return;
+		_sinceCounted = 0;
+
+		var objects = scene.GetAllObjects( false ).Count( x => x is not Scene && x.ShouldShowInHierarchy() );
+		if ( objects == _searchedObjects ) return;
+
+		_searchedObjects = objects;
+		Search.PlaceholderText = objects == 1 ? "⌕  Search 1 object" : $"⌕  Search {objects:n0} objects";
+	}
+
+	/// <summary>
+	/// The menu of things to create, at a position on screen.
+	/// </summary>
+	void OpenCreateMenu( Vector2 at )
 	{
 		var m = new ContextMenu( TreeView );
 
@@ -118,7 +149,7 @@ public partial class SceneTreeWidget : Widget
 			TreeView.BeginRename();
 		} );
 
-		m.OpenAtCursor( false );
+		m.OpenAt( at, false );
 	}
 
 	void OpenTreeViewContextMenu()
@@ -299,46 +330,5 @@ public partial class SceneTreeWidget : Widget
 		{
 			TreeView.ScrollTo( scrollTarget );
 		}
-	}
-}
-
-file class AddButton : Widget
-{
-	public string Icon;
-
-	public AddButton( string icon ) : base( null )
-	{
-		Icon = icon;
-
-		Cursor = CursorShape.Finger;
-		FixedHeight = Theme.RowHeight;
-	}
-
-	protected override Vector2 SizeHint()
-	{
-		return new Vector2( Theme.RowHeight );
-	}
-
-	protected override void OnPaint()
-	{
-		Paint.ClearBrush();
-		Paint.ClearPen();
-
-		var color = Enabled ? Theme.ControlBackground : Theme.SurfaceBackground;
-
-		if ( Enabled && Paint.HasMouseOver )
-		{
-			color = color.Lighten( 0.1f );
-		}
-
-		Paint.ClearPen();
-		Paint.SetBrush( color );
-		Paint.DrawRect( LocalRect, Theme.ControlRadius );
-
-		Paint.ClearBrush();
-		Paint.ClearPen();
-		Paint.SetPen( Theme.Primary );
-
-		Paint.DrawIcon( LocalRect, Icon, 14, TextFlag.Center );
 	}
 }

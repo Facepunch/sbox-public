@@ -67,7 +67,38 @@ int UberGrading < Attribute( "UberGrading" ); Default( 0 ); >;
     RenderState( DstBlendAlpha, INV_SRC_ALPHA );
 #endif
 
+// How many times brighter than standard white the output goes: 1 unless it's a window presenting in HDR
+float HdrHeadroom < Attribute( "HdrHeadroom" ); Default( 1.0f ); >;
+
 bool Has( int effect ) { return ( UberEffects & effect ) != 0; }
+
+// The effects after the tonemap work on 0..1, as it leaves the frame. For an HDR display the highlights are stretched up to
+// its headroom once they're done, and brought back to 0..1 first in a run that reads a frame stretched already. Shadows and
+// midtones stay as they are. Not in bloom's and the vignette's runs before the tonemap.
+bool StretchesHighlights()
+{
+    return HdrHeadroom > 1.0f && Has( UBER_OUTPUT | UBER_TONEMAP | UBER_SHARPEN | UBER_CHROMATIC | UBER_FILMGRAIN | UBER_COLOR | UBER_GRADING );
+}
+
+// 1 goes to the headroom. Scaled by the brightest channel, which keeps the hue.
+float3 StretchHighlights( float3 color )
+{
+    float y = saturate( max( color.r, max( color.g, color.b ) ) );
+    float k = 1.0f - pow( HdrHeadroom, -4.0f );
+    return saturate( color ) * pow( 1.0f - k * y * y * y * y, -0.25f );
+}
+
+// The inverse
+float3 UnstretchHighlights( float3 color )
+{
+    color = max( color, 0.0f );
+    float peak = max( color.r, max( color.g, color.b ) );
+    if ( peak > HdrHeadroom ) color *= HdrHeadroom / peak;
+
+    float y = min( peak, HdrHeadroom );
+    float k = 1.0f - pow( HdrHeadroom, -4.0f );
+    return color * pow( 1.0f + k * y * y * y * y, -0.25f );
+}
 
 Texture2D g_tColorBuffer < Attribute( "ColorBuffer" ); SrgbRead( true ); >;
 
@@ -80,6 +111,7 @@ float4 Fetch( float2 vUv )
 float4 Tap( float2 vUv )
 {
     float4 c = g_tColorBuffer.Sample( g_sBilinearMirror, vUv );
+    if ( StretchesHighlights() && !Has( UBER_TONEMAP ) ) c.rgb = UnstretchHighlights( c.rgb );
     if ( Has( UBER_OUTPUT ) )
     {
         if ( Has( UBER_TONEMAP ) ) c = Tonemap( c );
@@ -487,6 +519,7 @@ float4 Vignette( float4 dst, float2 uv )
 #define TONEMAPPING_HABLE_FILMIC 1
 #define TONEMAPPING_ACES 2
 #define TONEMAPPING_REINHARDJODIE 3
+#define TONEMAPPING_LINEAR 4
 #define TONEMAPPING_AGX 5
 
 float TonemapLuminance( float3 color )
@@ -618,6 +651,9 @@ float4 Tonemap( float4 color )
     else if ( mode == TONEMAPPING_ACES ) rgb = ToneMapping_Aces( rgb );
     else if ( mode == TONEMAPPING_AGX ) rgb = ToneMapping_Agx( rgb );
 
+    // Without a curve of its own the frame goes above white by itself
+    else if ( StretchesHighlights() ) rgb = UnstretchHighlights( rgb );
+
     return float4( rgb, color.a );
 }
 
@@ -648,11 +684,14 @@ bool FlipY < Attribute( "FlipY" ); >;
     else color = Fetch( uv );
 
     if ( Has( UBER_TONEMAP ) && !tapsTonemapped ) color = Tonemap( color );
+    else if ( StretchesHighlights() && !Has( UBER_TONEMAP | UBER_SHARPEN | UBER_CHROMATIC ) ) color.rgb = UnstretchHighlights( color.rgb );
 
     // Clamp between effects to match separate 8-bit passes.
     if ( Has( UBER_FILMGRAIN ) ) color = saturate( float4( ApplyFilmGrain( saturate( color.rgb ), uv ), color.a ) );
     if ( Has( UBER_COLOR ) ) color = saturate( ColorAdjust( saturate( color ) ) );
     if ( Has( UBER_GRADING ) ) color = ColorGrade( saturate( color ) );
+
+    if ( StretchesHighlights() ) color.rgb = StretchHighlights( color.rgb );
 
     // HDR, before the tonemap
     if ( Has( UBER_VIGNETTE ) ) color = Vignette( color, i.vPositionSs.xy / g_vRenderTargetSize );

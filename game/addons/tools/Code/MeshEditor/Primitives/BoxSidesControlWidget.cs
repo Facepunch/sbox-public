@@ -3,6 +3,9 @@ namespace Editor.MeshEditor;
 [CustomEditor( typeof( BlockPrimitive.Side ), NamedEditor = "horizontal-box-sides" )]
 internal sealed class BoxSidesControlWidget : ControlWidget
 {
+	const int Gap = 2;
+	static readonly Vector2 FaceSize = new( 52, 24 );
+
 	readonly List<(Button Button, BlockPrimitive.Side Side)> _faces = [];
 
 	public override bool IsWideMode => true;
@@ -10,7 +13,7 @@ internal sealed class BoxSidesControlWidget : ControlWidget
 	public BoxSidesControlWidget( SerializedProperty property ) : base( property )
 	{
 		Layout = Layout.Grid();
-		FixedHeight = 170;
+		FixedHeight = FaceSize.y * 3 + Gap * 2;
 		PaintBackground = false;
 
 		BuildUI();
@@ -22,7 +25,7 @@ internal sealed class BoxSidesControlWidget : ControlWidget
 		_faces.Clear();
 
 		var grid = Layout.Grid();
-		grid.Spacing = 1;
+		grid.Spacing = Gap;
 		((GridLayout)Layout).AddCell( 0, 0, grid, alignment: TextFlag.Center );
 
 		(BlockPrimitive.Side Side, int Column, int Row, string Axis)[] faces =
@@ -39,7 +42,7 @@ internal sealed class BoxSidesControlWidget : ControlWidget
 		{
 			var button = new Button
 			{
-				FixedSize = 45,
+				FixedSize = FaceSize,
 				ToolTip = $"{side} ({axis})",
 				Clicked = () => Toggle( side ),
 				OnPaintOverride = () => PaintFace( side )
@@ -78,19 +81,19 @@ internal sealed class BoxSidesControlWidget : ControlWidget
 	{
 		var selected = (SerializedProperty.GetValue<BlockPrimitive.Side>() & side) != 0;
 		var disabled = IsControlDisabled;
-		var fill = selected
-			? Theme.Blue.WithAlpha( Paint.HasMouseOver && !disabled ? 1.0f : 0.8f )
-			: Paint.HasMouseOver && !disabled ? Theme.ControlBackground.Lighten( 0.2f ) : Theme.ControlBackground;
 
+		// The faces that get made are raised, and there's a hole where the others would be
+		var fill = selected ? Color.Lerp( Theme.ButtonBackground, Color.White, 0.1f ) : Theme.ControlBackground;
+
+		Paint.Antialiasing = true;
 		Paint.ClearPen();
 		Paint.SetBrush( disabled ? fill.WithAlpha( 0.5f ) : fill );
-		Paint.DrawRect( Paint.LocalRect, 2 );
-		Paint.SetDefaultFont( 7, 500 );
-		Paint.SetPen( selected
-			? Color.White.WithAlpha( disabled ? 0.3f : 0.75f )
-			: Theme.Text.WithAlpha( disabled ? 0.25f : 0.5f ) );
+		Paint.DrawRect( Paint.LocalRect, 3 );
+		if ( !disabled ) Theme.DrawHover( Paint.LocalRect, 3 );
+
+		Paint.SetDefaultFont( 8 );
+		Paint.SetPen( (selected ? Theme.Text : Theme.TextLight.WithAlphaMultiplied( 0.6f )).WithAlphaMultiplied( disabled ? 0.4f : 1 ) );
 		Paint.DrawText( Paint.LocalRect, side.ToString(), TextFlag.Center );
 		return true;
 	}
-
 }

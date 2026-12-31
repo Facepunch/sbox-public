@@ -254,26 +254,31 @@ public sealed partial class PhysicsBody : IValid
 	public IEnumerable<PhysicsShape> Shapes => _body.Shapes;
 
 	/// <inheritdoc cref="PhysicsBodyInternal.AddSphereShape(Vector3, float, bool)"/>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddSphereShape( Vector3 center, float radius, bool rebuildMass = true ) => Owned().AddSphereShape( center, radius, rebuildMass );
 
 	/// <summary>
 	/// Add a sphere shape to this body.
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddSphereShape( in Sphere sphere, bool rebuildMass = true ) => Owned().AddSphereShape( sphere, rebuildMass );
 
 	/// <summary>
 	/// Add a capsule shape to this body.
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddCapsuleShape( Vector3 center, Vector3 center2, float radius, bool rebuildMass = true ) => Owned().AddCapsuleShape( center, center2, radius, rebuildMass );
 
 	/// <summary>
 	/// Add a box shape to this body.
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddBoxShape( Vector3 position, Rotation rotation, Vector3 extent, bool rebuildMass = true ) => Owned().AddBoxShape( position, rotation, extent, rebuildMass );
 
 	/// <summary>
 	/// Add a box shape to this body.
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddBoxShape( BBox box, Rotation rotation, bool rebuildMass = true ) => Owned().AddBoxShape( box, rotation, rebuildMass );
 
 	/// <summary>
@@ -287,6 +292,7 @@ public sealed partial class PhysicsBody : IValid
 	/// <summary>
 	/// Add a convex hull shape to this body.
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> for empty or invalid 3D geometry.</returns>
 	public PhysicsShape AddHullShape( Vector3 position, Rotation rotation, Span<Vector3> points, bool rebuildMass = true ) => Owned().AddHullShape( position, rotation, points, rebuildMass );
 
 	/// <summary>
@@ -315,6 +321,7 @@ public sealed partial class PhysicsBody : IValid
 	/// <summary>
 	/// Adds a heightfield shape to this physics body.
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddHeightFieldShape( ushort[] heights, byte[] materials, int sizeX, int sizeY, float sizeScale, float heightScale ) => Owned().AddHeightFieldShape( heights, materials, sizeX, sizeY, sizeScale, heightScale );
 
 	/// <summary>
@@ -329,11 +336,13 @@ public sealed partial class PhysicsBody : IValid
 	/// <summary>
 	/// Add a shape from a physics hull
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddShape( PhysicsGroupDescription.BodyPart.HullPart part, Transform transform, bool rebuildMass = true ) => Owned().AddShape( part, transform, rebuildMass );
 
 	/// <summary>
 	/// Add a shape from a mesh hull
 	/// </summary>
+	/// <returns>The new shape, or <see langword="null"/> if the 3D geometry is invalid.</returns>
 	public PhysicsShape AddShape( PhysicsGroupDescription.BodyPart.MeshPart part, Transform transform, bool convertToHull, bool rebuildMass = true ) => Owned().AddShape( part, transform, convertToHull, rebuildMass );
 
 	/// <summary>

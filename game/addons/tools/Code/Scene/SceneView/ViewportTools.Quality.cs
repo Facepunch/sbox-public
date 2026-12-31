@@ -5,9 +5,8 @@ namespace Editor;
 partial class ViewportTools
 {
 	// Global settings shared with the game, not a per-viewport override.
-	void OpenQualityMenu()
+	internal static void BuildQualityMenu( Menu menu )
 	{
-		var menu = new ContextMenu( this );
 		var settings = EditorUtility.RenderSettings;
 		var current = EditorUtility.CurrentGraphicsPreset;
 
@@ -52,8 +51,6 @@ partial class ViewportTools
 
 			menu.AddWidget( widget );
 		}
-
-		menu.OpenAtCursor();
 	}
 
 	static readonly GraphicsPreset[] QualityPresets = [GraphicsPreset.Low, GraphicsPreset.Medium, GraphicsPreset.High, GraphicsPreset.Ultra];

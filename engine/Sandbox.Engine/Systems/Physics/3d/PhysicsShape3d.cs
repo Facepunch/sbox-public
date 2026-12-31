@@ -52,7 +52,10 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 	public override Vector3 SurfaceVelocity
 	{
 		get => native.GetLocalVelocity();
-		set => native.SetLocalVelocity( value );
+		set
+		{
+			if ( value.IsFinite ) native.SetLocalVelocity( value );
+		}
 	}
 
 	/// <summary>
@@ -161,6 +164,9 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 		if ( !IsSphereShape )
 			throw new Exception( "PhysicsShape is not type Sphere" );
 
+		if ( !center.IsFinite || !float.IsFinite( radius ) )
+			return;
+
 		native.UpdateSphereShape( center, radius );
 
 		Dirty();
@@ -173,6 +179,9 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 	{
 		if ( !IsCapsuleShape && !IsSphereShape )
 			throw new Exception( "PhysicsShape is not type Capsule" );
+
+		if ( !center1.IsFinite || !center2.IsFinite || !float.IsFinite( radius ) )
+			return;
 
 		native.UpdateCapsuleShape( center1, center2, radius );
 
@@ -236,6 +245,19 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 		Dirty();
 	}
 
+	internal static bool IsValidHull( Vector3 position, Rotation rotation, ReadOnlySpan<Vector3> points )
+	{
+		if ( points.IsEmpty || !position.IsFinite || !rotation.IsFinite )
+			return false;
+
+		foreach ( var point in points )
+		{
+			if ( !point.IsFinite ) return false;
+		}
+
+		return true;
+	}
+
 	/// <summary>
 	/// Recreate the hull of the shape (Only if this physics shape is type Hull)
 	/// </summary>
@@ -244,7 +266,7 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 		if ( ShapeType != PhysicsShapeType.SHAPE_HULL )
 			throw new Exception( "PhysicsShape is not type Hull" );
 
-		if ( points.Length == 0 )
+		if ( !IsValidHull( position, rotation, points ) )
 			return;
 
 		fixed ( Vector3* points_ptr = points )
@@ -354,17 +376,26 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 	public override float Friction
 	{
 		get => native.GetFriction();
-		set => native.SetFriction( value );
+		set
+		{
+			if ( float.IsFinite( value ) ) native.SetFriction( value );
+		}
 	}
 
 	internal override float Elasticity
 	{
-		set => native.SetElasticity( value );
+		set
+		{
+			if ( float.IsFinite( value ) ) native.SetElasticity( value );
+		}
 	}
 
 	internal override float RollingResistance
 	{
-		set => native.SetRollingResistance( value );
+		set
+		{
+			if ( float.IsFinite( value ) ) native.SetRollingResistance( value );
+		}
 	}
 
 	/// <summary>

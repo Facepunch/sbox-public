@@ -1,9 +1,10 @@
 ﻿namespace Editor;
 
 [Dock( "Editor", "Inspector", "manage_search", DockArea.Right )]
-public class Inspector : Widget
+public class Inspector : Widget, IDockContent
 {
 	Layout Editor;
+	Layout ToolbarRow;
 	InspectorToolbar Toolbar;
 
 	public bool IsLocked = false;
@@ -15,10 +16,8 @@ public class Inspector : Widget
 	{
 		Layout = Layout.Column();
 
-		Toolbar = new InspectorToolbar( this );
-
-		Layout.Add( Toolbar );
-		Layout.AddSeparator();
+		ToolbarRow = Layout.AddRow();
+		Toolbar = ToolbarRow.Add( new InspectorToolbar( this ) );
 
 		Editor = Layout.AddRow( 1 );
 		Layout.AddStretchCell();
@@ -26,19 +25,30 @@ public class Inspector : Widget
 		EditorUtility.OnInspect += StartInspecting;
 	}
 
+	Widget IDockContent.TabRowWidget => Toolbar;
+
+	void IDockContent.TakeTabRowWidget()
+	{
+		ToolbarRow.Add( Toolbar );
+		Toolbar.Visible = true;
+	}
+
 	protected override void OnPaint()
 	{
 		if ( _currentInspector is not null ) return;
 
-		Paint.ClearPen();
-		Paint.ClearBrush();
+		EmptyNote.Paint( LocalRect, _nothingToEdit ? "Nothing to edit on this" : "Nothing selected" );
+	}
 
-		Paint.SetDefaultFont( italic: true );
-		Paint.SetPen( Theme.SurfaceLightBackground );
+	bool _nothingToEdit;
 
-		var r = LocalRect;
-		r.Top += 128;
-		Paint.DrawText( r, "No object selected.", TextFlag.CenterTop );
+	/// <summary>
+	/// What's selected has no properties, such as a face of a mesh.
+	/// </summary>
+	void SetNothingToEdit( bool nothing )
+	{
+		_nothingToEdit = nothing;
+		Update();
 	}
 
 	private void StartInspecting( EditorUtility.OnInspectArgs args )
@@ -61,7 +71,10 @@ public class Inspector : Widget
 		if ( obj is Array array )
 		{
 			if ( array.Length == 0 )
+			{
+				SetNothingToEdit( false );
 				return true;
+			}
 
 			if ( array.Length == 1 )
 			{
@@ -85,7 +98,12 @@ public class Inspector : Widget
 
 		if ( !so.IsValid() )
 		{
+			if ( _currentInspector.IsValid() && !_currentInspector.CloseInspector( obj ) )
+				return false;
+
 			Editor.Clear( true );
+			_currentInspector = null;
+			Update();
 			return true;
 		}
 
@@ -132,7 +150,11 @@ public class Inspector : Widget
 					scroller.Canvas.Layout.Add( sheet );
 					scroller.Canvas.Layout.AddStretchCell();
 
-					Editor.Add( scroller );
+					var empty = scroller.Canvas.Children.All( x => x.Hidden ) && !scroller.Canvas.GetDescendants<ControlSheetRow>().Any();
+					SetNothingToEdit( empty );
+
+					if ( empty ) scroller.Destroy();
+					else Editor.Add( scroller );
 				}
 				catch { }
 
@@ -168,6 +190,7 @@ public class Inspector : Widget
 		base.OnDestroyed();
 
 		EditorUtility.OnInspect -= StartInspecting;
+		if ( Toolbar.IsValid() ) Toolbar.Destroy();
 	}
 
 	protected override void OnMousePress( MouseEvent e )
@@ -358,24 +381,23 @@ public class InspectorToolbar : Widget
 	{
 		Inspector = parent;
 		Layout = Layout.Row();
-		Layout.Margin = 4;
-		Layout.Spacing = 4;
+		Layout.Margin = new Sandbox.UI.Margin( 4, 2 );
+		Layout.Spacing = 2;
+		Layout.AddStretchCell( 1 );
 
-		//SetIconSize( 16 );
-
-		Back = Layout.Add( new IconButton( "arrow_back", () => Inspector.GoBack() ) );
+		Back = Layout.Add( new IconButton( "arrow_back", () => Inspector.GoBack() ) { ToolTip = "Back" } );
 		Back.IconSize = 16;
 		Back.Background = Color.Transparent;
 
-		Forward = Layout.Add( new IconButton( "arrow_forward", () => Inspector.GoForward() ) );
+		Forward = Layout.Add( new IconButton( "arrow_forward", () => Inspector.GoForward() ) { ToolTip = "Forward" } );
 		Forward.IconSize = 16;
 		Forward.Background = Color.Transparent;
-
-		Layout.AddStretchCell( 1 );
 
 		Lock = Layout.Add( new IconButton( "lock_open", () => Inspector.ToggleLock() ) );
 		Lock.IconSize = 14;
 		Lock.Background = Color.Transparent;
+		Lock.ForegroundActive = Theme.Yellow;
+		Lock.BackgroundActive = Theme.ButtonBackground;
 
 		UpdateBackForward( false, false );
 		UpdateLock( Inspector.IsLocked );
@@ -390,5 +412,7 @@ public class InspectorToolbar : Widget
 	public void UpdateLock( bool locked )
 	{
 		Lock.Icon = locked ? "lock" : "lock_open";
+		Lock.IsActive = locked;
+		Lock.ToolTip = locked ? "Locked to this, whatever's selected" : "Lock to this, whatever's selected";
 	}
 }

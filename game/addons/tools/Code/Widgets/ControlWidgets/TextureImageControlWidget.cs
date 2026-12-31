@@ -68,8 +68,8 @@ public class TextureImageControlWidget : ControlWidget
 			var textRect = rect.Shrink( 0, 3 );
 
 			Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
-			Paint.SetHeadingFont( 8, 450 );
-			var t = Paint.DrawText( textRect, $"{asset.Name}", TextFlag.LeftTop );
+			Paint.SetDefaultFont( 8, 450 );
+			var t = Paint.DrawText( textRect, $"{asset.Name}", TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );
@@ -91,8 +91,8 @@ public class TextureImageControlWidget : ControlWidget
 			else if ( icon != null ) Paint.Draw( iconRect, icon );
 
 			Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
-			Paint.SetHeadingFont( 8, 450 );
-			var t = Paint.DrawText( textRect, isPackage ? (Package.TryGetCached( resource, out Package package ) ? $"{package.Title} ☁️" : $"Cloud {pickerName}") : $"Missing {pickerName}", TextFlag.LeftTop );
+			Paint.SetDefaultFont( 8, 450 );
+			var t = Paint.DrawText( textRect, isPackage ? (Package.TryGetCached( resource, out Package package ) ? $"{package.Title} ☁️" : $"Cloud {pickerName}") : $"Missing {pickerName}", TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );

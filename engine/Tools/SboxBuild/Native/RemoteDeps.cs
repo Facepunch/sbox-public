@@ -39,10 +39,6 @@ public static class RemoteDeps
 		/// <summary>Whether RuntimeDir takes executables, not just shared libraries.</summary>
 		public bool RuntimeExecutables { get; init; }
 
-		/// <summary>An archive directory already laid out as it should appear under RuntimeDir,
-		/// for a release that ships more than we hand to the engine.</summary>
-		public string RuntimeTree { get; init; }
-
 		/// <summary>The archive's one top level directory, which becomes Dir exactly: Dir is emptied
 		/// first and nothing is split off into lib, bin or a platform folder. The marker goes beside
 		/// Dir rather than in it, so Dir holds only what the release does.</summary>
@@ -91,14 +87,9 @@ public static class RemoteDeps
 		new( "openexr", "v2.5.8", "thirdparty/openexr" ) { Rebuild = 2 },
 		new( "alembic", "1.7.16", "thirdparty/alembic" ) { Rebuild = 2 },
 		new( "lame", "3.100", "thirdparty/lame" ) { Rebuild = 2 },
-		new( "oidn", "v1.4.3", "thirdparty/oidn" ) { Rebuild = 2, Platforms = DESKTOP },
-		new( "embree", "v3.13.5", "thirdparty/embree" ) { Rebuild = 2, Platforms = DESKTOP },
 		new( "bc7enc", "b9438627eef73a1157e84201b6fa6eb2ffd6d9f0", "thirdparty/bc7enc" ) { Platforms = DESKTOP },
 		new( "ispc-texcomp", "master", "thirdparty/ispc-texcomp" ) { Rebuild = 2, Platforms = DESKTOP },
 		new( "openxr-loader", "release-1.1.43", "thirdparty/openxr" ) { Rebuild = 2, Platforms = DESKTOP },
-		// Qt builds far more than the editor loads. Its release names the shipped set in a
-		// runtime tree, already laid out the way it lands beside the engine.
-		new( "qt5", "master", "thirdparty/qt5" ) { Rebuild = 2, Platforms = DESKTOP, RuntimeTree = "runtime" },
 		// The crash handler is an executable, and only Windows builds minidump.cpp.
 		new( "sentry-native", "0.11.3", "thirdparty/sentry" )
 			{ Platforms = WIN, RuntimeExecutables = true },

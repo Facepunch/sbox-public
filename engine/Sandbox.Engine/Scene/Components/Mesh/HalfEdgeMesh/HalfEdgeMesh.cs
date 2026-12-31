@@ -144,6 +144,7 @@ internal sealed partial class Mesh
 	public Action<HalfEdgeHandle> OnClearFaceVertexData { get; set; }
 
 	internal int VertexCount => VertexList.Count;
+	internal bool VerticesPacked => VertexList.IsPacked;
 	internal int FaceCount => FaceList.Count;
 	internal int HalfEdgeCount => HalfEdgeList.Count;
 
@@ -172,6 +173,25 @@ internal sealed partial class Mesh
 		out Dictionary<HalfEdgeHandle, HalfEdgeHandle> newHalfEdges,
 		out Dictionary<FaceHandle, FaceHandle> newFaces )
 	{
+		if ( VertexCount == 0 && FaceCount == 0 && HalfEdgeCount == 0 &&
+			sourceMesh.VertexList.IsPacked && sourceMesh.FaceList.IsPacked && sourceMesh.HalfEdgeList.IsPacked )
+		{
+			VertexList.CopyPackedTopologyFrom( sourceMesh.VertexList );
+			FaceList.CopyPackedTopologyFrom( sourceMesh.FaceList );
+			HalfEdgeList.CopyPackedTopologyFrom( sourceMesh.HalfEdgeList );
+
+			newVertices = new( VertexCount );
+			for ( int i = 0; i < VertexCount; ++i )
+				newVertices.Add( new( i, sourceMesh ), new( i, this ) );
+			newFaces = new( FaceCount );
+			for ( int i = 0; i < FaceCount; ++i )
+				newFaces.Add( new( i, sourceMesh ), new( i, this ) );
+			newHalfEdges = new( HalfEdgeCount );
+			for ( int i = 0; i < HalfEdgeCount; ++i )
+				newHalfEdges.Add( new( i, sourceMesh ), new( i, this ) );
+			return;
+		}
+
 		newVertices = new();
 		newHalfEdges = new();
 		newFaces = new();
@@ -944,6 +964,38 @@ internal sealed partial class Mesh
 		return hEdgeAB;
 	}
 
+	internal void Reserve( int vertices, int edges, int faces )
+	{
+		VertexList.Reserve( vertices );
+		HalfEdgeList.Reserve( edges );
+		FaceList.Reserve( faces );
+	}
+
+	// The caller supplies a complete tiling of an existing face. The perimeter
+	// already has its opposite edges, so only the new interior pairs need allocating.
+	internal HalfEdgeHandle AddInteriorEdge( VertexHandle a, VertexHandle b )
+	{
+		AllocateHalfEdgePair( out var edge, out var opposite );
+		edge.Vertex = b;
+		opposite.Vertex = a;
+		if ( !a.Edge.IsValid ) a.Edge = edge;
+		if ( !b.Edge.IsValid ) b.Edge = opposite;
+		return edge;
+	}
+
+	internal void AttachQuad( FaceHandle source, bool reuse, HalfEdgeHandle firstAB, HalfEdgeHandle ab, HalfEdgeHandle bc, HalfEdgeHandle cd, HalfEdgeHandle firstDA, HalfEdgeHandle da )
+	{
+		var face = reuse ? source : AllocateFace( Face.Invalid, source.Index );
+		face.Edge = firstAB;
+		for ( var e = firstAB; e != ab; e = e.NextEdge ) e.Face = face;
+		for ( var e = firstDA; e != da; e = e.NextEdge ) e.Face = face;
+		ab.Face = bc.Face = cd.Face = da.Face = face;
+		ab.NextEdge = bc;
+		bc.NextEdge = cd;
+		cd.NextEdge = firstDA;
+		da.NextEdge = firstAB;
+	}
+
 	private bool AllocateHalfEdgePair( out HalfEdgeHandle hHalfEdgeA, out HalfEdgeHandle hHalfEdgeB, int sourceIndexA = -1, int sourceIndexB = -1 )
 	{
 		int halfEdgeCount = HalfEdgeCount;
@@ -1480,12 +1532,9 @@ internal sealed partial class Mesh
 				return false;
 		}
 
-		// Get the unique set of vertices used by the faces
-		FindVerticesConnectedToFaces( pFaces, nNumFaces, out var originalVertices );
-		var nTotalVertexCount = originalVertices.Length;
-
-		// Duplicate the vertices
-		var newVertices = AddVertices( nTotalVertexCount ).ToArray();
+		var selected = new HashSet<FaceHandle>( pFaces.Take( nNumFaces ) );
+		var originalVertices = IndexFaceVertices( pFaces, nNumFaces );
+		var newVertices = AddVertices( originalVertices.Count ).ToArray();
 
 		pNewFaces = new List<FaceHandle>( nNumFaces );
 
@@ -1502,80 +1551,38 @@ internal sealed partial class Mesh
 			// Build a list of the new vertices to be used by the new face
 			newFaceVertices.Clear();
 
-			var bFoundAllVertices = true;
 			var hEdge = hFace.Edge;
 			do
 			{
-				var hNextEdge = hEdge.NextEdge;
-
-				// Is this vertex connected to multiple faces in the set?
-				GetFacesConnectedToVertex( hEdge.Vertex, out var facesConnectedToVertex );
-				var nNumFacesInSetConnectedToVertex = 0;
-				for ( int iSetFace = 0; iSetFace < nNumFaces; ++iSetFace )
+				// Faces touching only at a corner need separate copies of that vertex.
+				var vertex = hEdge.Vertex;
+				var copy = newVertices[originalVertices[vertex]];
+				if ( selected.Count > 1 && !selected.Contains( hEdge.OppositeEdge.Face ) && !selected.Contains( hEdge.NextEdge.OppositeEdge.Face ) )
 				{
-					var hSetFace = pFaces[iSetFace];
-					if ( facesConnectedToVertex.Contains( hSetFace ) )
-						++nNumFacesInSetConnectedToVertex;
-				}
-
-				Assert.True( nNumFacesInSetConnectedToVertex >= 1 );
-
-				// If the vertex is connected to multiple faces in the set check to see the current face
-				// shares an edge with any of the other faces in the set that is connected to the vertex.
-				var bCreateUniqueVertex = false;
-				if ( nNumFacesInSetConnectedToVertex > 1 )
-				{
-					bCreateUniqueVertex = true;
-					for ( int iSetFace = 0; iSetFace < nNumFaces; ++iSetFace )
+					GetFacesConnectedToVertex( vertex, out var adjacent );
+					foreach ( var face in adjacent )
 					{
-						if ( (hEdge.OppositeEdge.Face == pFaces[iSetFace]) ||
-							 (hNextEdge.OppositeEdge.Face == pFaces[iSetFace]) )
-						{
-							bCreateUniqueVertex = false;
-							break;
-						}
-					}
-				}
-
-				// If the face uses a vertex which is shared with other faces but does not share any 
-				// edges a unique vertex should be used for this face.
-				if ( bCreateUniqueVertex )
-				{
-					newFaceVertices.Add( AddVertex() );
-				}
-				else
-				{
-					var nVertexIndex = Array.IndexOf( originalVertices, hEdge.Vertex );
-					Assert.True( nVertexIndex >= 0 );
-					if ( nVertexIndex < 0 )
-					{
-						bFoundAllVertices = false;
+						if ( face == hFace || !selected.Contains( face ) ) continue;
+						copy = AddVertex();
 						break;
 					}
-
-					newFaceVertices.Add( newVertices[nVertexIndex] );
 				}
 
+				newFaceVertices.Add( copy );
 				hEdge = hEdge.NextEdge;
 			}
 			while ( hEdge != hFace.Edge );
 
-			// Create a new face to replace the original using a new set of vertices
-			if ( bFoundAllVertices )
+			// Keep an invalid result for faces that cannot be duplicated.
+			if ( AddFace( out var newFace, newFaceVertices.ToArray() ) )
 			{
-				// It is possible that adding the face will fail if there was a topological arrangement 
-				// such as more than two faces sharing a vertex without sharing any edges that cannot
-				// be duplicated by adding faces.
-				if ( AddFace( out var newFace, newFaceVertices.ToArray() ) )
-				{
-					pNewFaces[iFace] = newFace;
+				pNewFaces[iFace] = newFace;
 
-					// We are assuming the vertex ordering of the face will match the ordering of the provided vertices
-					Assert.True( GetFirstEdgeInFaceLoop( pNewFaces[iFace] ).Vertex == newFaceVertices[0] );
+				// We are assuming the vertex ordering of the face will match the ordering of the provided vertices
+				Assert.True( GetFirstEdgeInFaceLoop( pNewFaces[iFace] ).Vertex == newFaceVertices[0] );
 
-					++nNumFacesBeveled;
-					nTotalNumEdges += newFaceVertices.Count;
-				}
+				++nNumFacesBeveled;
+				nTotalNumEdges += newFaceVertices.Count;
 			}
 		}
 
@@ -1641,9 +1648,8 @@ internal sealed partial class Mesh
 		}
 
 		// Check to see if any of the original vertices no longer have any edges attached and remove them.
-		for ( var iVertex = 0; iVertex < nTotalVertexCount; ++iVertex )
+		foreach ( var hVertex in originalVertices.Keys )
 		{
-			var hVertex = originalVertices[iVertex];
 			var nNumEdges = ComputeNumEdgesConnectedToVertex( hVertex );
 			if ( nNumEdges == 0 )
 			{

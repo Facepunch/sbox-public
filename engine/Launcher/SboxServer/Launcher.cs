@@ -47,6 +47,7 @@ public class DedicatedServerAppSystem : AppSystem
 		LoadSteamDll();
 		TestSystemRequirements();
 
+		Sandbox.Engine.CrashDialog.LaunchedUnattended = true;
 		base.Init();
 
 		CreateGame();

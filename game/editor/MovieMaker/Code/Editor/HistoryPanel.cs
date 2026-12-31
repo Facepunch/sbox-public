@@ -1,5 +1,4 @@
 ﻿using System.Linq;
-using Editor.MapEditor;
 
 namespace Editor.MovieMaker;
 
@@ -83,8 +82,8 @@ public sealed class HistoryView : ListView
 		var col = Theme.TextControl;
 
 		if ( Paint.HasPressed ) col = Theme.Yellow;
-		else if ( historyItem.Index == Session.History.Index ) col = Theme.Blue;
-		else if ( Paint.HasMouseOver ) col = Theme.Green;
+		else if ( historyItem.Index == Session.History.Index ) col = Theme.Text;
+		else if ( Paint.HasMouseOver ) col = Theme.Text;
 		else if ( historyItem.Index > Session.History.Index ) col = col.Darken( 0.5f );
 
 		if ( Paint.HasPressed || historyItem.Index == Session.History.Index || Paint.HasMouseOver )

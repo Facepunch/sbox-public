@@ -6,6 +6,37 @@ namespace EngineTests;
 [TestClass]
 public class VideoPlayerDisposeTests
 {
+	[TestMethod]
+	public void StoppingPlaybackDetachesTheAudioDecoder()
+	{
+		using var player = new VideoPlayer();
+		var path = System.IO.Path.Combine( AppContext.BaseDirectory, "Resources", "Audio", "tone.ogg" );
+		Assert.IsTrue( player.native.Play( path, "ogg", false ) );
+
+		var timeout = System.Diagnostics.Stopwatch.StartNew();
+		while ( true )
+		{
+			MainThread.RunQueues();
+			var sampler = player.Sound?.sampler;
+			if ( sampler is not null )
+			{
+				sampler.Sample( 1 );
+				if ( sampler.GetLastReadSamples().Get( 0 ).LevelMax > 0 )
+				{
+					player.Stop();
+					// The mix thread can still hold the previous snapshot until the next publication.
+					for ( int i = 0; i < 10 && sampler.ShouldContinueMixing; i++ )
+						sampler.Sample( 1 );
+					Assert.IsFalse( sampler.ShouldContinueMixing );
+					return;
+				}
+			}
+
+			Assert.IsTrue( timeout.Elapsed.TotalSeconds < 5, "No audio from the video decoder" );
+			System.Threading.Thread.Sleep( 1 );
+		}
+	}
+
 	[TestInitialize]
 	public void Initialize() => ThreadSafe.MarkMainThread();
 

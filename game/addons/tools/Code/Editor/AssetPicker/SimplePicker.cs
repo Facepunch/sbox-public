@@ -131,14 +131,14 @@ public abstract class SimplePicker : AssetPicker
 		if ( active )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue.Darken( 0.5f ) );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( rect, 4 );
 		}
 
 		if ( highlight )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue.Darken( 0.4f ) );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( rect, 4 );
 		}
 

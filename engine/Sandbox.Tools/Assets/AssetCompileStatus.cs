@@ -3,10 +3,9 @@ using System;
 namespace Editor;
 
 /// <summary>
-/// Asset compiles, as a fixed-width box in the corner of the editor's status bar, so nothing beside it moves as it changes.
-/// It reads "Assets" until something compiles, then spins over their progress and says what compiled, for a moment. Assets
-/// that fail turn it red and hatched until they build, flashing when they're new. Clicking it opens
-/// <see cref="AssetCompilesWindow"/>.
+/// Asset compiles, as a fixed-width box on the editor's status bar. It's only there while something compiles, when it spins
+/// over their progress, and for a moment after to say what compiled. Assets that fail turn it red and hatched until they
+/// build, flashing when they're new. Clicking it opens <see cref="AssetCompilesWindow"/>.
 /// </summary>
 internal sealed class AssetCompileStatus : Button
 {
@@ -16,12 +15,12 @@ internal sealed class AssetCompileStatus : Button
 	const float FlashFor = 3;
 
 	/// <summary>
-	/// How long it says what compiled before it reads "Assets" again
+	/// How long it says what compiled before it goes
 	/// </summary>
 	const float DoneFor = 4;
 
 	/// <summary>
-	/// The longest it usually says. It's as wide as this whatever it says, so nothing beside it moves; longer names are cut
+	/// The longest it usually says. It's as wide as this whatever it says, so it doesn't change size; longer names are cut
 	/// short.
 	/// </summary>
 	const string Widest = "Compiled 120 assets";
@@ -67,6 +66,7 @@ internal sealed class AssetCompileStatus : Button
 
 		// Not held to the height of the status bar's buttons, so it can fill the bar
 		SetStyles( "min-height: 0px; max-height: 1000px; padding: 0px;" );
+		Visible = false;
 	}
 
 	protected override Vector2 SizeHint()
@@ -84,8 +84,8 @@ internal sealed class AssetCompileStatus : Button
 	protected override void OnResize() => FillHeight();
 
 	/// <summary>
-	/// The status bar lays its items out a few pixels short of its top and bottom. Fill them, so it's a block in the
-	/// corner rather than a pill floating in it.
+	/// The status bar lays its items out a few pixels short of its top and bottom. Fill them, so it's a block of the bar
+	/// rather than a pill floating in it.
 	/// </summary>
 	void FillHeight()
 	{
@@ -102,7 +102,7 @@ internal sealed class AssetCompileStatus : Button
 	void OnFrame()
 	{
 		// Not before the editor is up, so a flash isn't missed
-		if ( !Visible ) return;
+		if ( Parent is not { Visible: true } ) return;
 
 		if ( version != AssetCompiles.Version )
 		{
@@ -125,9 +125,11 @@ internal sealed class AssetCompileStatus : Button
 				? System.IO.Path.GetFileName( one.Path )
 				: $"Compiling {progress.Value.Finished}/{progress.Value.Total}",
 			Look.Failed => failing.Count == 1 ? "1 asset failed" : $"{failing.Count} assets failed",
-			Look.Done => doneText,
-			_ => "Assets",
+			_ => doneText,
 		};
+
+		if ( Hidden == (look != Look.Idle) ) Visible = look != Look.Idle;
+		if ( look == Look.Idle ) return;
 
 		if ( text != shown )
 		{
@@ -160,14 +162,16 @@ internal sealed class AssetCompileStatus : Button
 		Paint.ClearPen();
 
 		var look = Current;
+		if ( look == Look.Idle ) return;
+
 		var rect = LocalRect;
 
 		if ( look == Look.Compiling )
 		{
-			// Blue as far as the compiles have got
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.25f ) );
+			// Light as far as the compiles have got
+			Paint.SetBrush( Theme.Primary.WithAlpha( 0.15f ) );
 			Paint.DrawRect( rect );
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.7f ) );
+			Paint.SetBrush( Theme.Primary );
 			Paint.DrawRect( rect with { Width = rect.Width * fill } );
 		}
 		else if ( look == Look.Failed )
@@ -176,12 +180,6 @@ internal sealed class AssetCompileStatus : Button
 			Paint.SetBrush( Color.Lerp( Red, Red.Lighten( 0.45f ), flash ) );
 			Paint.DrawRect( rect );
 			DrawHatching( rect );
-		}
-		else
-		{
-			// Faint, so it reads as a box of its own whatever it says
-			Paint.SetBrush( Color.White.WithAlpha( 0.05f ) );
-			Paint.DrawRect( rect );
 		}
 
 		if ( Paint.HasMouseOver )
@@ -192,12 +190,7 @@ internal sealed class AssetCompileStatus : Button
 
 		var fade = look == Look.Done ? Math.Clamp( done / 0.5f, 0, 1 ) : 1;
 
-		var color = look switch
-		{
-			Look.Compiling or Look.Failed => Color.White,
-			Look.Done => Neutral.WithAlpha( fade ),
-			_ => Theme.TextLight,
-		};
+		var color = look == Look.Done ? Neutral.WithAlpha( fade ) : Color.White;
 
 		// The icon and what it says, centred, and cut short if they don't fit
 		Paint.SetDefaultFont();
@@ -211,8 +204,8 @@ internal sealed class AssetCompileStatus : Button
 		}
 		else
 		{
-			Paint.SetPen( look switch { Look.Done => Green.WithAlpha( fade ), Look.Idle => Neutral.WithAlpha( 0.6f ), _ => color } );
-			Paint.DrawIcon( icon, look switch { Look.Failed => "error", Look.Done => "check", _ => "category" }, IconSize );
+			Paint.SetPen( look == Look.Done ? Green.WithAlpha( fade ) : color );
+			Paint.DrawIcon( icon, look == Look.Failed ? "error" : "check", IconSize );
 		}
 
 		Paint.SetPen( color );

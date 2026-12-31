@@ -8,7 +8,8 @@ namespace Sandbox;
 [Expose]
 [Title( "Envmap Probe" )]
 [Category( "Light" )]
-[Icon( "radio_button_unchecked" )]
+[Icon( "panorama_photosphere" )]
+[Tint( EditorTint.Yellow )]
 [Alias( "EnvmapComponent" )]
 public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, Component.DontExecuteOnServer
 {

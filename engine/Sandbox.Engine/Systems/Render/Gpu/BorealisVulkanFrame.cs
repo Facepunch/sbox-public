@@ -211,6 +211,9 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 	/// <summary>An empty frame has far depth everywhere, so resolving multisampled depth needs only a clear.</summary>
 	internal bool DrewNothing { get; set; }
 
+	/// <summary>How many times brighter than standard white the frame's output goes: 1 unless it's for a window presenting in HDR.</summary>
+	internal float HdrHeadroom { get; set; } = 1;
+
 	static Material depthResolve;
 	Texture resolvedDepth, resolveScratch;
 

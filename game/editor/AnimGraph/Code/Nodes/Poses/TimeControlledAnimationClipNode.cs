@@ -66,7 +66,7 @@ public class TimeControlledAnimationClipNode : VariationDataNode<TimeControlledA
 	[JsonIgnore]
 	public object Result => default;
 
-	public override Color PrimaryColor => Theme.Green;
+	public override Color PrimaryColor => GraphColors.Green;
 
 	protected override DisplayInfo DefaultDisplayInfo
 	{

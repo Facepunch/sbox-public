@@ -119,9 +119,14 @@ public class AssetReachabilityTests
 		{
 			File.WriteAllText( Path.Combine( directory, "ProjectSettings", "Test.config" ), "{\"Model\":\"models/hat.vmdl\"}" );
 			var manifest = new ProjectPublisher.PackageManifest();
-			await manifest.IncludeFiles( directory, "ProjectSettings/*", default );
-			var file = manifest.Assets.Single();
-			Assert.AreEqual( "ProjectSettings/Test.config", file.Name );
+			var editor = Directory.CreateDirectory( Path.Combine( directory, "ProjectSettings", "Editor" ) );
+			File.WriteAllText( Path.Combine( editor.FullName, "material_palettes.json" ), "[{}]" );
+			File.WriteAllText( Path.Combine( editor.FullName, "runtime.json" ), "{}" );
+			var layouts = editor.CreateSubdirectory( "layout" );
+			File.WriteAllText( Path.Combine( layouts.FullName, "shared.json" ), "{}" );
+			await manifest.IncludeFiles( directory, ProjectPublisher.PackageManifest.ProjectSettingsRules, default );
+			CollectionAssert.AreEquivalent( new[] { "ProjectSettings/Test.config", "ProjectSettings/Editor/runtime.json" }, manifest.Assets.Select( x => x.Name ).ToArray() );
+			var file = manifest.Assets.Single( x => x.Name == "ProjectSettings/Test.config" );
 			CollectionAssert.AreEqual( new[] { "models/hat.vmdl" }, manifest.GetSettingsPaths( file ).ToArray() );
 		}
 		finally

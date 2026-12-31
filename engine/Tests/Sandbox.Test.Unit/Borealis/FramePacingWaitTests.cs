@@ -86,30 +86,35 @@ public class FramePacingWaitTests
 	[TestMethod]
 	public void AJoinCountsTheFrameThreadsAcquireButNotItsDrawing()
 	{
-		long acquireStart = 0, acquireEnd = 0;
+		// Taken either side of the acquire's own start and end, so a thread held up between them can't fail the test
+		long beforeAcquire = 0, acquireStart = 0, acquireEnd = 0, afterAcquire = 0;
+		var caller = Thread.CurrentThread;
+		var joining = false;
 		var thread = new BorealisVulkanFrameThread( () =>
 		{
+			// Draws from when the caller is waiting in the join, so all of the drawing and the acquire are inside it
+			joining = SpinWait.SpinUntil( () => (caller.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, 5000 );
 			Thread.Sleep( 40 );
+			beforeAcquire = Stopwatch.GetTimestamp();
 			using ( FramePacingWait.SwapChainWait() )
 			{
 				acquireStart = Stopwatch.GetTimestamp();
 				Thread.Sleep( 40 );
 				acquireEnd = Stopwatch.GetTimestamp();
 			}
+			afterAcquire = Stopwatch.GetTimestamp();
 		}, timed: false );
 
 		try
 		{
 			thread.HandOver();
-			var joinStart = Stopwatch.GetTimestamp();
 			thread.Join();
-			var joinEnd = Stopwatch.GetTimestamp();
 
-			if ( thread.JoinsWaited == 0 ) Assert.Inconclusive( "the work finished before the join" );
-			var expected = Math.Max( acquireEnd - Math.Max( acquireStart, joinStart ), 0 );
-			Assert.AreEqual( Ms( expected ), Ms( thread.LastJoinSwapChainWait ), 2, "the acquire's time inside the join" );
-			if ( acquireStart - joinStart > Ticks( 30 ) )
-				Assert.IsTrue( Ms( thread.LastJoinSwapChainWait ) <= Ms( joinEnd - joinStart ) - 30, "the drawing isn't counted" );
+			Assert.IsTrue( joining, "the caller never waited in the join" );
+			Assert.AreEqual( 1, thread.JoinsWaited );
+			var counted = thread.LastJoinSwapChainWait;
+			Assert.IsTrue( counted >= acquireEnd - acquireStart, $"counted {Ms( counted ):F1} ms of a {Ms( acquireEnd - acquireStart ):F1} ms acquire" );
+			Assert.IsTrue( counted <= afterAcquire - beforeAcquire, $"counted {Ms( counted ):F1} ms, more than the {Ms( afterAcquire - beforeAcquire ):F1} ms around the acquire: the drawing isn't counted" );
 		}
 		finally
 		{

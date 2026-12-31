@@ -9,6 +9,41 @@ public class InterpolationTests
 	[TestInitialize]
 	public void Init() => ThreadSafe.MarkMainThread();
 
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void HostKeepsLastValidProxyPose( bool headless )
+	{
+		using var sim = new NetSimulation( new NetSimSettings() );
+		sim.Host.Headless = headless;
+		var owner = sim.Join();
+		var id = sim.As( owner, () =>
+		{
+			var go = new GameObject( true, "mover" );
+			go.NetworkSpawn();
+			return go.Id;
+		} );
+		sim.RunSeconds( 1 );
+
+		sim.As( sim.Host, () =>
+		{
+			var go = Game.ActiveScene.Directory.FindByGuid( id );
+			Assert.IsTrue( go.IsProxy );
+			var pose = new Transform( new Vector3( 20, 10, 0 ) );
+			var now = Time.NowDouble;
+			go.Transform.FromNetwork( pose, false, now );
+			Assert.AreEqual( !headless, go.Transform.Interpolate );
+
+			var invalid = pose.WithScale( float.PositiveInfinity );
+			go.Transform.FromNetwork( invalid, false, now );
+			Assert.AreEqual( pose, go.Transform.TargetLocal );
+			go.Transform.FromNetwork( invalid, true, now );
+			Assert.AreEqual( !headless, go.Transform.Interpolate );
+			go.Transform.ClearLocalInterpolation();
+			Assert.AreEqual( pose, go.LocalTransform );
+		} );
+	}
+
 	const float Speed = 100;
 
 	/// <summary>

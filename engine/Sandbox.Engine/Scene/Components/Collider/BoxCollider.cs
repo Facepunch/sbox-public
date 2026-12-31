@@ -6,7 +6,7 @@
 [Expose]
 [Title( "Collider - Box" )]
 [Category( "Physics" )]
-[Icon( "check_box_outline_blank" )]
+[Icon( "select" )]
 [Alias( "ColliderBoxComponent" )]
 public sealed class BoxCollider : Collider
 {
@@ -94,7 +94,10 @@ public sealed class BoxCollider : Collider
 	internal override void UpdateShape()
 	{
 		if ( !Shape.IsValid() )
+		{
+			TryCreateMissingShape();
 			return;
+		}
 
 		var body = Rigidbody;
 		var world = Transform.TargetWorld;

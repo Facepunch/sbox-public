@@ -52,11 +52,8 @@ public partial class Window
 			InvalidatePreviewCompile();
 	}
 
-	private void CompilePreview( string snapshot = null )
+	internal void CompilePreview( string snapshot = null )
 	{
-		if ( _saving )
-			return;
-
 		int revision;
 
 		lock ( _previewCompileLock )
@@ -109,7 +106,7 @@ public partial class Window
 			_pendingPreviewCompileSnapshot = null;
 		}
 
-		_ = Task.Run( () => CompilePreviewSnapshot( snapshot, revision ) );
+		_ = System.Threading.Tasks.Task.Run( () => CompilePreviewSnapshot( snapshot, revision ) );
 	}
 
 	private void CompilePreviewSnapshot( string snapshot, int revision )
@@ -233,15 +230,8 @@ public partial class Window
 			return;
 
 		_previewCompiling = compiling;
-		_preview?.IsCompiling = compiling;
 
-		if ( _compilePreviewOption is not null )
-		{
-			_compilePreviewOption.Icon = compiling ? "schedule" : "refresh";
-			_compilePreviewOption.ToolTip = compiling ? "Compiling preview..." : "Compile Preview";
-			_compilePreviewOption.Enabled = !compiling;
-		}
-
+		_editor.UpdateToolbar( this );
 		_compileLog?.Refresh();
 	}
 
@@ -437,40 +427,25 @@ public partial class Window
 	[EditorEvent.Frame]
 	private void UpdateLiveNodes()
 	{
+		if ( !_active ) return;
 		var model = _liveNodes is not null ? _preview?.ModelRenderer?.SceneModel : null;
 		_debugSampler.BeginFrame( model );
 		_liveNodeChanges.Clear();
-		UpdateLiveNodes( _graphView, model );
-		UpdateLiveNodes( _workspace?.SecondaryView, model );
-		UpdateLiveNodes( (_pageCanvas as INodePage)?.EmbeddedGraphView, model );
+		_graphView.UpdateLiveNodes( model );
+		_workspace?.SecondaryView.UpdateLiveNodes( model );
+		(_pageCanvas as INodePage)?.EmbeddedGraphView?.UpdateLiveNodes( model );
 		StateMachineCanvas?.UpdateLiveState();
 
 		if ( _properties?.LiveDebugNode is { } debugNode )
 			UpdateLiveNode( debugNode, model );
 	}
 
-	private void UpdateLiveNodes( View graphView, SceneModel model )
-	{
-		if ( graphView is null || !graphView.Visible )
-			return;
+	// Overview wires have no mounted node panels. Only sample activity for wires we draw.
+	internal bool IsNodeActive( Node node ) => _liveNodes is not null
+		&& _liveNodes.TryGetValue( node.Identifier, out var index )
+		&& _debugSampler.TryGetInfo( index, out var info ) && info.IsActive;
 
-		// Nothing to show and nothing stale to clear - the common idle case
-		if ( model is null && graphView.LiveDebugCleared )
-			return;
-
-		graphView.LiveDebugCleared = model is null;
-
-		foreach ( var item in graphView.Items )
-		{
-			if ( item is not NodeEditor.NodeUI ui || ui.Node is not Node node )
-				continue;
-
-			if ( UpdateLiveNode( node, model ) )
-				ui.Update();
-		}
-	}
-
-	private bool UpdateLiveNode( Node node, SceneModel model )
+	internal bool UpdateLiveNode( Node node, SceneModel model )
 	{
 		if ( _liveNodeChanges.TryGetValue( node, out var changed ) )
 			return changed;

@@ -7,30 +7,43 @@ static class SceneTraceMeshExtensions
 
 	public static MeshVertex GetClosestVertex( this SceneTrace trace, int radius ) => GetClosestVertex( trace, radius, out _ );
 
-	public static MeshVertex GetClosestVertex( this SceneTrace trace, int radius, out MeshFace bestFace )
+	public static MeshVertex GetClosestVertex( this SceneTrace trace, int radius, out MeshFace bestFace, SelectionTool moving = null )
 	{
 		var point = RayScreenPosition;
-		bestFace = TraceFace( trace, out var bestHitDistance, out _ );
-		var bestVertex = bestFace.GetClosestVertex( point, radius );
+		bestFace = default;
+		MeshVertex bestVertex = default;
+		var bestHitDistance = float.MaxValue;
 
-		if ( bestFace.IsValid() && bestVertex.IsValid() )
-			return bestVertex;
-
-		var results = TraceFaces( trace, radius, point );
-		foreach ( var result in results )
+		// A translucent face can supply a snap target without hiding vertices behind it.
+		foreach ( var hit in trace.RunAll() )
 		{
-			var face = result.MeshFace;
-			var hitDistance = result.Distance;
-			var vertex = face.GetClosestVertex( point, radius );
-			if ( !vertex.IsValid() )
-				continue;
+			if ( !hit.Hit || hit.Component is not MeshComponent component ) continue;
 
-			if ( hitDistance < bestHitDistance || !bestFace.IsValid() )
+			var face = new MeshFace( component, component.Mesh.TriangleToFace( hit.Triangle ) );
+			if ( !bestFace.IsValid ) bestFace = face;
+
+			var vertex = face.GetClosestVertex( point, radius, moving );
+			if ( vertex.IsValid )
 			{
-				bestHitDistance = hitDistance;
-				bestVertex = vertex;
 				bestFace = face;
+				return vertex;
 			}
+
+			if ( IsTranslucent( face ) ) continue;
+			bestHitDistance = hit.Distance;
+			break;
+		}
+
+		foreach ( var result in TraceFaces( trace, radius, point ) )
+		{
+			if ( result.Distance >= bestHitDistance ) continue;
+
+			var vertex = result.MeshFace.GetClosestVertex( point, radius, moving );
+			if ( !vertex.IsValid ) continue;
+
+			bestHitDistance = result.Distance;
+			bestVertex = vertex;
+			bestFace = result.MeshFace;
 		}
 
 		return bestVertex;
@@ -107,32 +120,59 @@ static class SceneTraceMeshExtensions
 		public float Distance;
 	}
 
+	static bool IsTranslucent( MeshFace face ) => face.Material is { } material && material.Flags.IsTranslucent;
+
 	static List<MeshFaceTraceResult> TraceFaces( this SceneTrace trace, int radius, Vector2 point )
 	{
-		var rays = new List<Ray> { Gizmo.Hitbox.Ray };
-		for ( var ring = 1; ring < radius; ring++ )
-		{
-			rays.Add( Gizmo.Camera.GetRay( point + new Vector2( 0, ring ) ) );
-			rays.Add( Gizmo.Camera.GetRay( point + new Vector2( ring, 0 ) ) );
-			rays.Add( Gizmo.Camera.GetRay( point + new Vector2( 0, -ring ) ) );
-			rays.Add( Gizmo.Camera.GetRay( point + new Vector2( -ring, 0 ) ) );
-		}
-
 		var faces = new List<MeshFaceTraceResult>();
 		var faceHash = new HashSet<MeshFace>();
-		foreach ( var ray in rays )
+
+		MeshFace AddFace( in SceneTraceResult result )
 		{
-			var result = trace.Ray( ray, Gizmo.RayDepth ).Run();
-			if ( !result.Hit )
-				continue;
-
 			if ( result.Component is not MeshComponent component )
-				continue;
+				return default;
 
-			var face = component.Mesh.TriangleToFace( result.Triangle );
-			var faceElement = new MeshFace( component, face );
-			if ( faceHash.Add( faceElement ) )
-				faces.Add( new MeshFaceTraceResult { MeshFace = faceElement, Distance = result.Distance } );
+			var face = new MeshFace( component, component.Mesh.TriangleToFace( result.Triangle ) );
+			if ( faceHash.Add( face ) )
+				faces.Add( new MeshFaceTraceResult { MeshFace = face, Distance = result.Distance } );
+
+			return face;
+		}
+
+		void Sample( int x, int y, bool throughTranslucent = false )
+		{
+			var ray = Gizmo.Camera.GetRay( point + new Vector2( x, y ) );
+			var sample = trace.Ray( ray, Gizmo.RayDepth );
+			if ( !throughTranslucent )
+			{
+				var first = sample.Run();
+				if ( first.Hit ) AddFace( first );
+				return;
+			}
+
+			foreach ( var hit in sample.RunAll() )
+			{
+				if ( !IsTranslucent( AddFace( hit ) ) ) break;
+			}
+		}
+
+		for ( var ring = 1; ring < radius; ring++ )
+		{
+			Sample( 0, ring );
+			Sample( ring, 0 );
+			Sample( 0, -ring );
+			Sample( -ring, 0 );
+		}
+
+		// Include diagonal misses at corners. Only collect deeper hits on the perimeter
+		// so widening the search for the snap preview doesn't multiply full traces.
+		for ( int x = -1; x <= 1; x++ )
+		{
+			for ( int y = -1; y <= 1; y++ )
+			{
+				if ( x != 0 || y != 0 )
+					Sample( x * radius, y * radius, throughTranslucent: true );
+			}
 		}
 
 		return faces;

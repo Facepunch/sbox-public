@@ -14,15 +14,15 @@ public partial class SceneViewportWidget
 
 	public enum ViewMode
 	{
-		[Title( "3D" ), Icon( "view_in_ar" )]
+		[Title( "Perspective" ), Icon( "view_in_ar" )]
 		Perspective,
-		[Title( "Top 2D" ), Icon( "roofing" )]
+		[Title( "Top" ), Icon( "roofing" )]
 		Top2d,
-		[Title( "Front 2D" ), Icon( "cottage" )]
+		[Title( "Front" ), Icon( "cottage" )]
 		Front2d,
-		[Title( "Side 2D" ), Icon( "gite" )]
+		[Title( "Side" ), Icon( "gite" )]
 		Side2d,
-		[Title( "Flat 2D (Screen)" ), Icon( "grid_on" )]
+		[Title( "Flat (Screen)" ), Icon( "grid_on" )]
 		Flat2d
 	}
 
@@ -249,10 +249,25 @@ public partial class SceneViewportWidget
 		ProjectCookie.Set( $"SceneView.Viewport{Id}.Settings", State );
 	}
 
-	[Shortcut( "scene.cycle-viewmode", "CTRL+SPACE" )]
-	public void CycleViewmode()
+	/// <summary>
+	/// What to call the way it's looking.
+	/// </summary>
+	internal string ViewTitle => _gizmoOrthoActive && !State.Is2D ? "Orthographic" : State.View switch
 	{
-		ViewMode newMode = (ViewMode)(((int)State.View + 1) % ((int)ViewMode.Flat2d + 1));
+		ViewMode.Top2d => "Top",
+		ViewMode.Front2d => "Front",
+		ViewMode.Side2d => "Side",
+		ViewMode.Flat2d => "Flat",
+		_ => "Perspective"
+	};
+
+	[Shortcut( "scene.cycle-viewmode", "CTRL+SPACE" )]
+	public void CycleViewmode() => SetViewMode( (ViewMode)(((int)State.View + 1) % ((int)ViewMode.Flat2d + 1)) );
+
+	internal void SetViewMode( ViewMode newMode )
+	{
+		if ( newMode == State.View && !_gizmoOrthoActive ) return;
+
 		if ( newMode == ViewMode.Perspective )
 			EnterPerspectiveView();
 		else
@@ -265,7 +280,45 @@ public partial class SceneViewportWidget
 			State.CameraPosition = center - forward * distance;
 		}
 
+		StopCameraMovement();
+	}
+
+	internal void Capture( SavedCamera camera )
+	{
+		camera.Position = State.CameraPosition;
+		camera.Rotation = State.CameraRotation;
+		camera.View = State.View;
+		camera.Ortho = _gizmoOrthoActive;
+		camera.Height = State.CameraOrthoHeight;
+	}
+
+	internal void Restore( SavedCamera camera )
+	{
+		StopCameraMovement();
+		EnterPerspectiveView();
+		if ( State.View != camera.View )
+			State.View = camera.View;
+		State.CameraPosition = camera.Position;
+		State.CameraRotation = camera.Rotation;
+		State.CameraOrthoHeight = camera.Height;
+		_gizmoOrthoActive = camera.Ortho;
+		_gizmoOrthoSnap = WantOrtho;
+		if ( _gizmoOrthoActive )
+		{
+			_lastGridAxis = State.GridAxis;
+			State.GridAxis = ViewportState.GridAxisForDirection( Session.WorkPlane.NormalToLocal( camera.Rotation.Forward ) );
+		}
+		else if ( !WantOrtho )
+		{
+			TransitionBlend = 0;
+			CurrentFOV = EditorPreferences.CameraFieldOfView;
+		}
+	}
+
+	void StopCameraMovement()
+	{
 		cameraTargetPosition = null;
+		cameraVelocity = Vector3.Zero;
 		GizmoInstance.SetValue<Vector3?>( "CameraTarget", null );
 		GizmoInstance.SetValue<Vector3>( "CameraVelocity", Vector3.Zero );
 	}

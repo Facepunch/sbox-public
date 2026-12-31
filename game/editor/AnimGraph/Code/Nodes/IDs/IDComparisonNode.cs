@@ -1,3 +1,4 @@
+using Sandbox.UI.Construct;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -29,19 +30,16 @@ public class IDComparisonNode : Node
 	[JsonIgnore]
 	public object Result => default;
 
-	internal override void BuildDebugWidgets( Widget parent )
+	internal override void BuildDebugPanel( Sandbox.UI.Panel parent )
 	{
-		base.BuildDebugWidgets( parent );
+		base.BuildDebugPanel( parent );
 
-		parent.Layout.Add( new Label( Comparison == ComparisonType.Matches ? "One of these:" : "NOT any of these:", parent )
-		{
-			Color = Theme.TextControl
-		} );
+		parent.Add.Label( Comparison == ComparisonType.Matches ? "One of these:" : "NOT any of these:" );
 
 		foreach ( var id in Ids ?? [] )
 		{
 			var label = string.IsNullOrWhiteSpace( id ) ? "INVALID ID" : id;
-			parent.Layout.Add( new Label( $"\u2022 {label}", parent ) { Color = Theme.TextControl } );
+			parent.Add.Label( $"\u2022 {label}" );
 		}
 	}
 

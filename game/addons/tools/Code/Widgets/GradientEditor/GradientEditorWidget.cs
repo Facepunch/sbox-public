@@ -332,7 +332,7 @@ public partial class GradientEditorWidget : Widget
 
 		if ( selectedPoint == p )
 		{
-			Paint.SetPen( Theme.Blue, 4 );
+			Paint.SetPen( Theme.Primary, 4 );
 			Paint.ClearBrush();
 			Paint.DrawPolygon( box.TopLeft, box.TopRight, box.BottomRight, p.Rect.BottomLeft + new Vector2( p.Rect.Width * 0.5f, -2 ), box.BottomLeft );
 		}
@@ -348,7 +348,7 @@ public partial class GradientEditorWidget : Widget
 
 		if ( selectedPoint == p )
 		{
-			Paint.SetPen( Theme.Blue, 4 );
+			Paint.SetPen( Theme.Primary, 4 );
 			Paint.ClearBrush();
 			Paint.DrawPolygon( box.BottomLeft, box.BottomRight, box.TopRight, p.Rect.TopLeft + new Vector2( (p.Rect.Width * 0.5f), 2 ), box.TopLeft );
 		}

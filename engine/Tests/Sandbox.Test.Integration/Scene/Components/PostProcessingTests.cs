@@ -1225,6 +1225,11 @@ public class PostProcessingComponentTest
 			Assert.AreEqual( 2.0f, cam.AutoExposure.Rate, 0.001f, "lerp( 1, 5, 0.25 ) = 2" );
 			Assert.IsTrue( cam.AutoExposure.Enabled, "The enable flag is taken from the first (camera) effect, not blended" );
 
+			cam.EnablePostProcessVolumes = false;
+			scene.GameTick();
+			Assert.AreEqual( 1.0f, cam.AutoExposure.Compensation, 0.001f, "The camera keeps its own effects when it ignores volumes" );
+			cam.EnablePostProcessVolumes = true;
+
 			// Shrink the volume to the default box at the origin and move the camera away
 			sv.Type = SceneVolume.VolumeTypes.Box;
 			volume.SceneVolume = sv;
@@ -1615,6 +1620,66 @@ public class PostProcessingComponentTest
 			into.Clear();
 			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );
 			Assert.AreEqual( UberPostEffect.Tonemap, Output( plan, layers, true, into ) );
+		}
+		finally
+		{
+			PostProcessSystem.EnablePostProcess = oldEnable;
+		}
+	}
+
+	/// <summary>
+	/// The render thread drawing a camera's taken layers (planning the output copy, running the stages) leaves their lists
+	/// untouched, so the main thread can read them meanwhile: a video export updates the camera mid-frame, whose
+	/// <c>WantsDepthNormals</c> enumerates <see cref="PostProcessLayers.Inputs"/> while the scene view's frame draws.
+	/// </summary>
+	[TestMethod]
+	public void DrawingTakenLayersLeavesThemReadableByTheMainThread()
+	{
+		var oldEnable = PostProcessSystem.EnablePostProcess;
+		PostProcessSystem.EnablePostProcess = true;
+
+		try
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var camGo = scene.CreateObject();
+			var cam = camGo.Components.Create<CameraComponent>();
+			camGo.Components.Create<Tonemapping>().Mode = Tonemapping.TonemappingMode.ACES;
+			camGo.Components.Create<ChromaticAberration>();
+			camGo.Components.Create<ColorAdjustments>().Saturation = 1.5f;
+			scene.GameTick();
+
+			// The frame's extract: what the update built is what the render thread draws
+			scene.TakePostProcess();
+			var layers = cam.DrawnPostProcess;
+			var inputs = layers.Inputs;
+
+			// The main thread part way through reading every stage's layers
+			var reading = new List<IEnumerator<PostProcessLayer>>();
+			foreach ( var list in layers.Layers.Values )
+			{
+				IEnumerator<PostProcessLayer> e = list.GetEnumerator();
+				Assert.IsTrue( e.MoveNext() );
+				reading.Add( e );
+			}
+
+			Assert.IsTrue( layers.Layers.ContainsKey( Stage.Tonemapping ) && layers.Layers.ContainsKey( Stage.AfterPostProcess ), "The tonemap's stage and the run after post processing" );
+
+			// The render thread plans the view's output copy and runs the stages, which skip what the copy took
+			var plan = new StagePlan();
+			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );
+			Assert.IsNotNull( plan.OutputRun = layers.OutputRun( true ) );
+			layers.RenderEarlyPostProcess( Stage.Tonemapping, PostProcessQueue.Graphics );
+			layers.OnRenderStage( Stage.Tonemapping, plan );
+			layers.OnRenderStage( Stage.AfterPostProcess, plan );
+
+			foreach ( var e in reading )
+			{
+				while ( e.MoveNext() ) { }
+			}
+
+			Assert.AreEqual( inputs, layers.Inputs );
 		}
 		finally
 		{

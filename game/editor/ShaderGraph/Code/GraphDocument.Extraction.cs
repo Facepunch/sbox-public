@@ -32,8 +32,8 @@ internal sealed partial class GraphDocument
 		var parent = roots[0].GroupId;
 		if ( roots.Any( n => n.GroupId != parent ) ) throw new ArgumentException( "Select nodes from one graph level." );
 		var selected = WithContents( roots ).ToDictionary( n => n.Id );
-		var function = CreateDocument( function: true, postProcess: postProcess );
-		function.Options = new( ShadingModel, BlendMode, null );
+		var function = CreateDocument( true, assetDomain );
+		function.Options = function.Options with { Shading = ShadingModel, Blend = BlendMode };
 		foreach ( var node in selected.Values )
 		{
 			if ( MustStayInCaller( node ) )
@@ -154,21 +154,21 @@ internal sealed partial class GraphDocument
 			if ( input == null )
 				throw GraphCompileException.At( node.Id, port, $"Connect '{label}' before extraction. Its implicit value cannot be stored as a function default." );
 			var values = new float[input.Width];
-			node.ReadValues( input, values );
-			return Parameter( label, input.Width, values );
+			var kind = ReadFunctionDefault( node, input, values );
+			return Parameter( label, input.Width, values, kind );
 		}
 
-		GraphNode Parameter( string label, int width, float[] defaults )
+		GraphNode Parameter( string label, int width, float[] defaults, NumberKind kind, string texture = null )
 		{
-			var parameter = function.AddFunctionInput( Name( label, inputNames ), width, defaults );
+			var parameter = function.AddFunctionInput( Name( label, inputNames ), width, defaults, kind, texture );
 			parameter.Position = new( left, top + (inputNames.Count - 1) * 128 );
 			return parameter;
 		}
 
 		GraphNode AddArgument( OutputSocket source, string label )
 		{
-			var (title, width) = Socket( source.Node, source.Output );
-			var parameter = Parameter( label ?? title, width, null );
+			var (title, width, kind) = Socket( source.Node, source.Output );
+			var parameter = Parameter( label ?? title, width, null, kind, SourceTextureKind( FindNode( source.Node ), source.Output ) );
 			inputs.Add( parameter.Declaration.Name, source );
 			return parameter;
 		}
@@ -179,21 +179,24 @@ internal sealed partial class GraphDocument
 			return UniqueName( ReservedPortName( label ) ? label + " Value" : label, names );
 		}
 
-		(string Name, int Width) Socket( string source, string port )
+		(string Name, int Width, NumberKind Kind) Socket( string source, string port )
 		{
 			var node = FindNode( source );
 			if ( ResolveOutput( node, ref port, allowDefault: false, out var definition ) is {} error )
 				throw GraphCompileException.At( source, port, error );
 			var label = node.GroupPortLabel( definition, port, true );
-			return (string.IsNullOrWhiteSpace( label ) ? port : label, FunctionPortWidth( source, port, definition ));
+			return (string.IsNullOrWhiteSpace( label ) ? port : label, SourceTextureKind( node, port ) != null ? 0 : FunctionPortWidth( source, port, definition ), definition.PortKind( port, true ));
 		}
 
 		string ExposeOutput( string source, string port, string label = null )
 		{
 			if ( pins.TryGetValue( (source, port, true), out var existing ) ) return existing;
-			var (title, width) = Socket( source, port );
+			var (title, width, kind) = Socket( source, port );
 			var name = Name( label ?? title, outputNames );
-			function.AddFunctionOutput( name, width, source, port );
+			if ( width == 0 ) // Texture outputs inherit their type from the wire.
+				function.AddFunctionOutput( name, null, source, port );
+			else
+				function.AddFunctionOutput( name, width, source, port, kind );
 			pins.Add( (source, port, true), name );
 			return name;
 		}
@@ -228,6 +231,14 @@ internal sealed partial class GraphDocument
 		group.SetGroupPorts( this, ports );
 	}
 
+	private NumberKind ReadFunctionDefault( GraphNode node, ShaderInput input, Span<float> values )
+	{
+		node.ReadValues( input, values );
+		var kind = Describe( node ).PortKind( input.Name, false );
+		kind.ConvertDefault( values );
+		return kind;
+	}
+
 	// An unplugged group input can have a different fallback at each destination.
 	// Check the actual fan-out, including branches hidden inside nested groups.
 	private void CheckExtractedDefaults( GraphDocument function, IEnumerable<GraphNode> selected )
@@ -242,7 +253,7 @@ internal sealed partial class GraphDocument
 				var input = FindEditableInput( original, port );
 				if ( input?.Width == argument.Width )
 				{
-					original.ReadValues( input, values[..input.Width] );
+					ReadFunctionDefault( original, input, values[..input.Width] );
 					if ( argument.MatchesDefault( values[..input.Width] ) ) continue;
 				}
 				throw GraphCompileException.At( original.Id, port, $"Connect '{argument.Label}' before extraction. Its destinations have different defaults." );

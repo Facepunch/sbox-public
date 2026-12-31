@@ -1,5 +1,5 @@
 {
-  "Title": "Game - Empty",
+  "Title": "Game - Playground",
   "Type": "game",
   "Org": "local",
   "Ident": "game.minimal",
@@ -27,11 +27,11 @@
     "PerMapRanking": false,
     "LeaderboardType": "None",
     "CsProjName": "",
-    "StartupScene": "scenes/minimal.scene",
+    "StartupScene": "scenes/playground.scene",
     "ProjectTemplate": {
       "Icon": "sports_esports",
       "Order": -10,
-      "Description": "The bare minimum required to create a game in s&box"
+      "Description": "A small level to walk around in, ready to build on"
     }
   }
 }

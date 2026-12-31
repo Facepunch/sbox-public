@@ -30,8 +30,10 @@ public partial class Texture
 			m_nMotionVectorsMaxDistanceInPixels = config.m_nMotionVectorsMaxDistanceInPixels,
 		};
 
-		var alreadyHasMipsAndIsStatic = config.m_nUsage == TextureUsage.TEXTURE_USAGE_STATIC && dataSize == MemorySize( desc );
-		if ( desc.m_nNumMipLevels > 1 && !hasMipSource && !alreadyHasMipsAndIsStatic )
+		// Source 2 only takes a static texture's own mips. Any usage's are taken here: a cube, volume or compressed texture given
+		// all of them isn't a render target
+		var hasEveryMip = dataSize > 0 && dataSize == MemorySize( desc );
+		if ( desc.m_nNumMipLevels > 1 && !hasMipSource && !hasEveryMip )
 			desc.m_nFlags |= RuntimeTextureSpecificationFlags.TSPEC_TEXTURE_GEN_MIP_MAPS | RuntimeTextureSpecificationFlags.TSPEC_RENDER_TARGET | RuntimeTextureSpecificationFlags.TSPEC_RENDER_TARGET_SAMPLEABLE;
 
 		return desc;

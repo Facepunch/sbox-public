@@ -201,6 +201,12 @@ public class PostProcessCameraEffectsTests
 		second.CopyPostProcessing( second.SceneCamera );
 		Assert.AreEqual( 0.425f, first.SceneCamera.BackgroundColor.r, 0.0001f );
 		Assert.AreEqual( 0.4f, second.SceneCamera.BackgroundColor.r, 0.0001f );
+
+		first.EnablePostProcessVolumes = false;
+		first.CopyPostProcessing( first.SceneCamera );
+		second.CopyPostProcessing( second.SceneCamera );
+		Assert.AreEqual( 0.2f, first.SceneCamera.BackgroundColor.r, 0.0001f );
+		Assert.AreEqual( 0.4f, second.SceneCamera.BackgroundColor.r, 0.0001f );
 	}
 
 	/// <summary>

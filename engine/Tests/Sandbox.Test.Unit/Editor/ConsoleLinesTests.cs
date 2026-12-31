@@ -77,7 +77,7 @@ public class ConsoleLinesTests
 
 	/// <summary>
 	/// The console's output keeps its lines per instance (a second console, or one cleared, has its own): its lines field
-	/// isn't static. The output itself is a Qt widget, which can't be made here.
+	/// isn't static.
 	/// </summary>
 	[TestMethod]
 	public void TheConsoleOutputsLinesAreItsOwn()
@@ -90,7 +90,7 @@ public class ConsoleLinesTests
 		Assert.AreEqual( typeof( ConsoleLines ), field.FieldType );
 	}
 
-	/// <summary>The text an output shows, a line each, as its Qt document would hold them.</summary>
+	/// <summary>The text an output shows, a line each, as its text box would hold them.</summary>
 	sealed class Text : IConsoleText
 	{
 		public readonly List<string> Lines = [];

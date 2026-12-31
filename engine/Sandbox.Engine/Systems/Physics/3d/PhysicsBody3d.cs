@@ -58,6 +58,8 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 		get => native.GetPosition();
 		set
 		{
+			if ( !value.IsFinite ) return;
+
 			native.SetPosition( value );
 			Dirty();
 		}
@@ -71,6 +73,8 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 		get => native.GetOrientation();
 		set
 		{
+			if ( !value.IsFinite ) return;
+
 			native.SetOrientation( value );
 			Dirty();
 		}
@@ -195,6 +199,14 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 			if ( value == BodyType )
 				return;
 
+			// Box3D only allows height fields on static bodies, and leaves the world locked when it refuses the change.
+			// A locked world ignores removals, but our side of a removed shape is freed anyway and traces still find it.
+			if ( BodyType == PhysicsBodyType.Static && Shapes.Any( x => x.IsHeightfieldShape ) )
+			{
+				Log.Warning( $"Can't make a body with a height field {value}, it has to stay static" );
+				return;
+			}
+
 			native.SetType( value );
 			_bodyType3d = default;
 
@@ -232,7 +244,7 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 		set
 		{
 			var tx = value.WithScale( 1 );
-			if ( tx.AlmostEqual( Transform ) )
+			if ( !tx.IsValid || tx.AlmostEqual( Transform ) )
 				return;
 
 			native.SetTransform( tx.Position, tx.Rotation );
@@ -245,6 +257,8 @@ internal sealed partial class PhysicsBody3d : PhysicsBodyInternal, IHandle
 	/// </summary>
 	public override void Move( Transform tx, float delta )
 	{
+		if ( !tx.IsValid || !float.IsFinite( delta ) ) return;
+
 		if ( UseController )
 		{
 			native.SetTargetTransform( tx.Position, tx.Rotation, delta );

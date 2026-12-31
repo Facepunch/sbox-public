@@ -71,6 +71,9 @@ partial class PhysicsBody3d
 	public override PhysicsShape AddSphereShape( Vector3 center, float radius, bool rebuildMass = true )
 	{
 		using var cpu = CpuPrimitiveShape.Start();
+		if ( !center.IsFinite || !float.IsFinite( radius ) )
+			return null;
+
 		var shape = native.AddSphereShape( center, radius, GetNativeShapeSettings( rebuildMass ) );
 		return CompleteShapeCreation( shape );
 	}
@@ -79,11 +82,7 @@ partial class PhysicsBody3d
 	/// Add a sphere shape to this body.
 	/// </summary>
 	public override PhysicsShape AddSphereShape( in Sphere sphere, bool rebuildMass = true )
-	{
-		using var cpu = CpuPrimitiveShape.Start();
-		var shape = native.AddSphereShape( sphere.Center, sphere.Radius, GetNativeShapeSettings( rebuildMass ) );
-		return CompleteShapeCreation( shape );
-	}
+		=> AddSphereShape( sphere.Center, sphere.Radius, rebuildMass );
 
 	/// <summary>
 	/// Add a capsule shape to this body.
@@ -91,6 +90,9 @@ partial class PhysicsBody3d
 	public override PhysicsShape AddCapsuleShape( Vector3 center, Vector3 center2, float radius, bool rebuildMass = true )
 	{
 		using var cpu = CpuPrimitiveShape.Start();
+		if ( !center.IsFinite || !center2.IsFinite || !float.IsFinite( radius ) )
+			return null;
+
 		var shape = native.AddCapsuleShape( center, center2, radius, GetNativeShapeSettings( rebuildMass ) );
 		return CompleteShapeCreation( shape );
 	}
@@ -101,6 +103,9 @@ partial class PhysicsBody3d
 	public override PhysicsShape AddBoxShape( Vector3 position, Rotation rotation, Vector3 extent, bool rebuildMass = true )
 	{
 		using var cpu = CpuPrimitiveShape.Start();
+		if ( !position.IsFinite || !rotation.IsFinite || !extent.IsFinite )
+			return null;
+
 		var shape = native.AddBoxShape( position, rotation, extent.Abs(), GetNativeShapeSettings( rebuildMass ) );
 		return CompleteShapeCreation( shape );
 	}
@@ -109,11 +114,7 @@ partial class PhysicsBody3d
 	/// Add a box shape to this body.
 	/// </summary>
 	public override PhysicsShape AddBoxShape( BBox box, Rotation rotation, bool rebuildMass = true )
-	{
-		using var cpu = CpuPrimitiveShape.Start();
-		var shape = native.AddBoxShape( box.Center, rotation, box.Size * 0.5f, GetNativeShapeSettings( rebuildMass ) );
-		return CompleteShapeCreation( shape );
-	}
+		=> AddBoxShape( box.Center, rotation, box.Size * 0.5f, rebuildMass );
 
 	/// <inheritdoc cref="AddHullShape(Vector3, Rotation, Span{Vector3}, bool)"/>
 	public override PhysicsShape AddHullShape( Vector3 position, Rotation rotation, List<Vector3> points, bool rebuildMass = true )
@@ -127,7 +128,7 @@ partial class PhysicsBody3d
 	public override unsafe PhysicsShape AddHullShape( Vector3 position, Rotation rotation, Span<Vector3> points, bool rebuildMass = true )
 	{
 		using var cpu = CpuHullShape.Start();
-		if ( points.Length == 0 )
+		if ( !PhysicsShape3d.IsValidHull( position, rotation, points ) )
 			return null;
 
 		PhysicsShape3d shape;
@@ -211,8 +212,17 @@ partial class PhysicsBody3d
 		return AddMeshShape( vertices, PlaneIndices, rebuildMass );
 	}
 
+	/// <summary>
+	/// Box3D only creates heightfields on static bodies. Any other body gets a null shape id back,
+	/// which the native shape wrapper would read through, so don't ask for one.
+	/// </summary>
+	bool CanHoldHeightField => native.GetType_Native() == PhysicsBodyType.Static;
+
 	internal unsafe PhysicsShape AddHeightFieldShape( PhysicsGroupDescription physics, int resolution, float sizeScale, float heightScale, ReadOnlySpan<int> surfaces )
 	{
+		if ( !float.IsFinite( sizeScale ) || !float.IsFinite( heightScale ) ) return null;
+		if ( !CanHoldHeightField ) return null;
+
 		fixed ( int* indices = surfaces )
 		{
 			var settings = GetNativeShapeSettings();
@@ -227,6 +237,8 @@ partial class PhysicsBody3d
 	internal override unsafe PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default )
 	{
 		using var cpu = CpuHeightFieldShape.Start();
+		if ( !float.IsFinite( sizeScale ) || !float.IsFinite( heightScale ) ) return null;
+
 		if ( heights == null )
 			throw new ArgumentException( "Height data is null" );
 
@@ -241,6 +253,12 @@ partial class PhysicsBody3d
 		// A null backing reference means omitted materials; an explicitly supplied empty array is still invalid.
 		if ( !Unsafe.IsNullRef( ref MemoryMarshal.GetReference( materials ) ) && materials.Length != cellCount )
 			throw new ArgumentOutOfRangeException( $"Material data length is {materials.Length}, should be {cellCount}" );
+
+		if ( !CanHoldHeightField )
+		{
+			Log.Warning( "Unable to create heightfield shape, heightfields need a static body" );
+			return null;
+		}
 
 		fixed ( ushort* pHeights = heights )
 		fixed ( byte* pMaterials = materials )
@@ -294,7 +312,13 @@ partial class PhysicsBody3d
 	public override PhysicsShape AddShape( HullPart part, Transform transform, bool rebuildMass = true )
 	{
 		using var cpu = CpuModelShape.Start();
-		var shape = native.AddHullShape( part.hull, transform, GetNativeShapeSettings( rebuildMass ) );
+		if ( !transform.IsValid ) return null;
+
+		// A part kept past its resource's reload or unload has no geometry left
+		var hull = part.hull;
+		if ( !hull.IsValid ) return null;
+
+		var shape = native.AddHullShape( hull, transform, GetNativeShapeSettings( rebuildMass ) );
 
 		if ( !shape.IsValid() || shape.ShapeType == PhysicsShapeType.SHAPE_SPHERE )
 		{
@@ -307,12 +331,18 @@ partial class PhysicsBody3d
 	public override unsafe PhysicsShape AddShape( MeshPart part, Transform transform, bool convertToHull, bool rebuildMass = true )
 	{
 		using var cpu = CpuModelShape.Start();
+		if ( !transform.IsValid ) return null;
+
+		// A part kept past its resource's reload or unload has no geometry left, and native reads the mesh unchecked
+		var mesh = part.mesh;
+		if ( !mesh.IsValid ) return null;
+
 		PhysicsShape3d shape;
 		var settings = GetNativeShapeSettings( rebuildMass );
 
 		if ( convertToHull )
 		{
-			shape = native.AddHullShape( part.mesh, transform, settings );
+			shape = native.AddHullShape( mesh, transform, settings );
 		}
 		else
 		{
@@ -328,7 +358,7 @@ partial class PhysicsBody3d
 				{
 					settings.SurfaceIndices = (IntPtr)indices;
 					settings.SurfaceCount = count;
-					shape = native.AddMeshShape( part.mesh, transform, part.Surfaces?.Length ?? 0, settings );
+					shape = native.AddMeshShape( mesh, transform, part.Surfaces?.Length ?? 0, settings );
 				}
 			}
 			finally

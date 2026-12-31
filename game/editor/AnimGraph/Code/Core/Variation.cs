@@ -72,8 +72,12 @@ public sealed class Variation
 		get => _targetModel?.Name ?? TargetModelReference.ResolvePath();
 		set
 		{
+			if ( string.Equals( TargetModelPath, value, StringComparison.OrdinalIgnoreCase ) )
+				return;
+
 			_targetModel = null;
 			TargetModelReference = ResourceId.FromPath( value );
+			_previewBodyGroups = ulong.MaxValue;
 		}
 	}
 

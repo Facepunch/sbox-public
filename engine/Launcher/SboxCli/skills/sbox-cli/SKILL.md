@@ -1,13 +1,13 @@
 ---
 name: sbox-cli
-description: Drives a running s&box editor or game through sbox-cli, the engine's MCP bridge, to inspect and edit scenes, prefabs, assets and Hammer maps, run C# inside the engine, check compile results, enter play mode and take screenshots. Use when working in an s&box project (a folder with a .sbproj file), when asked to do anything in the s&box editor, or when asked to launch, attach to or automate s&box.
+description: Drives a running s&box editor or game through sbox-cli, the engine's MCP bridge, to inspect and edit scenes, prefabs and assets, run C# inside the engine, check compile results, enter play mode and take screenshots. Use when working in an s&box project (a folder with a .sbproj file), when asked to do anything in the s&box editor, or when asked to launch, attach to or automate s&box.
 ---
 
 # sbox-cli
 
 `sbox-cli` ships with every s&box installation. It connects to a running editor or game over a
-local named pipe and gives you its live tools: the scene hierarchy, components, assets, Hammer
-maps, play mode, the console, and arbitrary C# run inside the process.
+local named pipe and gives you its live tools: the scene hierarchy, components, assets,
+play mode, the console, and arbitrary C# run inside the process.
 
 **When an editor has the project open, work through it instead of hand-editing scene, prefab or
 asset files.** The editor validates changes, records undo for its scene tools, recompiles code and
@@ -103,7 +103,7 @@ Without `--template` it uses the launcher's default; without `--in`, the current
    keyword must match) or `list_toolsets` → `describe_toolset`, then invoke them by name or
    through `call_tool`. **Use the returned input schema; don't guess arguments.** A catalog of
    what usually exists is in [references/tools.md](references/tools.md).
-3. **Act.** Prefer the dedicated tools (`scene`, `asset`, `hammer`, `play`, `ui` toolsets).
+3. **Act.** Prefer the dedicated tools (`scene`, `asset`, `play`, `ui` toolsets).
    Fall back to `run_csharp` for anything they don't cover — see
    [references/run-csharp.md](references/run-csharp.md).
 4. **Verify.** `read_console` shows what the engine logged (pass back its cursor as `since` to see
@@ -125,7 +125,8 @@ APIs guessed from memory will not compile.
 - Game objects and components are identified by GUID; assets by the relative path that
   `asset_search` returns (`models/chair.vmdl`).
 - Paging is `limit` / `offset`; out-of-range values clamp.
-- Hammer maps (`.vmap`) are not scenes. Scene tools can't see map contents; use `hammer_*` tools.
+- Maps (`.vmap`) are not scenes, and scene tools can't see their contents. Convert one to a scene from
+  the asset browser to edit it.
 
 ## Things that bite
 
@@ -147,7 +148,7 @@ APIs guessed from memory will not compile.
 | Topic | File |
 |---|---|
 | Raw protocol for MCP clients and programs: handshake, framing, results, timeouts, limits, exchange directory | [references/protocol.md](references/protocol.md) |
-| Built-in entry points and the usual toolsets (scene, asset, hammer, play, ui, network…) | [references/tools.md](references/tools.md) |
+| Built-in entry points and the usual toolsets (scene, asset, play, ui, network…) | [references/tools.md](references/tools.md) |
 | `run_csharp`: what's in scope, script files, cancellation, examples | [references/run-csharp.md](references/run-csharp.md) |
 | s&box project layout, compile/hotload loop, validating changes | [references/project.md](references/project.md) |
 | Adding your own MCP tools to a project or addon (`[McpTool]`) | [references/authoring-tools.md](references/authoring-tools.md) |

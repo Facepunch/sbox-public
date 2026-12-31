@@ -174,7 +174,10 @@ internal partial class NetworkSystem
 			Connection?.GetIncomingMessages( _handleIncomingMessage ??= HandleIncomingMessage );
 
 			if ( _incomingDepth == 1 )
+			{
 				DispatchEarlyMessages();
+				SendBundles();
+			}
 		}
 		finally
 		{
@@ -476,7 +479,7 @@ internal partial class NetworkSystem
 			if ( !_untrustedScope.IsActive )
 				_untrustedScope = Json.DisableScriptDeserialization();
 		}
-		else if ( depth == 0 && _incomingDepth == 1 && type != InternalMessageType.Multicast )
+		else if ( depth == 0 && _incomingDepth == 1 && type is not (InternalMessageType.Multicast or InternalMessageType.MulticastParts) )
 		{
 			_untrustedScope.Dispose();
 			_untrustedScope = default;
@@ -517,7 +520,7 @@ internal partial class NetworkSystem
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( e, $"Error processing network message from {msg.Source}" );
+			msg.Source.WarnFailed( e );
 		}
 	}
 
@@ -535,7 +538,7 @@ internal partial class NetworkSystem
 		var type = msg.Data.Read<InternalMessageType>();
 
 		// RPCs are counted by method, wrapped messages once unwrapped
-		if ( type is not (InternalMessageType.Rpc or InternalMessageType.Request or InternalMessageType.Response or InternalMessageType.Packed or InternalMessageType.Multicast) )
+		if ( type is not (InternalMessageType.Rpc or InternalMessageType.Request or InternalMessageType.Response or InternalMessageType.Packed or InternalMessageType.Multicast or InternalMessageType.MulticastParts) )
 			Profiler.RecordNetwork( Profiler.NetworkKind.Message, MessageName( type ), msg.Data.Length, false );
 
 		// Don't try to deserialize any scripts if we don't trust the sender!
@@ -549,7 +552,7 @@ internal partial class NetworkSystem
 			return;
 
 		// Leaving host: acknowledgements, relayed ones included, and what peers change while we announce
-		if ( IgnoresWhileLeaving( type ) && type is not (InternalMessageType.Packed or InternalMessageType.Multicast) )
+		if ( IgnoresWhileLeaving( type ) && type is not (InternalMessageType.Packed or InternalMessageType.Multicast or InternalMessageType.MulticastParts) )
 			return;
 
 		if ( type == InternalMessageType.Rpc )
@@ -561,6 +564,12 @@ internal partial class NetworkSystem
 		if ( type == InternalMessageType.Multicast )
 		{
 			OnMulticastMessage( msg.Data, msg.Source, msg.Depth );
+			return;
+		}
+
+		if ( type == InternalMessageType.MulticastParts )
+		{
+			OnMulticastPartsMessage( msg.Data, msg.Source, msg.Depth );
 			return;
 		}
 
@@ -622,24 +631,30 @@ internal partial class NetworkSystem
 			if ( unadmitted && !IsHandshakePayload( ref msg, responseTo ) )
 				return;
 
-			object obj = default;
-
-			//
-			// This can error if we're getting a message containing types that are
-			// defined in an assemblly we didn't recieve yet (because we're connecting)
-			// so just ignore these exceptions, but output an error for now so we know it's happening.
-			//
+			Type named = null;
+			object obj;
 			try
 			{
 				using var read = CpuReadMessage.Start();
 
 				// The sender names the type, so it's only a declared type when we handle exactly that one
-				var named = TypeLibrary.PeekBytesType( ref msg.Data );
+				named = TypeLibrary.PeekBytesType( ref msg.Data );
 				obj = TypeLibrary.FromBytes( ref msg.Data, named is not null && typeMessageHandlers.ContainsKey( named ) ? named : null );
 			}
 			catch ( Exception e )
 			{
 				Log.Warning( e, $"Skipping message from {msg.Source}, deserialize error ({e.Message})!" );
+
+				// A host using the old layout can fail to decode before we can read its protocol.
+				// Other messages can reference assemblies we haven't received yet.
+				if ( named == typeof( ServerInfo ) && Networking.System == this && msg.Source == HostConnection
+					&& msg.Source.State == Connection.ChannelState.Unconnected && !IsDisconnecting && !IsDisconnected )
+				{
+					IGameInstanceDll.Current?.Disconnect( "Could not read the server handshake. The server may be running an incompatible version of s&box." );
+					Networking.Disconnect();
+				}
+
+				return;
 			}
 
 			if ( obj is null )

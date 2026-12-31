@@ -97,18 +97,4 @@ public static partial class GameData
 			return classes;
 		}
 	}
-
-	/// <summary>
-	/// All loaded sbox.game packages for this session to load entities for tools from.
-	/// </summary>
-	public static Package[] LoadedPackages { get; set; } = PackageManager.ActivePackages.Where( x => x.Tags.Contains( "hammer" ) ).Select( x => x.Package ).ToArray();
-
-	/// <summary>
-	/// Loads the entity classes from a remote sbox.game game or addon into Hammer.
-	/// </summary>
-	public static Task LoadEntitiesFromPackage( Package package )
-	{
-		// TODO - onhammerclose PackageManager.RemoevTag( "hammer" )
-		return PackageManager.InstallAsync( new PackageLoadOptions( package.FullIdent, "hammer" ) );
-	}
 }

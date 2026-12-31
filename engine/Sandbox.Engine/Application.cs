@@ -169,6 +169,27 @@ public static class Application
 		IsEditor = true;
 	}
 
+	/// <summary>
+	/// Runs a booted unit-test host as the editor (or the game) until the returned scope is disposed, which puts the flag back.
+	/// Only the flag changes, as with <see cref="EnterToolsModeForTests"/>.
+	/// </summary>
+	internal static IDisposable EditorScopeForTests( bool isEditor )
+	{
+		if ( !IsInitialized || !IsUnitTest )
+			throw new InvalidOperationException( "Only a booted unit-test host can switch tools mode" );
+
+		var scope = new EditorFlagScope( IsEditor );
+		IsEditor = isEditor;
+		return scope;
+	}
+
+	sealed class EditorFlagScope : IDisposable
+	{
+		readonly bool previous;
+		public EditorFlagScope( bool previous ) => this.previous = previous;
+		public void Dispose() => IsEditor = previous;
+	}
+
 	internal static void Shutdown()
 	{
 		IsInitialized = false;

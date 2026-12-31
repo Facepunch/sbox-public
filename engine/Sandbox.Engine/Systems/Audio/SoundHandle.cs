@@ -1,4 +1,4 @@
-﻿using Sandbox.Audio;
+using Sandbox.Audio;
 using System.Collections.Generic;
 using System.IO;
 
@@ -12,7 +12,6 @@ public partial class SoundHandle : IValid, IDisposable
 {
 	static readonly HashSet<SoundHandle> active = new();
 
-	CSfxTable _sfx;
 
 	internal AudioSampler sampler;
 
@@ -260,7 +259,7 @@ public partial class SoundHandle : IValid, IDisposable
 	/// <summary>
 	/// How many samples per second?
 	/// </summary>
-	public int SampleRate { get; private init; }
+	public int SampleRate { get; private set; }
 
 	/// <summary>
 	/// Keep playing silently for a second or two, to finish reverb effect
@@ -295,6 +294,8 @@ public partial class SoundHandle : IValid, IDisposable
 	[Obsolete( "Use Time instead" )]
 	public float ElapsedTime => Time;
 
+	Task<bool> loading;
+	float? seekBeforeLoad;
 	int _pendingSeekSample = -1;
 	int _lastSamplePosition;
 
@@ -307,15 +308,20 @@ public partial class SoundHandle : IValid, IDisposable
 		get
 		{
 			if ( IsStopped ) return 0.0f;
-			if ( sampler is null ) return 0.0f;
+			if ( sampler is null ) return seekBeforeLoad ?? 0.0f;
 
 			return SampleRate > 0 ? System.Threading.Volatile.Read( ref _lastSamplePosition ) / (float)SampleRate : 0.0f;
 		}
 		set
 		{
-			if ( sampler is null ) return;
+			if ( !float.IsFinite( value ) || IsStopped ) return;
+			if ( sampler is null )
+			{
+				seekBeforeLoad = Math.Max( value, 0 );
+				return;
+			}
 
-			int sample = (int)(value * SampleRate);
+			int sample = (int)Math.Clamp( (double)value * SampleRate, 0, int.MaxValue );
 			// Publish the seek intent first so a mix in-flight picks it up; reflect it immediately on the getter.
 			System.Threading.Interlocked.Exchange( ref _pendingSeekSample, sample );
 			System.Threading.Volatile.Write( ref _lastSamplePosition, sample );
@@ -380,18 +386,27 @@ public partial class SoundHandle : IValid, IDisposable
 	/// </summary>
 	internal Scene Scene => _sceneRef is not null && _sceneRef.TryGetTarget( out var scene ) ? scene : null;
 
-	internal SoundHandle( CSfxTable soundHandle )
+	readonly float delay;
+
+	internal SoundHandle( SoundFile soundFile, PcmSource source, float delay )
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		_sfx = soundHandle;
+		this.delay = delay;
+		SoundFile = soundFile;
 		_sceneRef = new WeakReference<Scene>( Game.ActiveScene );
 
-		var tempSound = _sfx.GetSound();
-		SampleRate = tempSound.m_rate();
-		tempSound.DestroyStrongHandle();
+		if ( source is not null )
+		{
+			SampleRate = source.Rate;
+			sampler = new AudioSampler( source );
+			sampler.DelayOrSkipSamples( (int)(delay * SampleRate) );
+		}
+		else
+		{
+			TryCreateSampler();
+		}
 
-		TryCreateMixer();
 		active.Add( this );
 		_CreatedTime = RealTime.Now;
 	}
@@ -448,24 +463,26 @@ public partial class SoundHandle : IValid, IDisposable
 
 	public bool IsValid => !_destroyed;
 
-	void TryCreateMixer()
+	void TryCreateSampler()
 	{
 		if ( sampler is not null )
 			return;
 
-		var ptr = _sfx.CreateMixer();
-		if ( ptr.IsNull )
+		if ( SoundFile is null || Finished ) return;
+		// Each play observes its own result, even if a later play retries a failed read.
+		var load = loading ??= SoundFile.LoadAsync();
+		if ( !load.IsCompleted ) return;
+		loading = null;
+		if ( !load.IsCompletedSuccessfully || !load.Result || SoundFile.CreateVoice() is not { } source )
 		{
-			// Did we fail because the resource failed to load? Just mark complete or get stuck in hell (feedback is provide on load failure)
-			if ( _sfx.FailedResourceLoad() )
-			{
-				Finished = true;
-			}
-
+			Finished = true;
 			return;
 		}
 
-		sampler = new AudioSampler( ptr );
+		SampleRate = source.Rate;
+		sampler = new AudioSampler( source );
+		sampler.DelayOrSkipSamples( (int)(delay * SampleRate) );
+		if ( seekBeforeLoad is { } time ) Time = time;
 	}
 
 	public void Dispose()
@@ -474,7 +491,6 @@ public partial class SoundHandle : IValid, IDisposable
 			return;
 
 		_destroyed = true;
-		_sfx = default;
 
 		DisposeSources();
 
@@ -513,7 +529,7 @@ public partial class SoundHandle : IValid, IDisposable
 	internal void TickForSnapshot( IReadOnlyList<Listener> removedListeners )
 	{
 		if ( _destroyed ) return;
-		TryCreateMixer();
+		TryCreateSampler();
 		UpdateSources( removedListeners );
 		_ticks++;
 	}
@@ -569,7 +585,7 @@ public partial class SoundHandle : IValid, IDisposable
 
 	// The reload path frees the native source as soon as this returns, and Stop() only sets
 	// Finished, so tear the handles down here instead of leaving the mixers alive.
-	internal static void StopAll( CSfxTable sfx )
+	internal static void StopAll( SoundFile file )
 	{
 		var disposedAny = false;
 
@@ -577,7 +593,7 @@ public partial class SoundHandle : IValid, IDisposable
 		_tickList.AddRange( active );
 		foreach ( var handle in _tickList )
 		{
-			if ( handle._sfx != sfx ) continue;
+			if ( handle.SoundFile != file ) continue;
 			if ( !handle.IsValid ) continue;
 
 			handle.Dispose();
@@ -731,7 +747,7 @@ public partial class SoundHandle : IValid, IDisposable
 	internal Audio.VoiceState BuildSampleOnlyVoiceState()
 	{
 		// One still loading needs its sampler to play on, and to finish, without a voice
-		if ( !_destroyed ) TryCreateMixer();
+		if ( !_destroyed ) TryCreateSampler();
 
 		return new Audio.VoiceState
 		{

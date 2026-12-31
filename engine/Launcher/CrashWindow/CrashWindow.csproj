@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="../../CompiledUI.Targets" />
+
+	<PropertyGroup>
+		<DefineConstants>$(DefineConstants);SBOX_DESKTOP</DefineConstants>
+		<TargetFramework>net11.0</TargetFramework>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+		<GenerateDocumentationFile>False</GenerateDocumentationFile>
+		<AssemblyName>CrashWindow</AssemblyName>
+		<CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
+		<LangVersion>15</LangVersion>
+		<OutputPath>..\..\..\game\bin\managed</OutputPath>
+		<OutputType>WinExe</OutputType>
+		<GenerateRuntimeConfigDevFile>false</GenerateRuntimeConfigDevFile>
+		<StartupObject>Sandbox.Program</StartupObject>
+		<ProduceReferenceAssembly>False</ProduceReferenceAssembly>
+		<DebugType>embedded</DebugType>
+		<ApplicationIcon>..\StandaloneTest\icon.ico</ApplicationIcon>
+		<GenerateDependencyFile>false</GenerateDependencyFile>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
+		<CETCompat>false</CETCompat>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\Sandbox.Desktop\Sandbox.Desktop.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.UI\Sandbox.UI.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" Private="false" />
+		<ProjectReference Include="..\..\Microsoft.AspNetCore.Components\Microsoft.AspNetCore.Components.csproj" Private="false" />
+	</ItemGroup>
+
+	<Import Project="..\Shared\LaunchShared.projitems" Label="Shared" />
+</Project>

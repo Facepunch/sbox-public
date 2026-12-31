@@ -5,7 +5,7 @@ namespace Sandbox.Internal;
 
 /// <summary>
 /// Sometimes stuff is blocking that doesn't need to be. We want to keep running the main loop
-/// while the function is blocking. This usually happens with Qt stuff like the drag and drop.
+/// while the function is blocking. This happens when the system runs a loop of its own, as it does in a drag.
 /// This should allow the main loop to still be pumped while waiting for that blocking function.
 /// 
 /// - main game loop
@@ -19,7 +19,7 @@ namespace Sandbox.Internal;
 ///		}
 /// }
 /// 
-/// - somewhere else - usually Qt Timer
+/// - somewhere else - a timer
 /// BlockingLoopPumper.Pump();
 /// {
 ///		mainloop();
@@ -60,7 +60,7 @@ internal static class BlockingLoopPumper
 
 	/// <summary>
 	/// Should be called regularly, on the main thread. Generally this is called
-	/// automatically by Qt in the timer (search OnQtHeartbeat).
+	/// by the editor's heartbeat timer.
 	/// This should do total nothing if we're not actually in a blocking loop -  
 	/// because loopPump will be null.
 	/// </summary>

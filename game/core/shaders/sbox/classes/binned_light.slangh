@@ -20,7 +20,8 @@ enum LightFlags
     LightCookieEnabled = 0x40,
     IndexedLight = 0x100,         // indexed baked lighting
     NoFogShadows = 0x200,         // skip shadow sampling in volumetric fog
-    ExtraSun = 0x400              // a directional light besides the sun, shadowed by its own map (ShadowMapIndex)
+    ExtraSun = 0x400,             // a directional light besides the sun, shadowed by its own map (ShadowMapIndex)
+    AreaShaped = 0x800            // a rectangle with barn doors (sbox/classes/area_light.slangh). Its cookie is its emitter's picture
 };
 
 enum LightShape
@@ -33,7 +34,7 @@ enum LightShape
 struct BinnedLight
 {
     uint Type;          // 1 = spot, 2 = point, 3 = rect, etc..
-    LightShape Shape;
+    uint Shape;         // LightShape. An area light has its top and bottom doors above its low 8 bits
     uint Flags;
 
     float4x4 LightToWorld;
@@ -58,7 +59,7 @@ struct BinnedLight
     // Check HasLightCookie() before using this index.
     uint LightCookieTextureIndex;
 
-    // Bindless index of the precomputed shadow mask.
+    // Bindless index of the precomputed shadow mask, or an area light's left and right doors.
     uint ShadowMaskTextureIndex;
 
     uint LightModulatorOffset;
@@ -77,6 +78,7 @@ struct BinnedLight
 	bool HasFogShadows()                { return ( Flags & LightFlags::NoFogShadows ) == 0; }
     bool IsIndexedLight()               { return ( Flags & LightFlags::IndexedLight ) != 0; }
     bool IsExtraSun()                   { return ( Flags & LightFlags::ExtraSun ) != 0; }
+    bool IsAreaLight()                  { return ( Flags & LightFlags::AreaShaped ) != 0; }
 
 #ifdef BINDLESS_H
     Texture2D GetLightCookieTexture()   { return Bindless::GetTexture2D( LightCookieTextureIndex ); }

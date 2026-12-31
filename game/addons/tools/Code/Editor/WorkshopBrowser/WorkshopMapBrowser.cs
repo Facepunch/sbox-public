@@ -144,9 +144,7 @@ public class WorkshopMapBrowser : Widget
 	{
 		if ( _list.Items.Any() ) return false;
 
-		Paint.ClearBrush();
-		Paint.SetPen( Theme.TextLight );
-		Paint.DrawText( _list.LocalRect, _loading ? "Searching..." : "No maps found", TextFlag.Center );
+		EmptyNote.Paint( _list.LocalRect, _loading ? "Searching..." : "No maps found" );
 
 		return false;
 	}
@@ -160,7 +158,7 @@ public class WorkshopMapBrowser : Widget
 		if ( Paint.HasSelected || Paint.HasPressed )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue.Darken( 0.4f ) );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( rect, Theme.ControlRadius );
 		}
 		else if ( Paint.HasMouseOver )

@@ -1,0 +1,239 @@
+#ifndef SHADOWS_AREALIGHTSHADOW_SLANGH
+#define SHADOWS_AREALIGHTSHADOW_SLANGH
+
+#include "sbox/shadows/projected_shadow.slangh"
+#include "sbox/shadows/projected_shadow_cube.slangh"
+#include "sbox/classes/area_light.slangh"
+
+// An area light's shadow, as soft as its emitter's size makes it: sharp where something touches what it shades, wider the
+// further it is from it.
+//
+// The map is drawn from the emitter's centre. Something at a fraction r of the way from there to the receiver hides a place e
+// on the emitter exactly when the map holds it where the receiver would be if it moved by e * ( 1 / r - 1 ). So the first taps
+// find how deep the blockers are, and the rest look where blockers that deep would hide each part of the emitter.
+//
+// Every tap is the receiver moved along the emitter's own axes. Where the map holds it, how far it is from the light and how far
+// off the receiver's surface it is all change evenly with that, so the loops only add up what's worked out before them.
+
+// Off a projection's edge the map holds nothing, which these say without a test
+SamplerState AreaShadowDepth < Filter( MIN_MAG_MIP_POINT ); AddressU( BORDER ); AddressV( BORDER ); BorderColor( float4( 0, 0, 0, 0 ) ); >;
+SamplerComparisonState AreaShadowCompare < Filter( COMPARISON_MIN_MAG_MIP_LINEAR ); AddressU( BORDER ); AddressV( BORDER ); BorderColor( float4( 0, 0, 0, 0 ) ); ComparisonFunc( GREATER_EQUAL ); >;
+
+// Where a light's map holds a receiver moved along the emitter's axes
+interface IAreaShadowMap
+{
+    associatedtype Place;
+    Place At( float2 vOffset );         // Somewhere the receiver is moved to
+    Place Along( float2 vOffset );      // How much moving that much changes a place
+    static Place Move( Place from, Place x, Place y, float2 vMove );
+    float Distance( Place place );      // From the light, as the map measures it
+    float4 Depths( Place place );       // The nearest four
+    float Compare( Place place, float flDepth );
+};
+
+struct AreaShadowProjection : IAreaShadowMap
+{
+    typealias Place = float2;
+    uint TextureIndex;
+    float2 Receiver;
+    float2 Left;
+    float2 Up;
+    float ReceiverDistance; // The projection looks straight along the light, so moving across it changes nothing
+
+    float2 At( float2 vOffset ) { return Receiver + Left * vOffset.x + Up * vOffset.y; }
+    float2 Along( float2 vOffset ) { return Left * vOffset.x + Up * vOffset.y; }
+    static float2 Move( float2 from, float2 x, float2 y, float2 vMove ) { return from + x * vMove.x + y * vMove.y; }
+    float Distance( float2 place ) { return ReceiverDistance; }
+    float4 Depths( float2 place ) { return Bindless::GetTexture2D( TextureIndex ).GatherRed( AreaShadowDepth, place ); }
+    float Compare( float2 place, float flDepth ) { return Bindless::GetTexture2D( TextureIndex ).SampleCmpLevelZero( AreaShadowCompare, place, flDepth ); }
+};
+
+struct AreaShadowCube : IAreaShadowMap
+{
+    typealias Place = float3;
+    uint TextureIndex;
+    float3 Receiver; // The cube is looked up from the receiver towards the light
+    float3 Left;
+    float3 Up;
+
+    float3 At( float2 vOffset ) { return Receiver - Left * vOffset.x - Up * vOffset.y; }
+    float3 Along( float2 vOffset ) { return -Left * vOffset.x - Up * vOffset.y; }
+    static float3 Move( float3 from, float3 x, float3 y, float2 vMove ) { return from + x * vMove.x + y * vMove.y; }
+    float Distance( float3 place ) { return max( abs( place.x ), max( abs( place.y ), abs( place.z ) ) ); }
+    float4 Depths( float3 place ) { return Bindless::GetTextureCube( TextureIndex ).GatherRed( ShadowDepthGatherSampler, place ); }
+    float Compare( float3 place, float flDepth ) { return Bindless::GetTextureCube( TextureIndex ).SampleCmpLevelZero( ShadowDepthPCFSampler, place, flDepth ); }
+};
+
+struct AreaLightShadow
+{
+    float2 Low;         // The part of the emitter the receiver sees
+    float2 Size;
+    float2 Slope;       // How much further than the receiver its own surface is, as a fraction, for each unit moved
+    float Texel;        // World units a texel covers at the receiver
+    float DepthScale;   // From one over a distance to the map's reversed depth, bias included
+    float DepthBias;
+    float InvRange;     // One over the map's far plane. Its near one is 1
+    float2 Start;       // Where the taps start, somewhere else at each pixel
+
+    // Spread evenly, 0 to 1 each way
+    float2 Tap( uint i ) { return frac( Start + float( i ) * float2( 0.7548776662, 0.5698402910 ) ); }
+
+    // How much further than the receiver its own surface is at a tap, so it doesn't shadow itself however wide the taps go. Never
+    // nearer: what's behind the surface can only be nearer
+    static float Surface( float flSlope ) { return clamp( flSlope, 0.0, 19.0 ); }
+
+    float Lit<M : IAreaShadowMap>( M map, M.Place place, float flSlope )
+    {
+        const float flDepth = DepthScale / map.Distance( place );
+        return map.Compare( place, saturate( flDepth * Surface( flSlope ) + ( flDepth + DepthBias ) ) );
+    }
+
+    float Visibility<M : IAreaShadowMap>( M map )
+    {
+        if ( UserShadowFilterQuality == 0 )
+            return Lit( map, map.At( 0.0 ), 0.0 );
+
+        const uint nSearch = UserShadowFilterQuality == 1 ? 6 : UserShadowFilterQuality == 2 ? 10 : 16;
+        const uint nFilter = UserShadowFilterQuality == 1 ? 8 : UserShadowFilterQuality == 2 ? 16 : 32;
+
+        // Blockers from just off the receiver to three quarters of the way back to the light, as many taps for each doubling of how
+        // far. A tap only counts a blocker that really is between the receiver and the emitter
+        float flShift = 0.0;
+        float flBlockers = 0.0;
+        float flOut = 3.0 * exp2( -6.0 * Start.x / float( nSearch ) );
+        const float flNearer = exp2( -6.0 / float( nSearch ) );
+        [loop]
+        for ( uint i = 0; i < nSearch; i++ )
+        {
+            const float2 vOffset = ( Low + Size * Tap( i ) ) * flOut;
+            flOut *= flNearer;
+
+            const M.Place place = map.At( vOffset );
+
+            // The nearest of four texels
+            const float4 vDepths = map.Depths( place );
+            const float flDepth = max( max( vDepths.x, vDepths.y ), max( vDepths.z, vDepths.w ) );
+
+            // How much further than the blocker the tap is, as a fraction of the blocker's distance
+            const float flBlockerShift = map.Distance( place ) * ( flDepth * ( 1.0 - InvRange ) + InvRange ) - 1.0;
+            const bool bBlocks = flBlockerShift * 0.998 - 0.002 > Surface( dot( vOffset, Slope ) );
+            const float2 vPastLow = vOffset - Low * flBlockerShift;
+            const float2 vToHigh = Size * flBlockerShift - vPastLow;
+            const bool bBetween = min( min( vPastLow.x, vPastLow.y ), min( vToHigh.x, vToHigh.y ) ) >= -Texel;
+            const float flFound = bBlocks & bBetween ? 1.0 : 0.0;
+            flShift += flFound * flBlockerShift;
+            flBlockers += flFound;
+        }
+
+        // Found nothing, so it's lit but for what the search missed: a few taps over a likely width keep that from speckling
+        const bool bFound = flBlockers > 0.0;
+        flShift = bFound ? flShift / flBlockers : 0.1;
+        const uint nTaps = bFound ? nFilter : max( nFilter / 8, 2 );
+
+        // At least a texel and a half, so a contact shadow's edge isn't the map's own
+        const float2 vWidth = max( Size * flShift, Texel * 3.0 );
+        const float2 vFrom = ( Low + Size * 0.5 ) * flShift - vWidth * 0.5;
+
+        const M.Place from = map.At( vFrom );
+        const M.Place across = map.Along( float2( vWidth.x, 0.0 ) );
+        const M.Place upwards = map.Along( float2( 0.0, vWidth.y ) );
+        const float flSlopeFrom = dot( vFrom, Slope );
+        const float2 vSlopeAlong = vWidth * Slope;
+
+        // Two at a time, so their texture reads overlap
+        float flLit = 0.0;
+        [loop]
+        for ( uint j = 0; j < nTaps; j += 2 )
+        {
+            const float2 vFirst = Tap( j );
+            const float2 vSecond = Tap( j + 1 );
+            flLit += Lit( map, M.Move( from, across, upwards, vFirst ), flSlopeFrom + dot( vFirst, vSlopeAlong ) )
+                + Lit( map, M.Move( from, across, upwards, vSecond ), flSlopeFrom + dot( vSecond, vSlopeAlong ) );
+        }
+
+        return flLit / float( nTaps );
+    }
+
+    // vMin and vMax: the part of the emitter the receiver sees past the doors, in the light's space
+    static float GetVisibility( BinnedLight light, float3 vPositionWs, float3 vNormalWs, float2 vPositionSs, float2 vMin, float2 vMax )
+    {
+        if ( !light.HasDynamicShadows() )
+            return 1.0;
+
+        const float3 vLeft = light.LightToWorld[1].xyz;
+        const float3 vUp = light.LightToWorld[2].xyz;
+        const float3 vCentre = light.GetPosition();
+        const float flFromCentre = length( vPositionWs - vCentre );
+
+        AreaLightShadow shadow;
+        shadow.InvRange = 1.0 / light.Radius;
+        shadow.DepthScale = light.Radius / ( light.Radius - 1.0 );
+
+        // The view's blue noise, 256 texels square
+        shadow.Start = g_bindless_Texture2D[ g_vViewLookupIndices.y ].Load( int3( uint2( vPositionSs ) & 255u, 0 ) ).rg;
+
+        const bool bCube = light.Type == LightType::LightTypePoint;
+        float4x4 mShadow;
+        float flTexelSize, flHardness;
+        uint nTexture;
+        if ( bCube )
+        {
+            ProjectedShadowCubeStruct cube = ProjectedCubeShadows[light.ShadowMapIndex];
+            mShadow = cube.ShadowViewProjectionMatrices[0];
+            nTexture = cube.ShadowMapTextureCubeIndex;
+            flTexelSize = 2.0 * cube.InvShadowMapRes;
+            flHardness = cube.ShadowHardness;
+        }
+        else
+        {
+            ProjectedShadowStruct projection = ProjectedShadows[light.ShadowMapIndex];
+            mShadow = projection.WorldToShadowMatrix;
+            nTexture = projection.ShadowMapTextureIndex;
+            flTexelSize = projection.InvShadowMapRes / length( mul( float4( vLeft, 0.0 ), mShadow ).xy );
+            flHardness = projection.ShadowHardness;
+        }
+
+        // Off the surface by what the smallest filter covers
+        shadow.Texel = flTexelSize * flFromCentre;
+        vPositionWs += vNormalWs * ( shadow.Texel * 2.0 );
+        const float3 vFromLight = vPositionWs - vCentre;
+
+        // The hardness setting shrinks the emitter down to a point. The record holds it as 1 to 5
+        const float flSoftness = saturate( 1.25 - 0.25 * flHardness );
+        shadow.Low = vMin * flSoftness;
+        shadow.Size = ( vMax - vMin ) * flSoftness;
+
+        const float flSurface = dot( vNormalWs, vFromLight );
+        shadow.Slope = float2( dot( vNormalWs, vLeft ), dot( vNormalWs, vUp ) ) / ( abs( flSurface ) > 1e-4 ? flSurface : 1e-4 );
+
+        // The bias is in the matrix, whichever way a cube's face looks
+        const float4 vShadow = mul( float4( vPositionWs, 1.0 ), mShadow );
+        shadow.DepthBias = abs( vShadow.w ) > 1.0 ? ( vShadow.z - shadow.DepthScale ) / vShadow.w : -1.0 / ( light.Radius - 1.0 );
+
+        float flVisibility = 1.0;
+        [branch]
+        if ( bCube )
+        {
+            AreaShadowCube map;
+            map.TextureIndex = nTexture;
+            map.Receiver = vCentre - vPositionWs;
+            map.Left = vLeft;
+            map.Up = vUp;
+            flVisibility = shadow.Visibility( map );
+        }
+        else if ( vShadow.w > 1.0 )
+        {
+            AreaShadowProjection map;
+            map.TextureIndex = nTexture;
+            map.ReceiverDistance = vShadow.w;
+            map.Receiver = vShadow.xy / vShadow.w;
+            map.Left = mul( float4( vLeft, 0.0 ), mShadow ).xy / vShadow.w;
+            map.Up = mul( float4( vUp, 0.0 ), mShadow ).xy / vShadow.w;
+            flVisibility = shadow.Visibility( map );
+        }
+
+        return flVisibility;
+    }
+};
+
+#endif // SHADOWS_AREALIGHTSHADOW_SLANGH

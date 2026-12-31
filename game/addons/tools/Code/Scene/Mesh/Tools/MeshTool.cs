@@ -5,7 +5,7 @@ namespace Editor.MeshEditor;
 /// Mesh tools mode for creating and editing meshes.
 /// </summary>
 [EditorTool( "tools.mesh-tool" )]
-[Title( "Mapping" )]
+[Title( "Hammer" )]
 [Icon( "hardware" )]
 [Alias( "mesh" )]
 public partial class MeshTool : EditorTool
@@ -23,6 +23,17 @@ public partial class MeshTool : EditorTool
 		if ( MoveMode?.GetType() == typeof( T ) ) return;
 		MoveMode = EditorTypeLibrary.Create<MoveMode>( typeof( T ) );
 	}
+
+	internal void SetMoveMode( TypeDescription type )
+	{
+		if ( MoveMode?.GetType() == type.TargetType ) return;
+		MoveMode = type.Create<MoveMode>();
+	}
+
+	/// <summary>
+	/// What's being used has a selection that the move mode moves.
+	/// </summary>
+	internal bool UsesMoveModes => CurrentTool is ObjectSelection or VertexTool or EdgeTool or FaceTool;
 
 	public override IEnumerable<EditorTool> GetSubtools()
 	{

@@ -69,6 +69,26 @@ public class BitmapDisposeTests
 		Assert.IsTrue( running.Wait( 10000 ) );
 	}
 
+	[TestMethod]
+	[DataRow( ImageFormat.BGRA8888 )]
+	[DataRow( ImageFormat.RGBA8888 )]
+	public void PixmapRefusesTooFewPixels( ImageFormat format )
+	{
+		var pixmap = new Editor.Pixmap( 16, 16 );
+		var exact = new byte[16 * 16 * 4];
+		var oneShort = new byte[exact.Length - 1];
+
+		Assert.IsTrue( pixmap.UpdateFromPixels( exact, 16, 16, format ) );
+		Assert.IsTrue( pixmap.UpdateFromPixels( exact, new Vector2( 16, 16 ), format ) );
+
+		Assert.ThrowsException<ArgumentException>( () => pixmap.UpdateFromPixels( oneShort, 16, 16, format ) );
+		Assert.ThrowsException<ArgumentException>( () => pixmap.UpdateFromPixels( oneShort, new Vector2( 16, 16 ), format ) );
+
+		// Sizes in bytes that wrap an int to zero, and a long to a negative
+		Assert.ThrowsException<ArgumentException>( () => pixmap.UpdateFromPixels( exact, 65536, 16384, format ) );
+		Assert.ThrowsException<ArgumentException>( () => pixmap.UpdateFromPixels( exact, int.MaxValue, int.MaxValue, format ) );
+	}
+
 	// Two threads drawing a pair of bitmaps into each other must not take their locks in opposite orders
 	[TestMethod]
 	public void CrossDrawingDoesNotDeadlock()

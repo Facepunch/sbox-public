@@ -1,199 +1,165 @@
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
-public abstract class AssetDocumentEditor : DockWindow, IAssetEditor, AssetSystem.IEventListener
+public abstract class AssetDocumentEditor : AnimationWindow, IAssetEditor, AssetSystem.IEventListener
 {
-	private AnimationDocumentSession _session;
-	private Asset _asset;
-	private DockWidget _previewDock;
-	private Label _error;
-	private Option _save;
-	private Option _undo;
-	private Option _redo;
-	private bool _allowClose;
-	protected Asset Asset => _asset;
-	private protected AnimationDocumentSession Session => _session;
-	protected DockWidget PreviewDock => _previewDock;
-	protected abstract string EditorName { get; }
-	protected abstract string LayoutCookie { get; }
+	private UI.Label _error;
+	private readonly UI.Button _save, _undo, _redo;
+	private readonly string _name;
+	protected Asset Asset { get; private set; }
+	private protected AnimationDocumentSession Session { get; private set; }
 	private protected abstract IAnimationDocument LoadDocument( string path );
-	protected abstract void CreateEditor( Widget center, ScrollArea settings );
+	protected abstract void CreateEditor( Panel center, Panel settings );
 	protected abstract void RefreshDocument();
 	protected abstract void UpdatePreview();
 	protected abstract void RefreshCompiledAsset();
-
 	public bool CanOpenMultipleAssets => false;
 
-	protected AssetDocumentEditor()
+	protected AssetDocumentEditor( string name, string icon ) : base( name, $"Animation{name}Editor.Panels", icon )
 	{
-		DeleteOnClose = true;
-		Size = new Vector2( 1280, 850 );
-		MinimumSize = new Vector2( 800, 500 );
-
-		var file = MenuBar.FindOrCreateMenu( "File" );
-		_save = file.AddOption( "Save", "common/save.png", SaveShortcut, "editor.save" );
+		_name = name;
+		var file = Menus.AddMenu( "File" );
+		file.AddOption( "Save", "save", () => Save() ).Shortcut = "Ctrl+S";
 		file.AddOption( "Revert Changes", "restore", Revert );
 		file.AddSeparator();
-		file.AddOption( "Close", "close", Close );
-		var edit = MenuBar.FindOrCreateMenu( "Edit" );
-		_undo = edit.AddOption( "Undo", "undo", Undo, "editor.undo" );
-		_redo = edit.AddOption( "Redo", "redo", Redo, "editor.redo" );
-		var view = MenuBar.FindOrCreateMenu( "View" );
-		view.AboutToShow += () => CreateDynamicViewMenu( view );
-		var toolbar = new ToolBar( this, "AnimationAssetToolbar" );
-		toolbar.AddOption( _save );
-		toolbar.AddSeparator();
-		toolbar.AddOption( _undo );
-		toolbar.AddOption( _redo );
-		AddToolBar( toolbar );
-		_save.Enabled = _undo.Enabled = _redo.Enabled = false;
+		file.AddOption( "Close", "close", () => Host.RequestClose() ).Shortcut = "Ctrl+W";
+		var edit = Menus.AddMenu( "Edit" );
+		edit.AddOption( "Undo", "undo", Undo ).Shortcut = "Ctrl+Z";
+		edit.AddOption( "Redo", "redo", Redo ).Shortcut = "Ctrl+Y";
+		var bar = AddChild<UI.Toolbar>();
+		_save = bar.AddButton( "Save", "save", () => Save() );
+		_undo = bar.AddButton( "", "undo", Undo );
+		_redo = bar.AddButton( "", "redo", Redo );
 	}
 
 	public void AssetOpen( Asset asset )
 	{
-		_asset = asset;
-		_session = AnimationDocumentSession.Acquire( asset, LoadDocument );
-		_session.Changed += OnDocumentChanged;
-		SetWindowIcon( asset.AssetType.Icon128 );
+		Asset = asset;
+		Session = new AnimationDocumentSession( asset, LoadDocument );
+		Session.Changed += OnDocumentChanged;
+		EditorEvent.Register( this );
+		IAssetEditor.OpenSingleEditors[asset.AbsolutePath ?? asset.Name] = this;
+		BuildDocks();
+		OnDocumentChanged();
+	}
 
-		var center = new Widget( this ) { Layout = Layout.Column(), MinimumSize = new Vector2( 240, 200 ) };
-		_error = center.Layout.Add( new Label( center ) { Color = Theme.Red, WordWrap = true, Margin = 8, Visible = false } );
-		var settings = new ScrollArea( this )
-		{
-			HorizontalScrollbarMode = ScrollbarMode.Off,
-			TranslucentBackground = true,
-			NoSystemBackground = true,
-			MinimumWidth = 320
-		};
-		settings.SetStyles( "QScrollArea { border: 0px; }" );
+	protected override void RegisterDocks()
+	{
+		var center = Register( "Preview", "visibility", false );
+		_error = center.Add.Label( "" );
+		_error.Style.FontColor = GraphColors.Red;
+		_error.Style.Margin = 8;
+		var settings = Register( "Settings", "tune" );
+		settings.Style.Overflow = OverflowMode.Scroll;
+		settings.Style.Padding = 6;
 		CreateEditor( center, settings );
-		_previewDock = DockManager.SetCentralWidget( center );
-		_previewDock.MinimumSizeFromContent = true;
-		DockManager.AddDock( "Settings", "tune", settings, DockArea.Hidden ).MinimumSizeFromContent = true;
-		CreateDocumentDocks();
-		OnDocumentChanged( null );
-		Show();
-		StateCookie = LayoutCookie;
 	}
 
-	protected override void BuildDefaultLayout()
+	protected override void ArrangeDocks()
 	{
-		var settings = DockManager.OpenDock( "Settings", DockArea.Right, _previewDock );
-		BuildDocumentLayout( settings );
-		DockManager.SetSplitterProportions( settings, 0.68f, 0.32f );
+		Docks.Dock( "Preview" );
+		Docks.Dock( "Settings", "Preview", DockPosition.Right, 0.32f );
 	}
 
-	protected void Commit( string name ) => _session.Commit( name, this );
+	protected void Commit( string name ) => Session.Commit( name );
 	protected void OnPreviewModelChanged() => Commit( "Set Preview Model" );
-	protected virtual void CreateDocumentDocks() { }
-	protected virtual void BuildDocumentLayout( DockWidget settings ) { }
 	protected virtual bool ValidateDocument() => true;
-	protected virtual void OnDocumentClosing() { }
 
-	protected void OnDocumentChanged( object source )
+	protected void OnDocumentChanged( bool refresh = true )
 	{
-		if ( source != this )
-			RefreshDocument();
-		_error.Visible = false;
-		_save.Enabled = !_session.ReadOnly;
-		_undo.Enabled = _session.CanUndo;
-		_redo.Enabled = _session.CanRedo;
-		WindowTitle = $"{_asset.Name}{(_asset.HasUnsavedChanges ? " *" : "")} - {EditorName} Editor{(_session.ReadOnly ? " (Read Only)" : "")}";
+		if ( refresh ) RefreshDocument();
+		_error.Style.Display = DisplayMode.None;
+		_save.Disabled = Session.ReadOnly;
+		_undo.Disabled = !Session.CanUndo;
+		_redo.Disabled = !Session.CanRedo;
+		Host.Title = $"{Asset.Name}{(Asset.HasUnsavedChanges ? " *" : "")} - {_name} Editor{(Session.ReadOnly ? " (Read Only)" : "")}";
 		UpdatePreview();
 	}
 
 	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
 	{
-		if ( asset != _asset )
-			return;
-
-		RefreshCompiledAsset();
+		if ( asset != Asset ) return;
+		if ( !Session.Reload() ) RefreshCompiledAsset();
 	}
 
-	protected virtual void FinishEditing()
-	{
-		if ( Application.FocusWidget is { } focus )
-		{
-			var roots = DockManager.DockTypes.Select( dock => DockManager.FindDockWidget( dock.Title )?.Widget ).Prepend( this );
-			if ( roots.Any( root => root.IsValid() && (root == focus || root.IsAncestorOf( focus )) ) )
-				focus.Blur();
-		}
-	}
+	protected virtual void FinishEditing() => Focus();
 
 	private bool Save()
 	{
 		FinishEditing();
-		if ( _session.ReadOnly )
-			return false;
-
-		if ( !ValidateDocument() )
-			return false;
-
-		if ( !_session.Save( this ) )
-			return ShowError( "Couldn't save this animation asset. See the console for details." );
-
-		_asset.Compile( false );
+		if ( Session.ReadOnly || !ValidateDocument() ) return false;
+		if ( !Session.Save() ) return ShowError( "Couldn't save this animation asset. See the console for details." );
+		Asset.Compile( false );
 		return true;
 	}
 
 	protected bool ShowError( string message )
 	{
 		_error.Text = message;
-		_error.Visible = true;
+		_error.Style.Display = DisplayMode.Flex;
+		ShowDock( "Preview" );
 		return false;
 	}
 
-	[Shortcut( "editor.save", "CTRL+S" )]
-	protected void SaveShortcut() => Save();
-
-	[Shortcut( "editor.undo", "CTRL+Z", ShortcutType.Window )]
-	protected void Undo()
+	private void Undo()
 	{
 		FinishEditing();
-		_session?.Undo();
+		Session.Undo();
 	}
 
-	[Shortcut( "editor.redo", "CTRL+Y", ShortcutType.Window )]
-	protected void Redo()
+	private void Redo()
 	{
 		FinishEditing();
-		_session?.Redo();
+		Session.Redo();
+	}
+
+	public override void OnButtonTyped( ButtonEvent e )
+	{
+		if ( !e.HasCtrl ) { base.OnButtonTyped( e ); return; }
+		switch ( e.Button )
+		{
+			case "s": Save(); break;
+			case "z" when !e.HasShift: Undo(); break;
+			case "z": case "y": Redo(); break;
+			case "w": Host.RequestClose(); break;
+			default: base.OnButtonTyped( e ); return;
+		}
+		e.StopPropagation = true;
 	}
 
 	private void Revert()
 	{
 		FinishEditing();
-		if ( _session.ReadOnly || !_asset.HasUnsavedChanges )
-			return;
-
-		new PopupWindow( "Revert Changes", $"Discard changes to '{_asset.Name}'?", "Cancel",
-			new Dictionary<string, Action> { { "Revert", () => _session.Reset() } } ).Show();
+		if ( Session.ReadOnly || !Asset.HasUnsavedChanges ) return;
+		Prompt.Confirm( this, $"Discard changes to '{Asset.Name}'?", "Revert", Session.Reset );
 	}
 
-	protected override bool OnClose()
+	protected override bool CanCloseWindow()
 	{
 		FinishEditing();
-		if ( _allowClose || _session is null || !_asset.HasUnsavedChanges )
-			return true;
-
-		new PopupWindow( "Unsaved Changes", $"Save changes to '{_asset.Name}' before closing?", "Cancel",
-			new Dictionary<string, Action>
-			{
-				{ "Discard", () => { _session.Reset(); _allowClose = true; Close(); } },
-				{ "Save", () => { if ( Save() ) { _allowClose = true; Close(); } } }
-			} ).Show();
-		return false;
+		if ( Session == null || !Asset.HasUnsavedChanges ) return true;
+		return AskSave( _save, Asset.Name, () => System.Threading.Tasks.Task.FromResult( Save() ), () =>
+		{
+			if ( Asset.HasUnsavedChanges ) Session.Reset();
+			Host.RequestClose();
+		} );
 	}
 
 	public void SelectMember( string memberName ) { }
 
-	public override void OnDestroyed()
+	public override void OnDeleted()
 	{
-		if ( _session is not null )
+		EditorEvent.Unregister( this );
+		if ( Session != null )
 		{
-			_session.Changed -= OnDocumentChanged;
-			OnDocumentClosing();
-			_session.Release();
+			var key = Asset.AbsolutePath ?? Asset.Name;
+			if ( IAssetEditor.OpenSingleEditors.GetValueOrDefault( key ) == this )
+				IAssetEditor.OpenSingleEditors.Remove( key );
+			Session.Changed -= OnDocumentChanged;
 		}
-		base.OnDestroyed();
+		base.OnDeleted();
 	}
 }

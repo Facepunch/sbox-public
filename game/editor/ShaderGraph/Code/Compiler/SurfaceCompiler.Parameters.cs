@@ -11,16 +11,22 @@ internal sealed partial class SurfaceCompiler
 	/// <summary>Preserve material keys used in existing vmats. Components and shader stages reuse the same field.</summary>
 	private string MaterialParameter( GraphNode model, string name, int width, string literal, bool boolean = false )
 	{
-		var prefix = boolean ? "g_b" : width == 1 ? "g_fl" : "g_v";
+		var prefix = GraphDocument.ParameterPrefix( model.Kind );
 		var attribute = model.UsesRenderAttribute;
 		var key = GraphDocument.ValidateParameterKey( model, model.ParameterKey( prefix ), prefix, attribute );
 		parameters ??= new( StringComparer.OrdinalIgnoreCase );
 		if ( !parameters.TryAdd( key, model ) )
 		{
-			if ( parameters[key] != model ) throw GraphCompileException.At( model.Id, "Name", $"Another parameter already uses '{key}'." );
+			if ( parameters[key].SharedId != model.SharedId ) throw GraphCompileException.At( model.Id, "Name", $"Another parameter already uses '{key}'." );
 			return key;
 		}
 		if ( preview ) return key;
+		var kind = boolean ? NumberKind.Bool : model.IsIntegerConstant ? NumberKind.Int : NumberKind.Float;
+		if ( Sky )
+		{
+			WriteSkyParameter( model, name, key, width, literal, kind );
+			return key;
+		}
 
 		fields.Append( "    [" );
 		if ( attribute || PostProcess )
@@ -39,7 +45,7 @@ internal sealed partial class SurfaceCompiler
 			if ( model.ControlType == NumericControl.Color ) fields.Append( ", Color" );
 			AppendParameterRange( model, width );
 		}
-		fields.AppendLine( $"] {(boolean ? "bool" : FloatType( width ))} {key} = {literal};" );
+		fields.AppendLine( $"] {kind.SlangType( width )} {key} = {literal};" );
 		return key;
 	}
 
@@ -50,8 +56,20 @@ internal sealed partial class SurfaceCompiler
 		var max = range[width..];
 		if ( !model.ReadParameterRange( min, max ) ) return;
 
-		// A material range applies to the whole vector. Component limits stay in the graph.
-		if ( min[0] < max[0] && !min.ContainsAnyExcept( min[0] ) && !max.ContainsAnyExcept( max[0] ) )
-			fields.Append( $", Range( {Number( min[0] )}, {Number( max[0] )} )" );
+		for ( int i = 0; i < width; i++ )
+			if ( min[i] >= max[i] ) return;
+
+		// Pass annotations store every minimum followed by every maximum. Surface
+		// attributes only support a single range shared by the whole vector.
+		if ( Sky )
+		{
+			fields.Append( "Range" );
+			if ( width > 1 ) fields.Append( width );
+			fields.Append( "( " ).Append( Number( range[0] ) );
+			foreach ( var value in range[1..] ) fields.Append( ", " ).Append( Number( value ) );
+			fields.Append( " ); " );
+		}
+		else if ( !min.ContainsAnyExcept( min[0] ) && !max.ContainsAnyExcept( max[0] ) )
+			fields.Append( ", Range( " ).Append( Number( min[0] ) ).Append( ", " ).Append( Number( max[0] ) ).Append( " )" );
 	}
 }

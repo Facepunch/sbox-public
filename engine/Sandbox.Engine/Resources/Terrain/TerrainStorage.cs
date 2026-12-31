@@ -290,12 +290,15 @@ public partial class TerrainStorage : GameResource
 		ControlMap.AsSpan().Fill( compactMaterial.Packed );
 	}
 
+	// The control map of a 16384 terrain
+	const int MaxMapSize = 1024 * 1024 * 1024;
+
 	/// <summary>Inflate a stored map directly into its final array. Older assets can have an inaccurate element count.</summary>
 	internal static T[] DecompressMap<T>( byte[] compressed, int count ) where T : unmanaged
 	{
 		// Only trust plausible sizes for the initial allocation. Deflate expands at most 1032 times.
 		var size = (long)count * System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
-		if ( size > 0 && size <= Array.MaxLength && size <= compressed.LongLength * 1032 )
+		if ( size > 0 && size <= MaxMapSize && size <= compressed.LongLength * 1032 )
 		{
 			using var source = new MemoryStream( compressed, writable: false );
 			using var inflater = new DeflateStream( source, CompressionMode.Decompress );
@@ -407,6 +410,7 @@ public partial class TerrainStorage : GameResource
 				reader.Stream.Read<byte>(); // elementSize
 				int length = reader.Stream.Read<int>();
 				int compressedLength = reader.Stream.Read<int>();
+				reader.Stream.EnsureCanRead( compressedLength );
 				reader.Stream.Position += compressedLength;
 
 				if ( name == "heightmap" ) _storedHeightMapLength = length;
@@ -424,6 +428,7 @@ public partial class TerrainStorage : GameResource
 				reader.Stream.Read<byte>(); // elementSize (informational)
 				var count = reader.Stream.Read<int>();
 				int compressedLength = reader.Stream.Read<int>();
+				reader.Stream.EnsureCanRead( compressedLength );
 				var compressed = new byte[compressedLength];
 				reader.Stream.Read( compressed, 0, compressedLength );
 
@@ -447,7 +452,15 @@ public partial class TerrainStorage : GameResource
 			using var decompressedStream = new MemoryStream();
 			using ( var deflateStream = new DeflateStream( compressedStream, CompressionMode.Decompress ) )
 			{
-				deflateStream.CopyTo( decompressedStream );
+				var buffer = new byte[80 * 1024];
+				int read;
+				while ( (read = deflateStream.Read( buffer )) > 0 )
+				{
+					if ( decompressedStream.Length + read > MaxMapSize )
+						throw new InvalidDataException( $"Terrain map unpacks to more than {MaxMapSize} bytes" );
+
+					decompressedStream.Write( buffer, 0, read );
+				}
 			}
 
 			return MemoryMarshal.Cast<byte, T>( decompressedStream.GetBuffer().AsSpan( 0, (int)decompressedStream.Length ) );

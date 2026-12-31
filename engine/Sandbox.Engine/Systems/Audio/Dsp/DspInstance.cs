@@ -1,4 +1,4 @@
-﻿
+
 namespace Sandbox.Audio;
 
 /// <summary>
@@ -9,9 +9,9 @@ class DspInstance
 {
 	global::DspInstance _native;
 
-	internal DspInstance( DspPreset source, int channels )
+	internal DspInstance( global::DspInstance instance )
 	{
-		_native = source.GetNative().Instantiate( channels );
+		_native = instance;
 	}
 
 	~DspInstance()
@@ -19,14 +19,18 @@ class DspInstance
 		MainThread.QueueDispose( _native );
 	}
 
-	public void Process( MixBuffer input, MixBuffer output, int channel )
+	public unsafe void Process( MixBuffer input, MixBuffer output, int channel )
 	{
-		_native.ProcessChannel( input._native, output._native, channel );
+		fixed ( float* src = input.Buffer, dst = output.Buffer )
+			_native.ProcessChannel( (IntPtr)src, (IntPtr)dst, channel );
+		GC.KeepAlive( this );
 	}
 
 	internal void Dispose()
 	{
 		GC.SuppressFinalize( this );
-		MainThread.QueueDispose( _native );
+		if ( _native.IsNull ) return;
+		using var released = _native;
+		_native = default;
 	}
 }

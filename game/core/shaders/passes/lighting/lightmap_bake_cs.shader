@@ -12,6 +12,7 @@ Mode( Default );
 #include "sbox/view.slangh"				// The bindless set cookies are read from
 #include "sbox/classes/bindless.slangh"
 #include "sbox/classes/binned_light.slangh"
+#include "sbox/classes/area_light.slangh"
 
 // 0 traces a pass and 2 prepares the luxels for it. The rest write what's traced so far into the textures the scene is lit from:
 // 1 the lightmap's, 3 a probe volume's and 4 the fog's
@@ -146,6 +147,15 @@ float3 SpreadDirection( float3 vNormal, float2 vSample )
 // A light's cookie where it reaches a point, 1 without one. PackLights gives a cookie its index as the binner does
 float3 Cookie( BinnedLight light, float3 vPosition )
 {
+	// What an area light's picture makes of its light where it reaches the point
+	if ( light.IsAreaLight() )
+	{
+		float3 vToLight, vPicture;
+		float flAmount;
+		AreaLight::AtPoint( light, vPosition, vToLight, flAmount, vPicture );
+		return vPicture;
+	}
+
 	if ( !light.HasLightCookie() || light.LightCookieTextureIndex == 0xFFFFFFFFu )
 		return float3( 1.0, 1.0, 1.0 );
 
@@ -155,7 +165,8 @@ float3 Cookie( BinnedLight light, float3 vPosition )
 
 // Bake distance and cone falloff here. A cookie takes the cone's place but stays out of the strength: luxels would blur
 // it, so the renderer samples it per pixel. Slack preserves the channel just outside the light's reach so filtering fades
-// its strength to zero.
+// its strength to zero. An area light's is what the renderer works out for itself, past the doors: its strength in the lightmap
+// is only its shadow (Strength).
 float Attenuation( uint nLight, float3 vPosition, out float3 vToLight, out float flDistance, float flSlack = 0.0 )
 {
 	const BinnedLight light = Lights[nLight];
@@ -170,6 +181,18 @@ float Attenuation( uint nLight, float3 vPosition, out float3 vToLight, out float
 	const float3 vRay = light.GetPosition() - vPosition;
 	const float flDistSq = dot( vRay, vRay );
 	flDistance = sqrt( flDistSq );
+
+	if ( light.IsAreaLight() )
+	{
+		float3 vPicture;
+		float flAmount;
+		const bool bLit = AreaLight::AtPoint( light, vPosition, vToLight, flAmount, vPicture );
+
+		// The doors' edges keep the channel as far past them as the slack
+		const float flBehind = -AreaLight::ToLocal( light, vPosition - light.GetPosition() ).x;
+		return bLit ? flAmount : flSlack > 0.0 && flDistance < light.Radius + flSlack && flBehind < flSlack ? 1e-6 : 0.0;
+	}
+
 	vToLight = vRay / max( flDistance, 1e-6 );
 
 	const float flOuter = light.SpotLightInnerOuterConeCosines.y;
@@ -182,6 +205,24 @@ float Attenuation( uint nLight, float3 vPosition, out float3 vToLight, out float
 	const float flClampedSq = max( flDistSq, 1.0 );
 	const float flFalloff = saturate( 1.0 / dot( float2( sqrt( flClampedSq ), flClampedSq ), float2( light.LinearFalloff, light.QuadraticFalloff ) ) - light.FalloffBias );
 	return flFalloff * ( light.HasLightCookie() ? 1.0 : flCone * light.SpotLightInnerOuterConeCosines.z ) + flNear;
+}
+
+// What the lightmap keeps of a light's Attenuation: an area light's is only whether it reaches, as the renderer works out the
+// rest per pixel
+float Strength( uint nLight, float flAttenuation )
+{
+	return Lights[nLight].IsAreaLight() ? ( flAttenuation > 0.0 ? 1.0 : 0.0 ) : flAttenuation;
+}
+
+// And what a strength from the lightmap comes to at a point
+float FromStrength( uint nLight, float flStrength, float3 vPosition )
+{
+	if ( !Lights[nLight].IsAreaLight() )
+		return flStrength;
+
+	float3 vToLight;
+	float flDistance;
+	return flStrength * Attenuation( nLight, vPosition, vToLight, flDistance );
 }
 
 // Whether a point sees a light, towards a point across it, -1 to 1 each way, so shadows soften over passes
@@ -197,6 +238,19 @@ float Visibility( uint nLight, float3 vPosition, float3 vToLight, float flDistan
 	// soft one with no noise between luxels
 	if ( bSun )
 		vAcross = Spread( nLight, 2u ) * 2.0 - 1.0;
+
+	// Somewhere on the part of an area light it sees past the doors
+	if ( light.IsAreaLight() )
+	{
+		float2 vMin, vMax;
+		if ( !AreaLight::From( light ).Visible( light, AreaLight::ToLocal( light, vPosition - light.GetPosition() ), vMin, vMax ) )
+			return 0.0;
+
+		const float2 vPlace = lerp( vMin, vMax, vAcross * 0.5 + 0.5 );
+		const float3 vToPlace = light.GetPosition() + AreaLight::ToWorld( light, float3( 0.0, vPlace ) ) - vPosition;
+		const float flToPlace = length( vToPlace );
+		return Bvh::Occluded( vPosition, vToPlace / flToPlace, flToPlace - RAY_BIAS ) ? 0.0 : 1.0;
+	}
 
 	const float3 vTangent = normalize( cross( vToLight, abs( vToLight.z ) < 0.9 ? float3( 0.0, 0.0, 1.0 ) : float3( 1.0, 0.0, 0.0 ) ) );
 	const float3 vJitter = vTangent * vAcross.x + cross( vToLight, vTangent ) * vAcross.y;
@@ -266,8 +320,9 @@ float3 HitLight( BakeTriangle tri, float2 vBarycentrics, float3 vPosition, float
 	const float2 vUv = tri.Uv0 + ( tri.Uv1 - tri.Uv0 ) * vBarycentrics.x + ( tri.Uv2 - tri.Uv0 ) * vBarycentrics.y;
 	const int2 vPixel = clamp( int2( vUv ), int2( 0, 0 ), int2( g_nLightmapWidth - 1, g_nLightmapHeight - 1 ) );
 	nSlot = tri.Uv0.x >= 0.0 && !bBack && g_nPass > 0 ? Slots[vPixel.y * g_nLightmapWidth + vPixel.x] : -1;
+	// The back of a surface is lit by nothing
 	if ( nSlot < 0 )
-		return DirectLight( 0, vPosition, vNormal, nState );
+		return bBack ? float3( 0.0, 0.0, 0.0 ) : DirectLight( 0, vPosition, vNormal, nState );
 
 	const float4 vStrengths = OutStrengths[nSlot] / float( g_nPass );
 	const uint nIndices = OutIndices[nSlot];
@@ -280,8 +335,14 @@ float3 HitLight( BakeTriangle tri, float2 vBarycentrics, float3 vPosition, float
 			continue;
 
 		const BinnedLight light = Lights[nLight];
-		const float3 vToLight = light.Type == LightType::LightTypeDirectional ? BakeLights[nLight].ToSun : normalize( light.GetPosition() - vPosition );
-		vLight += light.Color * Cookie( light, vPosition ) * ( vStrengths[c] * max( 0.0, dot( vNormal, vToLight ) ) );
+		float3 vToLight = light.Type == LightType::LightTypeDirectional ? BakeLights[nLight].ToSun : normalize( light.GetPosition() - vPosition );
+		float flStrength = vStrengths[c];
+		if ( light.IsAreaLight() )
+		{
+			float flDistance;
+			flStrength *= Attenuation( nLight, vPosition, vToLight, flDistance );
+		}
+		vLight += light.Color * Cookie( light, vPosition ) * ( flStrength * max( 0.0, dot( vNormal, vToLight ) ) );
 	}
 
 	return vLight;
@@ -482,7 +543,7 @@ void ResolveProbe( uint nProbe )
 		{
 			const uint nLight = ( nIndices >> ( c * 8 ) ) & 0xFFu;
 			if ( nLight < (uint)g_nLightCount )
-				vAround += BakeLights[nLight].Fog * Cookie( Lights[nLight], Luxels[nFirst].Position ) * vStrengths[c];
+				vAround += BakeLights[nLight].Fog * Cookie( Lights[nLight], Luxels[nFirst].Position ) * FromStrength( nLight, vStrengths[c], Luxels[nFirst].Position );
 		}
 
 		LiveFog[vCell] = float4( vAround, 1.0 );
@@ -530,8 +591,10 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 		uint nSurfaces, nStride;
 		Froms.GetDimensions( nSurfaces, nStride );
 		#if D_STAGE == 1
-			if ( vThreadId.x < nSurfaces )
-				Resolve( vThreadId.x );
+			// Dispatched in rows of 65536
+			const uint nResolve = vThreadId.y * 65536u + vThreadId.x;
+			if ( nResolve < nSurfaces )
+				Resolve( nResolve );
 		#elif D_STAGE == 2
 			if ( nLuxel < (uint)g_nLuxelCount )
 				Prepare( nLuxel, nLuxel < nSurfaces );
@@ -569,12 +632,12 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 		const float flStrength = Attenuation( nLight, vOrigin, vToLight, flDistance );
 
 		// A surface with all of a light behind it is in its own shadow, so there's nothing to trace. A probe has no surface
-		const float flSize = Lights[nLight].Type == LightType::LightTypeDirectional ? BakeLights[nLight].SunSize * flDistance : max( Lights[nLight].ShapeSize.x, 1.0 );
+		const float flSize = Lights[nLight].Type == LightType::LightTypeDirectional ? BakeLights[nLight].SunSize * flDistance : Lights[nLight].IsAreaLight() ? length( Lights[nLight].ShapeSize ) : max( Lights[nLight].ShapeSize.x, 1.0 );
 		if ( flStrength <= 0.0 || ( bSurface && dot( luxel.Normal, vToLight ) * flDistance < -2.0 * flSize ) )
 			continue;
 
 		// Across the light opposite to where in the luxel it's lit from, so the two spread out together over passes
-		vStrengths[c] = flStrength * Visibility( nLight, vOrigin, vToLight, flDistance, -vJitter );
+		vStrengths[c] = Strength( nLight, flStrength ) * Visibility( nLight, vOrigin, vToLight, flDistance, -vJitter );
 	}
 
 	const float3 vFirst = SpreadDirection( luxel.Normal, Spread( nLuxel, 1u ) );

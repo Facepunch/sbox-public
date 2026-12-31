@@ -66,8 +66,10 @@ bool IsFront                    < Attribute("IsFront"); Default(0); >;
 // Skip tiles with less than half a pixel of blur.
 float CocThreshold() { return 0.5f / max( RequestedBlurPixels(), 0.5f ); }
 
-uint PackTile( uint2 tile ) { return (tile.x & 0xFFFFu) | (tile.y << 16u); }
-uint2 UnpackTile( uint packed ) { return uint2( packed & 0xFFFFu, packed >> 16u ); }
+// Both layers share the dispatch list. Reserve the high bit of each coordinate
+// so a tile enqueued for one layer can skip the other.
+static const uint BackTile = 0x8000u;
+static const uint FrontTile = 0x80000000u;
 
 // Pass 0 - Circle of confusion + downsample + per-tile max
 
@@ -88,6 +90,10 @@ uint2 FootprintSize( uint2 pixel, uint2 size )
 {
     return select( pixel + 1u == uint2( Dimensions ), clamp( size - pixel * 2u, 1u, 3u ), uint2( 2u ) );
 }
+
+// Unroll up to the largest menu setting. Larger targets take another batch
+// without making the driver compile a 16-sample loop for every MSAA view.
+static const uint SampleBatch = 8;
 
 groupshared uint g_nTileMaxBack;
 groupshared uint g_nTileMaxFront;
@@ -116,8 +122,12 @@ void CircleOfConfusionPass( uint2 vDispatch, uint2 vGroup, uint nGroupIndex )
         float frontCoc = 0;
         for ( uint y = 0; y < footprint.y; ++y )
         for ( uint x = 0; x < footprint.x; ++x )
-        for ( uint j = 0; j < samples; ++j )
+        for ( uint first = 0; first < samples; first += SampleBatch )
+        [unroll] for ( uint j = first; j < first + SampleBatch; ++j )
         {
+            if ( j >= samples )
+                break;
+
             uint2 p = min( 2 * vDispatch + uint2( x, y ), size - 1 );
             float coc = SignedCoc( GetDepthLinear( p, j ) );
             backCoc = max( backCoc, coc );
@@ -162,12 +172,12 @@ void ClassifyPass( uint2 vTile )
     float2 vBudget = 0;     // Maximum CoC that reaches this tile.
     float2 vPadded = 0;     // Maximum CoC within twice the blur reach.
 
-    for ( int y = -nRange; y <= nRange; y++ )
-    for ( int x = -nRange; x <= nRange; x++ )
+    int2 lo = max( -nRange, -int2( vTile ) );
+    int2 hi = min( nRange, int2( vTileGrid - vTile ) - 1 );
+    for ( int y = lo.y; y <= hi.y; y++ )
+    for ( int x = lo.x; x <= hi.x; x++ )
     {
         int2 vNeighbor = int2( vTile ) + int2( x, y );
-        if ( any( vNeighbor < 0 ) || any( vNeighbor >= int2( vTileGrid ) ) )
-            continue;
 
         float2 vCoc = TileMaxSRV.Load( int3( vNeighbor, 0 ) ).rg;
 
@@ -182,10 +192,13 @@ void ClassifyPass( uint2 vTile )
     OutTile[vTile] = vBudget;
 
     float flThreshold = CocThreshold();
-    uint nPacked = PackTile( vTile );
-
     if ( ( EnableBack && vPadded.x > flThreshold ) || ( EnableFront && vPadded.y > flThreshold ) )
     {
+        // The far layer only needs local sources. Near fill also reads uncovered
+        // background outside the silhouette, so retain its full padded reach.
+        uint nPacked = vTile.x | ( vTile.y << 16u );
+        if ( local.x > 0.0f ) nPacked |= BackTile;
+        if ( vPadded.y > 0.0f ) nPacked |= FrontTile;
         uint index;
         InterlockedAdd( DispatchArgsRW[1].x, 1u, index );
         uint2 slot = uint2( index % vTileGrid.x, index / vTileGrid.x );
@@ -205,8 +218,13 @@ bool GetLayerPixel( uint2 group, uint2 thread, out uint2 pixel, out uint2 tile )
         return false;
     }
 
-    tile = UnpackTile( TileList.Load( int3( group, 0 ) ) );
+    uint packed = TileList.Load( int3( group, 0 ) );
+    tile = uint2( packed, packed >> 16u ) & 0x7FFFu;
     pixel = tile * TILE_SIZE + thread;
+    #if D_PASS == 2
+        if ( ( packed & ( IsFront ? FrontTile : BackTile ) ) == 0 )
+            return false;
+    #endif
     return all( pixel < uint2( Dimensions ) );
 }
 
@@ -378,8 +396,12 @@ void PrepareLayer( uint2 group, uint2 thread )
     {
         uint2 p = min( pixel * 2 + uint2( x, y ), size - 1 );
         bool small = false;
-        for ( uint j = 0; j < samples; ++j )
+        for ( uint first = 0; first < samples; first += SampleBatch )
+        [unroll] for ( uint j = first; j < first + SampleBatch; ++j )
         {
+            if ( j >= samples )
+                break;
+
             float coc = SignedCoc( GetDepthLinear( p, j ) );
             float3 rgb = GetColor( p, j );
             float radius = ( IsFront ? -coc : coc ) * RequestedBlurPixels();
@@ -505,10 +527,15 @@ void GatherAperture( uint2 group, uint2 thread )
     float areaPerTap = radius * radius / ( 1.0f + 3.0f * rings * ( rings + 1 ) );
     ApertureRing aperture = { float4( 0 ), 0.0f };
     const float goldenAngle = 2.39996323f;
+    // Neighbouring half-resolution pixels take complementary halves of each outer ring.
+    // The bilinear composite blends them. Each retained tap represents twice the area.
+    uint parity = ( pixel.x ^ pixel.y ) & 1;
     for ( int ring = rings; ring > 1; --ring )
     {
-        ApertureRing band = SampleRing( uv, ring * 6, spacing * ring, radius, spacing, ring * goldenAngle );
-        MergeRing( aperture, band, areaPerTap, spacing );
+        int count = ring * 3;
+        float phase = ring * goldenAngle + parity * ( PI / count );
+        ApertureRing band = SampleRing( uv, count, spacing * ring, radius, spacing, phase );
+        MergeRing( aperture, band, 2.0f * areaPerTap, spacing );
     }
 
     // Subdivide the central disc when the ordinary rings would miss small nearby sources.

@@ -167,6 +167,18 @@ public abstract partial class Connection
 		}
 	}
 
+	/// <summary>
+	/// What a payload says it unpacks to, without unpacking it. Zero for one <see cref="Decode"/> won't take.
+	/// </summary>
+	static int DecodedSize( ReadOnlySpan<byte> data )
+	{
+		if ( data.Length < 1 ) return 0;
+		if ( data[0] == FlagRaw ) return data.Length - 1;
+		if ( data[0] is not (FlagCompressed or FlagZstd) || data.Length < CompressedHeader ) return 0;
+
+		return Math.Max( 0, BinaryPrimitives.ReadInt32LittleEndian( data.Slice( 1, sizeof( int ) ) ) );
+	}
+
 	internal static void Decompress( ReadOnlySpan<byte> packet, Span<byte> destination, SnapshotBaseline baseline = null )
 	{
 		int written;

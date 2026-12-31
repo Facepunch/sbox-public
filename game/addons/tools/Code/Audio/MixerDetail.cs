@@ -111,7 +111,7 @@ public class MixerDetail : NavigationView
 			inner.Left += iconRect.Width + 4;
 
 			Paint.SetPen( Color.Lerp( fg.WithAlphaMultiplied( 0.8f ), Theme.Green, processor.Mix ) );
-			Paint.SetHeadingFont( 8, 440 );
+			Paint.SetDefaultFont( 8, 440 );
 			Paint.DrawText( inner, processor.ToString(), TextFlag.LeftCenter );
 		}
 

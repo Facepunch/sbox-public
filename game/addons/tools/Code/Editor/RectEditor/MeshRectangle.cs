@@ -1,4 +1,4 @@
-﻿using Editor.MeshEditor;
+using Editor.MeshEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.RectEditor;
@@ -61,12 +61,12 @@ public partial class Document
 			}
 		}
 
-		public override void OnPaint( RectView view )
+		public override void OnPaint( RectView view, Painter painter )
 		{
 			var settings = Session?.Settings?.FastTextureSettings;
 
-			var originalPen = Paint.Pen;
-			Paint.SetPen( Color.White.WithAlpha( 0.8f ), 2 );
+			var originalPen = painter.Stroke;
+			painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.8f ), 2 );
 			var transformedPositions = GetRectangleRelativePositions();
 			foreach ( var faceIndices in FaceVertexIndices )
 			{
@@ -84,8 +84,8 @@ public partial class Document
 				if ( facePoints.Count >= 3 )
 				{
 					bool isVertexMode = settings is { EditVertices: true, ScaleMode: not ScaleMode.WorldScale };
-					Paint.SetBrush( isVertexMode ? Color.Transparent : Color.White.WithAlpha( 0.25f ) );
-					Paint.DrawPolygon( facePoints.ToArray() );
+					painter.Fill = isVertexMode ? Color.Transparent : Color.White.WithAlpha( 0.25f );
+					painter.Polygon( facePoints.ToArray() );
 				}
 			}
 
@@ -116,18 +116,18 @@ public partial class Document
 						color = Color.Green;
 					}
 
-					Paint.SetPen( color, 1.5f );
-					Paint.SetBrush( color.WithAlpha( 0.4f ) );
-					Paint.DrawCircle( pixelPos, radius );
+					painter.Stroke = Stroke.Solid( color, 1.5f );
+					painter.Fill = color.WithAlpha( 0.4f );
+					painter.Circle( pixelPos, radius );
 				}
 			}
 
-			DrawIndexedLine( view, HoveredEdge.vertexA, HoveredEdge.vertexB, transformedPositions );
-			DrawIndexedLine( view, AlignEdgeVertexA, AlignEdgeVertexB, transformedPositions, 0.5f );
-			Paint.SetPen( originalPen );
+			DrawIndexedLine( painter, view, HoveredEdge.vertexA, HoveredEdge.vertexB, transformedPositions );
+			DrawIndexedLine( painter, view, AlignEdgeVertexA, AlignEdgeVertexB, transformedPositions, 0.5f );
+			painter.Stroke = originalPen;
 		}
 
-		private bool DrawIndexedLine( RectView view, int indexA, int indexB, List<Vector2> positions, float alpha = 1f )
+		private bool DrawIndexedLine( Painter painter, RectView view, int indexA, int indexB, List<Vector2> positions, float alpha = 1f )
 		{
 			if ( indexA >= 0 && indexA < positions.Count &&
 				 indexB >= 0 && indexB < positions.Count )
@@ -137,8 +137,8 @@ public partial class Document
 				var pixelA = view.UVToPixel( uvA );
 				var pixelB = view.UVToPixel( uvB );
 
-				Paint.SetPen( Color.Cyan.WithAlpha( alpha ), 2 );
-				Paint.DrawLine( pixelA, pixelB );
+				painter.Stroke = Stroke.Solid( Color.Cyan.WithAlpha( alpha ), 2 );
+				painter.Line( pixelA, pixelB );
 				return true;
 			}
 			return false;

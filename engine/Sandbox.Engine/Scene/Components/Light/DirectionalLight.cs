@@ -7,6 +7,7 @@ namespace Sandbox;
 [Title( "Directional Light" )]
 [Category( "Light" )]
 [Icon( "light_mode" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/directionallight.png" )]
 [Alias( "DirectionalLightComponent" )]
 public class DirectionalLight : Light

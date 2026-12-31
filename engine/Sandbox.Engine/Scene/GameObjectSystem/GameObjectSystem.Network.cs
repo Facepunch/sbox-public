@@ -32,6 +32,7 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 	bool IDeltaSnapshot.ShouldTransmit( Connection target ) => true;
 	bool IDeltaSnapshot.UpdateTransmitState( Connection[] targets ) => true;
 	ushort IDeltaSnapshot.SnapshotVersion => 0;
+	bool IDeltaSnapshot.AcceptsSnapshotFrom( Connection source ) => source.IsHost;
 
 	/// <summary>
 	/// Should only be called by <see cref="GameObjectDirectory.Add( GameObjectSystem )"/>.

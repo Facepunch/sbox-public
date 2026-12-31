@@ -87,6 +87,13 @@ public static class MeshletCooker
 
 			var start = ibOffset / ib.Size + draw.StartIndex;
 			var baseVertex = vbOffset / vb.Stride + draw.BaseVertex;
+			if ( vb.Shared is { } shared )
+			{
+				(vbIndex, vb, baseVertex) = shared.Stored( baseVertex );
+				if ( vb.Find( "POSITION" ) is not { Format: ColorFormat.R32G32B32_FLOAT } stored ) continue;
+				position = stored;
+			}
+
 			if ( start < 0 || start + draw.IndexCount > ib.Count ) continue;
 
 			// Each range once, and none over another: reordering one would reorder the other's triangles

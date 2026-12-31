@@ -84,6 +84,129 @@ public class LightTests
 		Assert.AreEqual( MathF.Tan( 30 * MathF.PI / 180 ), cones.w, 1e-5f );
 	}
 
+	static LightObject AreaLight( AreaLightShape shape, float reach = 400 ) =>
+		new( LightObject.LightKind.Area, new Transform( Vector3.Zero, Rotation.LookAt( Vector3.Down ) ) )
+		{
+			Area = shape,
+			Radius = reach + shape.HalfDiagonal,
+		};
+
+	[TestMethod]
+	public void AreaLightPacking()
+	{
+		var packed = LightBinnerFeature.Pack( AreaLight( new() { Size = new Vector2( 60, 80 ), DoorLength = 20, DoorAngles = new Vector4( 0, 30, 60, 90 ) } ) );
+
+		Assert.AreNotEqual( 0u, packed.Flags & LightBinnerFeature.AreaLight );
+		Assert.AreEqual( 0u, packed.Flags & LightBinnerFeature.LightCookieEnabled, "its picture isn't a cookie to shaders that know no area lights" );
+		Assert.AreEqual( new Vector2( 30, 40 ), packed.ShapeSize );
+		Assert.AreEqual( 450, packed.Radius, 1e-3f, "its reach is from its surface" );
+		Assert.AreEqual( new Vector4( 1, 0, 1, 20 ), packed.SpotLightInnerOuterConeCosines );
+
+		// As area_light.slangh reads them: the tangent of half of each angle
+		static float Angle( uint packed, uint most ) => 2 * MathF.Atan( (float)packed / most ) * 180 / MathF.PI;
+		Assert.AreEqual( 2u, packed.Shape & 0xFF );
+		Assert.AreEqual( 0, Angle( packed.ShadowMaskTextureIndex & 0xFFFF, 0xFFFF ), 0.02f, "left" );
+		Assert.AreEqual( 30, Angle( packed.Shape >> 8 & 0xFFF, 0xFFF ), 0.02f, "top" );
+		Assert.AreEqual( 60, Angle( packed.ShadowMaskTextureIndex >> 16, 0xFFFF ), 0.02f, "right" );
+		Assert.AreEqual( 90, Angle( packed.Shape >> 20, 0xFFF ), 0.02f, "bottom" );
+	}
+
+	/// <summary>
+	/// What a surface facing it far down its axis gets, by the record as the shader reads it: its radiance over its solid angle.
+	/// </summary>
+	static float FarBrightness( in LightBinnerFeature.GpuLight packed, float distance )
+	{
+		var area = 4 * packed.ShapeSize.x * packed.ShapeSize.y;
+		var radiance = MathF.PI / (packed.QuadraticFalloff * area);
+		return radiance * area / (MathF.PI * distance * distance);
+	}
+
+	[TestMethod]
+	public void AreaLightEnergy()
+	{
+		// The same from far off whatever its size, and what a spot light of its colour gives
+		var small = LightBinnerFeature.Pack( AreaLight( new() { Size = new Vector2( 10, 10 ) } ) );
+		var big = LightBinnerFeature.Pack( AreaLight( new() { Size = new Vector2( 80, 40 ) } ) );
+		Assert.AreEqual( 1, FarBrightness( small, 100 ), 1e-3f );
+		Assert.AreEqual( 1, FarBrightness( big, 100 ), 1e-3f );
+
+		// Or by how much of it there is
+		small = LightBinnerFeature.Pack( AreaLight( new() { Size = new Vector2( 10, 10 ), NormalizeEnergy = false } ) );
+		big = LightBinnerFeature.Pack( AreaLight( new() { Size = new Vector2( 80, 40 ), NormalizeEnergy = false } ) );
+		Assert.AreEqual( 32, FarBrightness( big, 100 ) / FarBrightness( small, 100 ), 1e-2f );
+	}
+
+	/// <summary>
+	/// A beam is as wide as its spread to every side, and lights more past it the softer it is.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 64, 64 )]
+	[DataRow( 100, 20 )]
+	[DataRow( 10, 90 )]
+	public void AreaLightBeam( float width, float height )
+	{
+		var emitter = new AreaLightShape { Size = new Vector2( width, height ) };
+		Assert.AreEqual( 0, emitter.WithBeam( 90, 1 ).DoorLength );
+		Assert.AreEqual( emitter, emitter.WithBeam( 20, 0.5f ).WithBeam( 90, 0.5f ), "a wide open beam has no doors" );
+
+		foreach ( var spread in new[] { 5f, 30, 60, 85 } )
+		{
+			var widest = float.PositiveInfinity;
+			foreach ( var sharpness in new[] { 0, 0.5f, 1 } )
+			{
+				var shape = emitter.WithBeam( spread, sharpness );
+				Assert.AreEqual( new Vector4( spread ), shape.DoorAngles );
+				Assert.IsTrue( shape.DoorLength > 0 );
+
+				// A sharper beam lights less past its spread
+				var extent = shape.BeamExtent( 1000000 ).Length;
+				Assert.IsTrue( extent < widest );
+				widest = extent;
+			}
+		}
+	}
+
+	[TestMethod]
+	public void AreaLightShadowKind()
+	{
+		// Light goes everywhere in front of it without doors, or past wide ones: a cube map
+		Assert.IsFalse( AreaLight( new() ).ShadowIsProjected );
+		Assert.IsFalse( AreaLight( new() { DoorLength = 60, DoorAngles = new Vector4( 0, 0, 80, 0 ) } ).ShadowIsProjected );
+		Assert.AreEqual( 1u, LightBinnerFeature.Pack( AreaLight( new() ) ).Type );
+
+		// One projection when they hold it in, as wide as the light goes past the doors' tips from the opposite edge
+		var narrow = AreaLight( new() { Size = new Vector2( 30, 20 ), DoorLength = 40, DoorAngles = new Vector4( 0, 0, 0, 0 ) } );
+		Assert.IsTrue( narrow.ShadowIsProjected );
+		Assert.AreEqual( MathF.Atan2( 30, 40 ) * 180 / MathF.PI + 1, narrow.ShadowCone, 1e-2f );
+		Assert.AreEqual( 3u, LightBinnerFeature.Pack( narrow ).Type );
+	}
+
+	[TestMethod]
+	public void AreaLightBoundsAreInFrontOfIt()
+	{
+		var world = new RenderWorld();
+		var light = AreaLight( new(), 100 );
+		light.Radius = 100;
+		world.Add( light );
+
+		Assert.AreEqual( -50, world.BoundsCenter[light.Index].z, 1e-3f );
+		Assert.AreEqual( new Vector3( 100, 100, 50 ), world.BoundsExtents[light.Index] );
+
+		// Barn doors keep it narrower: from the emitter's edge, no steeper than past a door's tip from the opposite edge
+		light.Area = new() { Size = new Vector2( 30, 20 ), DoorLength = 40, DoorAngles = new Vector4( 0, 0, 0, 0 ) };
+		var extents = world.BoundsExtents[light.Index];
+		var (wide, high) = (15 + 100 * 0.6f, 10 + 100 / MathF.Sqrt( 5 ));
+		Assert.AreEqual( MathF.Min( wide, high ), MathF.Min( extents.x, extents.y ), 1e-2f );
+		Assert.AreEqual( MathF.Max( wide, high ), MathF.Max( extents.x, extents.y ), 1e-2f );
+		Assert.AreEqual( 50, extents.z, 1e-3f );
+
+		// One laid flat holds nothing in to its side
+		light.Area = light.Area with { DoorAngles = new Vector4( 90, 0, 0, 0 ) };
+		extents = world.BoundsExtents[light.Index];
+		Assert.AreEqual( 100, MathF.Max( extents.x, extents.y ), 1e-3f );
+		Assert.AreEqual( high, MathF.Min( extents.x, extents.y ), 1e-2f );
+	}
+
 	[TestMethod]
 	public void SpotLightBoundsCoverTheCone()
 	{

@@ -1,172 +1,54 @@
+using Sandbox.UI;
+using UI = Sandbox.UI;
 using Sandbox.Animation;
 
 namespace Editor.AnimGraph;
 
-internal enum RecorderPlaybackSpeed
+internal sealed class RecorderToolbar : UI.Toolbar
 {
-	[Title( "0.25x" )]
-	Quarter,
-	[Title( "0.5x" )]
-	Half,
-	[Title( "1x" )]
-	Normal,
-	[Title( "2x" )]
-	Double,
-	[Title( "4x" )]
-	Quadruple
-}
-
-internal sealed class RecorderToolbar : Widget
-{
-	private sealed class PlaybackSettings
-	{
-		public RecorderPlaybackSpeed Speed { get; set; } = RecorderPlaybackSpeed.Normal;
-	}
-
 	private readonly Window _window;
-	private readonly IconButton _recordButton;
-	private readonly IconButton _clearButton;
-	private readonly IconButton _stepBackwardButton;
-	private readonly IconButton _playButton;
-	private readonly IconButton _stopButton;
-	private readonly IconButton _stepForwardButton;
-	private readonly IconButton _loopButton;
-	private readonly EnumControlWidget _speed;
-	private readonly FloatSlider _timeline;
+	private readonly UI.Button _recordButton, _clearButton, _stepBackwardButton, _playButton, _stopButton, _stepForwardButton, _loopButton, _speed;
+	private readonly UI.SliderControl _timeline;
 	private readonly List<GraphRecording.UpdateInfo> _frames = [];
 	private readonly List<float> _frameTimes = [];
-	private readonly PlaybackSettings _playbackSettings = new();
+	private float _playbackSpeed = 1;
 
 	private bool _wasPaused;
 	private bool _reviewActive;
 	private bool _playing;
 	private bool _loop;
-	private bool _updatingTimeline;
+	private (bool Valid, bool Recording, bool Reviewing, bool Playing, int Count, int Current)? _lastState;
 	private float _playbackAccumulator;
 
 	private SceneModel Model => _window.PreviewModel;
-	private float PlaybackSpeed => _playbackSettings.Speed switch
-	{
-		RecorderPlaybackSpeed.Quarter => 0.25f,
-		RecorderPlaybackSpeed.Half => 0.5f,
-		RecorderPlaybackSpeed.Double => 2f,
-		RecorderPlaybackSpeed.Quadruple => 4f,
-		_ => 1f
-	};
-
-	public RecorderToolbar( Window window, Widget parent ) : base( parent )
+	public RecorderToolbar( Window window, UI.Toolbar playback )
 	{
 		_window = window;
+		AcceptsFocus = true;
+		_recordButton = playback.AddButton( "", "fiber_manual_record", ToggleRecording );
+		_recordButton.Style.FontColor = GraphColors.Red;
+		_clearButton = AddButton( "", "delete", Clear );
+		_clearButton.Tooltip = "Clear recording";
+		AddSeparator();
+		_stepBackwardButton = AddButton( "", "skip_previous", StepBackward );
+		_stepBackwardButton.Tooltip = "Previous update (Left)";
+		_playButton = AddButton( "", "play_arrow", TogglePlayback );
+		_stopButton = AddButton( "", "stop", StopReview );
+		_stopButton.Tooltip = "Stop review";
+		_stepForwardButton = AddButton( "", "skip_next", StepForward );
+		_stepForwardButton.Tooltip = "Next update (Right)";
+		_loopButton = AddToggle( "", "repeat", false, value => _loop = value );
+		_loopButton.Tooltip = "Loop playback";
 
-		FocusMode = FocusMode.Click;
-		FixedHeight = Theme.RowHeight + 2;
-		OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.SurfaceBackground );
-			Paint.DrawRect( LocalRect );
-			return true;
-		};
+		var speeds = new UI.Menu();
+		_speed = AddMenu( "1x", null, speeds );
+		_speed.Tooltip = "Playback speed";
+		foreach ( var speed in new[] { 0.25f, 0.5f, 1f, 2f, 4f } )
+			speeds.AddOption( $"{speed}x", () => { _playbackSpeed = speed; _speed.Text = $"{speed}x"; } );
 
-		var controls = Layout = Layout.Row();
-		controls.Margin = new Sandbox.UI.Margin( 0, 2, 0, 0 );
-		controls.Spacing = 2;
-
-		_recordButton = controls.Add( new IconButton( "fiber_manual_record", ToggleRecording, this )
-		{
-			ToolTip = "Record live graph",
-			Background = Theme.ControlBackground,
-			BackgroundActive = Theme.Red,
-			Foreground = Theme.Red,
-			IconSize = 16
-		} );
-		_clearButton = controls.Add( new IconButton( "delete", Clear, this )
-		{
-			ToolTip = "Clear recording",
-			Background = Theme.ControlBackground,
-			IconSize = 16
-		} );
-		controls.Add( new Separator( 1 )
-		{
-			FixedWidth = 1,
-			FixedHeight = Theme.RowHeight - 8,
-			Color = Color.White.WithAlpha( 0.1f )
-		} );
-
-		_stepBackwardButton = controls.Add( new IconButton( "skip_previous", StepBackward, this )
-		{
-			ToolTip = "Previous update (Left)",
-			Background = Theme.ControlBackground,
-			IconSize = 16
-		} );
-		_playButton = controls.Add( new IconButton( "play_arrow", TogglePlayback, this )
-		{
-			ToolTip = "Play recording (Space)",
-			Background = Theme.ControlBackground,
-			BackgroundActive = Theme.Blue,
-			IconSize = 18
-		} );
-		_stopButton = controls.Add( new IconButton( "stop", StopReview, this )
-		{
-			ToolTip = "Stop review",
-			Background = Theme.ControlBackground,
-			IconSize = 16
-		} );
-		_stepForwardButton = controls.Add( new IconButton( "skip_next", StepForward, this )
-		{
-			ToolTip = "Next update (Right)",
-			Background = Theme.ControlBackground,
-			IconSize = 16
-		} );
-		_loopButton = controls.Add( new IconButton( "repeat", null, this )
-		{
-			ToolTip = "Loop playback",
-			IsToggle = true,
-			Background = Theme.ControlBackground,
-			BackgroundActive = Theme.Blue,
-			IconSize = 16,
-			OnToggled = value => _loop = value
-		} );
-
-		var speedProperty = _playbackSettings.GetSerialized().GetProperty( nameof( PlaybackSettings.Speed ) );
-		_speed = new EnumControlWidget( speedProperty )
-		{
-			MinimumWidth = 64,
-			MaximumWidth = 64,
-			MinimumHeight = Theme.RowHeight,
-			MaximumHeight = Theme.RowHeight,
-			ToolTip = "Playback speed"
-		};
-		controls.Add( _speed );
-
-		var timelinePanel = controls.Add( new Widget( this )
-		{
-			FixedHeight = 24,
-			HorizontalSizeMode = SizeMode.Flexible
-		}, 1 );
-		timelinePanel.OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.ControlBackground );
-			Paint.DrawRect( timelinePanel.LocalRect, 3f );
-			return true;
-		};
-
-		var timeline = timelinePanel.Layout = Layout.Row();
-		timeline.Margin = new Sandbox.UI.Margin( 6, 0 );
-		timeline.Spacing = 4;
-
-		_timeline = timeline.Add( new FloatSlider( timelinePanel )
-		{
-			Minimum = 0,
-			Maximum = 0,
-			Step = 1,
-			Value = 0,
-			HighlightColor = Theme.Blue,
-			HorizontalSizeMode = SizeMode.Flexible
-		}, 1 );
-		_timeline.OnValueEdited = Scrub;
-
+		_timeline = AddChild( new UI.SliderControl( 0, 1 ) { OnValueChanged = value => Seek( (int)MathF.Round( value ) ) } );
+		_timeline.Style.FlexGrow = 1;
+		_timeline.Style.MinWidth = 40;
 		Refresh();
 	}
 
@@ -261,12 +143,6 @@ internal sealed class RecorderToolbar : Widget
 		ApplyRecordedUpdate( updateIndex );
 	}
 
-	private void Scrub()
-	{
-		if ( !_updatingTimeline )
-			Seek( (int)MathF.Round( _timeline.Value ) );
-	}
-
 	private void JumpToStart() => Seek( 0 );
 
 	private void JumpToEnd()
@@ -359,7 +235,7 @@ internal sealed class RecorderToolbar : Widget
 			return;
 		}
 
-		_playbackAccumulator += RealTime.Delta * PlaybackSpeed;
+		_playbackAccumulator += RealTime.Delta * _playbackSpeed;
 		var current = model.Animation.Recording.CurrentIndex;
 
 		while ( current < count - 1 )
@@ -404,31 +280,34 @@ internal sealed class RecorderToolbar : Widget
 		var count = valid ? model.Animation.Recording.Count : 0;
 		var current = reviewing ? model.Animation.Recording.CurrentIndex : 0;
 
+		var state = (valid, recording, reviewing, _playing, count, current);
+		if ( _lastState == state ) return;
+		_lastState = state;
+
 		if ( valid )
 			RefreshRecordedFrames( model, count );
 
-		_recordButton.Enabled = valid && !reviewing;
-		_recordButton.IsActive = recording;
+		Style.Display = canReview ? DisplayMode.Flex : DisplayMode.None;
+		_recordButton.Disabled = !valid || reviewing;
+		_recordButton.Active = recording;
 		_recordButton.Icon = recording ? "stop" : "fiber_manual_record";
-		_recordButton.ToolTip = recording ? "Stop recording" : "Record live graph";
-		_clearButton.Enabled = canReview && !reviewing;
+		_recordButton.Tooltip = recording ? "Stop recording" : "Record live graph";
+		_clearButton.Disabled = !canReview || reviewing;
 
-		_stepBackwardButton.Enabled = canReview && (!reviewing || current > 0);
-		_playButton.Enabled = canReview;
-		_playButton.IsActive = _playing;
+		_stepBackwardButton.Disabled = !canReview || (reviewing && current == 0);
+		_playButton.Disabled = !canReview;
+		_playButton.Active = _playing;
 		_playButton.Icon = _playing ? "pause" : "play_arrow";
-		_playButton.ToolTip = _playing ? "Pause recording (Space)" : "Play recording (Space)";
-		_stopButton.Enabled = reviewing;
-		_stepForwardButton.Enabled = canReview && (!reviewing || current < count - 1);
-		_loopButton.Enabled = canReview;
-		_speed.Enabled = canReview;
+		_playButton.Tooltip = _playing ? "Pause recording (Space)" : "Play recording (Space)";
+		_stopButton.Disabled = !reviewing;
+		_stepForwardButton.Disabled = !canReview || (reviewing && current >= count - 1);
+		_loopButton.Disabled = !canReview;
+		_speed.Disabled = !canReview;
 
-		_updatingTimeline = true;
-		_timeline.Enabled = canReview;
-		_timeline.Minimum = 0;
-		_timeline.Maximum = Math.Max( 0, count - 1 );
+		_timeline.Style.PointerEvents = canReview ? PointerEvents.All : PointerEvents.None;
+		_timeline.Style.Opacity = canReview ? 1 : 0.4f;
+		_timeline.Max = Math.Max( 1, count - 1 );
 		_timeline.Value = current;
-		_updatingTimeline = false;
 
 		var elapsed = current >= 0 && current < _frameTimes.Count ? _frameTimes[current] : 0f;
 		var duration = _frameTimes.Count > 0 ? _frameTimes[^1] : 0f;
@@ -442,11 +321,8 @@ internal sealed class RecorderToolbar : Widget
 			infoText = $"{count} recorded updates";
 		else
 			infoText = valid ? "No recording" : "No preview model";
-		ToolTip = infoText;
-		ToolTip = infoText;
-		_timeline.ToolTip = $"{FormatTime( elapsed )} / {FormatTime( duration )}\n{infoText}";
-
-		Update();
+		Tooltip = infoText;
+		_timeline.Tooltip = $"{FormatTime( elapsed )} / {FormatTime( duration )}\n{infoText}";
 	}
 
 	private static string RecordedUpdateText( int current, int count, GraphRecording.UpdateInfo info )
@@ -466,29 +342,25 @@ internal sealed class RecorderToolbar : Widget
 		return $"{(int)time.TotalMinutes:00}:{time.Seconds:00}.{time.Milliseconds:000}";
 	}
 
-	protected override void OnKeyPress( KeyEvent e )
+	public override void OnButtonTyped( ButtonEvent e )
 	{
-		switch ( e.Key )
+		switch ( e.Button )
 		{
-			case KeyCode.Space: TogglePlayback(); break;
-			case KeyCode.Left: StepBackward(); break;
-			case KeyCode.Right: StepForward(); break;
-			case KeyCode.Home: JumpToStart(); break;
-			case KeyCode.End: JumpToEnd(); break;
+			case "space": TogglePlayback(); break;
+			case "left": StepBackward(); break;
+			case "right": StepForward(); break;
+			case "home": JumpToStart(); break;
+			case "end": JumpToEnd(); break;
 			default:
-				base.OnKeyPress( e );
+				base.OnButtonTyped( e );
 				return;
 		}
 
-		e.Accepted = true;
+		e.StopPropagation = true;
 	}
 
-	[EditorEvent.Frame]
-	public void Tick()
+	public void UpdateRecording()
 	{
-		if ( !Visible )
-			return;
-
 		AdvancePlayback();
 		Refresh();
 	}

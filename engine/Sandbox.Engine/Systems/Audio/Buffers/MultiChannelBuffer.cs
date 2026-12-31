@@ -1,63 +1,54 @@
-﻿namespace Sandbox.Audio;
+namespace Sandbox.Audio;
 
-/// <summary>
-/// Holds up to 8 mix buffers, which usually represent output speakers.
-/// </summary>
+/// <summary>Borrowed by native processors for a single call. Passed by ref from the buffer owner.</summary>
+internal readonly struct MixBufferView( IntPtr data, int channels )
+{
+	internal readonly IntPtr Data = data;
+	internal readonly int Channels = channels;
+}
+
+/// <summary>Planar audio with one block per output channel.</summary>
 public sealed class MultiChannelBuffer : IDisposable
 {
-	// 8 buffers, 512 floats each, about 16kb
-	internal CAudioMixDeviceBuffers _native;
 	internal PerChannel<MixBuffer> _buffers;
+	MixBufferView view;
+	bool disposed;
 
-	// Freed by the finalizer: each channel's MixBuffer keeps this alive while a span over it may be in use
-	readonly CAudioMixDeviceBuffers _owned;
-	const int nativeBytes = 8 * 512 * sizeof( float );
+	internal ref MixBufferView View
+	{
+		get
+		{
+			ObjectDisposedException.ThrowIf( disposed, this );
+			return ref view;
+		}
+	}
 
-	/// <summary>
-	/// How many channels do we have
-	/// </summary>
 	public int ChannelCount { get; }
 
-	public MultiChannelBuffer( int channelCount = 8 )
+	public unsafe MultiChannelBuffer( int channelCount = 8 )
 	{
-		Assert.True( channelCount > 0 );
-		Assert.True( channelCount <= 8 );
+		if ( channelCount is < 1 or > 8 ) throw new ArgumentOutOfRangeException( nameof( channelCount ) );
 
-		_native = _owned = CAudioMixDeviceBuffers.Create( channelCount );
 		ChannelCount = channelCount;
-		GC.AddMemoryPressure( nativeBytes );
+		var data = MixBuffer.Allocate( channelCount );
+		fixed ( float* p = data.Span )
+			view = new MixBufferView( (IntPtr)p, channelCount );
 
-		for ( int i = 0; i < ChannelCount; i++ )
+		for ( int i = 0; i < channelCount; i++ )
 		{
-#pragma warning disable CA2000 // Dispose objects before losing scope
-			// Dispose is handled in Dispose()
-			_buffers.Set( new AudioChannel( i ), new MixBuffer( _native.GetBuffer( i ), this ) );
-#pragma warning restore CA2000 // Dispose objects before losing scope
+			var samples = data.Slice( i * AudioEngine.MixBufferSize, AudioEngine.MixBufferSize );
+#pragma warning disable CA2000 // Disposed with the parent
+			_buffers.Set( new AudioChannel( i ), new MixBuffer( samples, this ) );
+#pragma warning restore CA2000
 		}
 	}
 
-	~MultiChannelBuffer()
-	{
-		if ( _owned.IsNull ) return;
-
-		_owned.Destroy();
-		GC.RemoveMemoryPressure( nativeBytes );
-	}
-
-	/// <summary>
-	/// Delete and release all resources. Cannot be used again.
-	/// </summary>
 	public void Dispose()
 	{
-		if ( _native.IsNull )
-			return;
-
+		if ( disposed ) return;
+		disposed = true;
 		for ( int i = 0; i < ChannelCount; i++ )
-		{
-			_buffers.Get( new AudioChannel( i ) ).ClearPointer();
-		}
-
-		_native = default;
+			Get( i ).Dispose();
 	}
 
 	/// <summary>
@@ -159,23 +150,6 @@ public sealed class MultiChannelBuffer : IDisposable
 	{
 		for ( int i = 0; i < ChannelCount; i++ )
 			_buffers.Get( new AudioChannel( i ) ).HardLimit();
-	}
-
-	/// <summary>
-	/// Send to device output
-	/// </summary>
-	internal void SendToOutput()
-	{
-		if ( !g_pAudioDevice.IsValid() )
-			return;
-
-		g_pAudioDevice.SendOutput( _native );
-
-		// If we are recording a screencapture we also need to send the buffer to the movie recorder
-		if ( ScreenRecorder.IsRecording() && g_pAudioDevice.BytesPerSample() == 4 && g_pAudioDevice.ChannelCount() == 2 )
-		{
-			ScreenRecorder.RecordAudioSample( _native );
-		}
 	}
 
 	/// <summary>

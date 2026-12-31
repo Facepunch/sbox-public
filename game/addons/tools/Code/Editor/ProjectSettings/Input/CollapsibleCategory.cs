@@ -56,7 +56,7 @@ internal partial class CollapsibleCategory : Widget
 		Header = Layout.Add( new CollapsibleHeader( this ) );
 		Header.Icon = icon;
 		Header.Title = categoryName;
-		Header.Color = Theme.Blue;
+		Header.Color = Theme.Text;
 		Header.IsCollapsable = true;
 		Header.IsExpanded = true;
 		Header.BuildUI();

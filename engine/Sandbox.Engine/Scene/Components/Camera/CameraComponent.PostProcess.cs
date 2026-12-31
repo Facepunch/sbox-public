@@ -90,6 +90,13 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	public bool EnablePostProcessing { get; set; } = true;
 
 	/// <summary>
+	/// Apply effects from scene volumes in addition to effects on this camera.
+	/// Disable for intermediate render targets that will be composited before colour grading.
+	/// </summary>
+	[Property, ShowIf( nameof( EnablePostProcessing ), true )]
+	public bool EnablePostProcessVolumes { get; set; } = true;
+
+	/// <summary>
 	/// If set then we'll trigger post process volumes from this position, instead of the camera's position.
 	/// </summary>
 	[Property]

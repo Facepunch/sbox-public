@@ -24,6 +24,19 @@ public abstract class PrimitiveEditor : IDisposable
 
 	protected Transform ConstructionFrame { get; set; } = Transform.Zero;
 	public virtual Transform BuildTransform => ConstructionFrame;
+
+	internal virtual PolygonMesh BuildCentered()
+	{
+		var mesh = Build();
+		if ( mesh is null ) return null;
+
+		var center = mesh.CalculateBounds().Center;
+		mesh.ApplyTransform( new Transform( -center ) );
+		var frame = BuildTransform;
+		mesh.Transform = new Transform( frame.PointToWorld( center ), frame.Rotation );
+		return mesh;
+	}
+
 	protected Ray LocalRay => Gizmo.CurrentRay.ToLocal( ConstructionFrame );
 
 	protected void UpdateConstructionFrame( SceneTrace trace, bool alignSurface = false )
@@ -51,6 +64,13 @@ public abstract class PrimitiveEditor : IDisposable
 		point = ConstructionFrame.PointToLocal( point );
 		normal = ConstructionFrame.NormalToLocal( normal );
 		return true;
+	}
+
+	protected Vector3? SnapVertex()
+	{
+		if ( !Tool.MeshTool.VertexSnappingEnabled ) return null;
+		var vertex = Tool.MeshTrace.GetClosestVertex( 8 );
+		return vertex.IsValid() ? ConstructionFrame.PointToLocal( vertex.PositionWorld ) : null;
 	}
 
 	protected float GetPointSize( Vector3 point, float size )

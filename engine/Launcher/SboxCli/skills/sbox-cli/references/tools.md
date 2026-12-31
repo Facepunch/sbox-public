@@ -52,7 +52,7 @@ Times are wall time including waits; take a second capture if the first ran cold
 
 ## Editor toolsets
 
-These ship with the editor (the built-in `tools` addon and Hammer) and are present in any editor
+These ship with the editor (the built-in `tools` addon) and are present in any editor
 session. Games only have the entry points above, the `perf` tools, and whatever their own code
 registers.
 
@@ -91,6 +91,16 @@ operations in one `animgraph_edit`. The same type and reroute-cycle checks apply
 **`editor`** — `editor_status`, `compile_status` (every compiler's errors and warnings with file
 and line), `console_command`.
 
+**`graph`** — use `shadergraph_create` with `domain` set to `Surface`, `Sky` or `PostProcess`.
+Use `shadergraph_inspect` for the current revision. Duplicating a local group links its contents.
+`shadergraph_set_slang` accepts a named function with optional quoted includes above it.
+When creating a function or adding an input, choose Float (default, width 1-4), Int (1-3) or Bool (1).
+Declare texture inputs in the editor. `shadergraph_add_function_output` inherits the source type
+when you omit `width` and `kind`. Always omit both for texture sources.
+The width tools preserve the numeric type unless you pass `kind`. To convert a texture port
+to a numeric type, specify both `kind` and `width`.
+Use `shadergraph_create_material` for saved surface and sky graphs.
+
 **`ui`** — live Razor/CSS UI inspection: `ui_panel_dump`, `ui_matched_rules`, `ui_hit_test`,
 `ui_screenshot`, `ui_pixels`, `ui_probe`, `ui_probe_batch`, `ui_set_style`, `ui_set_pseudo`,
 `text_measure`, `ui_batch_stats`.
@@ -102,18 +112,6 @@ and line), `console_command`.
 **`package`** — the sbox.game backend: `find_packages`, `get_package`, `install_package`.
 
 **`log`** — `log_info`, `log_warning`, `log_error` (write to the editor console).
-
-**`hammer`** — the map editor. Maps (`.vmap`) are not scenes; these tools work on the map open in
-Hammer and identify nodes by integer id. `hammer_status`, `hammer_open_map`, `hammer_save`,
-`hammer_find_nodes`, `hammer_get_node`, `hammer_set_node`, `hammer_select`, `hammer_get_selection`,
-`hammer_create_entity`, `hammer_create_entities`, `hammer_entity_classes`,
-`hammer_create_game_object`, `hammer_set_components`, `hammer_create_primitive`,
-`hammer_list_primitives`, `hammer_create_mesh`, `hammer_mesh_faces`, `hammer_mesh_stats`,
-`hammer_set_face_material`, `hammer_assign_asset`, `hammer_replace_material`, `hammer_move_nodes`,
-`hammer_duplicate_nodes`, `hammer_delete_nodes`, `hammer_trace`, `hammer_focus_nodes`,
-`hammer_set_camera`, `hammer_views`, `hammer_screenshot`, `hammer_run_command`,
-`hammer_list_commands`, `hammer_build_map`, `hammer_build_status`, `hammer_compiled_map_stats`,
-`hammer_undo`, `hammer_redo`, and optimisation helpers.
 
 ## Publishing
 
@@ -139,7 +137,7 @@ For the full review workflow read `sbox-cli --skill sbox-publishing`.
 `set_component` validates everything before applying anything, and both are undoable.
 
 **Look at it.** `editor_camera_screenshot` (after `set_editor_camera`), `camera_screenshot` in play
-mode, `ui_screenshot`, `hammer_screenshot` and `asset_thumbnail` return images. `sbox-cli --call`
+mode, `ui_screenshot` and `asset_thumbnail` return images. `sbox-cli --call`
 saves them to files and prints the paths so you can view them.
 
 **Batch cheap reads.** `call_tools` runs several calls in one round trip:

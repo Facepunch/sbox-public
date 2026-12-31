@@ -21,8 +21,7 @@ public partial class Terrain
 
 
 	bool _hasHoles;
-	int[] _rowHoleCounts;
-	int _holeCount;
+	internal TerrainHoles _holes;
 
 	RectInt ClampToResolution( RectInt region )
 	{
@@ -37,31 +36,8 @@ public partial class Terrain
 
 	void UpdateHoleState( RectInt region )
 	{
-		int res = Storage.Resolution;
-
-		if ( _rowHoleCounts?.Length != res )
-		{
-			_rowHoleCounts = new int[res];
-			_holeCount = 0;
-			region = new RectInt( 0, 0, res, res );
-		}
-
-		region = ClampToResolution( region );
-
-		for ( int y = region.Top; y < region.Bottom; y++ )
-		{
-			int count = 0;
-			foreach ( var packed in Storage.ControlMap.AsSpan( y * res, res ) )
-			{
-				if ( new CompactTerrainMaterial( packed ).IsHole )
-					count++;
-			}
-
-			_holeCount += count - _rowHoleCounts[y];
-			_rowHoleCounts[y] = count;
-		}
-
-		_hasHoles = _holeCount > 0;
+		_holes = TerrainHoles.Build( Storage.ControlMap, Storage.Resolution, _holes, ClampToResolution( region ) );
+		_hasHoles = _holes.Count > 0;
 
 		if ( _so.IsValid() )
 			_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
@@ -88,6 +64,7 @@ public partial class Terrain
 		if ( flags.HasFlag( SyncFlags.Control ) )
 			ControlMap.GetPixels( regionTuple, 0, 0, Storage.ControlMap.AsSpan(), ImageFormat.R32_UINT, regionTuple, ControlMap.Width );
 
+		ReadBackFromGpu( flags, region );
 		ApplyCollisionChanges( flags, region );
 	}
 
@@ -96,6 +73,15 @@ public partial class Terrain
 	/// </summary>
 	public void SyncGPUTexture()
 	{
+		UploadMaps();
+		HeightsChanged( new RectInt( 0, 0, Storage.Resolution, Storage.Resolution ) );
+	}
+
+	void UploadMaps()
+	{
+		// Edits not read back are overwritten
+		_unread.Clear();
+
 		if ( !Graphics.IsAvailable ) return;
 
 		HeightMap.Update( new ReadOnlySpan<ushort>( Storage.HeightMap ) );
@@ -111,7 +97,10 @@ public partial class Terrain
 
 		region = ClampToResolution( region );
 
-		SyncGPUTexture();
+		UploadMaps();
+		if ( flags.HasFlag( SyncFlags.Height ) )
+			HeightsChanged( region );
+
 		ApplyCollisionChanges( flags, region );
 	}
 

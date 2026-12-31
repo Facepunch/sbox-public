@@ -80,7 +80,7 @@ internal partial class SurfaceWindow
 				// otherwise a panel that just resized draws a texture with nothing in it yet.
 				PanelHost.SceneServices?.BeforeRender();
 
-				DrawFrame();
+				if ( DrawsLater?.Invoke() != true ) DrawFrame();
 				return true;
 			}
 		}
@@ -91,6 +91,12 @@ internal partial class SurfaceWindow
 
 		return false;
 	}
+
+	/// <summary>
+	/// Asked once a frame has been laid out. True leaves drawing it to whoever answered, for a window showing something
+	/// that's rendered later in the frame. They call <see cref="DrawFrame"/> before the next one.
+	/// </summary>
+	internal Func<bool> DrawsLater { get; set; }
 
 	/// <summary>
 	/// Let frames run inside a frame that's already running - see IPanelWindow.
@@ -176,10 +182,9 @@ internal partial class SurfaceWindow
 	/// </summary>
 	void UpdateImeArea()
 	{
-		if ( Surface.Focus is not { } focus ) return;
+		if ( (Surface.InputHandler?.CaretRect ?? Surface.Focus?.ImeCaretRect) is not { } rect ) return;
 
 		// Surface pixels to window coordinates
-		var rect = focus.ImeCaretRect;
 		rect = new Rect( PixelsToWindow( rect.Position ), PixelsToWindow( rect.Size ) );
 
 		if ( rect == _imeArea ) return;
@@ -189,10 +194,62 @@ internal partial class SurfaceWindow
 		Sdl.SetTextInputArea( Handle, ref area, 0 );
 	}
 
-	void DrawFrame()
+	/// <summary>
+	/// Draw what was laid out and put it on screen.
+	/// </summary>
+	internal void DrawFrame()
 	{
 		// The whole frame on Borealis.Vulkan; without it there's nothing to draw on
-		using ( StartupProfile.Measure( "First render and present", !IsShown ) ) _borealis?.Present( BackgroundColor, ClearsBackground, Surface.Render );
+		using ( StartupProfile.Measure( "First render and present", !IsShown ) ) PresentFrame();
+		FrameDrawn();
+	}
+
+	/// <summary>
+	/// The part of <see cref="DrawFrame"/> the render thread can do, once the window has been shown.
+	/// </summary>
+	internal void PresentFrame()
+	{
+		if ( _borealis is null ) return;
+
+		var (picture, live) = (_picture, _live);
+		(_picture, _live) = (null, default);
+
+		// A texture that streams in sharpens without saying so, so the whole window is still drawn now and then
+		var only = RedrawsLiveOnly && picture is not null && picture == _drawnPicture && ReferenceEquals( _borealis.Target, _drawnTarget ) && _sinceWhole < 0.5f;
+		if ( !only ) _drawnPicture = null;
+
+		if ( !_borealis.Present( BackgroundColor, ClearsBackground, Surface.Render, only ? live : null ) || only ) return;
+
+		_drawnPicture = picture;
+		_drawnTarget = _borealis.Target;
+		_sinceWhole = 0;
+	}
+
+	[ConVar( "ui_redraw_live_only", Help = "Draw only the scene view of a window in which nothing else has changed" )]
+	internal static bool RedrawsLiveOnly { get; set; } = true;
+
+	// What the next frame shows and which part of it is live, and what the last whole one showed and where it's kept
+	int? _picture, _drawnPicture;
+	Rect _live;
+	Texture _drawnTarget;
+	RealTimeSince _sinceWhole;
+
+	/// <summary>
+	/// Called between laying out a frame and drawing it, with the textures in it that are new every frame and the part of
+	/// the window they're in, in pixels. Only that part is drawn while nothing else has changed.
+	/// </summary>
+	internal void DrawsLive( List<Texture> textures, Rect rect )
+	{
+		_picture = Surface?.System.HashPicture( textures );
+		_live = rect;
+	}
+
+	/// <summary>
+	/// The rest of <see cref="DrawFrame"/>, on the main thread.
+	/// </summary>
+	internal void FrameDrawn()
+	{
+		if ( Surface is null ) return;
 
 		// A window is created hidden so the user never sees it blank at the wrong size - the
 		// first drawn frame is when it appears. Anything asked of it before now, like being
@@ -200,7 +257,7 @@ internal partial class SurfaceWindow
 		if ( !IsShown )
 		{
 			OnFirstShow();
-			IsShown = Window.Show();
+			IsShown = ShowWindow();
 		}
 
 		ApplyCursorShape();

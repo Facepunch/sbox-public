@@ -14,23 +14,65 @@ internal sealed partial class GraphPage
 	[StyleSheet.Inline( "shadergraph-node", """
 		.graph-node > .node-preview { border: 2px solid #484b52; border-radius: 5px; }
 		.graph-node.selected > .node-preview { border-color: #699fff; }
-		.graph-node.comment > .heading { flex-shrink: 0; pointer-events: all; cursor: move; }
-		.graph-node.comment > .body { margin: 3px 10px 12px; white-space: pre-wrap; overflow: hidden; text-overflow: ellipsis; }
-		.graph-node.comment.selected { outline: 2px solid #699fff; }
 		.graph-node > .heading.primary { padding-right: 0; }
 		.graph-node > .heading.primary > .label { margin-right: 3px; }
 		.graph-node > .heading.primary > .graph-socket { margin-left: auto; margin-right: -9px; }
 		.graph-node.reroute { border-radius: 12px; }
-		.graph-node.reroute > .heading { height: 22px; margin: 0 -9px; padding: 0; gap: 6px; justify-content: space-between; }
-		.graph-node.reroute > .note { margin: 4px 9px 0; font-size: 11px; color: #c9d0da; white-space: nowrap; text-overflow: ellipsis; }
+		.graph-node.reroute > .heading { margin: 0 -9px; padding: 0; gap: 6px; justify-content: space-between; }
+		.graph-node.reroute > .note { height: 20px; margin: 4px 9px 0; font-size: 11px; color: #c9d0da; white-space: nowrap; text-overflow: ellipsis; }
 		.graph-socket.error { outline: 3px solid #ff827a; }
 		.graph-socket.warning { outline: 3px solid #ffc65f; }
 		""" )]
 	private sealed class ShaderCanvas( GraphPage page ) : GraphCanvas
 	{
+		public override string DocumentPath => page.FilePath;
+
 		// Every tab fills the same slot. Its size is known before a new canvas has a layout.
 		protected override Rect Viewport => Box.Rect.Width > 0 || Parent == null
 			? base.Viewport : new Rect( Vector2.Zero, Parent.Box.RectInner.Size );
+
+		protected override bool CanMoveConnections( ConnectionMove move )
+		{
+			if ( move.From is not ShaderSocket || move.To is not ShaderSocket target ) return false;
+			for ( int i = 0; i < move.Count; i++ )
+			{
+				if ( move.Anchors[i] is InterfaceSocket pin )
+				{
+					if ( !page.CanConnectInterface( pin, target ) ) return false;
+					continue;
+				}
+
+				var input = (ShaderSocket)move.Input( i );
+				var output = (ShaderSocket)move.Output;
+				if ( page.document.ConnectionError( input.NodeId, input.Port, output.NodeId, output.Port ) != null ) return false;
+			}
+			return true;
+		}
+
+		protected override void MoveConnections( ConnectionMove move )
+		{
+			page.Run( () => page.Edit( "Move Connections", () => page.document.ApplyBatch( Apply ) ) );
+
+			void Apply( GraphDocument document )
+			{
+				var from = (ShaderSocket)move.From;
+				var to = (ShaderSocket)move.To;
+				for ( int i = 0; i < move.Count; i++ )
+				{
+					// Retarget the group pin and its external wires together, preserving its name and order.
+					if ( move.Anchors[i] is InterfaceSocket )
+					{
+						document.ReplaceGroupPort( page.level, from.NodeId, from.Port, new( to.NodeId, to.Port, to.IsOutput ) );
+						continue;
+					}
+
+					if ( !from.IsOutput ) document.DisconnectInput( page.level, from.NodeId, from.Port );
+					var input = (ShaderSocket)move.Input( i );
+					var output = (ShaderSocket)move.Output;
+					document.Connect( input.NodeId, input.Port, output.NodeId, output.Port );
+				}
+			}
+		}
 
 		internal void RequestLayout() => SetNeedsFinalLayout();
 
@@ -59,7 +101,8 @@ internal sealed partial class GraphPage
 	internal string Level => level;
 	internal bool HasNodes => nodes.Count > 0;
 	internal bool CanSelectAll => SelectionCount < nodes.Count;
-	internal bool CanCommentSelection => !view.IsEditing && view.AnySelected( item => !item.IsBackdrop );
+	internal bool CanCommentSelection => !view.IsEditing && SelectionCount > 0;
+	internal bool CanDeleteSelection => view.SelectedWires.Count > 0 || CanEditSelection;
 	internal bool CanEditSelection => view.AnySelected( item => item is NodeView { Model.IsOutput: false } );
 	internal bool CanUngroup => CanEditSelection && !view.AnySelected( item =>
 		item is NodeView { Model: { IsOutput: false, Kind: not GraphDocument.GroupType } } );
@@ -74,14 +117,17 @@ internal sealed partial class GraphPage
 		owner = host;
 		view = parent.AddChild( new ShaderCanvas( this ) );
 		ApplyGridSettings();
+		view.EnableMinimap( ShaderGraphWindow.Minimap );
 		view.Style.Display = DisplayMode.None;
 		BindClipboard();
-		view.AddEventListener( "ondrop", DropImages );
+		view.AddEventListener( "ondrop", DropAssets );
 		view.OverviewChanged += () => StatusChanged?.Invoke();
 		view.ContextMenuRequested += owner.ShowNodeMenu;
 		view.WireMenuRequested += ShowWireMenu;
+		view.BackgroundDoubleClicked += Leave;
+		view.WiresCrossed += EditCrossedWires;
 		view.NodesMoved += MoveNodes;
-		view.CreateRequested += OpenPicker;
+		view.CreateRequested += OpenCanvasMenu;
 		view.ConnectRequested += Connect;
 		view.DisconnectRequested += Disconnect;
 		view.SocketActivated += PreviewSocket;
@@ -103,28 +149,64 @@ internal sealed partial class GraphPage
 	internal void CommentSelection()
 	{
 		if ( !CanCommentSelection ) return;
-		var bounds = view.SelectionBounds.Grow( 32, 96, 32, 32 );
-		var position = view.SnapPosition( bounds.Position );
-		var size = (bounds.BottomRight - position).SnapToGrid( 1 );
-		if ( GraphNode.CommentLimits.ClosestPoint( size ) != size )
+		var bounds = view.CommentSelectionBounds;
+		if ( GraphNode.CommentLimits.ClosestPoint( bounds.Size ) != bounds.Size )
 		{
 			owner.Hint( "Select a smaller area. A comment can span up to 10,000 canvas units." );
 			return;
 		}
 		Insert( "Comment Selection", () =>
 		{
-			var node = document.AddNode( "CommentNode", level, position );
-			document.History.SetComment( node, node.Comment with { Size = size } );
+			var node = document.AddNode( "CommentNode", level, bounds.Position );
+			document.History.SetComment( node, node.Comment with { Size = bounds.Size, Shrink = true, Layer = view.CommentSelectionLayer } );
 			return node;
 		} );
 	}
 
+	internal bool CanRemoveFromComment => view.GetCommentRemovals().Any();
+
+	internal void RemoveFromComment()
+	{
+		var changes = view.GetCommentRemovals().ToArray();
+		if ( changes.Length == 0 ) return;
+		Edit( "Remove from Comment", () =>
+		{
+			foreach ( var (frame, excluded) in changes )
+				SaveComment( (NodeView)frame, excluded );
+		}, layoutOnly: true );
+	}
+
 	internal void EditComment( GraphNode node, CommentState state ) =>
-		Edit( "Edit Comment", () => document.History.SetComment( node, state ), node.Id, "Comment", layoutOnly: true );
+		Edit( "Edit Comment", () =>
+		{
+			if ( node.Comment.Shrink && !state.Shrink )
+			{
+				var frame = nodes[node.Id];
+				document.History.Move( node, frame.Position );
+				state = state with { Size = frame.Size };
+			}
+			document.History.SetComment( node, state );
+		}, node.Id, "Comment", layoutOnly: true );
+
+	// Keep the last fitted rectangle when the final member leaves a frame.
+	private void SaveComment( NodeView frame, HashSet<string> excluded )
+	{
+		document.History.Move( frame.Model, frame.Position );
+		document.History.SetComment( frame.Model, frame.Model.Comment with { Size = frame.Size, ExcludedNodes = excluded } );
+	}
 
 	private void MoveNodes( IReadOnlyCollection<NodeItem> items )
 	{
-		if ( items.Count == 1 && items.First() is NodeView item && view.PickWire() is ShaderSocket wire &&
+		void Move()
+		{
+			foreach ( NodeView moved in items )
+			{
+				if ( moved.IsBackdrop ) SaveComment( moved, view.CommentExclusions( moved ) );
+				else document.History.Move( moved.Model, moved.Position );
+			}
+		}
+
+		if ( SelectionCount == 1 && view.Selection.First() is NodeView { IsBackdrop: false } item && view.PickWire() is ShaderSocket wire &&
 			document.CanInsert( item.Model, document.Describe( item.Model ) ) )
 		{
 			try
@@ -132,26 +214,26 @@ internal sealed partial class GraphPage
 				EditSelection( "Insert on Wire", () =>
 				{
 					document.InsertOnWire( item.Model, wire.Model, wire.Port );
-					document.History.Move( item.Model, item.Position );
+					Move();
 					return [item.Model.Id];
 				} );
 			}
 			catch ( Exception error )
 			{
-				item.Place( item.Model.Position );
+				foreach ( NodeView moved in items ) moved.Place( moved.Model.Position );
+				view.UpdateViews( force: true );
 				Report( error );
 			}
 			return;
 		}
-		Edit( "Move Nodes", () =>
-		{
-			foreach ( NodeView moved in items ) document.History.Move( moved.Model, moved.Position );
-		}, layoutOnly: true );
+		Edit( "Move Nodes", Move, layoutOnly: true );
 	}
 
-	private void OpenPicker( GraphSocket socket, Vector2 point )
+	private void OpenCanvasMenu( GraphSocket socket, Vector2 point )
 	{
-		if ( socket is InterfaceSocket ) owner.Hint( "Drop on a socket inside this group." );
+		if ( socket == null && view.Selection.FirstOrDefault() is NodeView selected )
+			owner.ShowNodeMenu( selected );
+		else if ( socket is InterfaceSocket ) owner.Hint( "Drop on a socket inside this group." );
 		else Picker( point, socket as ShaderSocket );
 	}
 
@@ -183,17 +265,36 @@ internal sealed partial class GraphPage
 		menu.Open( view, UI.Popup.PositionMode.UnderMouse );
 	}
 
+	private void EditCrossedWires( IReadOnlyDictionary<GraphSocket, Vector2> hits, bool reroute )
+	{
+		if ( !reroute )
+		{
+			DisconnectInputs( hits.Keys.OfType<ShaderSocket>() );
+			return;
+		}
+
+		Run( () => EditSelection( "Insert Reroutes", () =>
+		{
+			var reserved = new List<Rect>();
+			var ids = new List<string>();
+			foreach ( var (socket, point) in hits )
+			{
+				if ( socket is not ShaderSocket input || document.BrokenSource( input.Model, input.Port ) != null ) continue;
+				if ( view.FindSpace( point, GraphLayout.RerouteSize, reserved ) is not {} space ) continue;
+				reserved.Add( new( space, GraphLayout.RerouteSize ) );
+				ids.Add( document.InsertReroute( input.Model, input.Port, space ).Id );
+			}
+			var inserted = ids.ToArray();
+			document.History.PendingEdit.VisibleNodes = (level, [], inserted);
+			return inserted;
+		} ) );
+	}
+
 	private void InsertReroute( ShaderSocket input, Vector2 position )
 	{
 		Run( () => EditSelection( "Insert Reroute", () =>
 			[document.InsertReroute( input.Model, input.Port, position ).Id] ) );
 	}
-
-	internal void DissolveReroute( GraphNode node ) => Run( () => EditSelection( "Dissolve Reroute", () =>
-	{
-		document.DissolveReroute( node );
-		return [];
-	} ) );
 
 	private void Disconnect( GraphSocket socket )
 	{
@@ -207,19 +308,30 @@ internal sealed partial class GraphPage
 			// Exposed group pins are part of the interface, not ordinary input wires.
 			var inputs = view.ConnectedInputs( output ).OfType<ShaderSocket>().ToArray();
 			if ( inputs.Length == 0 ) return;
-			Run( () => Edit( "Disconnect Output", () =>
-			{
-				foreach ( var target in inputs )
-					document.DisconnectInput( level, target.NodeId, target.Port );
-			} ) );
+			DisconnectInputs( inputs );
 		}
 	}
+
+	private void DisconnectInputs( IEnumerable<ShaderSocket> inputs ) => Run( () => Edit( "Disconnect", () =>
+	{
+		foreach ( var input in inputs )
+			document.DisconnectInput( level, input.NodeId, input.Port );
+	} ) );
 
 	private void HoverConnection( GraphSocket origin, GraphSocket hovered )
 	{
 		if ( !view.IsVisible ) return;
+		if ( view.IsMovingConnections )
+		{
+			owner.Hint( origin is InterfaceSocket ? "Move the link from the node inside the group. Esc to cancel."
+				: origin.IsOutput ? "Drag to another output to move all outgoing links. Esc to cancel."
+				: "Drag to a free input to move this link. Esc to cancel." );
+			return;
+		}
 		if ( (origin as InterfaceSocket ?? hovered as InterfaceSocket) is {} pin )
 		{
+			if ( (origin as ShaderSocket ?? hovered as ShaderSocket) is {} child && CanConnectInterface( pin, child ) )
+				view.SnapToHoveredSocket();
 			owner.Hint( pin.Child == null ? pin.Tooltip : pin.IsOutput
 				? "Drag to another input to share this value. Alt+click a child input to disconnect its branch."
 				: "Drag to another output to change this pin. Edit its name in Properties." );
@@ -234,7 +346,9 @@ internal sealed partial class GraphPage
 
 		var input = start.IsOutput ? end : start;
 		var output = start.IsOutput ? start : end;
-		owner.Hint( document.ConnectionError( input.NodeId, input.Port, output.NodeId, output.Port ) ?? $"Connect {output.Port} to {input.Port}" );
+		var error = document.ConnectionError( input.NodeId, input.Port, output.NodeId, output.Port );
+		if ( error == null ) view.SnapToHoveredSocket();
+		owner.Hint( error ?? $"Connect {output.Port} to {input.Port}" );
 	}
 
 	internal void Deactivate()
@@ -254,6 +368,7 @@ internal sealed partial class GraphPage
 			view.EnsureCapacity( nodes.Count + (level == null ? 0 : 2), nodes.Values.Sum( item => item.Model.Inputs.Count ) );
 			foreach ( var item in nodes.Values ) view.AddNode( item, item.Model.Position );
 			foreach ( var input in inputSockets.Values ) UpdateInput( input );
+			RefreshReroutes();
 			if ( openingGroup != null ) ShowInterface( openingGroup );
 			RestoreSelection( [] );
 		}
@@ -327,7 +442,8 @@ internal sealed partial class GraphPage
 		}
 		if ( node.Kind == "SplitVector" && port == "W" ) value += ", fourth component (alpha for RGBA)";
 		var shortcut = socket.IsOutput ? NodeDefinition.PreviewHint : "Double-click to preview. Right-click the wire to insert a reroute. Alt+click to disconnect.";
-		return $"{name} ({value}). {shortcut}";
+		var move = socket.IsOutput ? "Ctrl+drag to move all outgoing links." : "Ctrl+drag to move this link.";
+		return $"{name} ({value}). {move} {shortcut}";
 	}
 
 	internal void ApplyGridSettings()
@@ -357,13 +473,14 @@ internal sealed partial class GraphPage
 			return "Double-click a node to focus it. Drag to select nodes. Zoom in to edit sockets.";
 		if ( view.Selection.Count == 0 )
 			return level == null
-				? "Right-click or Shift+A to add a node. Drag between sockets to connect. Double-click an output to preview."
-				: "Drag to Add Input or Add Output to expose a pin. Edit names in Properties. Alt+Up to leave.";
+				? "Right-click to add a node. Drag between sockets to connect. Right-drag across wires with Shift to reroute or Ctrl to cut."
+				: "Drag to Add Input or Add Output to expose a pin. Double-click empty space or press Alt+Up to leave.";
 		if ( view.Selection.Count > 1 )
-			return $"{view.Selection.Count} selected. Edit shared values in Properties. Ctrl+G to group. Shift+C to add a comment.";
+			return $"{view.Selection.Count} selected. Right-click for selection actions. Shift+A to add a node. Ctrl+G to group.";
 		return Selection.First() switch
 		{
-			{ Kind: "CommentNode" } => "Drag the header to move the comment or the corner to resize. F2 to rename. Edit the text and color in Properties.",
+			{ Kind: "CommentNode", Comment.Shrink: true } => "Drag the frame to move its contents. Select nodes and press Alt+P to detach them. Turn off Shrink to resize manually.",
+			{ Kind: "CommentNode" } => "Drag the frame to move its contents or the corner to resize. Enable Shrink in Properties to fit the contents.",
 			{ Kind: GraphDocument.GroupType } => "Double-click to edit the group. F2 to rename. Edit pins in Properties. Ctrl+Shift+G to ungroup.",
 			{ Kind: "SubgraphNode" } => "Double-click to open this function in a tab. Alt+click an input to disconnect it.",
 			{ IsOutput: true } => "Drag to connect. Alt+click an input or output to disconnect.",
@@ -371,14 +488,19 @@ internal sealed partial class GraphPage
 		};
 	}
 
-	internal Task ExtractAsync( string destination )
+	internal async Task ExtractAsync( string destination )
 	{
 		var selected = SelectedIds();
 		var parent = level;
-		return GraphAssets.ExtractFunctionAsync( path, this, CurrentRevision, selected, destination, Replace, CheckSelection );
+		var revision = CurrentRevision;
+		var expected = await GraphAssets.DestinationRevision( destination );
+		if ( !IsOpen ) return;
+		await GraphAssets.ExtractFunctionAsync( path, this, revision, selected, destination, Replace, CheckSelection, expected );
+		if ( IsOpen ) owner.CloseDestination( destination );
 
 		void CheckSelection()
 		{
+			ShaderGraphWindow.CheckDestination( destination );
 			if ( level != parent || !Selection.Select( n => n.Id ).SequenceEqual( selected ) )
 				throw new InvalidOperationException( "The selection changed during extraction. Select the nodes to extract and try again." );
 		}
@@ -431,17 +553,6 @@ internal sealed partial class GraphPage
 		} );
 	}
 
-	internal async Task AddFunctionAsync( string asset )
-	{
-		var parent = level;
-		var position = (view.ViewMin + view.ViewMax) / 2;
-		var expected = CurrentRevision;
-		var reference = await GraphAssets.LoadFunctionAsync( path, asset );
-		if ( !IsOpen || level != parent ) return;
-		CheckRevision( expected );
-		Insert( "Add Function", () => document.AddFunction( reference, position, parent ) );
-	}
-
 	// Argument sockets are keyed by the calling node, even when exposed on a group.
 	// Default changes keep the same controls and the inspector's live property bindings.
 	private void RefreshCalls( string path, GraphDocument.SignatureChange change )
@@ -466,9 +577,11 @@ internal sealed partial class GraphPage
 		// Background edits can change the controls or make their bindings obsolete.
 		if ( Inspector.Parent == null && Inspector.HasChildren ) Inspector.Refresh();
 		ClearHighlight();
-		if ( edit.Selection is {} change && edit.Level != level )
+		var selection = forward ? edit.Selection?.After : edit.Selection?.Before;
+		if ( edit.Level != level && (selection != null || edit.InstancesChanged) )
 		{
-			Navigate( edit.Level, forward ? change.After : change.Before );
+			if ( edit.Level != null && !document.Contains( edit.Level ) ) Enter( null );
+			else Navigate( edit.Level, selection );
 			return;
 		}
 		if ( level != null && !document.Contains( level ) )
@@ -476,24 +589,23 @@ internal sealed partial class GraphPage
 			Enter( null );
 			return;
 		}
-		// A shared pin can mention any of its child nodes in the tooltip.
-		if ( level != null && edit.Port is ("Title" or "Name" or "Image" or "InputLabel" or "UI") )
+		var refreshPins = level != null && edit.Port is ("Title" or "Name" or "Image" or "InputLabel" or "UI");
+		// Propagation can replace entire nodes. SyncNodes also refreshes the open group's interface.
+		if ( edit.InstancesChanged )
 		{
-			if ( edit.ValueNode != null && nodes.ContainsKey( edit.ValueNode ) )
+			SyncNodes( selection ?? SelectedIds(), item => true );
+			if ( refreshPins && view.Selection.Count == 0 )
+				Inspector.Refresh();
+			return;
+		}
+		// A shared pin can mention any of its child nodes in the tooltip.
+		if ( refreshPins && edit.ValueNode != null && nodes.ContainsKey( edit.ValueNode ) )
+		{
+			var group = document.Boundary( level );
+			if ( group.Ports().Any( pin => pin.Node == edit.ValueNode ) )
 			{
-				var group = document.Boundary( level );
-				if ( group.Ports().Any( pin => pin.Node == edit.ValueNode ) )
-				{
-					ShowInterface( group );
-					if ( view.Selection.Count == 0 ) Inspector.Refresh();
-				}
-			}
-			else if ( edit.Port == "Title" && GroupPath( level ).Any( group => group.Id == edit.ValueNode ) )
-			{
-				if ( Inspector.Parent != null ) owner.ShowGroupPath();
-				if ( level == edit.ValueNode && view.Selection.Count == 0 )
-					Inspector.Heading?.SetTitle( document.FindGroup( level ).CustomTitle ?? "Group" );
-				return;
+				ShowInterface( group );
+				if ( view.Selection.Count == 0 ) Inspector.Refresh();
 			}
 		}
 		if ( edit.ValueNode != null && edit.Port is "Name" or "UI" )
@@ -501,26 +613,56 @@ internal sealed partial class GraphPage
 			foreach ( var use in nodes.Values )
 				if ( use.Model.ParameterSource == edit.ValueNode ) use.RefreshTitle( document );
 		}
-		if ( edit.Port == "Title" || edit is { Port: "Comment", LayoutOnly: true } )
+		if ( edit.Port is "Title" or nameof( GraphNode.GroupDescription ) || edit is { Port: "Comment", LayoutOnly: true } )
 		{
-			if ( edit.ValueNode == null || !nodes.TryGetValue( edit.ValueNode, out var renamed ) )
+			bool layoutChanged = false;
+			if ( edit.ValueNode != null && document.FindNodeOrDefault( edit.ValueNode ) is { Kind: GraphDocument.GroupType } group )
 			{
-				SyncNodes( SelectedIds() );
-				return;
-			}
+				foreach ( var peer in nodes.Values )
+				{
+					if ( !peer.Model.IsInstanceOf( group ) ) continue;
+					var size = peer.Size;
+					// Auto-sized group cards measure their new title during the next layout.
+					layoutChanged |= peer.RefreshTitle( document ) || peer.Size != size;
+				}
 
-			var size = renamed.Size;
-			var changed = renamed.RefreshTitle( document );
-			if ( size != renamed.Size )
+				if ( Inspector.Parent != null )
+				{
+					Inspector.Heading?.RefreshGroup( group );
+					if ( edit.Port == "Title" && level != null && GroupPath( level ).Any( g => g.IsInstanceOf( group ) ) )
+						owner.ShowGroupPath();
+				}
+			}
+			else if ( edit.ValueNode != null && nodes.TryGetValue( edit.ValueNode, out var renamed ) )
+			{
+				if ( renamed.IsBackdrop )
+				{
+					if ( !renamed.Model.Comment.Shrink ) renamed.Place( renamed.Model.Position );
+					view.InvalidateComments();
+					StatusChanged?.Invoke();
+				}
+				var size = renamed.Size;
+				var changed = renamed.RefreshTitle( document );
+				layoutChanged = renamed.Size != size;
+				if ( changed && Inspector.Parent != null && view.Selection.Contains( renamed ) )
+				{
+					if ( edit.Port == "Title" ) Inspector.Heading?.SetTitle( renamed.Title );
+					else Inspector.Refresh();
+				}
+				if ( renamed.Reroute != null ) view.InvalidateRerouteLabels();
+			}
+			else SyncNodes( SelectedIds() );
+
+			if ( layoutChanged )
 			{
 				view.UpdateViews( force: true );
 				InvalidateInterface();
 			}
-			if ( changed && Inspector.Parent != null && view.Selection.Contains( renamed ) )
-			{
-				if ( edit.Port == "Title" ) Inspector.Heading?.SetTitle( renamed.Title );
-				else Inspector.Refresh();
-			}
+			return;
+		}
+		if ( edit.LayoutOnly && edit.Port == GraphNode.SwitchOrderField )
+		{
+			SyncNodes( SelectedIds(), node => node.Id == edit.ValueNode );
 			return;
 		}
 		if ( edit.Port == GraphNode.GroupPortsField )
@@ -532,13 +674,18 @@ internal sealed partial class GraphPage
 		{
 			if ( edit.Port == GraphNode.WireLayoutField ) return;
 			foreach ( var node in nodes.Values )
-				if ( node.Position != node.Model.Position ) node.Place( node.Model.Position );
+			{
+				if ( !node.ShrinkBounds.HasValue && node.Position != node.Model.Position ) node.Place( node.Model.Position );
+				if ( node.IsBackdrop && !node.Model.Comment.Shrink && node.Size != node.Model.Comment.Size )
+					node.RefreshComment();
+			}
+			view.InvalidateComments();
 			view.UpdateViews( force: true );
 			return;
 		}
 		// Lighting switches the output sockets and can hide wires crossing a group.
 		// Blend changes only affect the shader and the bound surface settings.
-		if ( edit.ValueNode == null && edit.Port is nameof( GraphDocument.ShadingModel ) or nameof( GraphDocument.BlendMode ) )
+		if ( edit.ValueNode == null && edit.Port is nameof( GraphDocument.ShadingModel ) or nameof( GraphDocument.BlendMode ) or nameof( GraphDocument.RenderFace ) )
 		{
 			if ( edit.Port == nameof( GraphDocument.ShadingModel ) ) RefreshSockets( document.MaterialOutput );
 			return;
@@ -560,7 +707,27 @@ internal sealed partial class GraphPage
 		}
 		if ( edit.ValueNode is {} id && nodes.TryGetValue( id, out var item ) )
 		{
-			if ( edit.Port is "Slang" or "FunctionOutputs" or "InputType" or "OutputLabel" or "OutputType" ||
+			if ( edit.Port == "InputNames" && item.Model.Kind == "MultiSwitch" )
+				SyncNodes( SelectedIds(), node => node == item.Model || node.ParameterSource == id );
+			else if ( edit.Port == "Default" && item.Model.Kind == "MultiSwitch" )
+			{
+				item.RefreshSetting( edit.Port );
+				if ( IsInspected( item ) ) Inspector.Refresh();
+			}
+			else if ( edit.Port == "Channels" && item.Model.Kind == "ComponentMask" )
+			{
+				outputs[(id, "Result")].RefreshWidth( document.Describe( item.Model ) );
+				item.Panel?.Descendants.OfType<ComponentMaskControl>().FirstOrDefault()?.Refresh( item.Model );
+				if ( IsInspected( item ) ) Inspector.Descendants.OfType<ComponentMaskControl>().FirstOrDefault()?.Refresh( item.Model );
+				RefreshReroutes();
+				if ( groupOutput?.Panel is { } panel )
+				{
+					foreach ( var handle in panel.Descendants.OfType<SocketPanel>() )
+						if ( handle.Socket is InterfaceSocket { Child: { } child } pin )
+							pin.SetType( (child.TypeName, child.Tint) );
+				}
+			}
+			else if ( edit.Port is "Slang" or "FunctionOutputs" or "InputType" or "OutputLabel" or "OutputType" ||
 				(edit.Port == "Name" && item.Model.Kind is "SubgraphInput" or "Branch") )
 				RefreshSockets( item.Model );
 			else if ( RefreshField( id, edit.Port, edit.RepairsValue ) ) Inspector.Refresh();
@@ -575,11 +742,16 @@ internal sealed partial class GraphPage
 			inputSockets.TryGetValue( (wire.Node, wire.Port), out var socket ) )
 		{
 			UpdateInput( socket );
+			if ( socket.Model.Kind == "Reroute" )
+			{
+				RefreshReroutes();
+				if ( level != null ) ShowInterface( document.Boundary( level ) );
+			}
 			if ( IsInspected( socket.Node ) ) Inspector.Refresh();
 			return;
 		}
 
-		var selected = edit.Selection is {} s ? (forward ? s.After : s.Before) : SelectedIds();
+		var selected = selection ?? SelectedIds();
 		if ( edit.InsertedRoots is { Length: > 0 } roots && level == edit.Level )
 			SyncInsertion( roots, selected, forward );
 		else if ( edit.VisibleNodes != null || edit.InsertedRoots != null || edit.Wire != null )
@@ -593,6 +765,7 @@ internal sealed partial class GraphPage
 		RefreshInlineValue( id, port );
 		// Numeric drags and their undo steps never change the node heading.
 		bool inspect = repair || port is "Name" or "IsAttribute" or "Image" or "InputLabel" or "PreviewChannel" or "Control" or "UI";
+		if ( port == "Step" && nodes.GetValueOrDefault( id ) is { Model.Kind: "SubgraphInput" } input ) return IsInspected( input );
 		if ( !inspect && port != "Comment" ) return false;
 
 		if ( !nodes.TryGetValue( id, out var item ) ) return false;
@@ -630,6 +803,7 @@ internal sealed partial class GraphPage
 			var added = new List<ShaderSocket>();
 			AddNodes( Array.ConvertAll( roots, document.FindNode ), null, added );
 			foreach ( var input in added ) UpdateInput( input );
+			RefreshReroutes();
 		}
 		else
 		{
@@ -670,6 +844,7 @@ internal sealed partial class GraphPage
 	{
 		var group = SyncLevel( level, replace );
 		foreach ( var input in inputSockets.Values ) UpdateInput( input );
+		RefreshReroutes();
 		if ( group != null ) ShowInterface( group );
 		RestoreSelection( selected );
 	}
@@ -711,17 +886,25 @@ internal sealed partial class GraphPage
 				continue;
 			}
 			if ( model.ParameterSource is {} parameter ) item.Activated += () => FocusNode( parameter );
-			if ( model.Kind == "SubgraphNode" ) item.Activated += () => _ = owner.OpenGraph( model.FunctionPath );
+			if ( model.Kind == "SubgraphNode" )
+				item.Activated += () =>
+				{
+					if ( MissingFunctionFile( model ) ) RelocateFunctions();
+					else _ = owner.OpenGraph( model.FunctionPath );
+				};
 			if ( error != null ) item.Tooltip = error;
 			foreach ( var name in type?.Outputs ?? [] )
 				Socket( model, name, type.PortLabel( name, true ), type.PortWidth( name, true ), true, type.OutputTip( name ) );
-			foreach ( var name in type?.Inputs ?? model.SavedInputs() )
-				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ) );
+			var inputs = model.IsMultiSwitch && type != null
+				? model.SwitchRows( type.Inputs ) : type?.Inputs ?? model.SavedInputs();
+			foreach ( var name in inputs )
+				Socket( model, name, type?.PortLabel( name, false ) ?? name, type?.PortWidth( name, false ) ?? 0, false, type?.PortDescription( name, false ), type?.Parameter( name )?.Section );
 			if ( type == null ) item.EstimateRows( item.Sockets.Count );
 
-			void Socket( GraphNode node, string port, string label, int width, bool output, string help )
+			void Socket( GraphNode node, string port, string label, int width, bool output, string help, string section = null )
 			{
-				var socket = new ShaderSocket( item, node, port, width, output ) { Label = label, Tooltip = help };
+				var definition = node == model ? type : document.Describe( node );
+				var socket = new ShaderSocket( item, node, port, width, output, definition ) { Label = label, Tooltip = help, InputSection = section };
 				item.Sockets.Add( socket );
 				(output ? outputs : inputSockets)[(node.Id, port)] = socket;
 				if ( !output ) added?.Add( socket );
@@ -731,8 +914,51 @@ internal sealed partial class GraphPage
 
 	private void RefreshInlineValue( string id, string port )
 	{
-		if ( port is null or "Control" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
-		else inputSockets.GetValueOrDefault( (id, port) )?.Value?.Refresh();
+		if ( port != null && inputSockets.TryGetValue( (id, port), out var socket ) ) socket.Value?.Refresh();
+		else if ( port is null or "Control" or "Step" ) nodes.GetValueOrDefault( id )?.RefreshConstant();
+		else nodes.GetValueOrDefault( id )?.RefreshSetting( port );
+	}
+
+	// Follow the document rather than just the visible wires so group boundaries are transparent.
+	private void RefreshReroutes()
+	{
+		Dictionary<GraphNode, (string, Color)> resolved = null;
+		Stack<GraphNode> chain = null;
+		foreach ( var item in nodes.Values )
+		{
+			if ( item.Model.Kind is not ("Reroute" or GraphDocument.GroupType) ) continue;
+			foreach ( var socket in item.Sockets )
+			{
+				if ( socket.Model.Kind != "Reroute" ) continue;
+				socket.SetType( Resolve( socket.Model ) );
+			}
+		}
+
+		(string, Color) Resolve( GraphNode node )
+		{
+			resolved ??= new();
+			chain ??= new();
+			var type = ("float", GraphPortColors.Float);
+
+			// Cache the fallback on entry so even a damaged cycle terminates.
+			while ( node.Source( "Input" ) is { Output.Length: > 0 } wire )
+			{
+				if ( !resolved.TryAdd( node, type ) )
+				{
+					type = resolved[node];
+					break;
+				}
+				chain.Push( node );
+				node = document.FindNodeOrDefault( wire.Node );
+				if ( node?.Kind == null ) break;
+				if ( node.Kind == "Reroute" ) continue;
+				if ( document.Describe( node ) is {} def && def.Outputs.Contains( wire.Output ) )
+					type = ShaderSocket.PortType( def, wire.Output, def.PortWidth( wire.Output, true ), true );
+				break;
+			}
+			while ( chain.TryPop( out var point ) ) resolved[point] = type;
+			return type;
+		}
 	}
 
 	private void UpdateInput( ShaderSocket input )
@@ -824,6 +1050,12 @@ internal sealed partial class GraphPage
 
 	internal void ChangeSelection( string operation )
 	{
+		if ( operation == "Delete" && view.SelectedWires.Count > 0 )
+		{
+			DisconnectInputs( view.SelectedWires.OfType<ShaderSocket>() );
+			return;
+		}
+
 		if ( operation == "Ungroup" ? !CanUngroup : !CanEditSelection ) return;
 		var ids = Selection.Where( n => !n.IsOutput ).Select( n => n.Id ).ToArray();
 		Run( () => EditSelection( operation, () =>
@@ -838,8 +1070,9 @@ internal sealed partial class GraphPage
 					var copies = document.Duplicate( ids, 0, 0 );
 					for ( int i = 0; i < ids.Length; i++ ) ids[i] = copies[ids[i]];
 					return PlaceAdded( ids );
+				case "Dissolve":
 				case "Delete":
-					document.ApplyBatch( d => d.RemoveSelection( ids ) );
+					document.ApplyBatch( d => d.RemoveSelection( ids, dissolve: operation == "Dissolve" ) );
 					return [];
 				default: throw new ArgumentException( $"Unknown selection command {operation}." );
 			}

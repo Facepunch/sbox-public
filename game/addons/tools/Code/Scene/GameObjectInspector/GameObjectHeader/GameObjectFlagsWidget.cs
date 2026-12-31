@@ -1,80 +1,86 @@
-﻿
 namespace Editor;
 
-class GameObjectFlagsWidget : Widget
+/// <summary>
+/// Opens a menu of what an object can be that few are. There's a dot on it if this one's any of them.
+/// </summary>
+sealed class GameObjectFlagsWidget : EditorToolButton
 {
-	SerializedObject Target;
-	SerializedProperty Flags;
-	public GameObjectFlagsWidget( SerializedObject targetObject )
+	readonly SerializedProperty _static;
+	readonly SerializedProperty _flags;
+
+	public GameObjectFlagsWidget( SerializedObject target )
 	{
-		Target = targetObject;
-		Cursor = CursorShape.Finger;
-		MinimumWidth = Theme.RowHeight;
-		HorizontalSizeMode = SizeMode.CanShrink;
-		Flags = Target.GetProperty( nameof( GameObject.Flags ) );
-		ToolTip = "Advanced Flags";
+		_static = target.GetProperty( nameof( GameObject.IsStatic ) );
+		_flags = target.GetProperty( nameof( GameObject.Flags ) );
+
+		FixedSize = Theme.ControlHeight;
+		GetIcon = () => "more_vert";
+		IsMarked = () => Names.Any();
+		Action = Open;
 	}
 
-	protected override Vector2 SizeHint() => Theme.RowHeight;
-	protected override Vector2 MinimumSizeHint() => Theme.RowHeight;
+	/// <summary>
+	/// Whether there's a dot.
+	/// </summary>
+	Func<bool> IsMarked { get; }
 
-	protected override void OnMousePress( MouseEvent e )
+	IEnumerable<string> Names
 	{
-		if ( ReadOnly ) return;
-		Open();
-		e.Accepted = true;
+		get
+		{
+			if ( _static.As.Bool ) yield return "Static";
+			if ( Has( GameObjectFlags.EditorOnly ) ) yield return "Editor Only";
+			if ( Has( GameObjectFlags.Absolute ) ) yield return "Position Absolute";
+		}
 	}
+
+	bool Has( GameObjectFlags flag ) => _flags.GetValue<GameObjectFlags>().Contains( flag );
 
 	protected override void OnPaint()
 	{
-		Paint.Antialiasing = true;
-		Paint.TextAntialiasing = true;
+		base.OnPaint();
+		if ( !IsMarked() ) return;
 
-		var rect = LocalRect.Shrink( 2 );
-		var icon = "expand_more";
-
-		if ( IsUnderMouse )
-		{
-			Paint.SetPen( Theme.Text.WithAlpha( 1.0f ) );
-			Paint.DrawIcon( rect, icon, 13 );
-		}
-		else
-		{
-			Paint.SetPen( Theme.Text.WithAlpha( 0.7f ) );
-			Paint.DrawIcon( rect, icon, 13 );
-		}
+		Paint.ClearPen();
+		Paint.SetBrush( Theme.Green );
+		Paint.DrawCircle( new Vector2( Width - 6, 6 ), 5 );
 	}
+
 	void Open()
 	{
-
-		var flags = Flags.GetValue<GameObjectFlags>();
-
 		var menu = new ContextMenu( this );
 
-		{
+		Add( menu, "Static", "It never moves while playing", _static, _static.As.Bool, x => _static.SetValue( x ) );
+		Add( menu, "Editor Only", "It's not in the game", _flags, Has( GameObjectFlags.EditorOnly ), x => SetFlag( GameObjectFlags.EditorOnly, x ) );
+		Add( menu, "Position Absolute", "It doesn't move with its parent", _flags, Has( GameObjectFlags.Absolute ), x => SetFlag( GameObjectFlags.Absolute, x ) );
 
-
-			{
-				bool has = flags.Contains( GameObjectFlags.EditorOnly );
-				var o = menu.AddOption( "Editor Only", null, () => SetFlagBit( GameObjectFlags.EditorOnly, !has ) );
-				o.Checkable = true;
-				o.Checked = has;
-			}
-
-			{
-				bool has = flags.Contains( GameObjectFlags.Absolute );
-				var o = menu.AddOption( "Position Absolute", null, () => SetFlagBit( GameObjectFlags.Absolute, !has ) );
-				o.Checkable = true;
-				o.Checked = has;
-			}
-		}
-
-		menu.OpenAtCursor( false );
+		menu.OpenAt( ScreenRect.BottomLeft, false );
 	}
 
-	private void SetFlagBit( GameObjectFlags f, bool v )
+	void Add( Menu menu, string name, string about, SerializedProperty property, bool value, Action<bool> set )
 	{
-		var flags = Flags.GetValue<GameObjectFlags>();
-		Flags.SetValue( flags.WithFlag( f, v ) );
+		var option = menu.AddOption( name, null, () =>
+		{
+			property.Parent.NoteStartEdit( property );
+			set( !value );
+			property.Parent.NoteFinishEdit( property );
+			Update();
+		} );
+
+		option.Checkable = true;
+		option.Checked = value;
+		option.ToolTip = about;
+	}
+
+	void SetFlag( GameObjectFlags flag, bool value )
+	{
+		_flags.SetValue( _flags.GetValue<GameObjectFlags>().WithFlag( flag, value ) );
+	}
+
+	[EditorEvent.Frame]
+	void Frame()
+	{
+		var names = string.Join( ", ", Names );
+		ToolTip = names.Length > 0 ? names : "More";
 	}
 }

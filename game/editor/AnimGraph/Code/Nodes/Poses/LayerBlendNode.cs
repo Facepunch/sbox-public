@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -28,11 +27,11 @@ public class LayerBlendNode : Node, IReorderableInputNode
 	[JsonIgnore]
 	public object Result => default;
 
-	public override Color PrimaryColor => Theme.Blue;
+	public override Color PrimaryColor => GraphColors.Blue;
 
-	private readonly List<IPlugIn> _layerPlugs = new();
+	private readonly List<AnimPlugIn> _layerPlugs = new();
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{
@@ -53,12 +52,12 @@ public class LayerBlendNode : Node, IReorderableInputNode
 		}
 	}
 
-	bool IReorderableInputNode.CanReorderInput( IPlugIn input ) => _layerPlugs.Count > 1 && _layerPlugs.Contains( input );
-	void IReorderableInputNode.ReorderInput( IPlugIn input, IPlugIn target ) => ReorderInput( input, target, Layers, _layerPlugs );
+	bool IReorderableInputNode.CanReorderInput( AnimPlugIn input ) => _layerPlugs.Count > 1 && _layerPlugs.Contains( input );
+	void IReorderableInputNode.ReorderInput( AnimPlugIn input, AnimPlugIn target ) => ReorderInput( input, target, Layers, _layerPlugs );
 
-	public override Menu CreateContextMenu( NodeUI node )
+	public override Sandbox.UI.Menu CreateContextMenu( Window editor )
 	{
-		var menu = new Menu( "Layer Blend" );
+		var menu = new Sandbox.UI.Menu( "Layer Blend" );
 		menu.AddOption( "Add Layer", "add", () => { Layers.Add( default ); Update(); } );
 
 		if ( Layers.Count > 1 )

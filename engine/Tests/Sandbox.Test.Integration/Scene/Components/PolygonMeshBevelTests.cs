@@ -48,6 +48,41 @@ public class PolygonMeshBevelTests
 	}
 
 	[TestMethod]
+	[DataRow( 60, 1, 0 )]
+	[DataRow( 90, 3, 0 )]
+	[DataRow( 120, 2, 0 )]
+	[DataRow( 90, 1, 16 )]
+	public void WidthIsMeasuredBetweenBevelBoundaries( int angle, int segments, int skew )
+	{
+		var mesh = new PolygonMesh();
+		var direction = Rotation.FromYaw( angle ) * Vector3.Forward;
+		var corners = new[] { Vector3.Zero, Vector3.Forward * 40 + Vector3.Up * skew, direction * 40 };
+		var bottom = mesh.AddVertices( corners );
+		var top = mesh.AddVertices( corners.Select( p => p + Vector3.Up * 20 ).ToArray() );
+		mesh.AddFace( bottom.Reverse().ToArray() );
+		mesh.AddFace( top );
+		for ( var i = 0; i < corners.Length; i++ )
+		{
+			var j = (i + 1) % corners.Length;
+			mesh.AddFace( bottom[i], bottom[j], top[j], top[i] );
+		}
+
+		var edges = bottom.Select( ( v, i ) => mesh.FindEdgeConnectingVertices( v, top[i] ) ).ToArray();
+		Assert.IsTrue( mesh.BevelEdges( edges, PolygonMesh.BevelEdgesMode.RemoveClosedEdges, segments, 4, 1, PolygonMesh.BevelWidthType.Width ) );
+		foreach ( var corner in corners )
+		{
+			// Measure perpendicular to the vertical edges, even when the end cap slopes.
+			var points = mesh.GetVertexPositions().Where( p => p.z < 20 ).Select( p => p.WithZ( 0 ) )
+				.Where( p => p.Distance( corner.WithZ( 0 ) ) < 16 ).ToArray();
+			Assert.AreEqual( segments + 1, points.Length );
+			// At shape 1 the profile follows the original corner. The two boundary
+			// vertices are farthest from the corner, even on very acute angles.
+			var sides = points.OrderByDescending( p => p.Distance( corner.WithZ( 0 ) ) ).Take( 2 ).ToArray();
+			Assert.AreEqual( 4f, sides[0].Distance( sides[1] ), 0.001f );
+		}
+	}
+
+	[TestMethod]
 	[DataRow( 16 )]
 	[DataRow( 24 )]
 	[DataRow( 32 )]

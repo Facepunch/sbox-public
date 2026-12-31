@@ -41,6 +41,7 @@ class PreviewPrefab : AssetPreview
 		if ( scene.Components.GetInDescendantsOrSelf<DirectionalLight>( true ).IsValid() ) return;
 		if ( scene.Components.GetInDescendantsOrSelf<SpotLight>( true ).IsValid() ) return;
 		if ( scene.Components.GetInDescendantsOrSelf<PointLight>( true ).IsValid() ) return;
+		if ( scene.Components.GetInDescendantsOrSelf<AreaLight>( true ).IsValid() ) return;
 
 		var go = scene.CreateObject();
 		go.Name = "Directional Light";

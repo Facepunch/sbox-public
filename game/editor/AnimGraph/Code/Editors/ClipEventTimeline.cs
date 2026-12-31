@@ -1,10 +1,12 @@
-using Editor.NodeEditor;
+using Sandbox.UI;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Editor.AnimGraph;
 
-internal sealed class ClipEventTimeline : Widget
+internal sealed class ClipEventTimeline : Panel
 {
 	public Action<string> Edited { get; set; }
 	public Action<float> Scrubbed { get; set; }
@@ -13,14 +15,13 @@ internal sealed class ClipEventTimeline : Widget
 	public Action FinishEdit { get; set; }
 
 	private readonly ClipEventLanes _lanes;
-	private readonly Widget _sidebar;
-	private readonly Widget _transportGroup;
+	private readonly Panel _transportGroup;
 	private readonly ClipEventRuler _ruler;
 	private readonly ClipEventRuler _frameRuler;
-	private readonly Label _status;
-	private readonly Label _frameRate;
-	private readonly IconButton _addTrack;
-	private readonly IconButton _addEvent;
+	private readonly UI.Label _status;
+	private readonly UI.Label _frameRate;
+	private readonly UI.Button _addTrack;
+	private readonly UI.Button _addEvent;
 	public float Duration { get; private set; }
 	private ClipDocument _document;
 	private ClipDocument.Track _track;
@@ -31,38 +32,20 @@ internal sealed class ClipEventTimeline : Widget
 	private int _trackIndex = -1;
 	private int _eventIndex = -1;
 
-	public ClipEventTimeline( Widget parent ) : base( parent )
-	{
-		Name = "ClipEvents";
-		Layout = Layout.Column();
-		Layout.Spacing = 0;
-		Layout.Margin = 0;
-		VerticalSizeMode = SizeMode.Flexible;
-		MinimumHeight = 220;
+	public bool ReadOnly { get; init; }
 
-		var header = Layout.Add( new Widget( this ) { Layout = Layout.Row() } );
-		header.Layout.Spacing = 2;
-		header.Layout.Margin = new Sandbox.UI.Margin( 0, 2 );
-		header.OnPaintOverride = () =>
-		{
-			Paint.SetBrushAndPen( Theme.TabBackground );
-			Paint.DrawRect( header.LocalRect );
-			return true;
-		};
-		_sidebar = header.Layout.Add( new Widget( header ) { Layout = Layout.Row() } );
-		_sidebar.Layout.Spacing = 2;
-		_sidebar.FixedWidth = ClipEventLayout.HeaderWidth - 2;
-		var trackGroup = AddGroup( _sidebar );
-		trackGroup.HorizontalSizeMode = SizeMode.CanShrink;
-		_addTrack = AddButton( trackGroup, "playlist_add", "Add a track", OpenAddTrackMenu );
-		var titleGroup = AddGroup( _sidebar );
-		titleGroup.HorizontalSizeMode = SizeMode.Flexible;
-		titleGroup.Layout.Add( new Label( "Animation Events" ) { Margin = 2, Color = Theme.TextControl, Alignment = TextFlag.Center }, 1 );
-		_addEvent = AddButton( titleGroup, "add", "Add an event at the playhead", AddEventAtPlayhead );
-		_transportGroup = AddGroup( header );
-		_transportGroup.HorizontalSizeMode = SizeMode.CanShrink;
-		_transportGroup.Visible = false;
-		header.Layout.AddStretchCell();
+	public ClipEventTimeline()
+	{
+		Style.FlexDirection = FlexDirection.Column;
+		Style.FlexGrow = 1;
+		Style.MinHeight = 0;
+		var header = AddChild<UI.Toolbar>();
+		_addTrack = header.AddButton( "", "playlist_add", OpenAddTrackMenu );
+		_addTrack.Tooltip = "Add a track";
+		_addEvent = header.AddButton( "Add Event", "add", AddEventAtPlayhead );
+		_addEvent.Tooltip = "Add an event at the playhead";
+		_transportGroup = header.Add.Panel();
+		_transportGroup.Style.FlexGrow = 1;
 		_lanes = new ClipEventLanes( this )
 		{
 			Selected = Select,
@@ -70,66 +53,26 @@ internal sealed class ClipEventTimeline : Widget
 			EditEvent = () => EditRequested?.Invoke(),
 			DeleteEvent = DeleteEvent,
 			ContextMenu = OpenContextMenu,
-			Copy = () => CopyEvents( _track, _event ),
-			Paste = () => PasteEvents( Playhead * LastFrame ),
+			MoveTrack = MoveTrack,
 			Scrubbed = Seek,
-			Edited = () => Commit( "Move Event" ),
-			HeightChanged = UpdateRulers
+			Edited = () => Commit( "Move Event" )
 		};
-		var options = AddGroup( header );
-		var snap = AddButton( options, "straighten", "Snap to frames. Hold Ctrl while dragging to bypass.", null );
-		snap.IsToggle = true;
-		snap.IsActive = true;
-		snap.OnToggled = value => _lanes.SnapToFrames = value;
-		_frameRate = options.Layout.Add( new Label { Margin = 2, Color = Theme.TextControl.WithAlpha( 0.5f ) } );
-		AddButton( AddGroup( header ), "fit_screen", "Fit the clip in the timeline (F)", _lanes.Fit );
-		_ruler = Layout.Add( new ClipEventRuler( this, _lanes, true ) );
-		var scroll = Layout.Add( new ScrollArea( this )
-		{
-			VerticalScrollbarMode = ScrollbarMode.Auto,
-			HorizontalScrollbarMode = ScrollbarMode.Off,
-			NoSystemBackground = true,
-			TranslucentBackground = true,
-			MinimumHeight = 80,
-			Canvas = _lanes
-		}, 1 );
-		scroll.SetStyles( "QScrollArea { border: 0px; }" );
-		_lanes.Scrolled = delta => scroll.VerticalScrollbar.Value += (int)delta;
-		_frameRuler = Layout.Add( new ClipEventRuler( this, _lanes, false ) );
-		_status = Layout.Add( new Label( this ) { Color = Theme.TextControl, WordWrap = true, Margin = 2 } );
-		UpdateView();
-	}
+		header.AddToggle( "", "straighten", true, value => _lanes.SnapToFrames = value ).Tooltip = "Snap to frames. Hold Ctrl to bypass.";
+		_frameRate = header.Add.Label( "" );
+		header.AddButton( "", "fit_screen", _lanes.Fit ).Tooltip = "Fit timeline (F)";
+		_ruler = AddChild( new ClipEventRuler( _lanes, true ) );
+		var scroll = Add.Panel();
+		scroll.Style.FlexGrow = 1;
+		scroll.Style.MinHeight = 0;
+		scroll.Style.FlexDirection = FlexDirection.Column;
+		scroll.Style.Overflow = OverflowMode.Scroll;
+		scroll.AddChild( _lanes );
+		_lanes.Scrolled = delta => scroll.ScrollOffset += new Vector2( 0, delta );
+		_frameRuler = AddChild( new ClipEventRuler( _lanes, false ) );
+		_status = Add.Label( "" );
+		GraphClipboard.Bind( this, Copy, Copy, () => PasteEvents( Playhead * LastFrame ) );
 
-	private static Widget AddGroup( Widget toolbar )
-	{
-		var group = toolbar.Layout.Add( new Widget( toolbar ) { Layout = Layout.Row(), HorizontalSizeMode = SizeMode.CanGrow } );
-		group.Layout.Spacing = 2;
-		group.Layout.Margin = 2;
-		group.OnPaintOverride = () =>
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.SidebarBackground );
-			Paint.DrawRect( group.LocalRect, 3 );
-			return true;
-		};
-		return group;
-	}
-
-	private static IconButton AddButton( Widget group, string icon, string tooltip, Action action ) =>
-		group.Layout.Add( new IconButton( icon, action )
-		{
-			ToolTip = tooltip,
-			IconSize = 16,
-			Background = Color.Transparent,
-			BackgroundActive = Color.Transparent,
-			ForegroundActive = Theme.Primary
-		} );
-
-	private void UpdateRulers()
-	{
-		_sidebar.FixedWidth = MathF.Max( _lanes.HeaderWidth - 2, 120 );
-		_ruler?.Update();
-		_frameRuler?.Update();
+		void Copy() => CopyEvents( _track, _event );
 	}
 
 	public float Playhead
@@ -138,8 +81,6 @@ internal sealed class ClipEventTimeline : Widget
 		set
 		{
 			_lanes.Playhead = value.Clamp( 0, 1 );
-			_lanes.UpdateTracks( false );
-			UpdateRulers();
 		}
 	}
 
@@ -167,15 +108,7 @@ internal sealed class ClipEventTimeline : Widget
 
 	public void RefreshEvent() => UpdateView();
 
-	public void SetTransport( Widget transport )
-	{
-		transport.FixedHeight = Theme.RowHeight;
-		transport.Layout.Margin = 0;
-		transport.Layout.Spacing = 2;
-		transport.HorizontalSizeMode = SizeMode.CanShrink;
-		_transportGroup.Layout.Add( transport );
-		_transportGroup.Visible = true;
-	}
+	public void SetTransport( Panel transport ) => transport.Parent = _transportGroup;
 
 	public void FinishEditing()
 	{
@@ -197,7 +130,7 @@ internal sealed class ClipEventTimeline : Widget
 		_trackIndex = _document?.Tracks.IndexOf( track ) ?? -1;
 		_eventIndex = track?.Events.IndexOf( item ) ?? -1;
 		Selected?.Invoke( track, item );
-		_addEvent.Enabled = _document is not null && !ReadOnly;
+		_addEvent.Disabled = _document == null || ReadOnly;
 		_lanes.UpdateTracks();
 		if ( reveal && item is not null )
 		{
@@ -215,16 +148,15 @@ internal sealed class ClipEventTimeline : Widget
 
 	private void UpdateView()
 	{
-		_addTrack.Enabled = _document is not null && !ReadOnly;
-		_addEvent.Enabled = _document is not null && !ReadOnly;
-		_ruler.Visible = _document is not null;
-		_frameRuler.Visible = _document is not null;
+		_addTrack.Disabled = _document == null || ReadOnly;
+		_addEvent.Disabled = _document == null || ReadOnly;
+		_ruler.Style.Display = _document == null ? DisplayMode.None : DisplayMode.Flex;
+		_frameRuler.Style.Display = _document == null ? DisplayMode.None : DisplayMode.Flex;
 		var problem = ClipEventTypes.Problem( _document, LastFrame );
 		_status.Text = problem ?? string.Empty;
-		_status.Color = Theme.Yellow;
-		_status.Visible = problem is not null;
+		_status.Style.FontColor = GraphColors.Yellow;
+		_status.Style.Display = problem == null ? DisplayMode.None : DisplayMode.Flex;
 		_lanes.UpdateTracks();
-		UpdateRulers();
 	}
 
 	private void Commit( string name )
@@ -238,11 +170,11 @@ internal sealed class ClipEventTimeline : Widget
 	{
 		if ( _document is null || ReadOnly )
 			return;
-		var menu = new Menu( this );
+		var menu = new UI.Menu();
 		menu.AddOption( "Animation Events", "bolt", () => AddTrack( ClipEventTypes.Generic ) );
 		menu.AddOption( "ID Events", "label_important", () => AddTrack( ClipEventTypes.ID ) );
 		menu.AddOption( "Foot Events", "directions_walk", () => AddTrack( ClipEventTypes.Foot ) );
-		menu.OpenAtCursor( false );
+		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
 	}
 
 	private void AddEventAtPlayhead()
@@ -269,6 +201,20 @@ internal sealed class ClipEventTimeline : Widget
 		Commit( "Add Track" );
 	}
 
+	private void MoveTrack( ClipDocument.Track track, int index )
+	{
+		if ( !IsLive( track ) || ReadOnly )
+			return;
+
+		FinishEditing();
+		if ( !_document.MoveTrack( track, index ) )
+			return;
+
+		_lanes.SetClip( _document, _frameCount, _emptyHint );
+		SetSelection( track, track == _track ? _event : null, false );
+		Commit( "Move Track" );
+	}
+
 	private void RemoveTrack( ClipDocument.Track track )
 	{
 		if ( !IsLive( track ) || ReadOnly )
@@ -286,10 +232,7 @@ internal sealed class ClipEventTimeline : Widget
 			RemoveTrack( track );
 			return;
 		}
-		var confirm = new PopupWindow( "Delete Track",
-			$"Delete this {ClipEventTypes.Title( track.EventClass )} track and its {track.Events.Count} event{(track.Events.Count == 1 ? "" : "s")}?",
-			"Cancel", new Dictionary<string, Action> { { "Delete", () => RemoveTrack( track ) } } );
-		confirm.Show();
+		Prompt.Confirm( this, $"Delete this {ClipEventTypes.Title( track.EventClass )} track and its {track.Events.Count} events?", "Delete", () => RemoveTrack( track ) );
 	}
 
 	private void AddEvent( ClipDocument.Track track, float frame, string name = ClipEventTypes.ManagedName )
@@ -334,14 +277,14 @@ internal sealed class ClipEventTimeline : Widget
 	{
 		if ( _document is null )
 			return;
-		var menu = new Menu( this );
+		var menu = new UI.Menu();
 		if ( IsLive( track ) )
 		{
 			if ( _event is not null )
 			{
-				menu.AddOption( "Edit Event", "edit", () => EditRequested?.Invoke(), "Enter" );
-				menu.AddOption( "Copy Event", "content_copy", () => CopyEvents( track, _event ), "Ctrl+C" );
-				menu.AddOption( "Delete Event", "delete", DeleteEvent, "Del" ).Enabled = !ReadOnly;
+				menu.AddOption( "Edit Event", "edit", () => EditRequested?.Invoke() );
+				menu.AddOption( "Copy Event", "content_copy", () => CopyEvents( track, _event ) );
+				menu.AddOption( "Delete Event", "delete", DeleteEvent ).Enabled = !ReadOnly;
 				menu.AddSeparator();
 			}
 			menu.AddOption( "Add Event Here", "add", () => AddEvent( track, frame ) ).Enabled = !ReadOnly;
@@ -350,25 +293,27 @@ internal sealed class ClipEventTimeline : Widget
 			menu.AddOption( "Copy Track", "content_copy", () => CopyEvents( track ) );
 		}
 		menu.AddOption( "Copy All Tracks", "content_copy", () => CopyEvents() ).Enabled = _document.Tracks.Count > 0;
-		menu.AddOption( "Paste", "content_paste", () => PasteEvents( frame ), "Ctrl+V" ).Enabled = !ReadOnly
+		menu.AddOption( "Paste", "content_paste", () => PasteEvents( frame ) ).Enabled = !ReadOnly
 			&& (GraphClipboard.CanPaste( TracksClipboardIdent ) || GraphClipboard.CanPaste( EventClipboardIdent ));
 
 		if ( IsLive( track ) )
 		{
 			menu.AddSeparator();
+			var index = _document.Tracks.IndexOf( track );
+			menu.AddOption( "Move Up", "arrow_upward", () => MoveTrack( track, index - 1 ) ).Enabled = !ReadOnly && index > 0;
+			menu.AddOption( "Move Down", "arrow_downward", () => MoveTrack( track, index + 1 ) ).Enabled = !ReadOnly && index < _document.Tracks.Count - 1;
+			menu.AddSeparator();
 			var sync = menu.AddOption( "Sync Track", "sync", () => ToggleSyncTrack( track ) );
-			sync.Checkable = true;
 			sync.Checked = track.IsSyncTrack;
 			sync.Enabled = !ReadOnly;
-			sync.ToolTip = "Divide the clip into phases at this track's events";
+			sync.Tooltip = "Divide the clip into phases at this track's events";
 			var disabled = menu.AddOption( "Disabled", "block", () => ToggleDisabled( track ) );
-			disabled.Checkable = true;
 			disabled.Checked = track.IsDisabled;
 			disabled.Enabled = !ReadOnly;
 			menu.AddSeparator();
 			menu.AddOption( "Delete Track", "delete_sweep", () => DeleteTrack( track ) ).Enabled = !ReadOnly;
 		}
-		menu.OpenAtCursor( false );
+		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
 	}
 
 	private const string TracksClipboardIdent = "animgraph-clip-tracks";
@@ -438,14 +383,14 @@ internal sealed class ClipEventTimeline : Widget
 		{
 			Log.Warning( $"Couldn't paste animation events: {exception.Message}" );
 			_status.Text = "Couldn't paste animation events: invalid clipboard data.";
-			_status.Color = Theme.Red;
-			_status.Visible = true;
+			_status.Style.FontColor = GraphColors.Red;
+			_status.Style.Display = DisplayMode.Flex;
 		}
 	}
 
-	public override void OnDestroyed()
+	public override void OnDeleted()
 	{
 		FinishEditing();
-		base.OnDestroyed();
+		base.OnDeleted();
 	}
 }

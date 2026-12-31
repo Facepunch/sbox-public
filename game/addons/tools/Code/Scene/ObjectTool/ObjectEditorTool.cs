@@ -23,7 +23,7 @@ public class ObjectEditorTool : EditorTool
 	{
 		base.OnUpdate();
 
-		UpdateSelectionMode();
+		DeselectOnEmptyClick();
 	}
 
 	public override Widget CreateShortcutsWidget() => new ObjectEditorToolShortcutsWidget();
@@ -32,21 +32,6 @@ public class ObjectEditorTool : EditorTool
 	{
 		SelectObjectsInBox( frustum, isFinal );
 	}
-
-	void UpdateSelectionMode()
-	{
-		if ( !Gizmo.HasMouseFocus )
-			return;
-
-		if ( Gizmo.WasLeftMouseReleased && !Gizmo.Pressed.Any && !IsBoxSelecting )
-		{
-			using ( Scene.Editor?.UndoScope( "Deselect all" ).Push() )
-			{
-				EditorScene.Selection.Clear();
-			}
-		}
-	}
-
 
 	[Shortcut( "tools.object-tool", "o", typeof( SceneViewWidget ) )]
 	public static void ActivateSubTool()

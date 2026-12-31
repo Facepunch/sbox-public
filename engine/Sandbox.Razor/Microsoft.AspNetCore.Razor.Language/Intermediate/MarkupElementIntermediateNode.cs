@@ -28,7 +28,7 @@ namespace Microsoft.AspNetCore.Razor.Language.Intermediate
 		/// <summary>
 		/// Garry: If the element name's first character is uppercase, this is a panel class
 		/// </summary>
-		public bool LooksLikeAPanelClass => char.IsUpper( TagName[0] );
+		public bool LooksLikeAPanelClass => !string.IsNullOrEmpty( TagName ) && char.IsUpper( TagName[0] );
 
 
 		public string TagName { get; set; }

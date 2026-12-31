@@ -35,7 +35,7 @@ public static class LoadingScreen
 			TextureWebStreaming.UpdateDownloadState();
 
 			// Each load's downloads are its own
-			_downloads.Clear();
+			lock ( DownloadsLock ) _downloads.Clear();
 
 			// And so's its progress - kept while the last one's screen fades out full, gone as the next one's shown
 			if ( value )
@@ -222,16 +222,17 @@ public static class LoadingScreen
 	public static double? LoadFraction => LoadProgress.Completed ? 1 : LoadProgress.Running ? LoadProgress.Fraction : null;
 
 	/// <summary>
-	/// The downloads are all done: anything still waiting in <see cref="Downloads"/> was sized up in advance but turned
-	/// out not to need fetching, and would otherwise hold the bar where it was.
+	/// The caller's downloads are all done: any still waiting in <see cref="Downloads"/> was sized up in advance but turned
+	/// out not to need fetching, and would otherwise hold the bar where it was. Another load's aren't the caller's to finish.
 	/// </summary>
 	internal static void CompleteDownloads()
 	{
 		ThreadSafe.AssertIsMainThread();
 
+		var owner = CurrentDownloadOwner;
 		foreach ( var download in _downloads )
 		{
-			if ( download.IsComplete ) continue;
+			if ( download.IsComplete || download.Owner != owner ) continue;
 			download.IsComplete = true;
 			download.Mbps = 0;
 		}
@@ -242,16 +243,93 @@ public static class LoadingScreen
 	/// across all of them, rather than <see cref="Progress"/>'s one download at a time. Packages known in
 	/// advance (a server's, the game and its map) are added with their sizes before anything starts
 	/// downloading; anything found later is added as it starts. Cleared when the loading screen's shown
-	/// or hidden.
+	/// or hidden. A load or join that's cancelled or fails takes its own with it.
 	/// </summary>
 	public static IReadOnlyList<Menu.LoadingDownload> Downloads => _downloads;
 
-	static readonly List<Menu.LoadingDownload> _downloads = new();
+	static volatile List<Menu.LoadingDownload> _downloads = new();
+	static readonly object DownloadsLock = new();
 
 	/// <summary>
-	/// The download for a package, added if it isn't there yet. Null while the loading screen's hidden -
-	/// a running game downloading things isn't a load. Main thread only, like everything that touches the
-	/// list - downloads update it from their main thread loop, the loading screen reads it each frame.
+	/// What downloads are for: the load of a game we're hosting, or a join. Tells one's from those of another replacing it.
+	/// </summary>
+	internal sealed class DownloadOwner
+	{
+		internal bool Abandoned;
+		internal System.Threading.CancellationToken Token;
+
+		/// <summary>
+		/// It's been cancelled, or failed. The token says so before anything waiting to hear of it is told, so this is
+		/// already true while its downloads are still listed.
+		/// </summary>
+		internal bool IsAbandoned => Abandoned || Token.IsCancellationRequested;
+	}
+
+	// Follows everything the load starts, so that's still the load's when it isn't cancelled with it (a server package's
+	// install runs until the game closes)
+	static readonly System.Threading.AsyncLocal<DownloadOwner> _downloadOwner = new();
+
+	// The join under way, or else the next one. Loading the game is only part of a join: the packages the server needs and
+	// its snapshot come from the connection, not that load, and they have to find each other's downloads. So anything that
+	// isn't following a load is the join's.
+	static volatile DownloadOwner _join = new();
+
+	static DownloadOwner CurrentDownloadOwner => _downloadOwner.Value ?? _join;
+
+	/// <summary>
+	/// The join under way, for the load of its game to <see cref="BeginDownloads"/> with. Another join can replace it while
+	/// that load waits to start, so it's taken when the load's asked for.
+	/// </summary>
+	internal static DownloadOwner Join => _join;
+
+	/// <summary>
+	/// A game's load has been asked for, though it might have to wait for another to finish. What the caller downloads from
+	/// here on is its own, or the <paramref name="join"/>'s if it's part of one. That goes when its token's cancelled, with
+	/// what the join has listed already. If it fails instead, that's for the caller to <see cref="AbandonDownloads"/>.
+	/// </summary>
+	internal static DownloadOwner BeginDownloads( System.Threading.CancellationToken token, DownloadOwner join )
+	{
+		var owner = join ?? new DownloadOwner();
+		owner.Token = token;
+		_downloadOwner.Value = owner;
+		token.Register( () => AbandonDownloads( owner ) );
+		return owner;
+	}
+
+	/// <summary>
+	/// The caller is installing something that can outlive the join it's for. That stays the join's, rather than being the
+	/// next one's by the time it's downloading. Only for async methods, which don't pass this on to what called them.
+	/// </summary>
+	internal static void KeepDownloadOwner() => _downloadOwner.Value ??= _join;
+
+	/// <summary>
+	/// The load was cancelled, or failed: its downloads go, and it can't add any more. Hiding the screen clears them too,
+	/// but it can stay up - a join takes it over, or it's waiting for shaders - and the join can have listed its own by
+	/// now. A load can be cancelled from any thread, so this starts a new list rather than changing one the main thread
+	/// could be going through.
+	/// </summary>
+	internal static void AbandonDownloads( DownloadOwner owner )
+	{
+		lock ( DownloadsLock )
+		{
+			owner.Abandoned = true;
+			_downloads = _downloads.Where( x => x.Owner != owner ).ToList();
+
+			// Whatever comes from a connection now is for another join
+			if ( _join == owner ) _join = new();
+		}
+	}
+
+	/// <summary>
+	/// We've left the session, or are about to join one. What was being downloaded for the last isn't the next join's.
+	/// </summary>
+	internal static void EndJoin() => AbandonDownloads( _join );
+
+	/// <summary>
+	/// The caller's download of a package, added if it isn't there yet. Null while the loading screen's hidden -
+	/// a running game downloading things isn't a load - or when it's for a load that's been abandoned.
+	/// Main thread only, like everything that touches what's in the list - downloads update it from their
+	/// main thread loop, the loading screen reads it each frame.
 	/// </summary>
 	internal static Menu.LoadingDownload TrackDownload( string ident, string title )
 	{
@@ -260,18 +338,28 @@ public static class LoadingScreen
 		if ( !IsVisible || string.IsNullOrEmpty( ident ) )
 			return null;
 
-		var download = _downloads.FirstOrDefault( x => string.Equals( x.Ident, ident, StringComparison.OrdinalIgnoreCase ) );
-		if ( download is null )
-		{
-			download = new Menu.LoadingDownload { Ident = ident, Title = title };
-			_downloads.Add( download );
-		}
-		else if ( !string.IsNullOrEmpty( title ) )
-		{
-			download.Title = title;
-		}
+		var owner = CurrentDownloadOwner;
 
-		return download;
+		lock ( DownloadsLock )
+		{
+			if ( owner.IsAbandoned )
+				return null;
+
+			// A game that's still loading and the join replacing it can both be downloading the same package. They don't share
+			// one: the game's load writes to its own until it's unwound, and takes it along.
+			var download = _downloads.FirstOrDefault( x => x.Owner == owner && string.Equals( x.Ident, ident, StringComparison.OrdinalIgnoreCase ) );
+			if ( download is null )
+			{
+				download = new Menu.LoadingDownload { Ident = ident, Title = title, Owner = owner };
+				_downloads.Add( download );
+			}
+			else if ( !string.IsNullOrEmpty( title ) )
+			{
+				download.Title = title;
+			}
+
+			return download;
+		}
 	}
 
 	/// <summary>

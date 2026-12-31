@@ -124,31 +124,6 @@ internal unsafe static partial class Interop
 		return Encoding.UTF8.GetString( (byte*)pointer, byteLen );
 	}
 
-	/// <summary>
-	/// Convert a native utf pointer to a string
-	/// </summary>
-	public static string GetWString( IntPtr pointer )
-	{
-		if ( pointer == IntPtr.Zero )
-			return null;
-
-		return Marshal.PtrToStringUni( pointer );
-	}
-
-	/// <summary>
-	/// Convert a native utf pointer to a string
-	/// </summary>
-	public static string GetWString( IntPtr pointer, int byteLen )
-	{
-		if ( pointer == IntPtr.Zero || byteLen < 0 )
-			return null;
-
-		if ( byteLen == 0 )
-			return string.Empty;
-
-		return Marshal.PtrToStringUni( pointer, byteLen / sizeof( char ) );
-	}
-
 	public unsafe ref struct InteropString
 	{
 		public IntPtr Pointer;

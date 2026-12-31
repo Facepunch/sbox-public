@@ -294,6 +294,13 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 		if ( !Networking.IsHost && !_net.HasControl( Connection.Local ) )
 			return false;
 
+		// The host wouldn't do it either, then it's somewhere else for everyone but us
+		if ( !Networking.IsHost && !ClientCanNest( newParent, this ) )
+		{
+			Log.Warning( $"Can't parent {this} to {newParent}: it would be more than {MaxClientDepth} deep" );
+			return false;
+		}
+
 		if ( newParent._net is null )
 			return true;
 
@@ -475,9 +482,10 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 	}
 
 	/// <summary>
-	/// Set the parent of this GameObject from a remote change over the network.
+	/// Set the parent of this GameObject from a remote change over the network. A client can't nest it too deep, see
+	/// <see cref="ClientCanNest"/>. <paramref name="source"/> is null for what the host sent.
 	/// </summary>
-	internal void SetParentFromNetwork( GameObject value, bool keepWorldPosition = false )
+	internal void SetParentFromNetwork( GameObject value, bool keepWorldPosition = false, Connection source = null )
 	{
 		if ( this is Scene ) return;
 
@@ -485,6 +493,12 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 
 		if ( _parent == value )
 			return;
+
+		if ( source is { IsHost: false } && !ClientCanNest( value, this ) )
+		{
+			source.WarnDropped( $"parenting {this} would be more than {MaxClientDepth} deep" );
+			return;
+		}
 
 		if ( keepWorldPosition )
 		{
@@ -496,6 +510,41 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 		{
 			SetParentInternal( value ?? Scene );
 		}
+	}
+
+	/// <summary>
+	/// How deep a client can nest objects. Most of what's done to a hierarchy recurses, destroying it included, and
+	/// running out of stack takes the whole process down.
+	/// </summary>
+	internal const int MaxClientDepth = 256;
+
+	/// <summary>
+	/// Whether a client can put <paramref name="child"/> and everything under it, or a new object if it's null, under
+	/// <paramref name="parent"/>.
+	/// </summary>
+	internal static bool ClientCanNest( GameObject parent, GameObject child )
+	{
+		var levels = MaxClientDepth;
+
+		for ( var go = parent; go is not null and not Sandbox.Scene; go = go.Parent )
+		{
+			if ( --levels == 0 ) return false;
+		}
+
+		return child is null || child.FitsIn( levels );
+	}
+
+	// Goes no deeper than it's given, so it can't run out of stack itself
+	bool FitsIn( int levels )
+	{
+		if ( levels == 0 ) return false;
+
+		foreach ( var child in Children )
+		{
+			if ( child is not null && !child.FitsIn( levels - 1 ) ) return false;
+		}
+
+		return true;
 	}
 
 	IEnumerable<GameObject> GetSiblings()

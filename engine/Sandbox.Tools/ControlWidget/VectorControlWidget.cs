@@ -60,7 +60,7 @@ public class VectorControlWidget : ControlWidget
 	{
 		if ( prop is null ) return null;
 
-		var control = Layout.Add( new FloatControlWidget( prop ) { HighlightColor = color, Label = text } );
+		var control = Layout.Add( new FloatControlWidget( prop ) { HighlightColor = color, Label = text, HasStrip = text is not null } );
 
 		control.MinimumWidth = Theme.RowHeight;
 		control.HorizontalSizeMode = SizeMode.CanGrow | SizeMode.Expand;

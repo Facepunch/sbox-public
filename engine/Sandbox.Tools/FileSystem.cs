@@ -89,14 +89,14 @@ public static class FileSystem
 		var watch = Content.Watch();
 		watch.OnChangedFile += OnContentFileChanged;
 
-		// Mount assets from tool addons for Qt, example being hammer outliner
+		// Tool addons bring their own images
 		foreach ( var addon in Project.All.Where( x => x.Active && x.Config.Type == "tool" ) )
 		{
 			var contentPath = addon.GetAssetsPath();
 			if ( string.IsNullOrWhiteSpace( contentPath ) ) continue;
 			if ( !System.IO.Directory.Exists( contentPath ) ) continue;
 
-			QDir.addSearchPath( "toolimages", contentPath );
+			ToolImages.AddFolder( contentPath );
 		}
 	}
 

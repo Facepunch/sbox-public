@@ -6,6 +6,29 @@ namespace ResourceTests;
 [TestClass]
 public class ImageDecoderBoundsTests
 {
+	[TestMethod]
+	public void MalformedJpegIsRejected()
+	{
+		// The invalid Huffman table in this 1x1 JPEG triggered a native fail-fast on Windows x64 (#13043).
+		var bytes = Convert.FromBase64String( "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwg"
+			+ "IyYnKSopGR8tMC0oMCVIKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoSygoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo"
+			+ "KCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAA"
+			+ "AA0AAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwj/xAAUEQEAAADvAAAAAAAAAAAAAAAA/9oADAMBAAIxAxEAPwCdABykX//Z" );
+
+		using var bitmap = Bitmap.CreateFromBytes( bytes );
+		Assert.IsNull( bitmap );
+	}
+
+	[TestMethod]
+	public void OnePixelJpegDecodes()
+	{
+		using var source = new Bitmap( 1, 1 );
+		using var bitmap = Bitmap.CreateFromBytes( source.ToJpg() );
+
+		Assert.IsNotNull( bitmap );
+		Assert.AreEqual( source.Size, bitmap.Size );
+	}
+
 	/// <summary>
 	/// Checks that a valid Photoshop image is rejected by both bitmap and texture loading.
 	/// </summary>

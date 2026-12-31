@@ -1,0 +1,97 @@
+@import "editor.scss";
+
+.asset-editor
+{
+	.asset-properties > ControlSheet { flex-shrink: 0; }
+	.asset-section { font-weight: 600; margin: 4px 12px 0; color: $text-muted; flex-shrink: 0; }
+	.asset-properties { flex-direction: column; flex-grow: 1; overflow-y: scroll; padding: 8px; gap: 6px; }
+	.asset-warning { padding: 8px; background-color: #604621; border-radius: 4px; flex-shrink: 0; }
+	.asset-canvas { flex-grow: 1; overflow: hidden; pointer-events: all; background-color: $ground; }
+	.asset-column { flex-direction: column; flex-grow: 1; min-width: 0; min-height: 0; }
+}
+
+.asset-modal
+{
+	position: absolute; inset: 0; z-index: 1000; align-items: center; justify-content: center;
+	background-color: rgba(0, 0, 0, 0.5); pointer-events: all;
+
+	.asset-dialog
+	{
+		flex-direction: column; width: 420px; max-width: 95%; max-height: 95%;
+		padding: 16px; gap: 14px; border-radius: 6px; background-color: $surface;
+		border: 1px solid $line; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+
+		.heading { font-size: 16px; font-weight: 600; }
+		> .body { flex-direction: column; gap: 8px; overflow-y: scroll; }
+		.message { color: $text-muted; white-space: normal; }
+		> .actions
+		{
+			align-items: center;
+			justify-content: flex-end;
+			gap: 8px;
+			flex-shrink: 0;
+
+			> .button { min-width: 76px; justify-content: center; }
+		}
+	}
+}
+
+.asset-editor
+{
+	.sound-scroll { flex-grow: 1; min-height: 0; overflow-x: scroll; overflow-y: hidden; }
+	.sound-track { flex-shrink: 0; min-width: 100%; }
+}
+
+.asset-editor
+{
+	.sprite-animations { flex-direction: column; flex-grow: 1; overflow-y: scroll; padding: 4px; gap: 2px; }
+	.sprite-animation
+	{
+		align-items: center; gap: 4px; height: 30px; padding: 2px 4px; flex-shrink: 0;
+		cursor: pointer; pointer-events: all; border-radius: 4px;
+		> .icon, > .animation-name { pointer-events: none; }
+		> .icon { color: $text-faint; font-size: 16px; }
+		.animation-name { flex-grow: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		&:hover { background-color: $raised-hover; }
+		&.active { background-color: $selection; }
+		&.before { border-top: 2px solid $accent; }
+		&.after { border-bottom: 2px solid $accent; }
+	}
+	.frame-scroll { flex-grow: 1; overflow-x: scroll; min-height: 0; }
+	.frame-strip { flex-shrink: 0; min-width: 100%; }
+}
+
+.asset-modal
+{
+	.frame-texture, .event-heading { gap: 8px; align-items: center; flex-shrink: 0; }
+	.frame-texture > Image { width: 56px; height: 56px; background-color: $ground; border: 1px solid $line; border-radius: 4px; background-size: contain; background-position: center; }
+	.frame-events, .frame-event { flex-direction: column; gap: 8px; flex-shrink: 0; }
+	.frame-event { background-color: $raised; padding: 8px; border-radius: 4px; }
+	.event-heading > :first-child { flex-grow: 1; }
+	.asset-dialog > .body > .flatbutton { justify-content: center; }
+	&.sheet-modal .asset-dialog
+	{
+		width: 94%; height: 92%;
+		> .body { flex-direction: row; flex-grow: 1; min-height: 0; overflow: hidden; }
+		.asset-properties { width: 320px; flex-grow: 0; flex-shrink: 0; }
+		.sheet-settings { flex-direction: column; gap: 6px; flex-shrink: 0; }
+	}
+}
+
+.asset-editor .sprite-inspector ControlSheetRow
+{
+	flex-direction: column;
+	> .left { width: auto; }
+	> .right { flex-basis: auto; }
+}
+
+.asset-editor .material-reference
+{
+	flex-direction: column;
+	flex-grow: 1;
+	min-width: 0;
+
+	> Image { flex-grow: 1; min-height: 0; background-size: contain; background-repeat: no-repeat; background-position: center; pointer-events: all; cursor: pointer; margin: 8px; }
+	Toolbar Button { flex-shrink: 1; min-width: 0; }
+	Toolbar Button Label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

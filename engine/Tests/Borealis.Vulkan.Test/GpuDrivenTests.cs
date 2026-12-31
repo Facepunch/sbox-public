@@ -1286,8 +1286,9 @@ public class GpuDrivenTests : RenderGpuTest
 			view.Position = new Vector3( -400, 0, 200 );
 			view.Rotation = Rotation.LookAt( new Vector3( 1, 0, -0.15f ) );
 
-			int ViewsAfterFrames( int smallViewPixels )
+			int ViewsAfterFrames( int smallViewPixels, Vector2? upscaled = null )
 			{
+				view.UpscaledSize = upscaled;
 				Borealis.Features.AggregateRenderFeature.SmallViewPixels = smallViewPixels;
 				var system = new RenderSystem { ParallelRecording = false };
 				try
@@ -1310,6 +1311,7 @@ public class GpuDrivenTests : RenderGpuTest
 
 			Assert.AreEqual( 0, ViewsAfterFrames( Width * Height ), "a small view makes no visibility buffers" );
 			Assert.AreEqual( 1, ViewsAfterFrames( 0 ), "a larger view makes them" );
+			Assert.AreEqual( 1, ViewsAfterFrames( Width * Height, new Vector2( Width * 2, Height * 2 ) ), "a game's view drawn small and scaled up makes them" );
 			Assert.AreEqual( 0, backend.VisibilityMemory().Count, "the disposed system's view freed them" );
 			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
 		}

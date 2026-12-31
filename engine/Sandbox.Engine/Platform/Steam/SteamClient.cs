@@ -39,6 +39,7 @@
 		{
 			initialized = false;
 			SteamCalls.Shutdown();
+			Services.ServerList.CancelPlayerQueries();
 			WebSurface.Shutdown();
 			Friend.ClearCache();
 			Services.Auth.CancelWebTicket();

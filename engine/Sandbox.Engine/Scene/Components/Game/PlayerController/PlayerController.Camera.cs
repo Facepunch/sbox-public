@@ -47,6 +47,18 @@ public sealed partial class PlayerController : ICameraModifier
 	float _viewerCameraDistance = 100;
 	float _eyez;
 	float _lastCameraDuckFraction;
+	readonly List<SceneTraceResult> _cameraHits = new();
+
+	// After teleporting, start step smoothing at the destination height.
+	void OnInterpolationReset( GameObject source )
+	{
+		for ( var go = GameObject; go != source; go = go.Parent )
+		{
+			if ( !go.Transform.IsFollowingParent() ) return;
+		}
+
+		_eyez = 0;
+	}
 
 	// Input is read in the update loop - the view itself is composed in the camera's modifier chain.
 	void UpdateCameraInput()
@@ -111,12 +123,31 @@ public sealed partial class PlayerController : ICameraModifier
 			var scale = MathF.Abs( WorldTransform.UniformScale );
 			var cameraDelta = (rot.Forward * -CameraOffset.x + rot.Up * CameraOffset.z + rot.Right * CameraOffset.y) * scale;
 
-			// clip the camera
-			var tr = Scene.Trace.FromTo( eyePosition, eyePosition + cameraDelta )
-							.IgnoreGameObjectHierarchy( GameObject.Root )
+			// clip the camera - only our own hierarchy is ignored. A player parented under a map or any
+			// other object must still collide with that object's colliders.
+			var trace = Scene.Trace.FromTo( eyePosition, eyePosition + cameraDelta )
+							.IgnoreGameObjectHierarchy( GameObject )
 							.Radius( 8 * scale )
-							.WithoutTags( CameraCollisionIgnore )
-							.Run();
+							.WithoutTags( CameraCollisionIgnore );
+
+			// Seated, don't clip against the seat, or the vehicle it's part of. Anything above that still collides.
+			if ( GetComponentInParent<Movement.ISitTarget>() is Component seat )
+				trace = trace.IgnoreGameObjectHierarchy( seat.GetComponentInParent<Rigidbody>()?.GameObject ?? seat.GameObject );
+
+			var tr = trace.Run();
+
+			// Something around the eye can't clip the camera, but it mustn't hide what's further along the boom.
+			// RunAll sorts by distance, so the first hit we didn't start inside is the nearest.
+			if ( tr.StartedSolid )
+			{
+				foreach ( var hit in RunAll( trace, _cameraHits ) )
+				{
+					if ( hit.StartedSolid ) continue;
+
+					tr = hit;
+					break;
+				}
+			}
 
 			// smooth the zoom in and out
 			if ( tr.StartedSolid )

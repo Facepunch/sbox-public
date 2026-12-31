@@ -21,7 +21,17 @@ partial class PolygonMesh
 		var boundsB = BBox.FromPoints( other.GetVertexPositions().Select( v => relativeTransform.PointToWorld( v ) ) );
 
 		if ( !boundsA.Overlaps( boundsB ) )
-			return HandleNonOverlapping( other, relativeTransform, operation );
+		{
+			// A union also needs to remove internal faces where two solids just touch.
+			var overlap = Vector3.Min( boundsA.Maxs, boundsB.Maxs ) - Vector3.Max( boundsA.Mins, boundsB.Mins );
+			const float tolerance = BooleanSurfaceTolerance;
+			var sharesFace = (MathF.Abs( overlap.x ) <= tolerance && overlap.y > tolerance && overlap.z > tolerance)
+				|| (MathF.Abs( overlap.y ) <= tolerance && overlap.x > tolerance && overlap.z > tolerance)
+				|| (MathF.Abs( overlap.z ) <= tolerance && overlap.x > tolerance && overlap.y > tolerance);
+
+			if ( operation != BooleanOperation.Union || !sharesFace )
+				return HandleNonOverlapping( other, relativeTransform, operation );
+		}
 
 		var planesA = CollectUniquePlanes( this, Transform.Zero );
 		var planesB = CollectUniquePlanes( other, relativeTransform );
@@ -78,9 +88,17 @@ partial class PolygonMesh
 
 	private static bool ShouldRemoveFace( PolygonMesh mesh, FaceHandle face, List<(Vector3 A, Vector3 B, Vector3 C)> otherTriangles, BBox otherBounds, BooleanOperation operation, bool isOperandB )
 	{
-		var center = mesh.GetFaceCenter( face );
-		var inside = IsPointInsideMesh( center, otherTriangles, otherBounds );
+		var location = ClassifyFace( mesh, face, otherTriangles, otherBounds );
 
+		// Retain a shared exterior surface only once. Opposing faces touch without
+		// overlapping, so only subtraction keeps the original surface.
+		if ( location == FaceLocation.Coplanar )
+			return isOperandB || operation == BooleanOperation.Subtract;
+
+		if ( location == FaceLocation.Opposing )
+			return isOperandB || operation != BooleanOperation.Subtract;
+
+		var inside = location == FaceLocation.Inside;
 		return operation switch
 		{
 			BooleanOperation.Union => inside,
@@ -90,10 +108,19 @@ partial class PolygonMesh
 		};
 	}
 
-	private static bool IsPointInsideMesh( Vector3 point, List<(Vector3 A, Vector3 B, Vector3 C)> triangles, BBox meshBounds )
+	private enum FaceLocation
 	{
+		Outside,
+		Inside,
+		Coplanar,
+		Opposing
+	}
+
+	private static FaceLocation ClassifyFace( PolygonMesh mesh, FaceHandle face, List<(Vector3 A, Vector3 B, Vector3 C)> triangles, BBox meshBounds )
+	{
+		var point = mesh.GetFaceCenter( face );
 		if ( !meshBounds.Contains( point ) )
-			return false;
+			return FaceLocation.Outside;
 
 		ReadOnlySpan<Vector3> directions =
 		[
@@ -109,19 +136,34 @@ partial class PolygonMesh
 			int count = 0;
 			foreach ( var (a, b, c) in triangles )
 			{
-				if ( RayHitsTriangle( point, dir, a, b, c ) )
+				if ( !RayHitsTriangle( point, dir, a, b, c, out var distance ) )
+					continue;
+
+				if ( distance > BooleanSurfaceTolerance )
+				{
 					count++;
+					continue;
+				}
+
+				// A ray starting on the other surface has no meaningful inside vote.
+				mesh.ComputeFaceNormal( face, out var normal );
+				var alignment = Vector3.Dot( normal, Vector3.Cross( b - a, c - a ).Normal );
+				if ( MathF.Abs( alignment ) > 0.999f )
+					return alignment > 0 ? FaceLocation.Coplanar : FaceLocation.Opposing;
 			}
 
 			if ( (count % 2) == 1 )
 				insideVotes++;
 		}
 
-		return insideVotes >= 2;
+		return insideVotes >= 2 ? FaceLocation.Inside : FaceLocation.Outside;
 	}
 
-	private static bool RayHitsTriangle( Vector3 origin, Vector3 dir, Vector3 v0, Vector3 v1, Vector3 v2 )
+	private const float BooleanSurfaceTolerance = 0.0001f;
+
+	private static bool RayHitsTriangle( Vector3 origin, Vector3 dir, Vector3 v0, Vector3 v1, Vector3 v2, out float distance )
 	{
+		distance = 0;
 		var edge1 = v1 - v0;
 		var edge2 = v2 - v0;
 		var h = Vector3.Cross( dir, edge2 );
@@ -143,8 +185,8 @@ partial class PolygonMesh
 		if ( v < 0.0f || (u + v) > 1.0f )
 			return false;
 
-		var t = f * Vector3.Dot( edge2, q );
-		return t > 0.0001f;
+		distance = f * Vector3.Dot( edge2, q );
+		return distance >= -BooleanSurfaceTolerance;
 	}
 
 	private static List<(Vector3 A, Vector3 B, Vector3 C)> BuildTriangleList( PolygonMesh mesh, Transform transform )

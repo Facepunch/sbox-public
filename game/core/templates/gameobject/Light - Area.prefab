@@ -1,0 +1,53 @@
+{
+  "RootObject": {
+    "__guid": "c3abb493-02ec-4b44-8ef6-baa49eb36730",
+    "Flags": 0,
+    "Name": "light - area",
+    "Tags": "light_area,light",
+    "Enabled": true,
+    "Components": [
+      {
+        "__type": "Sandbox.AreaLight",
+        "__guid": "2ead1715-d558-4bf8-aaca-2e211056c1e5",
+        "FogMode": "Enabled",
+        "FogStrength": 1,
+        "LightColor": "1,1,1,1",
+        "Radius": 500,
+        "Shadows": true,
+        "Size": "64,64"
+      }
+    ],
+    "Children": [],
+    "__variables": [],
+    "__properties": {
+      "FixedUpdateFrequency": 50,
+      "MaxFixedUpdates": 5,
+      "NetworkFrequency": 30,
+      "NetworkInterpolation": true,
+      "PhysicsSubSteps": 1,
+      "ThreadedAnimation": true,
+      "TimeScale": 1,
+      "UseFixedUpdate": true,
+      "Metadata": {},
+      "NavMesh": {
+        "Enabled": false,
+        "IncludeStaticBodies": true,
+        "IncludeKeyframedBodies": true,
+        "EditorAutoUpdate": true,
+        "AgentHeight": 64,
+        "AgentRadius": 16,
+        "AgentStepSize": 18,
+        "AgentMaxSlope": 40,
+        "ExcludedBodies": "",
+        "IncludedBodies": ""
+      }
+    }
+  },
+  "ShowInMenu": true,
+  "MenuPath": "Light/Area Light",
+  "MenuIcon": "wb_iridescent",
+  "DontBreakAsTemplate": false,
+  "ResourceVersion": 1,
+  "__references": [],
+  "__version": 1
+}

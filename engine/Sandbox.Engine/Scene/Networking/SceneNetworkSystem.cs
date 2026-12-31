@@ -1281,6 +1281,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		// Callbacks can add or remove listeners. Preserve the list we started with.
 		foreach ( var listener in scene.GetAll<Component.INetworkListener>().ToArray() )
 		{
+			if ( listener is IValid { IsValid: false } ) continue;
+
 			try
 			{
 				call( listener );
@@ -1471,11 +1473,18 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		if ( !gameObject.IsValid() )
 		{
+			if ( !fromHost && !GameObject.ClientCanNest( parentObject, null ) )
+			{
+				source.WarnDropped( $"an object under {parentObject} would be more than {GameObject.MaxClientDepth} deep" );
+				UpdateFromUnappliedRefresh( scene, source, message.TableData, message.Snapshot );
+				return;
+			}
+
 			gameObject = new GameObject( parentObject, false );
 		}
 		else if ( gameObject != parentObject )
 		{
-			gameObject.SetParentFromNetwork( parentObject );
+			gameObject.SetParentFromNetwork( parentObject, source: source );
 		}
 
 		if ( source is not null && !source.IsHost )
@@ -1672,7 +1681,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 				var go = new GameObject();
 				go.Deserialize( JsonNode.Parse( msg.JsonData ).AsObject(), networkDeserializeOptionsCreate );
-				go.NetworkSpawnRemote( msg );
+				go.NetworkSpawnRemote( msg, source );
 
 				created.Add( (go, msg) );
 			}
@@ -1713,7 +1722,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		using ( CallbackBatch.Batch() )
 		{
 			go.Deserialize( JsonNode.Parse( message.JsonData ).AsObject(), networkDeserializeOptionsCreate );
-			go.NetworkSpawnRemote( message );
+			go.NetworkSpawnRemote( message, source );
 		}
 
 		go._net?.ReapplyCreateTable( message );
@@ -1982,6 +1991,7 @@ struct ObjectRefreshMsg
 }
 
 [Expose]
+[BytePack.AppendOnly]
 struct LoadSceneBeginMsg
 {
 	public string Target { get; set; }
@@ -1997,6 +2007,7 @@ struct LoadSceneRequestSnapshotMsg
 }
 
 [Expose]
+[BytePack.AppendOnly]
 struct LoadSceneSnapshotMsg
 {
 	public SnapshotMsg Snapshot { get; set; }

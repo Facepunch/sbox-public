@@ -172,7 +172,7 @@ public partial class PackagePopup : PopupWidget
 			{
 				Paint.ClearPen();
 				var bgAlpha = isFav ? (_hovered ? 0.12f : 0.07f) : 0.05f;
-				Paint.SetBrush( Theme.Blue.WithAlpha( bgAlpha ) );
+				Paint.SetBrush( Color.White.WithAlpha( bgAlpha ) );
 				Paint.DrawRect( LocalRect );
 			}
 
@@ -180,7 +180,7 @@ public partial class PackagePopup : PopupWidget
 			if ( isFav )
 			{
 				Paint.ClearPen();
-				Paint.SetBrush( Theme.Blue.WithAlpha( 0.8f ) );
+				Paint.SetBrush( Theme.Primary );
 				Paint.DrawRect( new Rect( 0, 4, 3, LocalRect.Height - 8 ), 1 );
 			}
 
@@ -188,8 +188,8 @@ public partial class PackagePopup : PopupWidget
 			const float iconLeft = 14;
 			var iconRect = new Rect( iconLeft, (LocalRect.Height - iconSize) * 0.5f, iconSize, iconSize );
 
-			// Icon — blue when active, muted when not
-			Paint.SetPen( isFav ? Theme.Blue : Theme.TextLight.WithAlpha( 0.6f ) );
+			// Icon — bright when active, muted when not
+			Paint.SetPen( isFav ? Theme.Text : Theme.TextLight.WithAlpha( 0.6f ) );
 			Paint.DrawIcon( iconRect, "grading", iconSize, TextFlag.Center );
 
 			float tx = iconLeft + iconSize + 10;
@@ -197,8 +197,8 @@ public partial class PackagePopup : PopupWidget
 			float midY = LocalRect.Height * 0.5f;
 
 			// Primary label
-			Paint.SetPen( isFav ? Theme.Blue : Theme.Text );
-			Paint.SetHeadingFont( 8, 500 );
+			Paint.SetPen( isFav ? Theme.Text : Theme.TextControl );
+			Paint.SetDefaultFont( 8, 500 );
 			Paint.DrawText( new Rect( tx, midY - 12, tw, 14 ),
 				isFav ? "In My Collections" : "Add to My Collections",
 				TextFlag.LeftCenter );

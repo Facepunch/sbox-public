@@ -972,7 +972,7 @@ file sealed class LockButton : Button
 	protected override void OnPaint()
 	{
 		Paint.SetBrushAndPen( PaintExtensions.PaintSelectColor( Theme.ControlBackground,
-			Theme.ControlBackground.Darken( 0.5f ), Theme.Primary ) );
+			Theme.ControlBackground.Darken( 0.5f ), Theme.Active ) );
 		Paint.DrawRect( LocalRect, 4f );
 
 		Paint.SetPen( Theme.TextControl );
@@ -1001,7 +1001,7 @@ file sealed class CollapseButton : Button
 	protected override void OnPaint()
 	{
 		Paint.SetBrushAndPen( PaintExtensions.PaintSelectColor( Theme.ControlBackground,
-			Theme.ControlBackground.Darken( 0.5f ), Theme.Primary ) );
+			Theme.ControlBackground.Darken( 0.5f ), Theme.Active ) );
 		Paint.DrawRect( LocalRect, 4f );
 
 		Paint.SetPen( Theme.TextControl );

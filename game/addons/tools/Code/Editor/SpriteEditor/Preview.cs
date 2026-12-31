@@ -1,165 +1,77 @@
-﻿namespace Editor.SpriteEditor;
+using Sandbox.Rendering;
 
-public class Preview : Widget
+namespace Editor.SpriteEditor;
+
+internal sealed class Preview : ScenePanel
 {
-	public Window SpriteEditor { get; private set; }
-	public SpriteRenderer Renderer { get; private set; }
+	private readonly Window editor;
+	internal readonly SpriteRenderer Renderer;
 
-	private SceneRenderingWidget RenderingWidget;
-	private Scene Scene;
-	private CameraComponent Camera;
-
-	public Preview( Window window ) : base( null )
+	internal Preview( Window editor )
 	{
-		SpriteEditor = window;
-
-		Name = "Preview";
-		WindowTitle = Name;
-		SetWindowIcon( "emoji_emotions" );
-
-		MinimumSize = new Vector2( 256, 256 );
-		Layout = Layout.Column();
-
-		CreateScene();
-
-		SetSizeMode( SizeMode.Default, SizeMode.Flexible );
-
-		SpriteEditor.OnAssetLoaded += UpdateRenderer;
-		SpriteEditor.OnAnimationSelected += UpdateRenderer;
-		SpriteEditor.OnPlayPause += UpdateRenderer;
+		this.editor = editor;
+		Style.FlexGrow = 1;
+		RenderScene = Scene.CreateEditorScene();
+		using var scope = RenderScene.Push();
+		var camera = new GameObject( true, "Camera" ).AddComponent<CameraComponent>();
+		camera.Orthographic = true;
+		camera.OrthographicHeight = 110;
+		camera.BackgroundColor = Color.FromBytes( 32, 32, 32 );
+		var sprite = new GameObject( true, "Sprite" );
+		sprite.Flags |= GameObjectFlags.EditorOnly;
+		Renderer = sprite.AddComponent<SpriteRenderer>();
+		Renderer.Size = 100;
+		Renderer.IsSorted = true;
+		Renderer.WorldPosition = Vector3.Forward * 100;
 	}
 
-	public override void OnDestroyed()
+	internal void Refresh()
 	{
-		base.OnDestroyed();
-
-		SpriteEditor.OnAssetLoaded -= UpdateRenderer;
-		SpriteEditor.OnAnimationSelected -= UpdateRenderer;
-		SpriteEditor.OnPlayPause -= UpdateRenderer;
-		Scene?.Destroy();
+		Renderer.Sprite = editor.Animation == null ? null : editor.Sprite;
+		if ( editor.Animation != null ) Renderer.PlayAnimation( editor.Animation.Name );
+		Renderer.PlaybackSpeed = editor.Playing ? 1 : 0;
 	}
 
-	private void CreateScene()
+	internal static FilterMode Filter( int filter ) => filter switch
 	{
-		Scene = Scene.CreateEditorScene();
-		using ( Scene.Push() )
+		0 => FilterMode.Point,
+		1 => FilterMode.Bilinear,
+		3 => FilterMode.Anisotropic,
+		_ => FilterMode.Trilinear
+	};
+
+	public override void Tick()
+	{
+		base.Tick();
+		using var scope = RenderScene.Push();
+		Renderer.TextureFilter = Filter( editor.Filter );
+		RenderScene.EditorTick( RealTime.Now, RealTime.Delta );
+		if ( editor.Animation is not { } animation || editor.FrameCount == 0 ) return;
+		if ( Renderer.Texture is { Width: > 0, Height: > 0 } texture )
 		{
-			var cameraObject = new GameObject( true, "camera" );
-			Camera = cameraObject.Components.Create<CameraComponent>();
-			Camera.Orthographic = true;
-			Camera.OrthographicHeight = 100;
-			Camera.BackgroundColor = Theme.SurfaceBackground;
-
-			var rendererObject = new GameObject( true, "sprite" );
-			rendererObject.Flags = rendererObject.Flags.WithFlag( GameObjectFlags.EditorOnly, true );
-			Renderer = rendererObject.Components.Create<SpriteRenderer>();
-			Renderer.WorldPosition = Camera.WorldTransform.Forward * 100;
-			Renderer.Size = 100;
-			Renderer.IsSorted = true;
-
-			var backgroundObject = new GameObject( true, "background" );
-			var background = backgroundObject.Components.Create<SpriteRenderer>();
-			background.WorldPosition = Camera.WorldTransform.Forward * 200;
-			background.Size = 100;
-			background.IsSorted = true;
-			background.Color = Theme.ControlBackground.Darken( 0.9f );
-			background.Sprite = new Sprite()
-			{
-				Animations = new()
-				{
-					new Sprite.Animation()
-					{
-						Name = "background",
-						Frames = new()
-						{
-							new Sprite.Frame()
-							{
-								Texture = Texture.White
-							}
-						}
-					}
-				}
-			};
+			var offset = new Vector2( 0.5f ) - animation.Origin;
+			float unit = 100f / Math.Max( texture.Width, texture.Height );
+			Renderer.WorldPosition = new Vector3( 100, offset.x * texture.Width * unit, offset.y * texture.Height * unit );
 		}
-
-		RenderingWidget = new SceneRenderingWidget( this );
-		RenderingWidget.Layout = Layout.Row();
-		RenderingWidget.Scene = Scene;
-		RenderingWidget.OnPreFrame += ScenePreFrame;
-
-		Layout.Add( RenderingWidget );
-
-		UpdateRenderer();
+		if ( editor.Playing && animation.LoopMode == Sprite.LoopMode.None && editor.Frame >= editor.FrameCount - 1 )
+			editor.TogglePlay();
 	}
 
-	private void ScenePreFrame()
+	public override void OnDraw( Painter painter )
 	{
-		var texture = Renderer.Texture;
-		if ( texture is null || texture.Width == 0 || texture.Height == 0 )
-			return;
-		var ratio = (float)texture.Width / texture.Height;
-		var pivotOffset = new Vector2( 0.5f, 0.5f ) - (SpriteEditor?.SelectedAnimation?.Origin ?? new Vector2( 0.5f, 0.5f ));
-		if ( ratio > 1 )
-		{
-			Renderer.WorldPosition = Renderer.WorldPosition
-			.WithY( pivotOffset.x * 100 )
-			.WithZ( pivotOffset.y * 100 / ratio );
-		}
-		else
-		{
-			Renderer.WorldPosition = Renderer.WorldPosition
-			.WithY( pivotOffset.x * 100 * ratio )
-			.WithZ( pivotOffset.y * 100 );
-		}
-
-		switch ( SpriteEditor?.Antialiasing )
-		{
-			case 0:
-				Renderer.TextureFilter = Sandbox.Rendering.FilterMode.Point;
-				break;
-			case 1:
-				Renderer.TextureFilter = Sandbox.Rendering.FilterMode.Bilinear;
-				break;
-			case 2:
-				Renderer.TextureFilter = Sandbox.Rendering.FilterMode.Trilinear;
-				break;
-			case 3:
-				Renderer.TextureFilter = Sandbox.Rendering.FilterMode.Anisotropic;
-				break;
-		}
-
-		Scene.EditorTick( RealTime.Now, RealTime.Delta );
-
-		// Stop playback when animation reaches the end with LoopMode.None
-		if ( SpriteEditor.IsPlaying && SpriteEditor.SelectedAnimation is not null )
-		{
-			var anim = SpriteEditor.SelectedAnimation;
-			if ( anim.LoopMode == Sprite.LoopMode.None && Renderer.CurrentFrameIndex >= anim.Frames.Count - 1 )
-			{
-				SpriteEditor.IsPlaying = false;
-				SpriteEditor.OnPlayPause?.Invoke();
-			}
-		}
-
-		var overlay = Scene.GetSystem<DebugOverlaySystem>();
-		overlay.Text( Renderer.WorldPosition.WithX( 50 ), new TextRendering.Scope( "add", Color.White, 28, "Material Symbols Outlined" )
-		{
-			FilterMode = Sandbox.Rendering.FilterMode.Point,
-		} );
+		// Blank frames may be serialized with no texture. Only draw the scene for populated frames.
+		if ( Renderer.Texture != null && editor.FrameCount > 0 ) base.OnDraw( painter );
+		if ( editor.FrameCount == 0 ) return;
+		var center = Box.Rect.Size / 2;
+		using var scope = painter.Scope();
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.8f ), ScaleToScreen );
+		painter.Line( center - Vector2.Right * 6, center + Vector2.Right * 6 );
+		painter.Line( center - Vector2.Down * 6, center + Vector2.Down * 6 );
 	}
 
-	private void UpdateRenderer()
+	public override void OnDeleted()
 	{
-		if ( SpriteEditor.Sprite == null )
-		{
-			Renderer.Sprite = null;
-			return;
-		}
-		Renderer.Sprite = SpriteEditor.Sprite;
-		if ( SpriteEditor.SelectedAnimation != null )
-		{
-			Renderer.PlayAnimation( SpriteEditor.SelectedAnimation.Name );
-		}
-		Renderer.PlaybackSpeed = SpriteEditor.IsPlaying ? 1 : 0;
+		RenderScene?.Destroy();
+		base.OnDeleted();
 	}
 }

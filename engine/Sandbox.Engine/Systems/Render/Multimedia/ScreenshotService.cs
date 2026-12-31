@@ -24,6 +24,9 @@ internal static class ScreenshotService
 	/// </summary>
 	internal static bool IsCapturing => _renderingHighRes || !_pendingRequests.IsEmpty;
 
+	/// <summary>Whether a screenshot of the window's frame is waiting to be taken.</summary>
+	internal static bool IsPending => !_pendingRequests.IsEmpty;
+
 	/// <summary>
 	/// Captures the screen and saves it as a PNG file.
 	/// </summary>
@@ -38,16 +41,19 @@ internal static class ScreenshotService
 
 	/// <summary>
 	/// Take the screenshots asked for from a Borealis.Vulkan window's finished frame, <paramref name="frame"/> (RGBA8, as the window
-	/// presents it), read back once its last block has been submitted.
+	/// presents it), read back once its last block has been submitted. One presented in HDR comes as
+	/// <paramref name="hdrFrame"/> too, in HDR10, which is saved beside it.
 	/// </summary>
-	internal static void ProcessFrame( BorealisVulkanRenderBackend backend, Texture frame )
+	internal static void ProcessFrame( BorealisVulkanRenderBackend backend, Texture frame, Texture hdrFrame = null )
 	{
 		if ( _pendingRequests.IsEmpty ) return;
 
 		byte[] pixels;
+		Half[] hdrPixels = null;
 		try
 		{
 			pixels = System.Runtime.InteropServices.MemoryMarshal.AsBytes( backend.ReadPixels( frame ).AsSpan() ).ToArray();
+			if ( hdrFrame is not null ) hdrPixels = ReadHdr( backend, hdrFrame );
 		}
 		catch ( Exception ex )
 		{
@@ -59,7 +65,41 @@ internal static class ScreenshotService
 		while ( _pendingRequests.TryDequeue( out var request ) )
 		{
 			SaveInBackground( pixels, ImageFormat.RGBA8888, frame.Width, frame.Height, request.FilePath );
+			if ( hdrPixels is not null ) SaveHdrInBackground( hdrPixels, hdrFrame.Width, hdrFrame.Height, HdrPathOf( request.FilePath ) );
 		}
+	}
+
+	/// <summary>Where the HDR picture of a screenshot goes: beside it, ending in <c>.hdr.png</c>.</summary>
+	internal static string HdrPathOf( string filePath ) => Path.ChangeExtension( filePath, ".hdr.png" );
+
+	static unsafe Half[] ReadHdr( BorealisVulkanRenderBackend backend, Texture frame )
+	{
+		var pixels = new Half[frame.Width * frame.Height * 4];
+		var rect = new NativeRect { x = 0, y = 0, w = frame.Width, h = frame.Height };
+		fixed ( Half* data = pixels )
+		{
+			if ( !backend.ReadPixels( frame, rect, 0, 0, rect, (IntPtr)data, ImageFormat.RGBA16161616F, 0 ) ) throw new InvalidOperationException( "couldn't read the HDR frame" );
+		}
+
+		return pixels;
+	}
+
+	/// <summary>Encode and write a screenshot's HDR picture on a worker. Steam's library only takes the standard one.</summary>
+	internal static Task SaveHdrInBackground( Half[] pixels, int width, int height, string filePath )
+	{
+		return Task.Run( () =>
+		{
+			try
+			{
+				if ( Path.GetDirectoryName( filePath ) is { Length: > 0 } directory ) Directory.CreateDirectory( directory );
+				File.WriteAllBytes( filePath, HdrPng.Encode( pixels, width, height ) );
+				Log.Info( $"HDR screenshot saved to: {filePath}" );
+			}
+			catch ( Exception ex )
+			{
+				Log.Error( $"Error saving HDR screenshot: {ex.Message}" );
+			}
+		} );
 	}
 
 	/// <summary>

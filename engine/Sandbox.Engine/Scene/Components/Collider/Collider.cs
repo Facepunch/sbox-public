@@ -60,6 +60,14 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 	float? _elasticity;
 	float? _rollingResistance;
 
+	bool ValidateSurfaceValue( float? value, string property )
+	{
+		if ( !value.HasValue || float.IsFinite( value.Value ) ) return true;
+
+		ExceptionThrottle.WarnInvalidValue( GameObject, property );
+		return false;
+	}
+
 	/// <summary>
 	/// Allows overriding the friction for this collider. This value 
 	/// can exceed 1 to to give crazy grippy friction if you want it to, 
@@ -71,7 +79,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		get => _friction;
 		set
 		{
-			if ( _friction == value ) return;
+			if ( _friction == value || !ValidateSurfaceValue( value, nameof( Friction ) ) ) return;
 			_friction = value;
 
 			var friction = _friction is float f ? f : -1;
@@ -93,7 +101,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		get => _elasticity;
 		set
 		{
-			if ( _elasticity == value ) return;
+			if ( _elasticity == value || !ValidateSurfaceValue( value, nameof( Elasticity ) ) ) return;
 			_elasticity = value;
 
 			var elasticity = _elasticity is float f ? f : -1;
@@ -115,7 +123,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		get => _rollingResistance;
 		set
 		{
-			if ( _rollingResistance == value ) return;
+			if ( _rollingResistance == value || !ValidateSurfaceValue( value, nameof( RollingResistance ) ) ) return;
 			_rollingResistance = value;
 
 			var rollingResistance = _rollingResistance is float f ? f : -1;
@@ -155,8 +163,13 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		get => _surfaceVelocity;
 		set
 		{
-			if ( _surfaceVelocity == value )
+			if ( !value.IsFinite )
+			{
+				ExceptionThrottle.WarnInvalidValue( GameObject, nameof( SurfaceVelocity ) );
 				return;
+			}
+
+			if ( _surfaceVelocity == value ) return;
 
 			_surfaceVelocity = value;
 
@@ -447,14 +460,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 				go.Transform.ClearLocalInterpolation();
 			}
 
-			var world = Transform.TargetWorld;
-			var local = go.Transform.TargetWorld.WithScale( 1.0f ).ToLocal( world );
-
-			// create the new shapes
-			Shapes.AddRange( CreatePhysicsShapes( body, local ) );
-
-			// configure shapes
-			ConfigureShapes();
+			CreateShapes( body );
 
 			// store the transform in which we were built
 			_bodyWorld = GetTargetTransform();
@@ -463,6 +469,29 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		{
 			_rebuilding = false;
 		}
+	}
+
+	// Retry rejected geometry on the existing body without teleporting it or resetting interpolation.
+	private protected void TryCreateMissingShape()
+	{
+		if ( !Active || _rebuilding || Shapes.Count != 0 ) return;
+
+		var body = PhysicsBody;
+		if ( !body.IsValid() ) return;
+
+		using var creation = body._body.BeginShapeCreation( this );
+		CreateShapes( body );
+	}
+
+	void CreateShapes( PhysicsBody body )
+	{
+		var local = body.GameObject.Transform.TargetWorld.WithScale( 1.0f ).ToLocal( Transform.TargetWorld );
+		foreach ( var shape in CreatePhysicsShapes( body, local ) )
+		{
+			if ( shape is not null ) Shapes.Add( shape );
+		}
+
+		ConfigureShapes();
 	}
 
 	internal virtual void ApplyShapeSurfaces()
@@ -544,6 +573,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 	internal virtual void TransformChanged( GameTransform root )
 	{
 		var bodyWorld = GetTargetTransform();
+		if ( !bodyWorld.IsValid ) return;
 
 		if ( bodyWorld.Scale != _bodyWorld.Scale )
 		{

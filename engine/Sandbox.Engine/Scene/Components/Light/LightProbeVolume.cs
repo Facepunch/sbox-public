@@ -10,6 +10,7 @@ namespace Sandbox;
 [Title( "Light Probe Volume" )]
 [Category( "Light" )]
 [Icon( "all_out" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/lpv.png" )]
 public sealed class LightProbeVolume : Component, Component.ExecuteInEditor, Component.DontExecuteOnServer
 {
@@ -196,7 +197,6 @@ public sealed class LightProbeVolume : Component, Component.ExecuteInEditor, Com
 
 	protected override void DrawGizmos()
 	{
-		Gizmo.Hitbox.BBox( Bounds );
 		if ( !Gizmo.IsSelected && !Gizmo.IsHovered ) return;
 		Gizmo.Draw.Color = Color.Yellow;
 		Gizmo.Draw.LineBBox( Bounds );

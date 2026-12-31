@@ -405,7 +405,6 @@ internal sealed class MapGeometry
 				var objectFlags = (ObjectTypeFlags)fragment.Flags;
 				var fragmentFlags = FragmentFlags.None;
 				if ( (objectFlags & ObjectTypeFlags.NoShadows) != 0 ) fragmentFlags |= FragmentFlags.DoNotCastShadows;
-				if ( (objectFlags & ObjectTypeFlags.DisabledInLowQuality) != 0 ) fragmentFlags |= FragmentFlags.DisabledInLowQuality;
 				if ( (objectFlags & ObjectTypeFlags.RenderToCubemaps) != 0 ) fragmentFlags |= FragmentFlags.RenderToCubemaps;
 
 				group.Fragments.Add( new AggregateObject.FragmentDraw

@@ -6,7 +6,7 @@
 [Expose]
 [Title( "Collider - Plane" )]
 [Category( "Physics" )]
-[Icon( "check_box_outline_blank" )]
+[Icon( "floor" )]
 [Alias( "ColliderPlaneComponent" )]
 public sealed class PlaneCollider : Collider
 {

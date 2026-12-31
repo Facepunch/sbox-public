@@ -64,6 +64,27 @@ public sealed class GraphicsContext
 	/// <summary>Where draws land in the target, and what shaders read as <c>Source( Viewport )</c>: x, y, width, height.</summary>
 	public Num.Vector4 Viewport { get; set; }
 
+	(TextureHandle Target, Num.Vector4 Rect) clip;
+
+	/// <summary>
+	/// Keep draws into <paramref name="target"/> inside <paramref name="rect"/> (x, y, width, height) until
+	/// <see cref="Unclip"/> or the next list. Draws into other targets aren't affected.
+	/// </summary>
+	public void ClipTo( TextureHandle target, Num.Vector4 rect )
+	{
+		clip = (target, rect);
+		UpdateClip();
+	}
+
+	/// <summary>End what <see cref="ClipTo"/> began.</summary>
+	public void Unclip()
+	{
+		clip = default;
+		UpdateClip();
+	}
+
+	void UpdateClip() => drawer.Clip = clip.Target.IsValid && clip.Target == Target ? clip.Rect : null;
+
 	/// <summary>Draws issued, for reports.</summary>
 	public int Draws { get; private set; }
 
@@ -91,6 +112,7 @@ public sealed class GraphicsContext
 		DepthSlice = 0;
 		SrgbWrite = false;
 		Viewport = default;
+		Unclip();
 		dispatched.Clear();
 		deferredChain = default;
 		ReleaseIdleScratch();
@@ -215,6 +237,7 @@ public sealed class GraphicsContext
 		Depth = depth;
 		DepthSlice = depthSlice;
 		SrgbWrite = srgb;
+		UpdateClip();
 		var info = gpu.InfoOf( texture.IsValid ? texture : depth );
 		Viewport = new Num.Vector4( 0, 0, info.Width, info.Height );
 		targetFormat = !texture.IsValid ? Format.Unknown : srgb ? info.Format.Srgb() : info.Format;

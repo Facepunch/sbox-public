@@ -236,7 +236,7 @@ partial class Compiler
 					if ( ReadShippedDll( key ) is not { } bytes ) return null;
 					return new CompilerOutput( this, source ) { CacheKey = key, AssemblyData = bytes };
 				}
-				catch ( Exception e ) when ( e is System.IO.IOException or UnauthorizedAccessException or BadImageFormatException )
+				catch ( Exception e ) when ( e is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException or BadImageFormatException )
 				{
 					return null;
 				}
@@ -372,6 +372,12 @@ partial class Compiler
 				.. ProcessRazorFiles(archive, output), // processed razor files
 				.. ProcessSurfaceFiles( archive ), // a typed class per Slang surface
 			];
+		}
+
+		// Razor errors leave panels broken or missing, so report those rather than the errors that follow from them
+		if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
+		{
+			return;
 		}
 
 		CSharpCompilation compiler = null;

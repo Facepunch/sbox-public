@@ -22,7 +22,7 @@ public abstract class ParameterNode : Node, IParameterReference
 	IParameter IParameterReference.ResolveParameter()
 		=> Root is { } root ? ParameterReferences.Resolve( root.AllParameters, ParameterIdentifier, ParameterName, ParameterType ) : null;
 
-	public override Color PrimaryColor => Theme.Yellow;
+	public override Color PrimaryColor => GraphColors.Yellow;
 
 	internal override string LiveOutputLabel( string identifier )
 		=> HasLiveDebugValue ? ValueDebug.ShortValue( OutputKind, LiveDebugValue ) : null;

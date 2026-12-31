@@ -122,7 +122,12 @@ void LineEnd( float3x4 matObjectToWorld, float3 vPositionOs, float3 vNormalOs, f
 
 	float flProjDepth = saturate( o.vPositionPs.z / o.vPositionPs.w );
 	float flBiasAmount = lerp( g_DepthBiasAmount * 0.00001f, 0.00001f, flProjDepth );
-	o.vPositionPs.z += flBiasAmount * o.vPositionPs.w;
+	// The expanded strip keeps the centreline depth, so a sloping face can occlude
+	// its own edge. Allow one half-width in depth, in perspective and ortho views.
+	float flPixelScale = 2.0 * g_vInvViewportSize.y / max( abs( g_matViewToProjection[1][1] ), 1e-6 );
+	float flDepthSlope = abs( g_matViewToProjection[2][2] - flProjDepth * g_matViewToProjection[3][2] );
+	flBiasAmount = max( flBiasAmount, flLineThickness * flPixelScale * flDepthSlope );
+	o.vPositionPs.z += min( flBiasAmount, 1.0 - flProjDepth ) * o.vPositionPs.w;
 
 	o.vPositionWs.xyz = bEnd1 ? vPositionWs1.xyz : vPositionWs0.xyz;
 	return o;

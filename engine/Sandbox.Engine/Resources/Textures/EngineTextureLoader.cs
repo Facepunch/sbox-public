@@ -95,6 +95,24 @@ internal static class EngineTextureLoader
 		return texture;
 	}
 
+	internal static Texture ReloadBakedTexture( string filename )
+	{
+		var path = Resource.FixPath( filename );
+		g_pResourceSystem.ReloadResource( path );
+
+		// A scene may have referenced this file before its first successful bake.
+		// The native reload doesn't replace a cached managed error texture.
+		var saved = Texture.Load( path );
+		if ( saved is { IsError: true } )
+			saved.TryReload( GlobalContext.Current.FileMount, path );
+
+		if ( !saved.IsValid() || saved.IsError )
+			throw new InvalidOperationException( $"Could not load baked texture '{path}'." );
+
+		saved.RefreshNativeDescription();
+		return saved;
+	}
+
 	/// <summary>
 	/// A compiled texture, as the resource system finds it by <paramref name="path"/> (and <paramref name="guid"/>, if it's
 	/// known): it compiles one in the editor, follows a GUID to a moved file, and says when there's no such texture (an error
@@ -251,9 +269,12 @@ internal static class EngineTextureLoader
 		// if no filesystem provided
 		filesystem ??= GlobalContext.Current.FileMount;
 
+		// The menu and its loading screen only draw their pictures. A game can read its own back or write to them.
+		var compress = GlobalContext.Current == GlobalContext.Menu;
+
 		// Load the Workshop item's thumbnail through Steam.
 		if ( filepath.StartsWith( "workshop://", StringComparison.Ordinal ) )
-			return TextureLoader.WorkshopThumbnail.Load( filepath, warnOnMissing );
+			return TextureLoader.WorkshopThumbnail.Load( filepath, warnOnMissing, compress );
 
 		// Project menu artwork is available before the game's assets are mounted. Keep the
 		// qualified path as the texture's identity, but read the image from that project's folder.
@@ -273,13 +294,13 @@ internal static class EngineTextureLoader
 				return TextureLoader.SvgLoader.Load( project.FileSystem, image, warnOnMissing );
 
 			return TextureLoader.Image.IsAppropriate( image )
-				? TextureLoader.Image.Load( project.FileSystem, image, warnOnMissing )
+				? TextureLoader.Image.Load( project.FileSystem, image, warnOnMissing, compress: true )
 				: null;
 		}
 
 		// A thumbnail request may end in an image extension such as .svg or .png.
 		if ( TextureLoader.ThumbLoader.IsAppropriate( filepath ) )
-			return TextureLoader.ThumbLoader.Load( filepath );
+			return TextureLoader.ThumbLoader.Load( filepath, compress );
 
 		if ( TextureLoader.SvgLoader.IsAppropriate( filepath ) )
 		{
@@ -299,7 +320,7 @@ internal static class EngineTextureLoader
 		//
 		if ( TextureLoader.ImageUrl.IsAppropriate( filepath ) )
 		{
-			return TextureLoader.ImageUrl.Load( filepath, warnOnMissing );
+			return TextureLoader.ImageUrl.Load( filepath, warnOnMissing, compress );
 		}
 
 		//
@@ -315,7 +336,7 @@ internal static class EngineTextureLoader
 		//
 		if ( TextureLoader.Image.IsAppropriate( filepath ) )
 		{
-			return TextureLoader.Image.Load( filesystem, filepath, warnOnMissing );
+			return TextureLoader.Image.Load( filesystem, filepath, warnOnMissing, compress );
 		}
 
 		//

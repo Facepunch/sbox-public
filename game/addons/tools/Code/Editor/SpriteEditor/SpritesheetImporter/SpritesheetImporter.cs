@@ -1,208 +1,235 @@
+using Sandbox.Resources;
+using Sandbox.UI.Construct;
+using UI = Sandbox.UI;
+
 namespace Editor.SpriteEditor;
 
-public class SpritesheetImporter : Dialog
+public sealed partial class Window
 {
-	public string ImagePath { get; set; }
-	public Action<string, List<Rect>> OnImport { get; set; }
-	public SpritesheetImportSettings Settings { get; set; } = new();
-	public int Antialiasing { get; set; } = 2;
-
-	public int SelectionCount => _selection.Count;
-	private readonly Dictionary<Vector2Int, int> _selection = new();
-
-	private ScrollArea _scrollArea;
-	private SpritesheetPreview _preview;
-	private Button _btnImport;
-	private Button _btnClear;
-
-	public SpritesheetImporter( Widget parent, string imagePath ) : base( parent, false )
+	internal async void Import( bool sheet )
 	{
-		ImagePath = imagePath;
-
-		Window.Title = "Spritesheet Importer";
-		Window.WindowTitle = "Spritesheet Importer";
-		Window.Size = new Vector2( 800, 540 );
-		Window.SetModal( true );
-		Window.MinimumSize = 200;
-		Window.MaximumSize = 10000;
-
-		// Restore settings from last session
-		var saved = EditorCookie.Get<SpritesheetImportSettings>( "SpriteEditor.SpritesheetImporterSettings", null );
-		if ( saved is not null )
-			Settings = saved;
-
-		SetupCallbacks();
-		BuildLayout();
+		if ( Animation == null || pickingFile ) return;
+		var animation = Animation;
+		pickingFile = true;
+		try
+		{
+			var root = Project.Current.GetAssetsPath();
+			var filter = "Images|" + string.Join( ';', AssetType.ImageFile.FileExtensions.Select( x => x.TrimStart( '.' ) ) );
+			if ( sheet )
+			{
+				var file = await Host.PickOpenFile( root, filter );
+				if ( !IsValid || animation != Animation || string.IsNullOrEmpty( file ) ) return;
+				var path = AssetSystem.FindByPath( file )?.RelativePath;
+				var texture = path == null ? null : Texture.LoadFromFileSystem( path, FileSystem.Mounted );
+				if ( texture == null || texture.Width == 0 || texture.Height == 0 )
+				{
+					ShowError( "Choose a sprite sheet in a mounted asset folder." );
+					return;
+				}
+				_ = new SpritesheetImporter( this, path, texture );
+			}
+			else
+			{
+				var files = await Host.PickOpenFiles( root, filter );
+				if ( !IsValid || animation != Animation || files == null ) return;
+				var paths = files.Select( file => AssetSystem.FindByPath( file )?.RelativePath ).ToArray();
+				if ( paths.Any( string.IsNullOrEmpty ) ) { ShowError( "Choose images in a mounted asset folder." ); return; }
+				Append( paths.Select( path => new ImageFileGenerator { FilePath = path } ) );
+			}
+		}
+		catch ( Exception e ) { ShowError( e.Message ); }
+		finally { pickingFile = false; }
 	}
 
-	private void BuildLayout()
+	// Keep source references so a reimport picks up edits to the original image.
+	internal void Append( IEnumerable<ImageFileGenerator> sources )
 	{
-		Layout = Layout.Row();
-		Layout.Spacing = 4;
-
-		var leftContent = new Widget();
-		leftContent.FixedWidth = 300;
-		leftContent.Layout = Layout.Column();
-		leftContent.Layout.Spacing = 4;
-
-		_scrollArea = new ScrollArea( this );
-		_scrollArea.ContentMargins = 8f;
-		_scrollArea.Canvas = new Widget();
-		_scrollArea.Canvas.Layout = Layout.Column();
-		_scrollArea.Canvas.Layout.Margin = 4f;
-		_scrollArea.Canvas.VerticalSizeMode = SizeMode.CanGrow;
-		_scrollArea.Canvas.MaximumWidth = 300;
-		RebuildControlSheet();
-		leftContent.Layout.Add( _scrollArea );
-
-		var leftButtons = new Widget();
-		leftButtons.Layout = Layout.Column();
-		leftButtons.Layout.Spacing = 4;
-		leftButtons.Layout.Margin = 4;
-
-		var btnReset = new Button( "Reset All Settings", "refresh", this );
-		btnReset.Clicked += () =>
-		{
-			Settings = new SpritesheetImportSettings();
-			SetupCallbacks();
-			RebuildControlSheet();
-		};
-		leftButtons.Layout.Add( btnReset );
-
-		_btnClear = new Button( "Clear Selection", "deselect", this );
-		_btnClear.Enabled = false;
-		_btnClear.Clicked += () =>
-		{
-			ClearSelection();
-			UpdateImportButton();
-		};
-		leftButtons.Layout.Add( _btnClear );
-
-		_btnImport = new Button.Primary( "No Frames Selected", "download", this );
-		_btnImport.Enabled = false;
-		_btnImport.Clicked += ImportSpritesheet;
-		leftButtons.Layout.Add( _btnImport );
-
-		leftContent.Layout.Add( leftButtons );
-
-		Layout.Add( leftContent );
-
-		_preview = new SpritesheetPreview( this );
-		Layout.Add( _preview );
+		var frames = sources.Select( generator => generator.Create( ResourceGenerator.Options.Default ) )
+			.Where( texture => texture != null ).Select( texture => new Sprite.Frame { Texture = texture } ).ToList();
+		if ( frames.Count == 0 ) { ShowError( "No frames could be imported." ); return; }
+		Append( frames );
 	}
 
-	private void ImportSpritesheet()
+	internal void Append( List<Sprite.Frame> frames )
 	{
-		var texSize = _preview.Rendering.TextureSize;
-		var allFrames = Settings.GetFrames( (int)texSize.x, (int)texSize.y );
-		var orderedFrames = _selection
-			.OrderBy( kv => kv.Value )
-			.Select( kv => allFrames[kv.Key.y * Settings.HorizontalFrames + kv.Key.x] )
-			.ToList();
+		if ( Animation == null ) return;
+		Edit( frames.Count == 1 ? "Add Frame" : "Import Frames", () => Animation.Frames.AddRange( frames ) );
+	}
+}
 
-		OnImport?.Invoke( ImagePath, orderedFrames );
-		EditorCookie.Set( "SpriteEditor.SpritesheetImporterSettings", Settings );
-		Close();
+/// <summary>Paint cells in playback order. Removing a cell keeps the remaining order intact.</summary>
+internal sealed class SpritesheetImporter : AssetCanvas
+{
+	private const string Cookie = "SpriteEditor.SpritesheetImporterSettings";
+	private readonly Window editor;
+	private readonly string path;
+	private readonly Texture texture;
+	private readonly Panel properties;
+	private readonly UI.Button import, clear;
+	private SpritesheetImportSettings settings;
+	private List<Rect> frames;
+	private readonly List<int> order = [];
+	private int[] indices;
+	private bool removing;
+
+	internal SpritesheetImporter( Window editor, string path, Texture texture )
+	{
+		this.editor = editor;
+		this.texture = texture;
+		this.path = path;
+		var dialog = new AssetDialog( editor, "Import Sprite Sheet" );
+		dialog.AddClass( "sheet-modal" );
+		properties = dialog.Body.Add.Panel( "asset-properties" );
+		dialog.Body.AddChild( this );
+		var tools = properties.AddChild<UI.Toolbar>();
+		tools.AddButton( "Reset", "restart_alt", () => Bind( new() ) ).Tooltip = "Restore the default grid";
+		tools.AddButton( "Select All", "select_all", SelectAllCells );
+		clear = tools.AddButton( "Clear", "deselect", ClearSelection );
+		properties.Add.Label( "Drag to select frames in order. Right-drag to remove them.", "message" );
+		dialog.Choice( "Cancel" );
+		import = dialog.Choice( "Import", Import, true );
+		Bind( EditorCookie.Get( Cookie, new SpritesheetImportSettings() ) );
+		DetectStrip();
 	}
 
-	/// <summary>
-	/// Will automatically detect whether the image is a horizontal or vertical strip of frames, so the frames are automatically populated in the grid.
-	/// </summary>
-	internal void TryAutoDetect( int w, int h )
+	private void Bind( SpritesheetImportSettings value )
 	{
-		int maxSide = Math.Max( w, h );
-		int minSide = Math.Min( w, h );
+		settings = value;
+		var serialized = settings.GetSerialized();
+		properties.Children.FirstOrDefault( x => x.HasClass( "sheet-settings" ) )?.Delete( true );
+		var sheet = properties.Add.Panel( "sheet-settings" );
+		PanelAssetEditor.AddProperties( sheet, serialized );
+		serialized.OnPropertyChanged += _ => RebuildGrid();
+		settings.OnFrameCountChanged = ClearSelection;
+		RebuildGrid();
+		ClearSelection();
+	}
 
-		// Only trigger for strips (2:1 ratio or more elongated)
-		if ( maxSide < 2 * minSide ) return;
-
-		int frameCount = maxSide / minSide;
-		bool isPerfect = maxSide % minSide == 0;
-
-		if ( w >= h )
-		{
-			Settings.HorizontalFrames = frameCount;
-			Settings.VerticalFrames = 1;
-		}
-		else
-		{
-			Settings.HorizontalFrames = 1;
-			Settings.VerticalFrames = frameCount;
-		}
-
-		if ( isPerfect )
-		{
-			Settings.PaddingLeft = 0;
-			Settings.PaddingRight = 0;
-			Settings.PaddingTop = 0;
-			Settings.PaddingBottom = 0;
-			Settings.HorizontalSeparation = 0;
-			Settings.VerticalSeparation = 0;
-		}
-
-		RebuildControlSheet();
+	private void DetectStrip()
+	{
+		var w = texture.Width;
+		var h = texture.Height;
+		if ( Math.Max( w, h ) < 2 * Math.Min( w, h ) ) return;
+		if ( Math.Max( w, h ) % Math.Min( w, h ) == 0 ) settings = new();
+		settings.HorizontalFrames = Math.Max( 1, w / h );
+		settings.VerticalFrames = Math.Max( 1, h / w );
+		Bind( settings );
 		SelectAllCells();
 	}
 
-	internal bool IsSelected( Vector2Int cell ) => _selection.ContainsKey( cell );
-	internal int GetSelectionIndex( Vector2Int cell ) => _selection.GetValueOrDefault( cell, -1 );
-
-	internal void SelectCell( Vector2Int cell )
+	private void RebuildGrid()
 	{
-		_selection[cell] = _selection.Count;
+		frames = settings.GetFrames( texture.Width, texture.Height );
+		if ( indices?.Length == frames.Count ) return;
+		indices = new int[frames.Count];
+		ClearSelection();
 	}
 
-	internal void DeselectCell( Vector2Int cell )
+	private void ClearSelection()
 	{
-		if ( !_selection.TryGetValue( cell, out int removedIdx ) ) return;
-		_selection.Remove( cell );
-
-		// Decrement the index of every entry that came after the removed one
-		var toUpdate = _selection.Where( kv => kv.Value > removedIdx ).Select( kv => kv.Key ).ToList();
-		foreach ( var key in toUpdate )
-			_selection[key]--;
+		order.Clear();
+		if ( indices != null ) Array.Clear( indices );
+		UpdateActions();
 	}
 
-	internal void ClearSelection()
-	{
-		_selection.Clear();
-	}
-
-	private void RebuildControlSheet()
+	private void SelectAllCells()
 	{
 		ClearSelection();
-		UpdateImportButton();
-		_scrollArea.Canvas.Layout.Clear( true );
-		var sheet = new ControlSheet();
-		sheet.AddObject( Settings.GetSerialized() );
-		_scrollArea.Canvas.Layout.Add( sheet );
-		_scrollArea.Canvas.Layout.AddStretchCell();
-	}
-
-	internal void SelectAllCells()
-	{
-		ClearSelection();
-		for ( int row = 0; row < Settings.VerticalFrames; row++ )
-			for ( int col = 0; col < Settings.HorizontalFrames; col++ )
-				SelectCell( new Vector2Int( col, row ) );
-		UpdateImportButton();
-	}
-
-	internal void UpdateImportButton()
-	{
-		if ( _btnImport is null ) return;
-		_btnImport.Enabled = _selection.Count > 0;
-		_btnImport.Text = _selection.Count > 0 ? "Import Spritesheet" : "No Frames Selected";
-		if ( _btnClear is not null )
-			_btnClear.Enabled = _selection.Count > 0;
-	}
-
-	private void SetupCallbacks()
-	{
-		Settings.OnFrameCountChanged = () =>
+		for ( int i = 0; i < frames.Count; i++ )
 		{
-			ClearSelection();
-			UpdateImportButton();
-		};
+			order.Add( i );
+			indices[i] = i + 1;
+		}
+		UpdateActions();
+	}
+
+	private void UpdateActions()
+	{
+		import.Disabled = clear.Disabled = order.Count == 0;
+		import.Text = order.Count > 0 ? $"Import ({order.Count})" : "Import";
+	}
+
+	private float Scale => Math.Max( 0, Math.Min( (Size.x - 24) / texture.Width, (Size.y - 24) / texture.Height ) );
+	private Rect ImageRect
+	{
+		get
+		{
+			var size = new Vector2( texture.Width, texture.Height ) * Scale;
+			return new( (Size - size) / 2, size );
+		}
+	}
+
+	protected override void DrawCanvas( Painter painter )
+	{
+		var image = ImageRect;
+		painter.Texture( texture, image, Color.White, Preview.Filter( editor.Filter ) );
+		painter.Clip( image );
+		painter.TextStyle = new() { FontSize = 12, Color = Color.White, Alignment = TextFlag.Center };
+		for ( int i = 0; i < frames.Count; ++i )
+		{
+			var frame = frames[i];
+			var rect = new Rect( image.Position + frame.Position * Scale, frame.Size * Scale );
+			painter.Fill = indices[i] > 0 ? Color.FromBytes( 38, 102, 230 ).WithAlpha( 0.5f ) : Color.Transparent;
+			painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.65f ) );
+			painter.Rect( rect );
+			if ( indices[i] > 0 && rect.Width > 16 && rect.Height > 14 ) painter.Text( indices[i].ToString(), rect );
+		}
+	}
+
+	protected override void OnMouseDown( MousePanelEvent e )
+	{
+		if ( e.Button is not ("mouseleft" or "mouseright") ) return;
+		removing = e.Button == "mouseright";
+		TrackPointer( e );
+		PaintCell();
+	}
+
+	protected override void OnMouseMove( MousePanelEvent e )
+	{
+		if ( Tracking ) PaintCell();
+	}
+
+	protected override void PointerReleased( MousePanelEvent e ) => PaintCell();
+
+	private void PaintCell()
+	{
+		if ( Scale <= 0 || !ImageRect.IsInside( Pointer ) ) return;
+		var pixel = (Pointer - ImageRect.Position) / Scale;
+		int cell = frames.FindIndex( rect => rect.IsInside( pixel ) );
+		if ( cell < 0 || (indices[cell] > 0) != removing ) return;
+		if ( removing )
+		{
+			int index = indices[cell] - 1;
+			order.RemoveAt( index );
+			indices[cell] = 0;
+			for ( int i = index; i < order.Count; ++i ) indices[order[i]] = i + 1;
+		}
+		else
+		{
+			order.Add( cell );
+			indices[cell] = order.Count;
+		}
+		UpdateActions();
+	}
+
+	private void Import()
+	{
+		EditorCookie.Set( Cookie, settings );
+		var generators = new List<ImageFileGenerator>();
+		foreach ( int cell in order )
+		{
+			var frame = frames[cell];
+			int left = Math.Max( 0, (int)frame.Left );
+			int top = Math.Max( 0, (int)frame.Top );
+			int right = Math.Min( texture.Width, (int)frame.Right );
+			int bottom = Math.Min( texture.Height, (int)frame.Bottom );
+			if ( right <= left || bottom <= top ) continue;
+			generators.Add( new ImageFileGenerator
+			{
+				FilePath = path,
+				Cropping = new UI.Margin( left, top, texture.Width - right, texture.Height - bottom )
+			} );
+		}
+		editor.Append( generators );
 	}
 }

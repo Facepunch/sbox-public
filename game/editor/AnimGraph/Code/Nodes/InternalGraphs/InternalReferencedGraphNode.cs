@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -55,12 +54,9 @@ public class InternalReferencedGraphNode : VariationDataNode<InternalReferencedG
 
 	public override Color PrimaryColor => Color.Parse( "#9575cd" ).Value;
 
-	public override Menu CreateContextMenu( NodeUI node )
+	public override Sandbox.UI.Menu CreateContextMenu( Window editor )
 	{
-		if ( node.Graph is not IInternalGraphEditorActions editor )
-			return null;
-
-		var menu = new Menu( "Internal Graph" );
+		var menu = new Sandbox.UI.Menu( "Internal Graph" );
 		var option = menu.AddOption( "Reflect Child Parameters to Parent", "arrow_back", () => editor.ReflectChildParametersToParent( this ) );
 		option.Enabled = !string.IsNullOrWhiteSpace( GraphPath );
 		return menu;

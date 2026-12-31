@@ -22,7 +22,7 @@ public class AnglesControlWidget : ControlWidget
 		var prop = obj.GetProperty( propertyName );
 		if ( prop is null ) return;
 
-		var control = Layout.Add( new FloatControlWidget( prop ) { HighlightColor = color, Icon = icon, Label = null, ToolTip = tooltip } );
+		var control = Layout.Add( new FloatControlWidget( prop ) { HighlightColor = color, HasStrip = true, Icon = icon, Label = null, ToolTip = tooltip } );
 		control.MinimumWidth = Theme.RowHeight;
 		control.HorizontalSizeMode = SizeMode.CanGrow | SizeMode.Expand;
 		control.MakeRanged( SerializedProperty );

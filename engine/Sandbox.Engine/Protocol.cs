@@ -11,13 +11,9 @@ public static class Protocol
 	public static int Api => 40;
 
 	/// <summary>
-	/// The protocol we host on and require from joining clients.
+	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1134;
-
-	internal const int LegacyNetwork = 1132;
-
-	internal static bool CanJoin( int protocol ) => protocol == Network || protocol == LegacyNetwork;
+	public static int Network => 1136;
 }
 
 // Api Versions
@@ -45,6 +41,8 @@ public static class Protocol
 
 
 // Network Versions
+// 1136. 25 December 2026 - Append-only handshake messages and engine RPCs, matching API required for developer hosts
+// 1135. 23 December 2026 - Clients and the host send each other several relayed messages in one, MulticastParts
 // 1134. 16 December 2026 - Zstandard compression for large snapshots
 // 1133. 16 December 2026 - Collision sounds send the surface name hash instead of the local index
 // 1132. 14 December 2026 - Network file requests carry a source, revision, offset and manifest checksum

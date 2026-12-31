@@ -29,8 +29,8 @@ namespace Sandbox
 		internal long instanceId;
 		private int renderPrimType = (int)RenderPrimitiveType.RENDER_PRIM_TRIANGLES;
 
-		// Whether the models built with the native mesh have bones, or null before one was built (BuildingModel)
-		private bool? skinned;
+		// Whether the models built with the native mesh have bones or attachments, or null before one was built (BuildingModel)
+		private bool? rigged;
 
 		// What made the native mesh (every constructor sets it), and each edit since in order, for RebuildNative. Edits of different
 		// kinds set different fields, so one replaces the last of its kind unless a sub mesh came between: what one makes reads them.
@@ -63,6 +63,8 @@ namespace Sandbox
 
 			if ( native.IsNull ) throw new Exception( "RenderMesh pointer cannot be null!" );
 
+			Buffers.Materials.Add( material );
+
 			instanceId = native.GetBindingPtr().ToInt64();
 		}
 
@@ -87,11 +89,12 @@ namespace Sandbox
 
 		private static bool Alive( WeakReference<Model> model ) => model.TryGetTarget( out var m ) && m.IsValid;
 
-		// ModelBuilder is building a model: only models without bones share a native mesh, as each maps its bones by a table sized then
-		internal void BuildingModel( bool withBones )
+		// ModelBuilder is building a model: only models without bones or attachments share a native mesh. Each maps its bones by a table
+		// sized then, and points at the native mesh's attachments, which adding another can move.
+		internal void BuildingModel( bool withRig )
 		{
-			if ( skinned is { } was && (was || withBones) ) RebuildNative();
-			skinned = withBones;
+			if ( rigged is { } was && (was || withRig) ) RebuildNative();
+			rigged = withRig;
 		}
 
 		// ModelBuilder built the model with the native mesh, which edits reach while it's alive. Those let go of leave as the list fills.
@@ -101,7 +104,7 @@ namespace Sandbox
 			nativeModels.Add( new( model ) );
 		}
 
-		// Move to a new native mesh made as this one was, without its bones. Models built with the old one keep its bones and edits.
+		// Move to a new native mesh made as this one was, without its bones and attachments. Models built with the old one keep those and its edits.
 		private void RebuildNative()
 		{
 			var rebuilt = createNative();
@@ -144,7 +147,11 @@ namespace Sandbox
 		/// </summary>
 		public Material Material
 		{
-			set => EditNative( NativeEdit.Material, n => MeshGlue.SetMeshMaterial( n, value != null ? value.native : IntPtr.Zero ) );
+			set
+			{
+				EditNative( NativeEdit.Material, n => MeshGlue.SetMeshMaterial( n, value != null ? value.native : IntPtr.Zero ) );
+				Buffers.Materials[0] = value;
+			}
 		}
 
 		/// <summary>
@@ -174,6 +181,10 @@ namespace Sandbox
 
 			var primType = renderPrimType;
 			EditNative( NativeEdit.SubMesh, n => MeshGlue.AddMeshDrawCall( n, material != null ? material.native : IntPtr.Zero, primType, startIndex, indexCount, startVertex, vertexCount ) );
+
+			// The first takes the place of a mesh's own draw without a material
+			if ( Buffers.Materials is [null] ) Buffers.Materials[0] = material;
+			else Buffers.Materials.Add( material );
 			return this;
 		}
 
@@ -287,15 +298,17 @@ namespace Sandbox
 			if ( vertices.Length < 3 )
 				return default;
 
-			var vertexCount = vertices.Length;
-			var indexCount = (vertexCount - 2) * 3;
-			var indices = new int[indexCount];
+			var indices = new int[(vertices.Length - 2) * 3];
+			return TriangulatePolygon( vertices, indices );
+		}
 
+		internal static unsafe Span<int> TriangulatePolygon( scoped Span<Vector3> vertices, Span<int> indices )
+		{
 			fixed ( int* pIndices = indices )
 			fixed ( Vector3* pVertices = vertices )
 			{
-				indexCount = MeshGlue.TriangulatePolygon( (IntPtr)pVertices, vertices.Length, (IntPtr)pIndices, indexCount );
-				return indices.AsSpan( 0, indexCount );
+				int count = MeshGlue.TriangulatePolygon( (IntPtr)pVertices, vertices.Length, (IntPtr)pIndices, indices.Length );
+				return indices[..count];
 			}
 		}
 

@@ -24,6 +24,11 @@ internal static partial class Logging
 		var sink = fileSink;
 		if ( sink is null ) return;
 
+		// Another thread can hold the file or console through a flush or an exception report. Waiting for it with the main
+		// thread's sync context would run its queued work inside whatever logged. Native code logs in the middle of resource
+		// updates, where a queued package mount would start another update, which is fatal.
+		using var noContext = Sandbox.Tasks.SyncContext.Scope( null );
+
 		// A failing exception formatter, console or reporting callback must not prevent event delivery.
 		try { sink.Write( name, message, exception, DateTime.Now ); } catch { }
 		try { GameLog.Write( level, name, message, exception ); } catch { }
@@ -121,7 +126,7 @@ internal static partial class Logging
 	{
 		OnEmitted?.Invoke( e );
 
-		// The render thread counts as the main thread but runs beside it: its listeners (the editor's Qt console) aren't
+		// The render thread counts as the main thread but runs beside it: its listeners (the editor's console) aren't
 		// safe to call from two threads at once, so it queues like any worker
 		if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread && callDepth < 3 )
 		{
@@ -129,6 +134,12 @@ internal static partial class Logging
 			{
 				callDepth++;
 				OnMessage?.Invoke( e );
+			}
+			catch ( Exception exception )
+			{
+				// Catch blocks log what they caught, including those in callbacks native code calls, where an exception getting
+				// out takes the process down. So report a failing listener to the sinks, which don't call listeners.
+				WriteToSinks( LogLevel.Error, "Logging", "A log listener threw an exception", exception );
 			}
 			finally
 			{

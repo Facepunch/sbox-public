@@ -12,7 +12,7 @@ using UI = Sandbox.UI;
 namespace Editor.ShaderGraph;
 
 /// <summary>One panel workspace for all open graphs. Only the selected tab renders its scene.</summary>
-[EditorApp( "ShaderGraph", "account_tree", "Create surface shaders, post-processing effects and reusable shader functions." )]
+[EditorApp( "ShaderGraph", "account_tree", "Create surface and sky shaders, post-processing effects and reusable shader functions." )]
 public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListener
 {
 	private static ShaderGraphWindow instance;
@@ -38,7 +38,18 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	private GraphPage preparing;
 	private const string LayoutKey = "ShaderGraph.PanelLayout";
 
-	public static void Open() => Workspace().window.Focus();
+	public static void Open()
+	{
+		var workspace = Workspace();
+		workspace.window.Focus();
+		workspace.ShowStartIfEmpty();
+	}
+
+	private void ShowStartIfEmpty()
+	{
+		if ( !closing && documents.Count == 0 && loading.Count == 0 )
+			start ??= ShowStart();
+	}
 
 	[EditorForAssetType( "shdrgrph" )]
 	[EditorForAssetType( "shdrfunc" )]
@@ -52,7 +63,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	private static ShaderGraphWindow Workspace()
 	{
 		if ( instance is { IsValid: true, closing: false } ) return instance;
-		var host = new PanelWindow( "ShaderGraph", EditorCookie.Get( "ShaderGraph.PanelSize", new Vector2( 1400, 900 ) ) )
+		var host = new PanelWindow( "ShaderGraph", EditorCookie.Get( "ShaderGraph.PanelSize", new Vector2( 1400, 900 ) ), null, borderless: true )
 		{
 			MinSize = new( 800, 500 )
 		};
@@ -68,20 +79,20 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		AddClass( "editor-window" );
 		Style.FlexDirection = FlexDirection.Column;
 		AcceptsFocus = true;
-		menu = AddChild<UI.MenuBar>();
+		menu = AddChild( new PanelWindowTitleBar( host ) { Icon = "account_tree" } ).MenuBar;
 		bar = AddChild<UI.Toolbar>();
 		var editor = Column();
 		var strip = editor.Add.Panel( "document-strip" );
 		tabs = strip.AddChild( new DocumentTabs { AllowReorder = true, AutoHideText = false } );
 		tabs.AddClass( "graph-tabs" );
-		tabList = strip.AddChild( new UI.Button( "", "expand_more", "flatbutton", FindTab ) );
+		tabList = strip.AddChild( new UI.Button( null, "expand_more", "iconbutton", FindTab ) );
 		tabList.Tooltip = "Find an open tab (Ctrl+P). Cycle tabs with Ctrl+Tab or Ctrl+Shift+Tab.";
 		// Reserve the same canvas bounds on the start screen. The first graph uses
 		// these dimensions for its content transform before the first layout pass.
 		tabList.Style.Display = DisplayMode.None;
 		strip.StyleSheet.AddInline( """
 			.document-strip { min-height: 34px; flex-shrink: 0; align-items: center; }
-			.document-strip > .button { width: 28px; height: 26px; margin: 0 4px; padding: 0; flex-shrink: 0; border: none; }
+			.document-strip > .iconbutton { margin: 4px 4px 0; }
 			.tabbar.graph-tabs { flex-shrink: 1; gap: 0; padding: 4px 0 0; }
 			.tabbar.graph-tabs > .tab { flex-shrink: 1; max-width: 224px; padding: 0 8px; gap: 4px; }
 			.tabbar.graph-tabs > .tab > .tab-icon { width: 16px; height: 16px; }
@@ -94,7 +105,6 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		var preview = Column();
 		controls = preview.AddChild<UI.Toolbar>();
 		viewport = preview.AddChild<SurfacePreview.Viewport>();
-		viewport.Tooltip = "Drag to orbit. Scroll to zoom. Double-click to frame. Drop a model or a material that uses this shader.";
 		viewport.AddEventListener( "ondrop", DropPreviewModel );
 		properties = Column();
 		blackboard = new( this );
@@ -194,16 +204,28 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		}
 		foreach ( var page in documents.Values ) page.UpdateCallers();
 		Current?.FrameIfReady();
+		resetRotationButton.Disabled = Current?.Preview.HasModelRotation != true;
+	}
+
+	// On app exit, save the views before project cookies are flushed and preview scenes are destroyed.
+	[Event( "app.exit" )]
+	private void CloseDocuments()
+	{
+		closing = true;
+		foreach ( var page in documents.Values ) page.Dispose();
+		documents.Clear();
+		Current = null;
 	}
 
 	public override void OnDeleted()
 	{
-		closing = true;
 		EditorEvent.Unregister( this );
-		if ( instance == this ) instance = null;
-		foreach ( var page in documents.Values ) page.Dispose();
-		documents.Clear();
-		Current = null;
+		if ( instance == this )
+		{
+			Minimap.DetachControls();
+			instance = null;
+		}
+		CloseDocuments();
 		PreviewPrimitive.ReleaseGeometry();
 		desktop.Dispose();
 		base.OnDeleted();
@@ -248,10 +270,25 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	}
 
 
+	private Task<List<NodeDefinition>> functions;
+
+	internal Task<List<NodeDefinition>> FunctionMenu()
+	{
+		var root = Project.Current.GetAssetsPath();
+		return functions ??= System.Threading.Tasks.Task.Run( () => GraphAssets.FindFunctions( root ) );
+	}
+
+	void AssetSystem.IEventListener.OnAssetSystemChanges()
+	{
+		functions = null;
+		foreach ( var page in documents.Values ) page.RefreshFunctionPaths();
+	}
+
 	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
 	{
-		if ( asset.AbsolutePath?.EndsWith( ".shdrfunc", StringComparison.OrdinalIgnoreCase ) == true )
+		if ( GraphAssets.IsFunctionFile( asset.AbsolutePath ) )
 		{
+			functions = null;
 			++functionRevision;
 			var path = Path.GetFullPath( asset.AbsolutePath );
 			_ = RefreshFunctionSignature( path, shader: true, fileChanged: true );
@@ -398,7 +435,11 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 				return;
 			}
 		}
-		catch ( Exception e ) { Report( e ); }
+		catch ( Exception e )
+		{
+			Report( e );
+			ShowStartIfEmpty();
+		}
 	}
 
 	private GraphPage ActivateOpenDocument( string path, bool select, GraphDiagnostic diagnostic )
@@ -448,11 +489,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 		Current?.Deactivate();
 		Current = tab == null ? null : documents.GetValueOrDefault( tab );
 		blackboard.ChangeDocument();
-		if ( Current == null )
-		{
-			viewport.ShowPreview( null );
-			start ??= ShowStart();
-		}
+		if ( Current == null ) viewport.ShowPreview( null );
 		else
 		{
 			start?.Delete( true );
@@ -472,6 +509,7 @@ public sealed partial class ShaderGraphWindow : Panel, AssetSystem.IEventListene
 	{
 		if ( !documents.Remove( tab, out var page ) ) return;
 		UpdateTabs();
+		ShowStartIfEmpty();
 		page.Recovery?.Clear();
 		page.Dispose();
 		if ( page.IsFunction && page.Dirty ) FunctionDraftChanged( page.FilePath, true, true );

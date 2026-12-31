@@ -37,18 +37,34 @@ internal sealed partial class GameWindow
 	}
 
 	/// <summary>
+	/// The player's HDR settings, in nits. Zero follows the display.
+	/// </summary>
+	internal readonly record struct HdrMode( bool Enabled, float PaperWhite, float PeakBrightness )
+	{
+		/// <summary>What the window presents on <paramref name="display"/>: null in SDR, or on a display that isn't in HDR.</summary>
+		internal HdrOutput? For( HdrDisplay? display )
+		{
+			if ( !Enabled || display is not { } shown ) return null;
+
+			var white = Math.Clamp( PaperWhite > 0 ? PaperWhite : shown.PaperWhite, 80, 1000 );
+			var peak = PeakBrightness > 0 ? PeakBrightness : shown.PaperWhite * shown.Headroom;
+			return new HdrOutput( white, Math.Max( peak / white, 1 ) );
+		}
+	}
+
+	/// <summary>
 	/// A window mode and its swapchain presentation and multisampling settings.
 	/// </summary>
-	internal readonly record struct VideoMode( WindowMode Window, bool VSync, RenderMultisampleType Multisample )
+	internal readonly record struct VideoMode( WindowMode Window, bool VSync, RenderMultisampleType Multisample, HdrMode Hdr )
 	{
 		internal static VideoMode FromSettings( RenderSettings settings ) => new(
 			new( settings.Fullscreen, settings.Borderless, settings.ResolutionWidth, settings.ResolutionHeight ),
-			settings.VSync, settings.AntiAliasQuality.ToEngine() );
+			settings.VSync, settings.AntiAliasQuality.ToEngine(), new( settings.Hdr, settings.HdrPaperWhite, settings.HdrPeakBrightness ) );
 
 		internal static VideoMode FromCommandLine( RenderSettings settings )
 		{
 			if ( CommandLine.HasSwitch( "-nowindow" ) )
-				return new( new( false, false, 4, 4 ), false, RenderMultisampleType.RENDER_MULTISAMPLE_NONE );
+				return new( new( false, false, 4, 4 ), false, RenderMultisampleType.RENDER_MULTISAMPLE_NONE, default );
 
 			var mode = FromSettings( settings );
 			var window = mode.Window with
@@ -67,7 +83,8 @@ internal sealed partial class GameWindow
 
 			return new( window,
 				(mode.VSync || CommandLine.HasSwitch( "-vsync" )) && !CommandLine.HasSwitch( "-novsync" ) && !CommandLine.HasSwitch( "-forcenovsync" ),
-				CommandLine.HasSwitch( "-msaa" ) ? CommandLine.GetSwitchInt( "-msaa", 0 ).ToEngineMultisampleType() : mode.Multisample );
+				CommandLine.HasSwitch( "-msaa" ) ? CommandLine.GetSwitchInt( "-msaa", 0 ).ToEngineMultisampleType() : mode.Multisample,
+				mode.Hdr with { Enabled = (mode.Hdr.Enabled || CommandLine.HasSwitch( "-hdr" )) && !CommandLine.HasSwitch( "-nohdr" ) } );
 		}
 	}
 }

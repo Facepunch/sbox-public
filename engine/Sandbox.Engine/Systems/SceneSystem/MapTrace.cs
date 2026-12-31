@@ -41,23 +41,47 @@ internal sealed class MapTrace
 		var placed = new List<(ModelTriangles Model, NMatrix World)>();
 		var origin = NMatrix.CreateTranslation( map.Origin.x, map.Origin.y, map.Origin.z );
 
-		ModelTriangles Model( string path )
+		ModelFile File( string path )
 		{
-			if ( string.IsNullOrEmpty( path ) ) return null;
-			if ( byPath.TryGetValue( path, out var made ) ) return made;
-			ModelFile file = null;
 			try
 			{
-				file = readModel( path );
+				return readModel( path );
 			}
 			catch ( Exception e )
 			{
 				Log.Warning( $"Can't trace {path}: {e.Message}" );
+				return null;
 			}
+		}
 
-			made = file is null ? null : ModelTriangles.Read( file, materials );
+		ModelTriangles Model( string path )
+		{
+			if ( string.IsNullOrEmpty( path ) ) return null;
+			if ( byPath.TryGetValue( path, out var made ) ) return made;
+			made = File( path ) is { } file ? ModelTriangles.Read( file, materials ) : null;
 			byPath[path] = made;
 			return made;
+		}
+
+		// An aggregate with fragments that have their own transforms: each placed, the copies of a prop sharing its triangles
+		void PlaceFragments( WorldAggregate aggregate )
+		{
+			if ( string.IsNullOrEmpty( aggregate.Model ) || File( aggregate.Model ) is not { } file ) return;
+			var calls = file.Meshes.SelectMany( ( m, i ) => m.DrawCalls.Select( c => (Mesh: i, Call: c) ) ).ToArray();
+			var next = 0;
+			foreach ( var fragment in aggregate.Meshes )
+			{
+				var world = fragment.HasTransform && next < aggregate.FragmentTransforms.Count ? aggregate.FragmentTransforms[next++] : NMatrix.Identity;
+				var index = file.AggregateDrawCall( fragment.DrawCall );
+				if ( index < 0 ) continue;
+
+				var (mesh, call) = calls[index];
+				if ( call.VertexBuffers.Count == 0 ) continue;
+				var vertex = file.Meshes[mesh].VertexBuffers[call.VertexBuffers[0].Buffer].Shared is { } shared ? shared.Stored( call.BaseVertex ).Vertex : call.BaseVertex;
+				var name = $"{aggregate.Model}:{mesh}:{call.IndexBuffer}:{call.StartIndex}:{call.IndexCount}:{call.VertexBuffers[0].Offset}:{vertex}";
+				if ( !byPath.TryGetValue( name, out var made ) ) byPath[name] = made = ModelTriangles.Read( file, materials, (mesh, call) );
+				if ( made is { Count: > 0 } ) placed.Add( (made, world * origin) );
+			}
 		}
 
 		foreach ( var node in map.World.Nodes )
@@ -67,10 +91,11 @@ internal sealed class MapTrace
 				if ( Model( o.Model ) is { } model ) placed.Add( (model, o.Transform * origin) );
 			}
 
-			// An aggregate's model is in world space already
+			// An aggregate's model is in world space already, but for fragments with transforms
 			foreach ( var a in node.Aggregates )
 			{
-				if ( Model( a.Model ) is { } model ) placed.Add( (model, origin) );
+				if ( a.Meshes.Any( x => x.HasTransform ) ) PlaceFragments( a );
+				else if ( Model( a.Model ) is { } model ) placed.Add( (model, origin) );
 			}
 		}
 
@@ -221,7 +246,8 @@ internal sealed class MapTrace
 
 		public TraceMaterial MaterialOf( int triangle ) => materials[materialOf[triangle]];
 
-		public static ModelTriangles Read( ModelFile file, Dictionary<string, TraceMaterial> shared = null )
+		/// <summary>The model's triangles, or only the draw call <paramref name="only"/> names.</summary>
+		public static ModelTriangles Read( ModelFile file, Dictionary<string, TraceMaterial> shared = null, (int Mesh, MeshDrawCall Call)? only = null )
 		{
 			var corners = new List<N3>();
 			var materialOf = new List<int>();
@@ -229,10 +255,11 @@ internal sealed class MapTrace
 
 			for ( int m = 0; m < file.Meshes.Count; m++ )
 			{
-				if ( !file.DrawsAtLod( m, 0 ) ) continue;
+				if ( only is { } one ? one.Mesh != m : !file.DrawsAtLod( m, 0 ) ) continue;
 				var mesh = file.Meshes[m];
 				foreach ( var call in mesh.DrawCalls )
 				{
+					if ( only is not null && !ReferenceEquals( call, only.Value.Call ) ) continue;
 					if ( call.Primitive != PrimitiveKind.Triangles || call.IndexCount < 3 || call.VertexBuffers.Count == 0 ) continue;
 					var (vbIndex, vbOffset) = call.VertexBuffers[0];
 					var (ibIndex, ibOffset) = call.IndexBuffer;
@@ -247,6 +274,12 @@ internal sealed class MapTrace
 
 					var stride = Math.Max( vertices.Stride, 1 );
 					var firstVertex = vbOffset / stride + call.BaseVertex;
+					if ( vertices.Shared is { } copies )
+					{
+						(_, vertices, firstVertex) = copies.Stored( firstVertex );
+						position = vertices.Find( "POSITION" ) ?? position;
+					}
+
 					var size = Math.Max( indices.Size, 1 );
 					var data = indices.Data;
 					for ( int i = 0; i + 2 < call.IndexCount; i += 3 )

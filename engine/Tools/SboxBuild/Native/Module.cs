@@ -176,9 +176,6 @@ public abstract class Module
 	/// <summary>Settings only clang understands. The posix platforms are the only thing that reads them.</summary>
 	public Clang Clang = new();
 
-	/// <summary>Run moc over headers that declare Q_OBJECT and compile the result.</summary>
-	public bool Qt;
-
 	/// <summary>Batch sources into unity files. Faster full builds, slower single file edits.</summary>
 	public bool Unity;
 
@@ -289,8 +286,6 @@ public abstract class Module
 		foreach ( var path in ResourceFiles ) AddNamed( path, FileKind.Resource );
 
 		HasSources = ResolvedFiles.Any( f => f.Kind == FileKind.Compile );
-
-		if ( Qt ) AddGlobs( ["*.ui", "*.qrc"], FileKind.None );
 
 		foreach ( var matcher in Matchers( NoPchFiles ) )
 			foreach ( var file in ResolvedFiles.Where( f => matcher( f.Path ) ) ) file.NoPch = true;
