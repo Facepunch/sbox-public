@@ -47,6 +47,7 @@ internal sealed partial class PlayWidgetInput : IHostInputSurface
 	readonly SceneRenderingWidget widget;
 	readonly Platform platform;
 	bool captured;
+	CursorShape desiredCursor = CursorShape.Arrow;
 
 	// Fractions of a wheel notch not yet reported as a whole one
 	Vector2 wheelNotches;
@@ -75,6 +76,7 @@ internal sealed partial class PlayWidgetInput : IHostInputSurface
 	{
 		if ( Platform.Create() is not { } platform ) return;
 		current = new PlayWidgetInput( widget, platform );
+		widget.Cursor = CursorShape.Arrow;
 		widget.MouseMove += current.OnMouseMove;
 		WindowInput.SetHostSurface( current );
 	}
@@ -85,7 +87,9 @@ internal sealed partial class PlayWidgetInput : IHostInputSurface
 	internal static void Detach()
 	{
 		if ( current is null ) return;
-		current.widget.MouseMove -= current.OnMouseMove;
+		var widget = current.widget;
+		widget.MouseMove -= current.OnMouseMove;
+		if ( widget.IsValid() ) widget.Cursor = CursorShape.None;
 		WindowInput.SetHostSurface( null );
 		current = null;
 	}
@@ -107,7 +111,11 @@ internal sealed partial class PlayWidgetInput : IHostInputSurface
 		else
 		{
 			platform.EndCapture( widget );
-			if ( widget.IsValid() ) platform.ReleaseMouse( widget._widget );
+			if ( widget.IsValid() )
+			{
+				platform.ReleaseMouse( widget._widget );
+				widget.Cursor = desiredCursor;
+			}
 		}
 
 		captured = capture;
@@ -118,6 +126,33 @@ internal sealed partial class PlayWidgetInput : IHostInputSurface
 	{
 		if ( widget.IsValid() ) platform.WarpCursor( widget.ToScreen( position / widget.DpiScale ) );
 	}
+
+	void IHostInputSurface.SetCursor( string name )
+	{
+		var shape = CursorFor( name );
+		desiredCursor = shape;
+		if ( captured || !widget.IsValid() || widget.Cursor == shape ) return;
+		widget.Cursor = shape;
+	}
+
+	internal static CursorShape CursorFor( string name ) => name?.Trim().ToLowerInvariant() switch
+	{
+		"none" => CursorShape.Blank,
+		"pointer" or "hand" => CursorShape.Finger,
+		"text" or "ibeam" => CursorShape.IBeam,
+		"crosshair" => CursorShape.Cross,
+		"wait" or "hourglass" => CursorShape.Wait,
+		"progress" => CursorShape.Busy,
+		"move" or "all-scroll" => CursorShape.SizeAll,
+		"grab" => CursorShape.OpenHand,
+		"grabbing" => CursorShape.ClosedHand,
+		"not-allowed" or "no-drop" => CursorShape.Forbidden,
+		"row-resize" or "ns-resize" or "sizens" or "n-resize" or "s-resize" => CursorShape.SizeV,
+		"col-resize" or "ew-resize" or "sizewe" or "e-resize" or "w-resize" => CursorShape.SizeH,
+		"nwse-resize" or "sizenwse" or "nw-resize" or "se-resize" => CursorShape.SizeFDiag,
+		"nesw-resize" or "sizenesw" or "ne-resize" or "sw-resize" => CursorShape.SizeBDiag,
+		_ => CursorShape.Arrow,
+	};
 
 	/// <summary>
 	/// Once a frame: the mouse's motion while captured.

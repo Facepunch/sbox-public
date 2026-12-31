@@ -12,21 +12,14 @@ internal sealed partial class PlayWidgetInput
 	/// </summary>
 	sealed class Linux : Platform
 	{
-		CursorShape cursorBeforeCapture;
-
 		internal override bool BeginCapture( SceneRenderingWidget widget )
 		{
 			if ( !X11RelativePointer.Begin( widget._widget.winId() ) ) return false;
-			cursorBeforeCapture = widget.Cursor;
 			widget.Cursor = CursorShape.Blank;
 			return true;
 		}
 
-		internal override void EndCapture( SceneRenderingWidget widget )
-		{
-			X11RelativePointer.End();
-			if ( widget.IsValid() ) widget.Cursor = cursorBeforeCapture;
-		}
+		internal override void EndCapture( SceneRenderingWidget widget ) => X11RelativePointer.End();
 
 		internal override Vector2 TakeMotion() => X11RelativePointer.TakeMotion();
 
