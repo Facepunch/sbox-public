@@ -407,10 +407,8 @@ public sealed partial class PlayerController : Component, BaseCombatWeapon.IEven
 		if ( body.IsValid() ) body.Tags.Remove( "viewer" );
 		if ( !Renderer.IsValid() || !Renderer.Model.IsValid() ) return;
 
-		var bones = Renderer.Model.Bones.AllBones;
-		for ( int i = 0; i < bones.Count; i++ )
+		foreach ( var go in Renderer.boneToGameObject.Values )
 		{
-			var go = Renderer.GetBoneObject( bones[i] );
 			if ( go.IsValid() ) go.Tags.Remove( "viewer" );
 		}
 		foreach ( var go in Renderer.attachmentToGameObject.Values )

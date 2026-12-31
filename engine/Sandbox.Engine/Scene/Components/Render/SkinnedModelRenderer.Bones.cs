@@ -4,7 +4,7 @@ namespace Sandbox;
 
 public sealed partial class SkinnedModelRenderer
 {
-	readonly Dictionary<BoneCollection.Bone, GameObject> boneToGameObject = new();
+	internal readonly Dictionary<BoneCollection.Bone, GameObject> boneToGameObject = new();
 
 	/// <summary>
 	/// Get the GameObject of a specific bone.
