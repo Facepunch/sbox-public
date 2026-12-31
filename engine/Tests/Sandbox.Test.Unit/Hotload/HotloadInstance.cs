@@ -162,7 +162,7 @@ public class HotloadInstanceTest : HotloadFixtureTestBase
 	}
 
 	/// <summary>
-	/// The paths recorded while walking from an engine static must not keep replaced assemblies loaded.
+	/// Neither paths from an engine static nor callback state may keep replaced assemblies loaded.
 	/// </summary>
 	[TestMethod, DoNotParallelize]
 	public void ReplacedAssembliesUnload()
@@ -199,8 +199,23 @@ public class HotloadInstanceTest : HotloadFixtureTestBase
 	private static WeakReference[] HotloadThroughVersions( Sandbox.Hotload hotload, int versions )
 	{
 		var compilation = CSharpCompilation.Create( "ReplacedAssembliesUnload",
-			[CSharpSyntaxTree.ParseText( "public class Item { public Item Next; }" )],
-			[MetadataReference.CreateFromFile( typeof( object ).Assembly.Location )],
+			[CSharpSyntaxTree.ParseText( """
+				public class Item : Sandbox.IHotloadManaged
+				{
+					public Item Next;
+
+					public void Destroyed( System.Collections.Generic.Dictionary<string, object> state )
+					{
+						state["next"] = Next;
+					}
+
+					public void Created( System.Collections.Generic.IReadOnlyDictionary<string, object> state )
+					{
+						if ( state["next"] != Next ) throw new System.InvalidOperationException( "Received another item's state" );
+					}
+				}
+				""" )],
+			[.. FrameworkReferences.All.Values, MetadataReference.CreateFromFile( typeof( Sandbox.IHotloadManaged ).Assembly.Location )],
 			new CSharpCompilationOptions( OutputKind.DynamicallyLinkedLibrary ) );
 
 		using var image = new MemoryStream();

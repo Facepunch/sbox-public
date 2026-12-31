@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace Sandbox.Upgraders;
@@ -270,34 +271,16 @@ public class DefaultUpgrader : Hotload.InstanceUpgrader
 		}
 	}
 
-	[ThreadStatic]
-	private static List<(string Key, object? Value)>? _sStateObjectReplacements;
-
 	private void ProcessStateObject( Dictionary<string, object?>? state )
 	{
-		if ( state == null ) return;
+		if ( state is not { Count: > 0 } ) return;
 
-		_sStateObjectReplacements ??= new List<(string, object?)>();
-
-		foreach ( var pair in state )
+		// Keep replacements local to this callback. Sharing them across instances also roots old assemblies.
+		foreach ( var key in state.Keys )
 		{
-			if ( pair.Value == null ) continue;
-
-			var type = pair.Value.GetType();
-			if ( type.IsPrimitive )
-			{
-				continue;
-			}
-
-			var newInst = GetNewInstance( pair.Value );
-			if ( ReferenceEquals( pair.Value, newInst ) ) continue;
-
-			_sStateObjectReplacements.Add( (pair.Key, newInst) );
-		}
-
-		foreach ( var replacement in _sStateObjectReplacements )
-		{
-			state[replacement.Key] = replacement.Value;
+			ref var value = ref CollectionsMarshal.GetValueRefOrNullRef( state, key );
+			if ( value is null || value.GetType().IsPrimitive ) continue;
+			value = GetNewInstance( value );
 		}
 	}
 
