@@ -1149,6 +1149,223 @@ public class DeviceTests : GpuTest
 	}
 
 	/// <summary>
+	/// When pipeline cache synchronization is enabled (Intel Windows), <see cref="Device.SavePipelineCache"/> excludes
+	/// concurrent graphics and compute pipeline builds while reading cache data, while pipeline builds still run in parallel
+	/// with each other.
+	/// </summary>
+	[TestMethod]
+	public void PipelineCacheSaveExcludesConcurrentPipelineBuildsWhenSynchronized()
+	{
+		var folder = Path.Combine( Path.GetTempPath(), $"borealis-pipelines-{Guid.NewGuid():N}" );
+		try
+		{
+			using var device = Device.Create( new DeviceOptions { Presentation = false, PipelineCacheFolder = folder, PipelinePartManifest = false } );
+			Assert.AreEqual( OperatingSystem.IsWindows() && device.Adapter.VendorId == 0x8086, device.SyncPipelineCache, "enabled by default only on Intel Windows" );
+			device.SyncPipelineCache = true;
+
+			var vs = device.CreateShader( LoadShader( "triangle.vs.spv" ), "triangle vertex" );
+			var ps = device.CreateShader( LoadShader( "triangle.ps.spv" ), "triangle fragment" );
+			var cs = device.CreateShader( LoadShader( "pattern.cs.spv" ), "pattern" );
+			device.CreateComputePipeline( new ComputePipelineInfo { Shader = cs, Entry = "MainCs", Name = "Seed" } );
+
+			int activeBuilds = 0, activeSaves = 0, overlap = 0, buildsEntered = 0;
+			using var build1Entered = new System.Threading.ManualResetEventSlim();
+			using var build2Entered = new System.Threading.ManualResetEventSlim();
+			using var releaseBuild1 = new System.Threading.ManualResetEventSlim();
+			using var saveEntered = new System.Threading.ManualResetEventSlim();
+
+			device.PipelineCacheAccessForTests = isSave =>
+			{
+				if ( isSave )
+				{
+					System.Threading.Interlocked.Increment( ref activeSaves );
+					try
+					{
+						if ( System.Threading.Volatile.Read( ref activeBuilds ) != 0 ) System.Threading.Interlocked.Increment( ref overlap );
+						saveEntered.Set();
+					}
+					finally
+					{
+						System.Threading.Interlocked.Decrement( ref activeSaves );
+					}
+				}
+				else
+				{
+					System.Threading.Interlocked.Increment( ref activeBuilds );
+					try
+					{
+						if ( System.Threading.Volatile.Read( ref activeSaves ) != 0 ) System.Threading.Interlocked.Increment( ref overlap );
+						var n = System.Threading.Interlocked.Increment( ref buildsEntered );
+						if ( n == 1 )
+						{
+							build1Entered.Set();
+							releaseBuild1.Wait( 10_000 );
+						}
+						else if ( n == 2 )
+						{
+							build2Entered.Set();
+						}
+					}
+					finally
+					{
+						System.Threading.Interlocked.Decrement( ref activeBuilds );
+					}
+				}
+			};
+
+			try
+			{
+				// Phase 1: a graphics pipeline build holds the read lock; a concurrent compute build proceeds in parallel,
+				// while SavePipelineCache waits until all in-flight builds release the read lock.
+				var build1 = System.Threading.Tasks.Task.Run( () => device.CreateGraphicsPipeline( new GraphicsPipelineInfo
+				{
+					VertexShader = vs,
+					VertexEntry = "MainVs",
+					FragmentShader = ps,
+					FragmentEntry = "MainPs",
+					Topology = PrimitiveTopology.TriangleList,
+					Samples = 1,
+					ColorFormats = [Format.RGBA8Unorm],
+					Name = "Concurrent graphics",
+				} ) );
+				Assert.IsTrue( build1Entered.Wait( 10_000 ), "graphics build entered cache read lock" );
+
+				var build2 = System.Threading.Tasks.Task.Run( () => device.CreateComputePipeline( new ComputePipelineInfo { Shader = cs, Entry = "MainCs", Name = "Parallel compute" } ) );
+				Assert.IsTrue( build2Entered.Wait( 10_000 ), "a second pipeline build runs in parallel under the shared read lock" );
+				Assert.IsTrue( build2.Wait( 10_000 ), "parallel compute build completed while graphics build held read lock" );
+
+				var save1 = System.Threading.Tasks.Task.Run( device.SavePipelineCache );
+				Assert.IsFalse( saveEntered.Wait( 200 ), "SavePipelineCache waited while a pipeline build held the cache read lock" );
+
+				releaseBuild1.Set();
+				Assert.IsTrue( build1.Wait( 10_000 ), "graphics build completed" );
+				Assert.IsTrue( save1.Wait( 10_000 ), "SavePipelineCache completed after builds finished" );
+				Assert.IsTrue( saveEntered.IsSet, "SavePipelineCache entered its write lock" );
+				Assert.AreEqual( 0, overlap, "save and pipeline builds never overlapped" );
+
+				// Phase 2: SavePipelineCache holds the write lock; a pipeline build waits until vkGetPipelineCacheData finishes.
+				device.PipelineCacheAccessForTests = null;
+				device.CreateComputePipeline( new ComputePipelineInfo { Shader = cs, Entry = "MainCs", Name = "Trigger second save" } );
+
+				using var save2Entered = new System.Threading.ManualResetEventSlim();
+				using var releaseSave2 = new System.Threading.ManualResetEventSlim();
+				using var build3Entered = new System.Threading.ManualResetEventSlim();
+
+				device.PipelineCacheAccessForTests = isSave =>
+				{
+					if ( isSave )
+					{
+						System.Threading.Interlocked.Increment( ref activeSaves );
+						try
+						{
+							if ( System.Threading.Volatile.Read( ref activeBuilds ) != 0 ) System.Threading.Interlocked.Increment( ref overlap );
+							save2Entered.Set();
+							releaseSave2.Wait( 10_000 );
+						}
+						finally
+						{
+							System.Threading.Interlocked.Decrement( ref activeSaves );
+						}
+					}
+					else
+					{
+						System.Threading.Interlocked.Increment( ref activeBuilds );
+						try
+						{
+							if ( System.Threading.Volatile.Read( ref activeSaves ) != 0 ) System.Threading.Interlocked.Increment( ref overlap );
+							build3Entered.Set();
+						}
+						finally
+						{
+							System.Threading.Interlocked.Decrement( ref activeBuilds );
+						}
+					}
+				};
+
+				var save2 = System.Threading.Tasks.Task.Run( device.SavePipelineCache );
+				try
+				{
+					Assert.IsTrue( save2Entered.Wait( 10_000 ), "second save entered write lock" );
+
+					var build3 = System.Threading.Tasks.Task.Run( () => device.CreateComputePipeline( new ComputePipelineInfo { Shader = cs, Entry = "MainCs", Name = "Blocked compute" } ) );
+					Assert.IsFalse( build3Entered.Wait( 200 ), "pipeline build waited while SavePipelineCache held the write lock" );
+
+					releaseSave2.Set();
+					Assert.IsTrue( save2.Wait( 10_000 ), "second save completed" );
+					Assert.IsTrue( build3.Wait( 10_000 ), "blocked compute build completed after save released the write lock" );
+					Assert.IsTrue( build3Entered.IsSet, "blocked compute build entered after write lock release" );
+					Assert.AreEqual( 0, overlap, "save and pipeline builds never overlapped in either direction" );
+				}
+				finally
+				{
+					releaseSave2.Set();
+				}
+			}
+			finally
+			{
+				releaseBuild1.Set();
+				device.PipelineCacheAccessForTests = null;
+			}
+		}
+		finally
+		{
+			if ( Directory.Exists( folder ) ) Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
+	/// <see cref="Device.SavePipelineCache"/> holds a worker lease so <see cref="Device.Dispose"/> waits for an in-flight
+	/// save before destroying the device, and calls after disposal return false/empty without touching destroyed handles.
+	/// </summary>
+	[TestMethod]
+	public void SavePipelineCacheWaitsForTeardownAndReturnsFalseOnceDisposed()
+	{
+		var folder = Path.Combine( Path.GetTempPath(), $"borealis-pipelines-{Guid.NewGuid():N}" );
+		try
+		{
+			var device = Device.Create( new DeviceOptions { Presentation = false, PipelineCacheFolder = folder, PipelinePartManifest = false } );
+			using var inSave = new System.Threading.ManualResetEventSlim();
+			using var releaseSave = new System.Threading.ManualResetEventSlim();
+			try
+			{
+				using ( new SampleScene( device, Format.RGBA8Unorm ) ) { }
+				device.PipelineCacheAccessForTests = isSave =>
+				{
+					if ( !isSave ) return;
+					inSave.Set();
+					releaseSave.Wait( 10_000 );
+				};
+
+				var save = System.Threading.Tasks.Task.Run( device.SavePipelineCache );
+				Assert.IsTrue( inSave.Wait( 10_000 ), "background save entered" );
+
+				var dispose = System.Threading.Tasks.Task.Run( device.Dispose );
+				Assert.IsFalse( dispose.Wait( 200 ), "Dispose waited while SavePipelineCache held a device lease" );
+				Assert.IsFalse( device.IsTornDown, "device is still alive while SavePipelineCache runs" );
+
+				device.PipelineCacheAccessForTests = null;
+				releaseSave.Set();
+				Assert.IsTrue( save.Wait( 10_000 ), "in-flight save finished" );
+				Assert.IsTrue( dispose.Wait( 10_000 ), "Dispose finished once save released its lease" );
+				Assert.IsTrue( device.IsTornDown );
+
+				Assert.IsFalse( device.SavePipelineCache(), "saving after disposal returns false" );
+				Assert.AreEqual( 0, device.GetPipelineCacheData().Length, "reading cache data after disposal returns empty" );
+			}
+			finally
+			{
+				releaseSave.Set();
+				device.PipelineCacheAccessForTests = null;
+				device.Dispose();
+			}
+		}
+		finally
+		{
+			if ( Directory.Exists( folder ) ) Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
 	/// A cache the size of a big map's (Construct's runs to about 300 MiB) is within what's saved, and a large one is saved
 	/// and loaded without a managed copy. 64 MiB shows a copy as plainly as 300
 	/// did (any copy is the whole size) and writes a fifth of the file: 300 MiB took 9 s.
