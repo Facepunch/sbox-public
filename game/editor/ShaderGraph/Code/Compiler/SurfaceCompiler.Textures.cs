@@ -141,13 +141,15 @@ internal sealed partial class SurfaceCompiler
 
 	internal const string PostViewDirection = "normalize( g_vCameraPositionWs - i.WorldPosition( i.Uv ) )";
 
+	private string CubeDirection() => Sky ? "(-i.View)" : PostProcess ? PostViewDirection : ViewDirection().Code;
+
 	internal Value SampleTexture( GraphNode node, bool cube, GraphNode texture = null )
 	{
 		surface.imageSamples++;
 		texture ??= node;
 		var (field, attribute, processor) = BindTexture( texture );
 		var uv = ConnectedInput( node, "Coords" )?.As( cube ? 3 : 2 ) ??
-			(!cube ? "i.Uv" : Sky ? "(-i.View)" : PostProcess ? PostViewDirection : ViewDirection().Code);
+			(cube ? CubeDirection() : "i.Uv");
 		var sampler = surface.TextureSampler( node );
 		if ( !cube ) uv = sampler.Coordinates( uv );
 		var sample = vertexStage ? $"{field}.SampleLevel( {sampler}, {uv}, 0 )" :

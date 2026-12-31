@@ -52,6 +52,8 @@ internal sealed partial class GraphNode
 			if ( defaults?.Error is {} error ) throw new GraphCompileException( error );
 			var decoded = new float[width];
 			GraphNumbers.ReadConstant( Id, data["Value"], decoded );
+			if ( IsIntegerConstant && !ShaderInput.ValidIntegers( decoded ) )
+				throw GraphCompileException.At( Id, "Value", "Supply whole numbers for an integer parameter." );
 			components = decoded;
 		}
 		return components;

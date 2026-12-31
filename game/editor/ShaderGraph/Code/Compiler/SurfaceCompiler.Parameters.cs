@@ -11,7 +11,7 @@ internal sealed partial class SurfaceCompiler
 	/// <summary>Preserve material keys used in existing vmats. Components and shader stages reuse the same field.</summary>
 	private string MaterialParameter( GraphNode model, string name, int width, string literal, bool boolean = false )
 	{
-		var prefix = boolean ? "g_b" : width == 1 ? "g_fl" : "g_v";
+		var prefix = GraphDocument.ParameterPrefix( model.Kind );
 		var attribute = model.UsesRenderAttribute;
 		var key = GraphDocument.ValidateParameterKey( model, model.ParameterKey( prefix ), prefix, attribute );
 		parameters ??= new( StringComparer.OrdinalIgnoreCase );
@@ -21,9 +21,10 @@ internal sealed partial class SurfaceCompiler
 			return key;
 		}
 		if ( preview ) return key;
+		var kind = boolean ? NumberKind.Bool : model.IsIntegerConstant ? NumberKind.Int : NumberKind.Float;
 		if ( Sky )
 		{
-			WriteSkyParameter( model, name, key, width, literal, boolean );
+			WriteSkyParameter( model, name, key, width, literal, kind );
 			return key;
 		}
 
@@ -44,7 +45,7 @@ internal sealed partial class SurfaceCompiler
 			if ( model.ControlType == NumericControl.Color ) fields.Append( ", Color" );
 			AppendParameterRange( model, width );
 		}
-		fields.AppendLine( $"] {(boolean ? "bool" : FloatType( width ))} {key} = {literal};" );
+		fields.AppendLine( $"] {kind.SlangType( width )} {key} = {literal};" );
 		return key;
 	}
 

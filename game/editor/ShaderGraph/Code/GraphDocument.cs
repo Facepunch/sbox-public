@@ -462,6 +462,8 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		if ( values.Length != width || !GraphNumbers.AreFinite( values ) )
 			throw new ArgumentException( $"Supply {width} finite numeric component{(width == 1 ? "" : "s")} for Value." );
+		if ( node.IsIntegerConstant && !ShaderInput.ValidIntegers( values ) )
+			throw new ArgumentException( "Supply whole numbers for an integer parameter." );
 		History.SetConstant( this, node, values );
 	}
 

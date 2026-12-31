@@ -82,13 +82,17 @@ internal sealed class ParameterSliders : Panel
 			var index = i;
 			var axis = "XYZW"[i].ToString();
 			var name = field.Width == 1 ? "Range" : $"Range {axis}";
-			var limits = EditorTypeLibrary.CreateProperty( name, () => node.SliderRange( field.Width, index ) ?? new Vector2( 0, 1 ),
-				value =>
-				{
-					// Ignore crossed handles and incomplete numbers while typing. Keep the last valid range.
-					if ( value.x >= value.y || !float.IsFinite( value.y - value.x ) ) return;
-					page.EditValue( form, node, "Range", () => page.Document.SetParameterControl( node, NumericControl.Slider, value.x, value.y, axis ) );
-				}, [new DescriptionAttribute( "Minimum and maximum for the slider. The minimum must be less than the maximum." )] );
+			Vector2 Read() => node.SliderRange( field.Width, index ) ?? new Vector2( 0, 1 );
+			void Write( Vector2 value )
+			{
+				// Ignore crossed handles and incomplete numbers while typing. Keep the last valid range.
+				if ( value.x >= value.y || !float.IsFinite( value.y - value.x ) ) return;
+				page.EditValue( form, node, "Range", () => page.Document.SetParameterControl( node, NumericControl.Slider, value.x, value.y, axis ) );
+			}
+			var hint = new DescriptionAttribute( "Minimum and maximum for the slider. The minimum must be less than the maximum." );
+			var limits = field.IsInteger
+				? EditorTypeLibrary.CreateProperty( name, () => (Vector2Int)Read(), value => Write( value ), [hint] )
+				: EditorTypeLibrary.CreateProperty( name, Read, Write, [hint] );
 			var row = ShaderGraphWindow.AddRow( form, limits );
 			foreach ( var entry in row.Children.OfType<UI.NumberEntry>() )
 			{

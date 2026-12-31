@@ -54,9 +54,9 @@ internal sealed class MaterialProperties( GraphPage page, GraphNode node, NodeDe
 	public bool HasGroup => HasBinding && !IsAttribute;
 	public bool HasPriority => HasGroup && node.Kind != "MultiSwitch";
 	public bool HasSuffix => HasImage && !IsAttribute && Document.Domain != NodeDomain.PostProcess;
-	public bool CanSlide => type.ConstantWidth is 1 or 2;
-	public bool CanChooseColor => type.ConstantWidth >= 3;
-	public bool HasStep => type.ConstantWidth > 0 && node.ControlType != NumericControl.Color;
+	public bool CanSlide => type.ConstantWidth is 1 or 2 || node.IsIntegerConstant;
+	public bool CanChooseColor => type.ConstantWidth >= 3 && !node.IsIntegerConstant;
+	public bool HasStep => type.ConstantWidth > 0 && !node.IsIntegerConstant && node.ControlType != NumericControl.Color;
 
 	[Property, ShowIf( nameof( HasImage ), true ), ImageAssetPath]
 	[Description( "Choose or drop a texture. Right-click to enter or copy a path, or clear the image." )]

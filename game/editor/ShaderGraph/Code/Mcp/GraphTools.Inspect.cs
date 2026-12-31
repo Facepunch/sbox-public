@@ -155,7 +155,7 @@ public static partial class GraphTools
 		} ).ToArray() : null;
 		var constant = width > 0 ? new
 		{
-			width, value = components, step = model.ParameterStep,
+			width, value = components, integer = model.IsIntegerConstant, step = model.ParameterStep,
 			control = model.ControlType.ToString(), minimum = range?.x, maximum = range?.y, ranges
 		} : null;
 		object gradient = null;

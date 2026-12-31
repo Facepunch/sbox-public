@@ -24,7 +24,8 @@ internal sealed partial class GraphNode
 	private StyleEdit styleEdit;
 	internal NumericStyle Style => styleEdit?.Value ?? default;
 	internal NumericControl ControlType => Style.Control ?? defaults?.Control ?? ImportedControl;
-	internal float ParameterStep => Style.Step ?? defaults?.Step ?? ImportedStep;
+	internal bool IsIntegerConstant => NodeCatalog.IsIntegerConstant( Kind );
+	internal float ParameterStep => IsIntegerConstant ? 1 : Style.Step ?? defaults?.Step ?? ImportedStep;
 
 	private NumericControl ImportedControl => MaterialSettings?["Type"]?.ToString() switch
 	{

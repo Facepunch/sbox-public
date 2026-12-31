@@ -949,13 +949,22 @@ internal sealed partial class SurfaceCompiler
 	internal Value Constant( GraphNode node, int width )
 	{
 		var components = node.Constant( width );
-		var literal = preview ? null : Literal( components );
-		string field = null;
-		if ( node.ParameterName is { Length: > 0 } parameter && !string.IsNullOrWhiteSpace( parameter )
-			&& arguments == null && !graph.IsSubgraph )
-			field = MaterialParameter( node, parameter, width, literal );
-		return preview ? PreviewOperand( node, null, components ) : new( field ?? literal, width );
+		if ( arguments != null || graph.IsSubgraph || string.IsNullOrWhiteSpace( node.ParameterName ) )
+			return preview ? PreviewOperand( node, null, components ) : new( Literal( components ), width );
+
+		var literal = preview ? null : node.IsIntegerConstant ? IntegerLiteral( components ) : Literal( components );
+		var field = MaterialParameter( node, node.ParameterName, width, literal );
+		if ( preview ) return PreviewOperand( node, null, components );
+		return new( node.IsIntegerConstant ? NumberKind.Int.AsFloat( field, width ) : field, width );
 	}
+
+	private static string IntegerLiteral( ReadOnlySpan<float> v ) => v.Length switch
+	{
+		1 => ((int)v[0]).ToString( CultureInfo.InvariantCulture ),
+		2 => string.Create( CultureInfo.InvariantCulture, $"int2( {(int)v[0]}, {(int)v[1]} )" ),
+		3 => string.Create( CultureInfo.InvariantCulture, $"int3( {(int)v[0]}, {(int)v[1]}, {(int)v[2]} )" ),
+		_ => throw new ArgumentOutOfRangeException( nameof(v) )
+	};
 
 	internal string Select( GraphNode node, ShaderToggle toggle, string whenEnabled, string whenDisabled )
 	{

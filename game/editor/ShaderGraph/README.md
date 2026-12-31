@@ -45,6 +45,8 @@ Search for **Color** to add an opaque white HDR color. Click its swatch to open 
 
 Click the value beside the first output on **Float**, **Float 2**, **Float 3** or **Float 4** to edit it on the canvas. You can also edit these values in Properties. Changes update the preview without recompiling.
 
+Use **Int**, **Int2** or **Int3** for signed counts and indices. Name the node or add it from the Blackboard to expose an integer material parameter. Values and slider bounds use whole numbers. Graph arithmetic still uses floating point, so divide two counts to get a fraction.
+
 Drop one or more image assets onto the canvas to create texture samplers in a single undo step. ShaderGraph detects cubemaps automatically. Select a texture node to browse mounted images, paste a texture path or set the fallback color in Properties. Right-click the image field to copy its path or clear it. Enter a parameter name and press Enter to expose material settings. Escape cancels the text edit.
 
 Early shader functions used named constants as inputs. ShaderGraph restores these inputs and keeps their defaults and connections. If a graph uses individual channels of an input, they share a **Split Vector** node.
@@ -226,6 +228,13 @@ Inputs accept the same numeric types plus `bool`, `Texture2D`, `TextureCube`, `T
 Custom Slang reads the source texture in previews. Material image processors run when the texture is built. For a matching preview of an inverted sample, set **Processor** to **None** and use `1.0 - sampleColor` in the function, or pass the texture node's sampled **Result** into a `float4` input.
 
 **Texture Array** samples a 2D array using UV coordinates and a zero-based **Slice**. Each reference can choose its own coordinates and slice. Supply the array by its render attribute name at runtime.
+
+Connect the **Texture** output of a sampler or a Blackboard reference to a matching node to reuse its image.
+
+- **Texture LOD**, **Texture Cube LOD** and **Texture Array LOD** sample a specific **Mip Level**. Zero is full resolution. Each node has its own coordinates and sampler settings. You can use these nodes in Position Offset.
+- **Texture2D Size**, **Texture Cube Size** and **Texture Array Size** return the selected mip's dimensions in pixels, the size of one texel in UV units and the total number of levels. The array version also returns **Elements**. For a one-pixel horizontal offset, add **Texel Width** to U.
+
+Both operations use whole mip levels. A wired fraction rounds down and levels outside the available chain clamp to the closest level.
 
 **Volume Texture** samples a 3D texture at UVW coordinates. With no wire it samples halfway through the volume using the mesh UVs. Supply the named texture as a render attribute at runtime. The image and default color are for preview.
 

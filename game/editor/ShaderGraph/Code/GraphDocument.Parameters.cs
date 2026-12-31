@@ -19,6 +19,8 @@ internal sealed partial class GraphDocument
 
 	public void SetParameterStep( GraphNode model, float step )
 	{
+		if ( model.IsIntegerConstant )
+			throw GraphCompileException.At( model.Id, "Step", "Integer parameters always step by one." );
 		if ( model.Kind != "SubgraphInput" ) NumericWidth( model );
 		else if ( FunctionGraph.Kind( model.Declaration.Type ) != NumberKind.Float || model.HasInvalidUi )
 			throw GraphCompileException.At( model.Id, "Step", "Choose a floating-point function input." );
@@ -30,8 +32,8 @@ internal sealed partial class GraphDocument
 	internal void SetParameterControl( GraphNode model, NumericControl control, float? minimum = null, float? maximum = null, string axis = null )
 	{
 		var width = NumericWidth( model );
-		if ( !Enum.IsDefined( control ) || control == NumericControl.Color && width < 3 )
-			throw GraphCompileException.At( model.Id, "UI", "Use Auto or Slider. Color requires three or four components." );
+		if ( !Enum.IsDefined( control ) || control == NumericControl.Color && (width < 3 || model.IsIntegerConstant) )
+			throw GraphCompileException.At( model.Id, "UI", "Use Auto or Slider. Color requires three or four floating-point components." );
 		bool hasLimits = minimum.HasValue || maximum.HasValue;
 		if ( axis != null && !hasLimits )
 			throw GraphCompileException.At( model.Id, "Min", "Supply a minimum or maximum for the selected axis." );
@@ -63,6 +65,8 @@ internal sealed partial class GraphDocument
 			var max = edit ? maximum ?? previous?.y : previous?.y;
 			if ( min == null || max == null )
 				throw GraphCompileException.At( model.Id, "Min", "Supply both limits to repair invalid bounds." );
+			if ( model.IsIntegerConstant && !ShaderInput.ValidIntegers( [min.Value, max.Value] ) )
+				throw GraphCompileException.At( model.Id, "Min", "Use whole numbers for integer slider limits." );
 			if ( min >= max || !float.IsFinite( max.Value - min.Value ) )
 			{
 				var label = width == 1 ? "the slider" : $"the {axes[i]} slider";
@@ -272,6 +276,7 @@ internal sealed partial class GraphDocument
 	{
 		if ( kind == null ) return null;
 		if ( kind is "Branch" or "Boolean" ) return "g_b";
+		if ( NodeCatalog.IsIntegerConstant( kind ) ) return "g_n";
 		if ( kind == "MultiSwitch" ) return "F_";
 		return NodeCatalog.Find( kind )?.ConstantWidth switch { 1 => "g_fl", > 1 => "g_v", _ => null };
 	}

@@ -155,6 +155,7 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 
 	internal NumberKind PortKind( string port, bool output )
 	{
+		if ( output && NodeCatalog.IsIntegerConstant( ReferenceKind ?? Name ) ) return NumberKind.Int;
 		if ( Name == "SubgraphInput" ) return Parameter( "Default" )?.Kind ?? NumberKind.Float;
 		if ( ReturnKinds != null && (output || Name == "FunctionResult") )
 		{
@@ -212,6 +213,8 @@ internal static class NodeCatalog
 	private static readonly string[] TextureInputs = ["Coords"];
 
 	private static readonly string[] Result = ["Result"];
+
+	internal static bool IsIntegerConstant( string kind ) => kind is "Int" or "Int2" or "Int3";
 
 	// Add an intrinsic with Math(), or give a node its own Emit callback for custom code.
 	// The declared sockets drive canvas plugs, traversal, palette and headless tools.
@@ -314,6 +317,9 @@ internal static class NodeCatalog
 		{ Domain = NodeDomain.Surface, PixelOnly = true, Description = "Return 1 for a front-facing triangle and 0 for a back-facing triangle." },
 		TextureLayout( cube: false ),
 		TextureLayout( cube: true ),
+		.. SurfaceCompiler.TextureOperations( "TextureSampler", "Texture", "Texture2D" ),
+		.. SurfaceCompiler.TextureOperations( "TextureCube", "Texture Cube", "Texture Cube" ),
+		.. SurfaceCompiler.TextureOperations( "Texture2DArray", "Texture Array", "Texture Array" ),
 		new( "Texture3D", TextureInputs, ["Result", "R", "G", "B", "A", "Texture"], (c, n, _) => c.SampleVolume( n ),
 			InputWidth: 3, OutputWidths: [4, 1, 1, 1, 1, 0], Category: "Texture", Title: "Volume Texture", Aliases: ["Texture3D", "UVW"] )
 		{
@@ -349,6 +355,9 @@ internal static class NodeCatalog
 		Constant( "Float2", 2, ["Result", "X", "Y"] ),
 		Constant( "Float3", 3, ["Result", "X", "Y", "Z"] ),
 		Constant( "Float4", 4, ["Result", "R", "G", "B", "A"] ),
+		Constant( "Int", 1, Result ),
+		Constant( "Int2", 2, ["Result", "X", "Y"] ),
+		Constant( "Int3", 3, ["Result", "X", "Y", "Z"] ),
 		Constant( "Color", 4, ["Result", "R", "G", "B", "A"], color: true ),
 		Math( "Add", "+", "Add A and B component by component.", Binary, Infix: true ),
 		Math( "Subtract", "-", "Subtract B from A. For positions, the result points from B to A.", Binary, Infix: true ),
@@ -420,7 +429,8 @@ internal static class NodeCatalog
 			Category: color ? "Color" : "Input", Aliases: color ? ["Colour", "RGB", "RGBA", "HDR", "Tint"] : width == 1 ? ["Value", "Scalar"] : [$"Vector{width}"] )
 		{
 			ComponentSource = width > 1 ? "Result" : null, IsPure = true,
-			Description = (color ? "Pick an HDR color with alpha." : width == 1 ? "Set a number." : $"Set a {width}-component vector.")
+			Description = (IsIntegerConstant( name ) ? "Set whole numbers for indices and counts." :
+				color ? "Pick an HDR color with alpha." : width == 1 ? "Set a number." : $"Set a {width}-component vector.")
 				+ " Give it a name to expose it as a parameter."
 		};
 

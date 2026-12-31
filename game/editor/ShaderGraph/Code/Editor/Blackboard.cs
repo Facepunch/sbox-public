@@ -116,7 +116,7 @@ public sealed partial class ShaderGraphWindow
 			if ( Page.IsFunction )
 				menu.AddOption( "Function Input", "input", () => Create( "SubgraphInput" ) ).Enabled = Page.Level == null;
 			else
-				foreach ( var kind in new[] { "Float", "Float2", "Float3", "Float4", "Color", "Boolean", "Branch" } )
+				foreach ( var kind in new[] { "Float", "Float2", "Float3", "Float4", "Int", "Int2", "Int3", "Color", "Boolean", "Branch" } )
 					Option( kind );
 			if ( Page.Document.HasSurfaceSettings ) Option( "MultiSwitch" );
 			Option( "TextureSampler" );
