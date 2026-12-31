@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Sandbox.Engine;
 using Sandbox.Internal;
 
@@ -703,6 +704,40 @@ public class ScriptSystemTests
 		script.SetArgument( "Items", items );
 		Assert.AreEqual( 5, script.RunAndReturn<int>(), script.LastError?.Message );
 		Assert.AreEqual( 3, items.Count );
+	}
+
+	[TestMethod]
+	public void IdleScriptsReleaseRemovedTypesAfterHotload()
+	{
+		UseOwnLibrary();
+		var type = AnalyzeTemporaryType();
+		context.OnHotload();
+
+		// Don't run another script. An idle editor should release the old catalog too.
+		for ( var i = 0; type.IsAlive && i < 10; i++ )
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.IsFalse( type.IsAlive );
+		GC.KeepAlive( context );
+	}
+
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	private WeakReference AnalyzeTemporaryType()
+	{
+		var assembly = AssemblyBuilder.DefineDynamicAssembly( new AssemblyName( "ScriptHost" ), AssemblyBuilderAccess.RunAndCollect );
+		var builder = assembly.DefineDynamicModule( "Types" ).DefineType( "RetiringHost", TypeAttributes.Public );
+		builder.DefineField( "Score", typeof( int ), FieldAttributes.Public | FieldAttributes.Static );
+		var type = builder.CreateType();
+		context.TypeLibrary.AddAssembly( type.Assembly, true );
+
+		const string source = "RetiringHost.";
+		var analysis = context.Scripting.Analyze( source );
+		Assert.IsTrue( analysis.GetCompletions( source.Length ).Items.Any( item => item.Label == "Score" ) );
+		context.TypeLibrary.RemoveAssembly( type.Assembly );
+		return new WeakReference( type );
 	}
 
 	[TestMethod]
