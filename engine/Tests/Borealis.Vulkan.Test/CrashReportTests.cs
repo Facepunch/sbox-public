@@ -445,6 +445,7 @@ public class CrashReportTests
 			StringAssert.Contains( reporter.Crumb( "gpu_alloc" ), "video memory VK_ERROR_OUT_OF_DEVICE_MEMORY, system memory retry VK_ERROR_OUT_OF_HOST_MEMORY" );
 			Assert.AreEqual( 1, reporter.Sent.Count );
 			Assert.AreEqual( "vkAllocateMemory failed - out of video and system memory", reporter.Sent[0].Message );
+			Assert.IsNull( reporter.Report, "the game goes on, so it isn't a crash" );
 			Assert.IsFalse( reporter.Sent[0].Exiting );
 
 			var target = TextureInfo.Texture2D( 64, 64, Format.RGBA8Unorm, name: "Refused target" );
@@ -559,6 +560,7 @@ public class CrashReportTests
 			StringAssert.Contains( text, "'models/crate' 1;" );
 			Assert.AreEqual( 1, reporter.Sent.Count );
 			CollectionAssert.AreEqual( new[] { "texture_manager_out_of_space" }, reporter.Sent[0].Fingerprint );
+			Assert.IsNull( reporter.Report, "the game goes on, so it isn't a crash" );
 			Assert.IsFalse( reporter.Sent[0].Exiting );
 			Assert.AreEqual( 0, reporter.Fingerprint.Length );
 			Assert.AreEqual( text, reporter.Crumb( "texture_manager" ) );
@@ -655,6 +657,7 @@ public class CrashReportTests
 		Assert.AreEqual( 1, reporter.Sent.Count );
 		Assert.IsTrue( reporter.Sent[0].Exiting );
 		CollectionAssert.AreEqual( new[] { "gpu_startup", stage, $"{call}: {reason}" }, reporter.Sent[0].Fingerprint );
+		Assert.IsNull( reporter.Report, "the game says why and exits, so it isn't a crash" );
 
 		// Once a GPU was chosen it's named: its vendor, device and driver
 		if ( stage is "device" or "setup" )

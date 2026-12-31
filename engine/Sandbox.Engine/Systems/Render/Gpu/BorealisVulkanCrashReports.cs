@@ -42,9 +42,11 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 
 	public void Send( string message, bool exiting = true, Borealis.Vulkan.GpuCrashReport report = null )
 	{
+		// Only a lost device ends the game. Running out of memory, a damaged cache or a PC that can't run it isn't a crash
+		var crash = report is not null;
 		string said;
 		lock ( tags ) said = $"{message}; fingerprint [{fingerprint}]; tags {string.Join( ", ", tags.OrderBy( t => t.Key ).Select( t => $"{t.Key}={t.Value}" ) )}";
-		Log.Info( $"Crash report sent: {said}" );
+		Log.Info( $"{(crash ? "Crash report" : "Report")} sent: {said}" );
 
 		Native( () =>
 		{
@@ -60,7 +62,7 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 			var dump = Attachment( report?.AftermathPath, ref remaining );
 			var fault = Attachment( report?.DeviceFaultPath, ref remaining );
 			var json = Attachment( report?.AftermathJsonPath, ref remaining );
-			var id = NativeErrorReporter.CaptureEvent( "borealis_vulkan", message, diagnostics, dump, json, fault );
+			var id = NativeErrorReporter.CaptureEvent( crash, "borealis_vulkan", message, diagnostics, dump, json, fault );
 			if ( report is not null && !string.IsNullOrEmpty( id ) ) LostDevice = new( id, NativeErrorReporter.Dsn() );
 		} );
 
