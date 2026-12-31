@@ -7,9 +7,7 @@ namespace Editor.AnimGraph;
 
 public sealed partial class View
 {
-	// XML documentation expands <br/> into a pair of tags. Rich labels expect HTML void elements.
-	internal static UI.Label DocumentationLabel( string description ) =>
-		new() { IsRich = true, Text = description.Replace( "<br></br>", "<br/>" ) };
+	internal static UI.Label DocumentationLabel( string description ) => new() { IsRich = true, Text = description };
 
 	internal static Action<Panel> DocumentationTooltip( string description ) =>
 		string.IsNullOrWhiteSpace( description ) ? null : panel => panel.AddChild( DocumentationLabel( description ) );

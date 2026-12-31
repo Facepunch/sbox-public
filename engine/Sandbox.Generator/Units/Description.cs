@@ -123,6 +123,9 @@ internal static class Description
 				//       have symbol info if we parsed this stuff at runtime
 				//
 
+				case "br":
+					return "<br/>";
+
 				case "para":
 					return $"<br/>{FormatElementContents( element, master ).Trim()}<br/>";
 
