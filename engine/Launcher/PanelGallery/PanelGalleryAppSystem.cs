@@ -1,7 +1,7 @@
 namespace Sandbox.PanelGallery;
 
 /// <summary>
-/// The panel UI system running as its own app - real OS windows, no editor, no Qt. This is where
+/// The panel UI system running as its own app - real OS windows, no editor. This is where
 /// controls get built and proven before they're trusted anywhere else.
 /// </summary>
 public class PanelGalleryAppSystem : PanelAppSystem

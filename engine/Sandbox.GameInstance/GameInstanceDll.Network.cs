@@ -316,10 +316,13 @@ internal partial class GameInstanceDll
 		}
 	}
 
-	void QueueCodeArchive( StringTable.Entry entry, LoadedAssembly[] installed = null )
+	/// <summary>
+	/// Returns how much code was in it, which can't be more than <paramref name="maxSize"/>.
+	/// </summary>
+	int QueueCodeArchive( StringTable.Entry entry, LoadedAssembly[] installed = null, int maxSize = CodeArchive.MaxUnpackedSize )
 	{
 		var archiveBytes = entry.Data;
-		var archive = new CodeArchive( archiveBytes );
+		var archive = new CodeArchive( archiveBytes, maxSize );
 		var compiler = NetworkCompileGroup.GetOrCreateCompiler( archive.CompilerName );
 		var local = installed?.FirstOrDefault( a => a.Name == compiler.AssemblyName && a.CodeArchiveBytes.AsSpan().SequenceEqual( archiveBytes ) );
 		var project = (local?.Package as LocalPackage)?.Compiler;
@@ -328,11 +331,32 @@ internal partial class GameInstanceDll
 			&& !PackageManager.ActivePackages.Any( p => PackageManager.ActivePackage.IsUncheckedLocalAssembly( p, local.Name ) ) )
 		{
 			compiler.UseCompiledArchive( archive, bytes, project );
-			return;
+			return archive.UnpackedSize;
 		}
 
 		Project.ConfigureAssemblyCache( compiler );
 		compiler.UpdateFromArchive( archive, archiveBytes );
+		return archive.UnpackedSize;
+	}
+
+	void DisconnectFromBadCode( Exception e )
+	{
+		Log.Warning( e, "Couldn't read the server's code" );
+		Disconnect( "Failed to read the server's code. Check log for details." );
+	}
+
+	void OnCodeArchiveChanged( StringTable.Entry entry )
+	{
+		try
+		{
+			QueueCodeArchive( entry );
+		}
+		catch ( Exception e )
+		{
+			// Leave the rest of the update too, we can't carry on without this code
+			DisconnectFromBadCode( e );
+			throw;
+		}
 	}
 
 	bool FinishLoadingCodeArchives()
@@ -402,12 +426,23 @@ internal partial class GameInstanceDll
 		}
 
 		NetworkCompileGroup = new CompileGroup( "server" ) { IsRuntime = !Application.IsEditor, OptimizeArchives = Project.IsRetailGameClient };
-		foreach ( var entry in CodeArchiveTable.Entries.Values )
+
+		// However many archives a server has, together they get what one can have
+		var codeLeft = CodeArchive.MaxUnpackedSize;
+		try
 		{
-			QueueCodeArchive( entry, loaded );
+			foreach ( var entry in CodeArchiveTable.Entries.Values )
+			{
+				codeLeft -= QueueCodeArchive( entry, loaded, codeLeft );
+			}
+		}
+		catch ( Exception e )
+		{
+			DisconnectFromBadCode( e );
+			return false;
 		}
 
-		CodeArchiveTable.OnChangeOrAdd = entry => QueueCodeArchive( entry );
+		CodeArchiveTable.OnChangeOrAdd = OnCodeArchiveChanged;
 		CodeArchiveTable.PostNetworkUpdate = () => FinishLoadingCodeArchives();
 
 		var codeReady = FinishLoadingCodeArchives();

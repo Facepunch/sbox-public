@@ -454,7 +454,6 @@ internal sealed partial class MapWorld : IDisposable
 				"OBJECT_TYPE_BLOCK_LIGHT" => ObjectTypeBlockLight,
 				"OBJECT_TYPE_NO_SHADOWS" => ObjectTypeNoShadows,
 				"OBJECT_TYPE_WORLDSPACE_TEXURE_BLEND" => 0x40u,
-				"OBJECT_TYPE_DISABLED_IN_LOW_QUALITY" => 0x80u,
 				"OBJECT_TYPE_NO_SUN_SHADOWS" => 0x100u,
 				"OBJECT_TYPE_RENDER_WITH_DYNAMIC" => 0x200u,
 				"OBJECT_TYPE_RENDER_TO_CUBEMAPS" => 0x400u,

@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -49,10 +48,10 @@ public class AndNode : Node, IReorderableInputNode
 	[JsonIgnore]
 	public object Result => default;
 
-	private readonly Dictionary<Condition, IPlugIn> _conditionPlugs = [];
+	private readonly Dictionary<Condition, AnimPlugIn> _conditionPlugs = [];
 	private int _nextConditionPlugId;
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{
@@ -77,10 +76,10 @@ public class AndNode : Node, IReorderableInputNode
 		}
 	}
 
-	bool IReorderableInputNode.CanReorderInput( IPlugIn input )
+	bool IReorderableInputNode.CanReorderInput( AnimPlugIn input )
 		=> Conditions.Count > 1 && _conditionPlugs.ContainsValue( input );
 
-	void IReorderableInputNode.ReorderInput( IPlugIn input, IPlugIn target )
+	void IReorderableInputNode.ReorderInput( AnimPlugIn input, AnimPlugIn target )
 	{
 		var plugs = DynamicInputs.ToList();
 		var sourceIndex = plugs.IndexOf( input );
@@ -95,9 +94,9 @@ public class AndNode : Node, IReorderableInputNode
 		Update();
 	}
 
-	public override Menu CreateContextMenu( NodeUI node )
+	public override Sandbox.UI.Menu CreateContextMenu( Window editor )
 	{
-		var menu = new Menu( "And" );
+		var menu = new Sandbox.UI.Menu( "And" );
 		menu.AddOption( "Add Input", "add", () => { Conditions.Add( new() ); Update(); } );
 
 		if ( Conditions.Count > 0 )

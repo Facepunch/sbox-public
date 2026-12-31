@@ -107,7 +107,8 @@ public sealed partial class PostProcessSystem : GameObjectSystem<PostProcessSyst
 		{
 			scratch.AddEffects( cc.GameObject, 1 );
 
-			scratch.CollectVolumes( Scene, pos );
+			if ( cc.EnablePostProcessVolumes )
+				scratch.CollectVolumes( Scene, pos );
 			foreach ( var entry in scratch.Volumes )
 				scratch.AddEffects( entry.Volume.GameObject, entry.Volume.GetWeight( pos ) );
 
@@ -179,7 +180,8 @@ public sealed partial class PostProcessSystem : GameObjectSystem<PostProcessSyst
 			{
 				scratch.AddCameraEffects( camera, 1 );
 				var position = camera.PostProcessPosition;
-				scratch.CollectVolumes( Scene, position );
+				if ( camera.EnablePostProcessVolumes )
+					scratch.CollectVolumes( Scene, position );
 				foreach ( var entry in scratch.Volumes )
 				{
 					var volume = entry.Volume;

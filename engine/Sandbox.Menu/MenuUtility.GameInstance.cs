@@ -213,13 +213,11 @@ public static partial class MenuUtility
 			report.SetValue( "found", lobbies.Count );
 			report.SetValue( "open", lobbies.Count( x => !x.IsFull ) );
 
-			var orderedLobbies = lobbies.OrderBy( lobby => lobby.ContainsFriends )
-				.ThenByDescending( lobby => lobby.Members );
+			var orderedLobbies = Networking.QuickPlayOrder( lobbies.Where( x => !x.IsFull && !x.IsPasswordProtected ),
+				Networking.LobbiesWithFriends(), PlayerQueryFailed );
 
-			foreach ( var lobby in orderedLobbies )
+			await foreach ( var lobby in Services.ServerPlayerChecks.Shared.QuickPlayCandidates( orderedLobbies, token ) )
 			{
-				if ( lobby.IsFull || lobby.IsPasswordProtected ) continue;
-
 				// We might be in a game now
 				if ( Game.InGame ) return false;
 

@@ -3,6 +3,8 @@
 
 #include "sbox/shadow.slangh"
 #include "sbox/light_binner.slangh"
+#include "sbox/classes/area_light.slangh"
+#include "sbox/shadows/area_light_shadow.slangh"
 #include "sbox/classes/light_modulators.slangh"
 #include "sbox/light_probe_volume.slangh"
 #include "sbox/baked_lighting.slangh"
@@ -182,6 +184,23 @@ struct LightShadow
             return ProjectedShadow::GetVisibility( lightData.ShadowMapIndex, vPositionWs, vReceiverNormalWs, vPositionSs );
         return 1.0f;
     }
+
+    // As above, for a light that may be an area light. Only where one can come: its filter is a lot of code
+    static float VisibilityOrArea( BinnedLight lightData, float3 vPositionWs, float3 vReceiverNormalWs, float2 vPositionSs, float flSunVisibility )
+    {
+#ifndef FORCE_BILINEAR_PCF_SHADOWS_ONLY
+        [branch]
+        if ( IsAreaLight( lightData ) )
+        {
+            const float3 vPoint = AreaLight::ToLocal( lightData, vPositionWs - lightData.GetPosition() );
+            float2 vMin, vMax;
+            if ( !AreaLight::From( lightData ).Visible( lightData, vPoint, vMin, vMax ) )
+                return 0.0f;
+            return AreaLightShadow::GetVisibility( lightData, vPositionWs, vReceiverNormalWs, vPositionSs, vMin, vMax );
+        }
+#endif
+        return Visibility( lightData, vPositionWs, vReceiverNormalWs, vPositionSs, flSunVisibility );
+    }
 };
 
 //-----------------------------------------------------------------------------
@@ -275,6 +294,14 @@ struct Light
             }
         }
 
+        if ( IsAreaLight( LightData ) )
+        {
+            float3 vDirection, vPicture;
+            float flAmount;
+            AreaLight::AtPoint( LightData, vPositionWs, vDirection, flAmount, vPicture );
+            return LightData.Color * vPicture * transmission;
+        }
+
         return LightData.Color * GetLightCookie(vPositionWs) * transmission;
     }
 
@@ -289,6 +316,15 @@ struct Light
         if ( LightData.Type == LightType::LightTypeDirectional )
             return LightData.GetDirection();
 
+        // An area light's is where most of what the fragment gets comes from
+        if ( IsAreaLight( LightData ) )
+        {
+            float3 vDirection, vPicture;
+            float flAmount;
+            AreaLight::AtPoint( LightData, vPositionWs, vDirection, flAmount, vPicture );
+            return vDirection;
+        }
+
         float3 vLightDir = normalize(GetLightPosition() - vPositionWs);
         return vLightDir;
     }
@@ -297,6 +333,14 @@ struct Light
     {
         if ( LightData.Type == LightType::LightTypeDirectional )
             return 1.0f;
+
+        if ( IsAreaLight( LightData ) )
+        {
+            float3 vDirection, vPicture;
+            float flAmount;
+            AreaLight::AtPoint( LightData, vPositionWs, vDirection, flAmount, vPicture );
+            return flAmount;
+        }
 
         const float3 vPositionToLightRayWs = GetLightPosition() - vPositionWs.xyz;
         const float3 vPositionToLightDirWs = normalize(vPositionToLightRayWs.xyz);
@@ -324,7 +368,7 @@ struct Light
         if ( LightShadow::FromSunCascades( LightData ) )
             flSun = LightShadow::Sun( vPositionWs - g_vHighPrecisionLightingOffsetWs.xyz, vReceiverNormalWs, vPositionSs );
 
-        return LightShadow::Visibility( LightData, vPositionWs, vReceiverNormalWs, vPositionSs.xy, flSun );
+        return LightShadow::VisibilityOrArea( LightData, vPositionWs, vReceiverNormalWs, vPositionSs.xy, flSun );
     }
 
     // Derivatives require uniform control flow. Inside a light loop, pass a receiver normal computed before it.
@@ -385,7 +429,8 @@ struct Light
                 return light;
 
             light.Init( vPositionWs, sample.GetLightData(), vPositionSs, vReceiverNormalWs );
-            light.Attenuation = sample.Strength;
+            // An area light's baked strength is only its shadow
+            light.Attenuation = IsAreaLight( light.LightData ) ? light.Attenuation * sample.Strength : sample.Strength;
             return light;
         }
 

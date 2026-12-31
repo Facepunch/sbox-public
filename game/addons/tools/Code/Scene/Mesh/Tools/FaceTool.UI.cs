@@ -12,11 +12,11 @@ partial class FaceTool
 	/// Faces reference vertices by index to preserve shared vertices between connected faces.
 	/// </summary>
 	private record struct ClipboardFaceData( int[] VertexIndices, string Material, Vector4 AxisU, Vector4 AxisV, Vector2 Scale );
-	private record struct ClipboardMeshData( Vector3[] Vertices, ClipboardFaceData[] Faces );
+	private record struct ClipboardMeshData( Vector3[] Vertices, ClipboardFaceData[] Faces, Guid Source );
 
 	public override Widget CreateToolSidebar()
 	{
-		return new FaceSelectionWidget( GetSerializedSelection(), this );
+		return new FaceSelectionWidget( this );
 	}
 
 	public partial class FaceSelectionWidget : ToolSidebarWidget
@@ -33,13 +33,13 @@ partial class FaceTool
 		[Range( 0.1f, 90f, slider: false ), Step( 1 ), Title( "Normal Threshold" )]
 		public float NormalThreshold { get; set; } = 12.0f;
 
-		public FaceSelectionWidget( SerializedObject so, FaceTool tool ) : base()
+		public FaceSelectionWidget( FaceTool tool ) : base()
 		{
 			AddTitle( "Face Mode", "change_history" );
 
 			_faceTool = tool;
 			_meshTool = tool.Tool;
-			_faces = so.Targets
+			_faces = tool.Selection
 				.OfType<MeshFace>()
 				.ToArray();
 
@@ -66,13 +66,6 @@ partial class FaceTool
 				EditorCookie.Set( "FaceTool.NormalThreshold", NormalThreshold );
 				SaveTextureSettings();
 			};
-
-			{
-				var group = AddGroup( "Move Mode" );
-				var row = group.AddRow();
-				row.Spacing = 8;
-				_meshTool.CreateMoveModeButtons( row );
-			}
 
 			this.AddPivotGroup( tool );
 			this.AddPivotButtons( tool, _faces.Length > 0 );
@@ -143,19 +136,22 @@ partial class FaceTool
 				row2.Spacing = 4;
 
 				CreateButton( "Find / Replace Material", "find_replace", "mesh.find-replace-material-tool", OpenFindReplaceMaterialTool, true, row2 );
+				this.AddProjectMeshButton( tool, _faces.Length > 0, row2 );
 
 				row2.AddStretchCell();
 
 				group.Add( row2 );
 			}
 
-			BuildTextureUI( so, target );
+			BuildSubdivisionUI();
+			BuildTextureUI( target );
 
 			Layout.AddStretchCell();
 
 			{
 				var group = AddGroup( "Visualization" );
 				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSelectionBounds ) ) ) );
+				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSubdivisionGrid ) ) ) );
 			}
 
 			{
@@ -200,9 +196,11 @@ partial class FaceTool
 				("Grow Selection", "Numpad +"),
 				("Shrink Selection", "Numpad -"),
 				("Hide Faces", EditorShortcuts.GetDisplayKeys( "mesh.hide-faces" )),
+				("Hide Unselected Faces", EditorShortcuts.GetDisplayKeys( "mesh.hide-unselected-faces" )),
 				("Unhide All Faces", EditorShortcuts.GetDisplayKeys( "mesh.unhide-faces" )),
 				("Apply Material", "Shift+T"),
 				("Wrap Material", "Alt+RMB"),
+				("Wrap to Selection", "Alt+Shift+RMB"),
 				("Lift Material", "Shift+RMB")
 			);
 		}
@@ -246,13 +244,32 @@ partial class FaceTool
 		{
 			using var scope = SceneEditorSession.Scope();
 
-			var faces = _faces.Where( x => x.IsValid() ).ToArray();
-			if ( faces.Length == 0 )
-				return;
+			HideWithUndo( _faces.Where( x => x.IsValid() ).ToArray(), "Hide Faces" );
+		}
+
+		[Shortcut( "mesh.hide-unselected-faces", "Shift+H", typeof( SceneViewWidget ) )]
+		private void HideUnselectedFaces()
+		{
+			using var scope = SceneEditorSession.Scope();
+			var selected = _faces.Where( x => x.IsValid() ).ToHashSet();
+			if ( selected.Count == 0 ) return;
+
+			var faces = _components.Where( x => x.IsValid() )
+				.SelectMany( x => x.Mesh.FaceHandles
+					.Where( h => !x.Mesh.IsFaceHidden( h ) )
+					.Select( h => new MeshFace( x, h ) ) )
+				.Where( face => !selected.Contains( face ) )
+				.ToArray();
+
+			HideWithUndo( faces, "Hide Unselected Faces" );
+		}
+
+		private static void HideWithUndo( MeshFace[] faces, string title )
+		{
+			if ( faces.Length == 0 ) return;
 
 			HideFaces( faces );
-
-			SceneEditorSession.Active.UndoSystem.Insert( "Hide Faces",
+			SceneEditorSession.Active.UndoSystem.Insert( title,
 				() => UnhideFaces( faces ),
 				() => HideFaces( faces ) );
 		}
@@ -379,20 +396,23 @@ partial class FaceTool
 		}
 
 		[Shortcut( "editor.delete", "DEL", typeof( SceneViewWidget ) )]
-		private void DeleteSelection()
+		private void DeleteSelection() => RemoveFaces( "Delete Faces" );
+
+		[Shortcut( "editor.cut", "CTRL+X", typeof( SceneViewWidget ) )]
+		private void CutSelection()
 		{
-			var groups = _faces.GroupBy( face => face.Component );
+			if ( _faces.Length == 0 || _faces.Any( face => !face.IsValid ) ) return;
+			CopySelection();
+			RemoveFaces( "Cut Faces" );
+		}
 
-			if ( !groups.Any() )
-				return;
+		private void RemoveFaces( string title )
+		{
+			if ( _faceGroups.Count == 0 ) return;
 
-			var components = groups.Select( x => x.Key ).ToArray();
-
-			using ( SceneEditorSession.Active.UndoScope( "Delete Faces" ).WithComponentChanges( components ).Push() )
-			{
-				foreach ( var group in groups )
-					group.Key.Mesh.RemoveFaces( group.Select( x => x.Handle ) );
-			}
+			using var undo = SceneEditorSession.Active.UndoScope( title ).WithComponentChanges( _components ).Push();
+			foreach ( var group in _faceGroups )
+				group.Key.Mesh.RemoveFaces( group.Select( x => x.Handle ) );
 		}
 
 		[Shortcut( "editor.copy", "CTRL+C", typeof( SceneViewWidget ) )]
@@ -402,7 +422,7 @@ partial class FaceTool
 				return;
 
 			var vertexList = new List<Vector3>();
-			var vertexIndexMap = new Dictionary<Vector3, int>();
+			var vertexIndexMap = new Dictionary<MeshVertex, int>();
 			var faceDataList = new List<ClipboardFaceData>();
 
 			foreach ( var group in _faceGroups )
@@ -418,13 +438,16 @@ partial class FaceTool
 
 					foreach ( var vertexHandle in mesh.GetFaceVertices( face.Handle ) )
 					{
-						var position = mesh.GetVertexPosition( vertexHandle );
-
-						if ( !vertexIndexMap.TryGetValue( position, out var index ) )
+						var vertex = new MeshVertex( group.Key, vertexHandle );
+						if ( !vertexIndexMap.TryGetValue( vertex, out var index ) )
 						{
 							index = vertexList.Count;
+							var position = mesh.GetVertexPosition( vertexHandle );
+							if ( group.Key != _components[0] )
+								position = _components[0].WorldTransform.PointToLocal( face.Transform.PointToWorld( position ) );
+
 							vertexList.Add( position );
-							vertexIndexMap[position] = index;
+							vertexIndexMap.Add( vertex, index );
 						}
 
 						faceVertexIndices.Add( index );
@@ -442,7 +465,7 @@ partial class FaceTool
 				}
 			}
 
-			var meshData = new ClipboardMeshData( vertexList.ToArray(), faceDataList.ToArray() );
+			var meshData = new ClipboardMeshData( vertexList.ToArray(), faceDataList.ToArray(), _components[0].Id );
 
 			var json = new JsonObject
 			{
@@ -480,20 +503,19 @@ partial class FaceTool
 			if ( meshData.Vertices == null || meshData.Vertices.Length == 0 )
 				return;
 
-			if ( _components.Count == 0 )
-				return;
+			var targetComponent = _components.FirstOrDefault()
+				?? SceneEditorSession.Active.Scene.Directory.FindComponentByGuid( meshData.Source ) as MeshComponent;
+			if ( !targetComponent.IsValid() ) return;
 
 			using var scope = SceneEditorSession.Scope();
 
 			using ( SceneEditorSession.Active.UndoScope( "Paste Faces" )
-				.WithComponentChanges( _components )
+				.WithComponentChanges( targetComponent )
 				.Push() )
 			{
 				var selection = SceneEditorSession.Active.Selection;
 				selection.Clear();
 
-				// Paste into the first selected component
-				var targetComponent = _components.First();
 				var mesh = targetComponent.Mesh;
 				var newVertices = mesh.AddVertices( meshData.Vertices );
 
@@ -830,113 +852,10 @@ partial class FaceTool
 		}
 
 		[Shortcut( "mesh.grow-selection", "KP_ADD", typeof( SceneViewWidget ) )]
-		private void GrowSelection()
-		{
-			if ( _faces.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Grow Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var newFaces = new HashSet<MeshFace>();
-
-				foreach ( var face in _faces )
-				{
-					if ( !face.IsValid() )
-						continue;
-
-					newFaces.Add( face );
-				}
-
-				foreach ( var face in _faces )
-				{
-					if ( !face.IsValid() )
-						continue;
-
-					var mesh = face.Component.Mesh;
-					var edges = mesh.GetFaceEdges( face.Handle );
-
-					foreach ( var edge in edges )
-					{
-						mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
-
-						if ( faceA.IsValid && faceA != face.Handle )
-							newFaces.Add( new MeshFace( face.Component, faceA ) );
-
-						if ( faceB.IsValid && faceB != face.Handle )
-							newFaces.Add( new MeshFace( face.Component, faceB ) );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var face in newFaces )
-				{
-					if ( face.IsValid() )
-						selection.Add( face );
-				}
-			}
-		}
+		private void GrowSelection() => MeshSelection.Grow( _faces, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.shrink-selection", "KP_MINUS", typeof( SceneViewWidget ) )]
-		private void ShrinkSelection()
-		{
-			if ( _faces.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Shrink Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var facesToKeep = new HashSet<MeshFace>();
-
-				foreach ( var face in _faces )
-				{
-					if ( !face.IsValid() )
-						continue;
-
-					var mesh = face.Component.Mesh;
-					var edges = mesh.GetFaceEdges( face.Handle );
-					bool isInterior = true;
-
-					foreach ( var edge in edges )
-					{
-						mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
-
-						var otherFace = faceA == face.Handle ? faceB : faceA;
-
-						if ( !otherFace.IsValid )
-						{
-							isInterior = false;
-							break;
-						}
-
-						var otherMeshFace = new MeshFace( face.Component, otherFace );
-						if ( !_faces.Contains( otherMeshFace ) )
-						{
-							isInterior = false;
-							break;
-						}
-					}
-
-					if ( isInterior )
-					{
-						facesToKeep.Add( face );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var face in facesToKeep )
-				{
-					if ( face.IsValid() )
-						selection.Add( face );
-				}
-			}
-		}
+		private void ShrinkSelection() => MeshSelection.Shrink( _faces, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.snap-to-grid", "CTRL+B", typeof( SceneViewWidget ) )]
 		private void SnapToGrid()
@@ -1017,33 +936,22 @@ partial class FaceTool
 				.ToArray();
 
 			var loopFaces = faces.ToHashSet();
-			var hasDirection = false;
-
-			foreach ( var group in faces.GroupBy( x => x.Component ) )
+			foreach ( var face in faces )
 			{
-				var component = group.Key;
-				var mesh = component.Mesh;
-				var selectedHandles = group
-					.Select( x => x.Handle )
-					.ToHashSet();
-
-				foreach ( var face in group )
+				var first = face.Handle.Edge;
+				var edge = first;
+				do
 				{
-					foreach ( var edge in mesh.GetFaceEdges( face.Handle ) )
-					{
-						mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
+					var adjacent = edge.OppositeEdge.Face;
+					if ( adjacent.IsValid && SceneEditorSession.Active.Selection.Contains( new MeshFace( face.Component, adjacent ) ) )
+						ExtendFaceLoop( face.Component, edge, loopFaces );
 
-						var neighbor = faceA == face.Handle ? faceB : faceA;
-						if ( !neighbor.IsValid || !selectedHandles.Contains( neighbor ) )
-							continue;
-
-						hasDirection = true;
-						ExtendFaceLoop( component, face.Handle, neighbor, loopFaces );
-					}
+					edge = edge.NextEdge;
 				}
+				while ( edge != first );
 			}
 
-			if ( !hasDirection )
+			if ( loopFaces.Count == faces.Length )
 				return;
 
 			using var scope = SceneEditorSession.Scope();
@@ -1054,48 +962,6 @@ partial class FaceTool
 
 			foreach ( var face in loopFaces )
 				selection.Add( face );
-		}
-
-		private static void ExtendFaceLoop( MeshComponent component, FaceHandle current, FaceHandle previous, HashSet<MeshFace> loopFaces )
-		{
-			var mesh = component.Mesh;
-
-			while ( current.IsValid )
-			{
-				var edges = mesh.GetFaceEdges( current );
-				if ( edges.Length != 4 )
-					return;
-
-				var incomingEdgeIndex = -1;
-
-				for ( var i = 0; i < edges.Length; i++ )
-				{
-					mesh.GetFacesConnectedToEdge( edges[i], out var faceA, out var faceB );
-
-					if ( (faceA == current && faceB == previous) ||
-						(faceB == current && faceA == previous) )
-					{
-						incomingEdgeIndex = i;
-						break;
-					}
-				}
-
-				if ( incomingEdgeIndex < 0 )
-					return;
-
-				var oppositeEdge = edges[(incomingEdgeIndex + 2) % edges.Length];
-				mesh.GetFacesConnectedToEdge( oppositeEdge, out var oppositeFaceA, out var oppositeFaceB );
-
-				var next = oppositeFaceA == current ? oppositeFaceB : oppositeFaceA;
-				if ( !next.IsValid || mesh.IsFaceHidden( next ) )
-					return;
-
-				if ( !loopFaces.Add( new MeshFace( component, next ) ) )
-					return;
-
-				previous = current;
-				current = next;
-			}
 		}
 	}
 }

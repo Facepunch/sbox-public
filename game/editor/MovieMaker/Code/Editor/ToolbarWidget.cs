@@ -155,7 +155,7 @@ public sealed class ToolBarGroup : Widget
 		{
 			btn.Background = Color.Transparent;
 			btn.BackgroundActive = Color.Transparent;
-			btn.ForegroundActive = Theme.Primary;
+			btn.ForegroundActive = Theme.TextSelected;
 		}
 
 		btn.OnClick += action;
@@ -185,7 +185,7 @@ public sealed class ToolBarGroup : Widget
 		{
 			btn.Background = Color.Transparent;
 			btn.BackgroundActive = Color.Transparent;
-			btn.ForegroundActive = Theme.Primary;
+			btn.ForegroundActive = Theme.TextSelected;
 		}
 
 		btn.Bind( "IsActive" ).From( getState, setState );

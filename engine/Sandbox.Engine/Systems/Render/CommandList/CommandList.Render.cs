@@ -88,10 +88,10 @@ public sealed unsafe partial class CommandList
 	}
 
 	/// <summary>
-	/// Whether reflections render shadows. Off, they're lit but unshadowed, so they never wait on a shadow map and
-	/// can render before every other view.
+	/// Whether reflections render shadow maps of their own. Off, local lights are unshadowed in them, and the sun's shadows are
+	/// the ones the view they're for draws anyway.
 	/// </summary>
-	[ConVar( "r.reflections.shadows", Help = "Render shadows in planar reflections. Off, reflections are lit but unshadowed and render before every other view." )]
+	[ConVar( "r.reflections.shadows", Help = "Render local light shadows in reflections. Off, planar reflections only have the sun's." )]
 	internal static bool ReflectionShadows { get; set; }
 
 	/// <summary>Prepare the mirrored view, with an oblique near plane unless the caller supplies a projection.</summary>

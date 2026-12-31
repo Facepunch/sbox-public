@@ -7,7 +7,7 @@ namespace Sandbox;
 [Expose]
 [Title( "Physics Collider" )]
 [Category( "Physics" )]
-[Icon( "check_box_outline_blank" )]
+[Icon( "shield" )]
 public class PhysicsCollider : Collider, IHasPhysicsDescription
 {
 	private PhysicsGroupDescription _physics;

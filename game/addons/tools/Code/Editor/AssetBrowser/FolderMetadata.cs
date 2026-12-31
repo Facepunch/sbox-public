@@ -14,8 +14,8 @@ internal sealed class FolderMetadata
 	/// <summary>
 	/// Tint used for the folder icon.
 	/// </summary>
-	[DefaultValue( "#E6DB74" )]
-	public Color Color { get; set; } = Theme.Yellow;
+	[DefaultValue( "#56637D" )]
+	public Color Color { get; set; } = Theme.Folder;
 
 	/// <summary>
 	/// Material icon drawn inside the folder. An empty value uses the folder name.
@@ -31,7 +31,7 @@ internal sealed class FolderMetadata
 			var json = Read( path );
 			return new FolderMetadata
 			{
-				Color = global::Color.Parse( (string)json["Color"] ) ?? Theme.Yellow,
+				Color = global::Color.Parse( (string)json["Color"] ) ?? Theme.Folder,
 				Icon = (string)json["Icon"] ?? ""
 			};
 		}
@@ -49,7 +49,7 @@ internal sealed class FolderMetadata
 	{
 		var value = property switch
 		{
-			nameof( Color ) => Color == Theme.Yellow ? null : Color.Hex,
+			nameof( Color ) => Color == Theme.Folder ? null : Color.Hex,
 			nameof( Icon ) => string.IsNullOrEmpty( Icon ) ? null : Icon,
 			_ => throw new ArgumentOutOfRangeException( nameof( property ) )
 		};

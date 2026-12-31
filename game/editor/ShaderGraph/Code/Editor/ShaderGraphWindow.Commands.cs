@@ -15,6 +15,13 @@ public sealed partial class ShaderGraphWindow
 {
 	internal static bool SnapNodes = EditorCookie.Get( "ShaderGraph.SnapNodes", false );
 	internal static bool GridWires = EditorCookie.Get( "ShaderGraph.GridWires", false );
+	private static GraphMinimapSettings minimap;
+	internal static GraphMinimapSettings Minimap => minimap ??= new( "Editor/shadergraph.json" );
+
+	[Event( "editor.preferences" )]
+	private static void AddPreferences( NavigationView preferences )
+		=> Minimap.AddPreferences( preferences, "ShaderGraph" );
+
 	private Panel confirmation;
 	private UI.Button saveButton, undoButton, redoButton, addButton, groupButton, findButton, frameButton, blackboardButton;
 	private UI.Button targetButton;
@@ -46,6 +53,7 @@ public sealed partial class ShaderGraphWindow
 
 	private void NewTemplate( string name ) => Create( ".shdrgrph", () => GraphTemplates.Create( name ) );
 	private void NewSurface() => Create( ".shdrgrph", () => GraphDocument.Create() );
+	private void NewSky() => Create( ".shdrgrph", GraphDocument.CreateSky );
 	private void NewPostProcess() => Create( ".shdrgrph", GraphDocument.CreatePostProcess );
 	private void NewFunction() => Create( ".shdrfunc", () => GraphDocument.CreateFunction( "Input", "Result", 1, null, out _ ) );
 
@@ -53,6 +61,7 @@ public sealed partial class ShaderGraphWindow
 	{
 		var file = menu.AddMenu( "File" );
 		file.AddOption( "New Surface Graph...", "add", NewSurface ).Shortcut = "Ctrl+N";
+		file.AddOption( "New Sky Graph...", "wb_twilight", NewSky );
 		file.AddOption( "New Post-Process Graph...", "filter", NewPostProcess );
 		file.AddOption( "New Function...", "functions", NewFunction );
 		var templates = file.AddMenu( "New From Template", "dashboard" );
@@ -65,12 +74,25 @@ public sealed partial class ShaderGraphWindow
 			m.Clear();
 			foreach ( var path in RecentFiles )
 				m.AddOption( path, () => _ = OpenGraph( path ) );
-			if ( !m.HasOptions ) m.AddOption( "No recent files" ).Enabled = false;
+			if ( !m.HasOptions )
+			{
+				m.AddOption( "No recent files" ).Enabled = false;
+				return;
+			}
+
+			m.AddSeparator();
+			m.AddOption( "Clear Recent Files...", "delete_sweep", () =>
+			{
+				ProjectCookie.Set( RecentFilesKey, new List<string>() );
+				start?.Delete( true );
+				start = null;
+				ShowStartIfEmpty();
+			} );
 		};
 		file.AddMenu( "Recover Unsaved Graph", "restore" ).AboutToShow += RecoveryMenu;
 		file.AddSeparator();
 		Command( file, "Save", "save", () => Save(), "Ctrl+S" );
-		Command( file, "Create Material...", "texture", CreateMaterial, enabled: page => page.Document.HasSurfaceSettings );
+		Command( file, "Create Material...", "texture", CreateMaterial, enabled: page => page.Document.CanCreateMaterial );
 		Command( file, "Save As...", "save_as", () => Save( saveAs: true ), "Ctrl+Shift+S" );
 		Command( file, "Save All Open Graphs", "save", SaveAll, enabled: _ => documents.Values.All( page => page.PendingEdit == null ) );
 		file.AddSeparator();
@@ -78,6 +100,7 @@ public sealed partial class ShaderGraphWindow
 		Command( file, "Copy Shader Source", "content_copy", CopyShader, enabled: p => !p.IsFunction );
 		file.AddSeparator();
 		Command( file, "Close Tab", "close", CloseTab, "Ctrl+W" );
+		file.AddOption( "Close Window", "close", window.RequestClose );
 
 		var edit = menu.AddMenu( "Edit" );
 		historyActions = null;
@@ -125,6 +148,11 @@ public sealed partial class ShaderGraphWindow
 			EditorCookie.Set( "ShaderGraph.GridWires", enabled );
 			foreach ( var page in documents.Values ) page.ApplyGridSettings();
 		} ).Checked = GridWires;
+		Minimap.AddMenuItems( view );
+		var dotGrid = view.AddOption( "Dot Grid", value => GraphCanvas.DotGrid = value );
+		view.AboutToShow += _ => dotGrid.Checked = GraphCanvas.DotGrid;
+		var simplify = view.AddOption( "Simplify Nodes When Zoomed Out", value => GraphCanvas.SimplifyNodes = value );
+		view.AboutToShow += _ => simplify.Checked = GraphCanvas.SimplifyNodes;
 		Command( view, "Shader Statistics", "bar_chart", ShowStatistics, enabled: _ => !statistics.Disabled );
 		Command( view, "Graph Problems", "fact_check", ShowProblems, "Ctrl+Shift+M", _ => !problems.Disabled );
 		Command( view, "Preview", "visibility", () => ShowDock( "preview" ) );
@@ -153,6 +181,7 @@ public sealed partial class ShaderGraphWindow
 		blackboardButton.Tooltip = "Open the blackboard to edit parameters and add references.";
 		findButton = bar.AddButton( "", "search", Find );
 		findButton.Tooltip = "Find nodes and parameters in this graph (Ctrl+F)";
+		Minimap.AddButton( bar, ( anchor, width ) => new GraphPopup( anchor, width, alignRight: true ) );
 		frameButton = bar.AddButton( "", "center_focus_strong", () => Current?.Frame() );
 		frameButton.Tooltip = "Frame selection or entire graph (F)";
 
@@ -189,11 +218,13 @@ public sealed partial class ShaderGraphWindow
 		Add( "Straighten Wires", "horizontal_rule", Arrangement.Straighten );
 		Command( edit, "Rename", "edit", Rename, "F2", CanRename );
 		Command( edit, "Comment Selection", "notes", () => Current?.CommentSelection(), "Shift+C", p => p.CanCommentSelection );
+		Command( edit, "Remove from Comment", "link_off", () => Current?.RemoveFromComment(), "Alt+P", p => p.CanRemoveFromComment );
 		Command( edit, "Group", "folder", () => Current?.ChangeSelection( "Group" ), "Ctrl+G", p => p.CanEditSelection );
 		Command( edit, "Ungroup", "folder_open", () => Current?.ChangeSelection( "Ungroup" ), "Ctrl+Shift+G", p => p.CanUngroup );
 		Command( edit, "Extract Selection to Function...", "call_split", ExtractFunction, enabled: p => p.Document.CanExtract( p.Selection ) );
 		Command( edit, "Duplicate", "content_copy", () => Current?.ChangeSelection( "Duplicate" ), "Ctrl+D", p => p.CanEditSelection );
-		Command( edit, "Delete", "delete", () => Current?.ChangeSelection( "Delete" ), "Delete", p => p.CanEditSelection );
+		Command( edit, "Dissolve", "linear_scale", () => Current?.ChangeSelection( "Dissolve" ), "Shift+X", p => p.CanEditSelection );
+		Command( edit, "Delete", "delete", () => Current?.ChangeSelection( "Delete" ), "Delete", p => p.CanDeleteSelection );
 	}
 
 	internal void ShowNodeMenu( NodeItem node )
@@ -223,14 +254,13 @@ public sealed partial class ShaderGraphWindow
 			}
 			if ( item.Model.Kind == GraphDocument.GroupType )
 				Command( context, "Edit Group", "folder_open", page.EnterSelection, "Alt+Down" );
-			else if ( item.Model.Kind == "Reroute" )
-			{
-				var dissolve = context.AddOption( "Dissolve Reroute", "linear_scale", () => page.DissolveReroute( item.Model ) );
-				dissolve.Enabled = item.Model.Source( "Input" ) != null && page.Document.BrokenSource( item.Model, "Input" ) == null;
-				dissolve.Tooltip = "Remove this point and reconnect every destination to its source.";
-			}
-			else if ( item.Model.Kind == "SubgraphNode" )
-				context.AddOption( "Open Function", "functions", () => _ = OpenGraph( item.Model.FunctionPath ) );
+		}
+		if ( item.Model.Kind == "SubgraphNode" )
+		{
+			var broken = GraphPage.MissingFunctionFile( item.Model );
+			if ( page.SelectionCount == 1 )
+				context.AddOption( "Open Function", "functions", () => _ = OpenGraph( item.Model.FunctionPath ) ).Enabled = !broken;
+			if ( broken ) context.AddOption( "Relocate Function...", "drive_file_move", page.RelocateFunctions );
 		}
 		Command( context, "Frame Selection", "center_focus_strong", page.Frame, "F" );
 		context.AddSeparator();
@@ -267,8 +297,14 @@ public sealed partial class ShaderGraphWindow
 		UpdateHistory();
 		UpdateSelectionCommands();
 		saveButton.Disabled = addButton.Disabled = findButton.Disabled = blackboardButton.Disabled = page == null;
+		bool sky = page?.Document.Domain == NodeDomain.Sky;
+		viewport.Tooltip = sky
+			? "Drag to look around. Scroll to zoom. Double-click to reset the field of view."
+			: "Drag to orbit. Ctrl-drag horizontally to rotate the model under the lights. Scroll to zoom. Double-click to frame. Drop a model or a material that uses this shader.";
+		previewFrameButton.Tooltip = sky ? "Reset field of view" : "Frame preview model";
 		foreach ( var button in controls.Children.OfType<UI.Button>() )
-			button.Disabled = page == null;
+			button.Disabled = page == null || button == modelButton && sky;
+		resetRotationButton.Style.Display = sky ? DisplayMode.None : DisplayMode.Flex;
 	}
 
 	internal void UpdateSelectionCommands()
@@ -330,6 +366,10 @@ public sealed partial class ShaderGraphWindow
 		}
 	}
 
+	private UI.Button modelButton;
+	private UI.Button previewFrameButton;
+	private UI.Button resetRotationButton;
+
 	private void BuildPreviewControls( UI.Toolbar controls )
 	{
 		var targets = new UI.Menu();
@@ -355,6 +395,7 @@ public sealed partial class ShaderGraphWindow
 		var refresh = Tool( "refresh", () => Current?.Preview.Playback.Compile() );
 		refresh.Tooltip = "Compile pending preview changes. Turn off Auto compile in Preview settings for manual updates.";
 		var models = Tool( "view_in_ar" );
+		modelButton = models;
 		models.Tooltip = "Choose a preview shape or a custom model.";
 		models.AddEventListener( "onclick", () =>
 		{
@@ -373,12 +414,14 @@ public sealed partial class ShaderGraphWindow
 			}
 			var custom = popup.AddOption( "Custom Model...", current == null ? "check" : "folder_open", () => PickPreviewModel( page ) );
 			custom.AddClass( "row" );
-			custom.Tooltip = current == null ? page.Document.PreviewModel : "Preview the shader on a model from your project.";
+			custom.Tooltip = current == null ? page.Document.PreviewModel : "Choose a model from your project, mounted games or the cloud.";
 		} );
 		var settings = Tool( "tune" );
 		settings.Tooltip = "Preview settings";
 		settings.AddEventListener( "onclick", () => PreviewSettings( settings ) );
-		Tool( "center_focus_strong", () => Current?.Preview.FrameModel() ).Tooltip = "Frame preview model";
+		resetRotationButton = Tool( "rotate_left", () => Current?.Preview.SetModelYaw( 0 ) );
+		resetRotationButton.Tooltip = "Reset model rotation. Ctrl-drag horizontally in the preview to rotate the model.";
+		previewFrameButton = Tool( "center_focus_strong", () => Current?.Preview.FrameModel() );
 	}
 
 	private async Task<string> PickOpenFile( string filters )
@@ -392,10 +435,18 @@ public sealed partial class ShaderGraphWindow
 		}
 	}
 
-	private async void PickPreviewModel( GraphPage page )
+	private void PickPreviewModel( GraphPage page )
 	{
-		var path = await PickOpenFile( "Models|vmdl;vmdl_c" );
-		if ( !closing && Current == page && !string.IsNullOrEmpty( path ) ) page.UseModelAsset( path );
+		var picker = AssetPicker.Create( null, AssetType.Model );
+		picker.Title = "Select Preview Model";
+		picker.OnAssetPicked = assets =>
+		{
+			if ( !closing && Current == page && assets is [var asset] )
+				page.SetPreviewModel( asset.Path );
+		};
+		picker.ShowFor( this );
+		if ( PreviewPrimitive.Find( page.Document.PreviewModel ) == null )
+			picker.SetSelection( page.Document.PreviewModel );
 	}
 
 	private async void Compare()
@@ -436,6 +487,7 @@ public sealed partial class ShaderGraphWindow
 		var file = drop.Files[0];
 		var extension = Path.GetExtension( file )?.ToLowerInvariant();
 		bool material = extension is ".vmat" or ".vmat_c";
+		if ( page.Document.Domain == NodeDomain.Sky ) return;
 		if ( material ? !page.Document.HasSurfaceSettings : extension is not (".vmdl" or ".vmdl_c") ) return;
 
 		drop.Action = Sandbox.UI.DropAction.Copy;
@@ -456,29 +508,63 @@ public sealed partial class ShaderGraphWindow
 		if ( host != docks ) PanelWindow.FromPanel( host )?.Focus();
 	}
 
-	private async void PickGraph()
+	private void PickGraph()
 	{
-		var path = await PickOpenFile( "Shader graphs|shdrgrph;shdrfunc" );
-		if ( !closing && !string.IsNullOrEmpty( path ) ) await OpenGraph( path );
+		var picker = new AssetPickers.GenericPicker( null,
+			[AssetType.FromExtension( "shdrgrph" ), AssetType.FromExtension( "shdrfunc" )],
+			new() { EnableCloud = false, EnableMounts = false } );
+		picker.Title = "Open Shader Graph or Function";
+		picker.OnAssetPicked = assets =>
+		{
+			if ( !closing && assets is [{ HasSourceFile: true } asset] )
+				_ = OpenGraph( asset.GetSourceFile( true ) );
+		};
+		picker.ShowFor( this );
+		picker.SetSelection( (Asset)null );
 	}
 
 	// Scan before this window writes its own checkpoints. Opening the menu never touches disk.
-	private readonly Task<FileInfo[]> recoveryFiles = GraphRecovery.FindCopies();
+	private Task<FileInfo[]> recoveryFiles = GraphRecovery.FindCopies();
 
 	private void RecoveryMenu( UI.Menu menu )
 	{
 		menu.Clear();
-		if ( recoveryFiles.IsCompletedSuccessfully )
+		if ( !recoveryFiles.IsCompletedSuccessfully || recoveryFiles.Result.Length == 0 )
 		{
-			foreach ( var file in recoveryFiles.Result )
-			{
-				var title = $"{GraphRecovery.Name( file.Name )}  ({file.LastWriteTime:g})";
-				menu.AddOption( title, () => _ = OpenGraph( file.FullName ) ).Tooltip = "Open a local copy. Use Save As to keep it in Assets.";
-			}
-		}
-		if ( !menu.HasOptions )
 			menu.AddOption( recoveryFiles.IsFaulted ? "Could not read recovery files" :
 				recoveryFiles.IsCompleted ? "No unsaved graphs" : "Looking for recovery files..." ).Enabled = false;
+			return;
+		}
+
+		var copies = recoveryFiles.Result;
+		foreach ( var file in copies )
+		{
+			var title = $"{GraphRecovery.Name( file.Name )}  ({file.LastWriteTime:g})";
+			menu.AddOption( title, () => _ = OpenGraph( file.FullName ) ).Tooltip = "Open a local copy. Use Save As to keep it in Assets.";
+		}
+
+		menu.AddSeparator();
+		menu.AddOption( "Clear Unsaved Graphs...", "delete_sweep", () => ConfirmClearRecovery( copies ) );
+	}
+
+	private void ConfirmClearRecovery( FileInfo[] copies )
+	{
+		var popup = new GraphPopup( menu, 340 );
+		popup.Style.Padding = 14;
+		popup.Add.Label( copies.Length == 1 ? "Permanently delete this recovery copy?" : $"Permanently delete all {copies.Length} recovery copies?" );
+		var actions = popup.Add.Panel();
+		actions.Style.MarginTop = 12;
+		actions.Style.ColumnGap = 6;
+		actions.Style.JustifyContent = Justify.FlexEnd;
+		actions.AddChild( new UI.Button( "Cancel", null, "flatbutton", () => popup.Delete() ) );
+		actions.AddChild( new UI.Button( "Clear", "delete", "primarybutton", async () =>
+		{
+			popup.Delete();
+			recoveryFiles = GraphRecovery.ClearCopies( copies );
+			var remaining = await recoveryFiles;
+			if ( remaining.Length > 0 && IsValid && !closing )
+				status.ShowMessage( "Some recovery copies could not be deleted. See the console for details.", 8 );
+		} ) );
 	}
 
 	private async void PickFunction()
@@ -492,6 +578,14 @@ public sealed partial class ShaderGraphWindow
 		catch ( Exception e ) { Report( e ); }
 	}
 
+	private Task<string> PickNewFile( string extension )
+	{
+		var folder = Directory.CreateDirectory( Path.Combine( Project.Current.GetAssetsPath(), "shaders" ) );
+		var initial = Path.Combine( folder.FullName, "untitled" + extension );
+		var type = extension == ".shdrfunc" ? "Shader function" : "Shader graph";
+		return window.PickSaveFile( initial, $"{type} (*{extension})|{extension[1..]}" );
+	}
+
 	private async void Create( string extension, Func<GraphDocument> create )
 	{
 		try
@@ -499,20 +593,23 @@ public sealed partial class ShaderGraphWindow
 			// The engine serializes shader builds. Start only the requested preview while the dialog is open.
 			var document = create();
 			if ( viewport.IsVisible ) _ = viewport.PrepareShader( document.Domain );
-			var path = await window.PickSaveFile( Project.Current.GetAssetsPath(), $"Shader graph|{extension[1..]}" );
+			var path = await PickNewFile( extension );
 			if ( string.IsNullOrEmpty( path ) || closing ) return;
-			if ( !Path.HasExtension( path ) ) path += extension;
-			path = GraphAssets.Resolve( path, projectOnly: false );
-			if ( !path.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) ) throw new ArgumentException( $"Choose a {extension} file." );
-			await GraphAssets.CreateAsync( path, document );
-			if ( !closing ) await OpenGraph( path );
+			var destination = ResolveDestination( path, extension );
+			var expected = await GraphAssets.DestinationRevision( destination );
+			if ( closing ) return;
+			CheckDestination( destination );
+			await GraphAssets.CreateAsync( destination, document, expected );
+			if ( closing ) return;
+			CloseDestination( destination );
+			await OpenGraph( destination );
 		}
 		catch ( Exception e ) { Report( e ); }
 	}
 
 	private async void CreateMaterial()
 	{
-		if ( Current is not {} page || !page.Document.HasSurfaceSettings ) return;
+		if ( Current is not {} page || !page.Document.CanCreateMaterial ) return;
 		try
 		{
 			var destination = await window.PickSaveFile( Path.ChangeExtension( page.FilePath, ".vmat" ), "Material|vmat" );
@@ -577,6 +674,34 @@ public sealed partial class ShaderGraphWindow
 		tabs.SelectTab( headers[(tabs.SelectedTab.SiblingIndex + delta + headers.Count) % headers.Count] );
 	}
 
+	// The native picker confirms replacement only for the exact name it returns.
+	private static string ResolveDestination( string path, string extension )
+	{
+		var append = !Path.HasExtension( path );
+		var destination = GraphAssets.Resolve( append ? path + extension : path, projectOnly: false );
+		if ( !destination.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) ) throw new ArgumentException( $"Choose a {extension} file." );
+		if ( append && File.Exists( destination ) ) throw new IOException( $"Select '{Path.GetFileName( destination )}' to confirm replacement." );
+		return destination;
+	}
+
+	internal static GraphPage CheckDestination( string path, bool published = false )
+	{
+		var page = FindOpenGraph( path );
+		page?.Inspector.PendingText?.Commit();
+		if ( page?.Dirty == true )
+			throw new IOException( published
+				? $"The file was saved, but '{page.Title}' was edited during the save. Its tab is still open."
+				: $"Save or discard changes to '{page.Title}' before replacing it." );
+		return page;
+	}
+
+	// Keep the tab and its history until publication succeeds. The user can still edit during the write.
+	internal void CloseDestination( string path )
+	{
+		if ( CheckDestination( path, published: true ) is not {} page ) return;
+		tabs.RemoveTab( documents.First( x => x.Value == page ).Key );
+	}
+
 	// All save commands, including closing a dirty tab, need a real destination for a recovered graph.
 	private async Task<string> SavePage( GraphPage page, bool saveAs = false )
 	{
@@ -589,13 +714,13 @@ public sealed partial class ShaderGraphWindow
 		var initial = recovered ? Path.Combine( Project.Current.GetAssetsPath(), GraphRecovery.Name( path ) + extension ) : path;
 		var destination = await window.PickSaveFile( initial, $"Shader graph|{extension[1..]}" );
 		if ( !page.IsOpen || string.IsNullOrEmpty( destination ) ) return null;
-		if ( !Path.HasExtension( destination ) ) destination += extension;
-		destination = GraphAssets.Resolve( destination, projectOnly: false );
+		destination = ResolveDestination( destination, extension );
 		if ( string.Equals( path, destination, StringComparison.OrdinalIgnoreCase ) )
 			return await page.SaveAsync() == null ? null : path;
 
 		var expected = await GraphAssets.DestinationRevision( destination );
-		if ( !page.IsOpen || page.FilePath != path || !await page.SaveAsAsync( destination, expected ) ) return null;
+		if ( !page.IsOpen || page.FilePath != path ) return null;
+		if ( !await page.SaveAsAsync( destination, expected ) ) return null;
 		if ( recovered )
 		{
 			RememberFile( destination );
@@ -639,7 +764,7 @@ public sealed partial class ShaderGraphWindow
 		if ( Current is not { IsFunction: false } page ) return;
 		try
 		{
-			if ( await SavePage( page ) is {} path ) CodeEditor.OpenFile( Path.ChangeExtension( path, ".shader" ) );
+			if ( await SavePage( page ) is {} path ) EditorUtility.OpenFile( Path.ChangeExtension( path, ".shader" ) );
 		}
 		catch ( Exception e ) { Report( e ); }
 	}
@@ -666,9 +791,9 @@ public sealed partial class ShaderGraphWindow
 		}
 		try
 		{
-			var path = await window.PickSaveFile( Project.Current.GetAssetsPath(), "Shader functions|shdrfunc" );
+			var path = await PickNewFile( ".shdrfunc" );
 			if ( page.IsOpen && !string.IsNullOrEmpty( path ) )
-				await page.ExtractAsync( Path.HasExtension( path ) ? path : path + ".shdrfunc" );
+				await page.ExtractAsync( ResolveDestination( path, ".shdrfunc" ) );
 		}
 		catch ( Exception e ) { Report( e ); }
 	}
@@ -685,42 +810,19 @@ public sealed partial class ShaderGraphWindow
 		if ( !documents.TryGetValue( tab, out var page ) ) return true;
 		page.Inspector.PendingText?.Commit();
 		if ( !page.Dirty ) return true;
-		if ( confirmation is { IsValid: true, IsDeleting: false } ) return false;
-
-		var popup = new GraphPopup( tab, 340 );
-		confirmation = popup;
-		popup.Style.Padding = 14;
-		popup.Add.Label( $"Save changes to {page.Title}?" );
-		var actions = popup.Add.Panel();
-		actions.Style.MarginTop = 12;
-		actions.Style.ColumnGap = 6;
-		var discard = actions.AddChild( new UI.Button( "Discard", null, "flatbutton", Finish ) );
-		actions.Add.Panel().Style.FlexGrow = 1;
-		actions.AddChild( new UI.Button( "Cancel", null, "flatbutton", () => popup.Delete() ) );
-		UI.Button save = null;
-		save = actions.AddChild( new UI.Button( page.IsRecovered ? "Save As..." : "Save", "save", "primarybutton", SaveAndClose ) );
+		if ( !confirmation.IsValid() )
+			confirmation = AssetDialog.ConfirmSave( this, page.Title, Save, Finish, page.IsRecovered ? "Save As..." : "Save" );
 		return false;
 
-		async void SaveAndClose()
+		async Task<bool> Save()
 		{
-			if ( save.Disabled ) return;
-			save.Disabled = discard.Disabled = true;
-			try
-			{
-				if ( await SavePage( page ) != null && !page.Dirty ) Finish();
-			}
-			catch ( Exception e ) { Report( e ); }
-			finally
-			{
-				if ( popup.IsValid && !popup.IsDeleting ) save.Disabled = discard.Disabled = false;
-			}
+			try { return await SavePage( page ) != null && !page.Dirty; }
+			catch ( Exception e ) { Report( e ); return false; }
 		}
 
 		void Finish()
 		{
-			if ( !popup.IsValid || popup.IsDeleting || !page.IsOpen ) return;
-			popup.Delete();
-			confirmation = null;
+			if ( !page.IsOpen ) return;
 			tabs.RemoveTab( tab );
 			if ( closeWindow && !closing ) window.RequestClose();
 		}
@@ -766,20 +868,38 @@ public sealed partial class ShaderGraphWindow
 		} );
 	}
 
+	// Text entries consume their own undo/redo, but also mark forwarded keys such as Ctrl+S as handled.
+	private bool TryDocumentShortcut( ButtonEvent e )
+	{
+		switch ( e.Button )
+		{
+			case "s": Save( e.HasShift ); break;
+			case "p": FindTab(); break;
+			case "tab": Cycle( e.HasShift ? -1 : 1 ); break;
+			case "o": PickGraph(); break;
+			case "n": NewSurface(); break;
+			case "w": CloseTab(); break;
+			case "z" when !e.StopPropagation: Current?.Replay( e.HasShift ); break;
+			case "y" when !e.StopPropagation: Current?.Replay( true ); break;
+			default: return false;
+		}
+
+		return true;
+	}
+
 	public override void OnButtonTyped( ButtonEvent e )
 	{
+		if ( e.HasCtrl && TryDocumentShortcut( e ) )
+		{
+			e.StopPropagation = true;
+			return;
+		}
+
+		if ( e.StopPropagation || properties.HasFocus ) return;
 		if ( e.HasCtrl )
 		{
 			switch ( e.Button )
 			{
-				case "s": Save( e.HasShift ); break;
-				case "p": FindTab(); break;
-				case "tab": Cycle( e.HasShift ? -1 : 1 ); break;
-				case "o": PickGraph(); break;
-				case "n": NewSurface(); break;
-				case "w": CloseTab(); break;
-				case "z": Current?.Replay( e.HasShift ); break;
-				case "y": Current?.Replay( true ); break;
 				case "g": Current?.ChangeSelection( e.HasShift ? "Ungroup" : "Group" ); break;
 				case "d": Current?.ChangeSelection( "Duplicate" ); break;
 				case "a": Current?.SelectAll(); break;
@@ -788,8 +908,11 @@ public sealed partial class ShaderGraphWindow
 				default: base.OnButtonTyped( e ); return;
 			}
 		}
+		else if ( e.HasAlt && e.Button == "m" ) Minimap.Toggle();
+		else if ( e.HasAlt && e.Button == "p" ) Current?.RemoveFromComment();
 		else if ( e.HasAlt && e.Button == "up" ) Current?.Leave();
 		else if ( e.HasAlt && e.Button == "down" ) Current?.EnterSelection();
+		else if ( e.Button == "x" && e.HasShift && !e.HasAlt ) Current?.ChangeSelection( "Dissolve" );
 		else if ( e.Button == "delete" ) Current?.ChangeSelection( "Delete" );
 		else if ( e.Button == "m" ) Current?.ToggleMute();
 		else if ( e.Button == "f2" ) Rename();

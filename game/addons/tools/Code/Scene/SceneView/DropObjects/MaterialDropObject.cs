@@ -7,9 +7,7 @@ namespace Editor;
 partial class MaterialDropObject : BaseDropObject
 {
 	Material material;
-	Component currentPreviewComponent;
-	Material previewComponentOriginalMaterial;
-	int currentPreviewTriangleIndex;
+	readonly MaterialDropPreview preview = new();
 
 	protected override async Task Initialize( string dragData, CancellationToken token )
 	{
@@ -26,25 +24,7 @@ partial class MaterialDropObject : BaseDropObject
 
 	public override void OnUpdate()
 	{
-		ResetPreviewMaterial();
-
-		if ( material is not null )
-		{
-			if ( trace.GameObject.IsValid() )
-			{
-				var c = trace.GameObject.Components.Get<Component.IMaterialSetter>();
-
-				if ( c is not null )
-				{
-					currentPreviewTriangleIndex = trace.Triangle;
-					previewComponentOriginalMaterial = c.GetMaterial( currentPreviewTriangleIndex );
-					currentPreviewComponent = (Component)c;
-
-					c.SetMaterial( material, currentPreviewTriangleIndex );
-				}
-			}
-
-		}
+		preview.Update( trace, material );
 
 		if ( !string.IsNullOrWhiteSpace( PackageStatus ) )
 		{
@@ -60,20 +40,11 @@ partial class MaterialDropObject : BaseDropObject
 		}
 	}
 
-	private void ResetPreviewMaterial()
-	{
-		if ( currentPreviewComponent.IsValid() )
-		{
-			Log.Info( $"Resetting material on {currentPreviewComponent}, {currentPreviewTriangleIndex}" );
-			((Component.IMaterialSetter)currentPreviewComponent).SetMaterial( previewComponentOriginalMaterial, currentPreviewTriangleIndex );
-		}
-	}
-
 	public override async Task OnDrop()
 	{
 		await WaitForLoad();
 
-		ResetPreviewMaterial();
+		preview.Restore();
 
 		if ( trace.GameObject.IsValid() )
 		{
@@ -92,7 +63,7 @@ partial class MaterialDropObject : BaseDropObject
 	{
 		if ( !Dropped )
 		{
-			ResetPreviewMaterial();
+			preview.Restore();
 		}
 	}
 }

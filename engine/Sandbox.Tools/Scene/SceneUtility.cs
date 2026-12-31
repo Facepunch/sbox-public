@@ -34,3 +34,44 @@ public static class SceneEditor
 		return false;
 	}
 }
+
+/// <summary>
+/// Previews a material dragged over the scene on what's under the cursor, and puts back what was there.
+/// </summary>
+public sealed class MaterialDropPreview
+{
+	Component component;
+	Material original;
+	int triangle;
+
+	/// <summary>
+	/// Move the preview to what the trace hit, restoring what it was on before. Without a material it's only restored.
+	/// </summary>
+	public void Update( in SceneTraceResult trace, Material material )
+	{
+		Restore();
+
+		if ( material is null || !trace.GameObject.IsValid() ) return;
+		if ( trace.GameObject.Components.Get<Component.IMaterialSetter>() is not { } setter ) return;
+
+		triangle = trace.Triangle;
+		// A model renderer's SetMaterial sets its override for every triangle, so the preview puts the override back,
+		// not the hovered triangle's own material
+		original = setter is ModelRenderer renderer ? renderer.MaterialOverride : setter.GetMaterial( triangle );
+		component = (Component)setter;
+
+		setter.SetMaterial( material, triangle );
+	}
+
+	/// <summary>
+	/// Put back the material from before the preview, if there is one.
+	/// </summary>
+	public void Restore()
+	{
+		if ( component.IsValid() )
+			((Component.IMaterialSetter)component).SetMaterial( original, triangle );
+
+		component = null;
+		original = null;
+	}
+}

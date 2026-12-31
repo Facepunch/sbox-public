@@ -62,85 +62,23 @@ public class PackageEntry : IAssetListEntry
 
 	public void DrawOverlay( Rect rect )
 	{
+
+		// Who made it
 		Paint.BilinearFiltering = true;
-
-		//
-		// Mini icon
-		//
-		if ( IconSmall != null )
-		{
-			Paint.ClearPen();
-			Paint.SetBrush( TypeColor );
-			var miniIconRect = rect.Shrink( 4 );
-			miniIconRect.Width = 16;
-			miniIconRect.Height = 16;
-			Paint.Draw( miniIconRect, IconSmall );
-		}
-
-		//
-		// Org icon
-		// 
+		Paint.Draw( new Rect( rect.Right - 22, rect.Top + 4, 18, 18 ), Package.Org.Thumb );
 		Paint.BilinearFiltering = false;
-		Paint.ClearPen();
-		Paint.SetBrush( TypeColor );
-		var orgIconRect = rect.Shrink( 2 );
-		orgIconRect.Top = rect.Top + rect.Width + 4;
-		orgIconRect.Left += 2;
-		orgIconRect.Width = 16;
-		orgIconRect.Height = 16;
-		Paint.Draw( orgIconRect, Package.Org.Thumb );
-
-		//
-		// Asset type strip
-		//
-		Paint.ClearPen();
-		Paint.SetBrush( TypeColor );
-		var stripRect = rect;
-		stripRect.Top = rect.Top + rect.Width - 4;
-		stripRect.Left = rect.Left + 4;
-		stripRect.Right = rect.Right - 4;
-		stripRect.Height = 4;
-		Paint.DrawRect( stripRect );
 	}
 
 	public void DrawIcon( Rect rect )
 	{
+		AssetTile.DrawThumbnailBackground( rect );
+
 		Paint.BilinearFiltering = true;
-
-		Paint.ClearPen();
-
-		var aPos = rect.TopLeft;
-		var bPos = rect.BottomLeft;
-
-		var aColor = TypeColor.WithAlpha( 0 );
-		var bColor = TypeColor.WithAlpha( 0.5f );
-
-		Paint.SetBrushLinear( aPos, bPos, aColor, bColor );
-		Paint.DrawRect( rect );
-		Paint.Draw( rect, Package.Thumb );
-
+		Paint.Draw( rect, Package.Thumb, borderRadius: 6 );
 		Paint.BilinearFiltering = false;
 	}
 
-	public void DrawText( Rect rect )
-	{
-		Paint.SetDefaultFont( 7 );
-		Paint.ClearPen();
-		Paint.SetPen( Theme.Text.WithAlpha( 0.7f ) );
-
-		rect.Top += 2; // Pull down to avoid conflicting with asset type strip
-		rect.Left += 20;
-
-		var strText = Path.GetFileNameWithoutExtension( Name );
-		strText = Paint.GetElidedText( strText, rect.Width, ElideMode.Middle );
-
-		Paint.DrawText( rect, strText, TextFlag.LeftTop );
-
-		rect.Top += 10;
-
-		Paint.SetPen( Theme.Text.WithAlpha( 0.5f ) );
-		Paint.DrawText( rect, TypeName, TextFlag.LeftTop );
-	}
+	public void DrawText( Rect rect ) => AssetTile.DrawText( rect, Path.GetFileNameWithoutExtension( Name ), TypeName, TypeColor );
 
 	public bool OnDoubleClicked( AssetList list )
 	{

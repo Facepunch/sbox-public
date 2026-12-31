@@ -173,13 +173,24 @@ public partial class Panel
 			PendingEvents.RemoveAt( i );
 			i--;
 
+			// A mouse-down can take capture a tick after the press, with other buttons already held.
+			var press = e is DragEvent drag ? drag.Press : e as MousePanelEvent;
+			if ( press?.Cancelled == true ) continue;
+
+			var input = press?.SourceButton is not null ? UISystem?.Input : null;
+			var previous = input?.DispatchButton;
 			try
 			{
+				if ( input is not null ) input.DispatchButton = press.SourceButton;
 				DispatchEventImmediate( e );
 			}
 			catch ( System.Exception ex )
 			{
 				Log.Error( ex, $"\"{ex.Message}\" when running panel event \"{e.Name}\" from \"{e.Target}\"" );
+			}
+			finally
+			{
+				if ( input is not null ) input.DispatchButton = previous;
 			}
 		}
 	}

@@ -10,7 +10,7 @@ namespace Borealis.Vulkan;
 public sealed unsafe partial class Device
 {
 	// When the ring wraps, a pending list can still write to its reused slot.
-	const int MarkerSlots = 4096;
+	internal const int MarkerSlots = 4096;
 
 	bool bufferMarkers;
 	BufferHandle markerBuffer;
@@ -31,12 +31,11 @@ public sealed unsafe partial class Device
 		public string List;
 		public int Count;
 
-		// Id distinguishes successive users of the same slot. Queue and Value are set at submission and read by loss reports.
+		// Value publishes the queue once the list has a timeline point. Held points can still be past Flushed.
 		public long Id;
 		public ulong Frame;
 		public QueueType Queue;
 		public ulong Value;
-		public bool Submitted;
 
 		public int PipelineCount;
 	}
@@ -115,20 +114,15 @@ public sealed unsafe partial class Device
 		markerPipelines = new string[MarkerSlots * PipelinesKept];
 	}
 
-	/// <summary>Lists that took a marker slot so far, and those of them submitted.</summary>
+	/// <summary>Lists that took a marker slot so far.</summary>
 	internal long MarkerLists => Volatile.Read( ref nextMarkerSlot );
 
-	long markerListsSubmitted;
-
-	/// <summary>Records the queue and timeline value a list was submitted with, so loss reports can tell unsubmitted and finished lists apart.</summary>
-	internal void MarkerListSubmitted( int slot, QueueType queue, ulong value )
+	void SetMarkerPoint( int slot, QueueType queue, ulong value )
 	{
 		if ( slot < 0 ) return;
 		var trail = markerTrails[slot];
 		trail.Queue = queue;
-		trail.Value = value;
-		Volatile.Write( ref trail.Submitted, true );
-		Interlocked.Increment( ref markerListsSubmitted );
+		Volatile.Write( ref trail.Value, value );
 	}
 
 	/// <summary>The next slot for a list beginning, cleared.</summary>
@@ -145,7 +139,7 @@ public sealed unsafe partial class Device
 		var trail = markerTrails[slot];
 		trail.List = list;
 		trail.Frame = FrameNumber;
-		trail.Submitted = false;
+		trail.Value = 0;
 		trail.PipelineCount = 0;
 		Volatile.Write( ref trail.Count, 0 );
 		Volatile.Write( ref trail.Id, id );

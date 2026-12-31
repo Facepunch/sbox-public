@@ -25,24 +25,22 @@ partial class SceneNode : GameObjectNode
 			Paint.ClearPen();
 			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( fullSpanRect );
-
-			Paint.SetPen( Theme.TextControl );
 		}
 		else if ( isHovered )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.SelectedBackground.WithAlpha( 0.25f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.05f ) );
 			Paint.DrawRect( fullSpanRect );
 		}
 		else if ( isEven )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.SurfaceLightBackground.WithAlpha( 0.1f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.012f ) );
 			Paint.DrawRect( fullSpanRect );
 		}
 
-		var r = item.Rect;
-		Paint.SetPen( Theme.TextControl.WithAlpha( 0.4f ) );
+		var r = HierarchyTree.PaintRight( item, this );
+		Paint.SetPen( item.Selected ? Theme.TextSelected : Theme.TextLight );
 
 		r.Left += 4;
 		Paint.DrawIcon( r, "perm_media", 14, TextFlag.LeftCenter );

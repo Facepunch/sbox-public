@@ -38,6 +38,7 @@ internal sealed partial class AssetCompilesWindow : Panel
 	/// <summary>
 	/// Opens it, or brings it to the front if it's open.
 	/// </summary>
+	[Menu( "Editor", "Debug/Asset Compiles", "category" )]
 	public static void Open()
 	{
 		var existing = PanelWindow.All.SelectMany( x => x.Root.Children ).OfType<AssetCompilesWindow>().FirstOrDefault();

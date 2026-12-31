@@ -114,7 +114,7 @@ public abstract class BaseWizard : Widget
 		HeaderLayout.Margin = new Sandbox.UI.Margin( 0, 0, 0, 0 );
 		PageTitle = HeaderLayout.Add( new Label.Title( "Title" ) );
 		PageTitle.ContentMargins = new Sandbox.UI.Margin( 32, 16, 0, 0 );
-		PageSubtitle = HeaderLayout.Add( new Label.Body( "Subtitle" ) { Color = Theme.Primary.Lighten( 0.3f ) } );
+		PageSubtitle = HeaderLayout.Add( new Label.Body( "Subtitle" ) { Color = Theme.TextLight } );
 		PageSubtitle.ContentMargins = new Sandbox.UI.Margin( 32, 0, 0, 16 );
 
 		FooterRight.Spacing = 8;
@@ -239,15 +239,21 @@ public abstract class BaseWizard : Widget
 	{
 		base.OnPaint();
 
-		var steps = (float)Steps.Count - 1;
-		var index = (float)Steps.IndexOf( Current );
-		var progress = index / steps;
-
-		var left = Color.Lerp( Theme.WindowBackground, Theme.Primary, 0.5f );
+		var header = HeaderRow.InnerRect;
 
 		Paint.Antialiasing = true;
-		Paint.SetBrushAndPen( left );
-		Paint.DrawRect( HeaderRow.InnerRect );
+		Paint.SetBrushAndPen( Theme.SurfaceBackground );
+		Paint.DrawRect( header );
+
+		// How far through it is, along the bottom of the header
+		if ( Steps.Count > 1 )
+		{
+			var line = header with { Top = header.Bottom - 2 };
+			Paint.SetBrushAndPen( Theme.Border );
+			Paint.DrawRect( line );
+			Paint.SetBrushAndPen( Theme.Primary );
+			Paint.DrawRect( line with { Width = line.Width * (Steps.IndexOf( Current ) + 1) / Steps.Count } );
+		}
 
 		Paint.SetBrushAndPen( Theme.WindowBackground );
 		Paint.DrawRect( Footer.OuterRect );

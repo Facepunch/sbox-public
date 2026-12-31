@@ -307,13 +307,6 @@ internal partial class NetworkSystem
 
 		source.SendMessage( new HostHandoffAckMsg(), NetFlags.Reliable | NetFlags.SendImmediate );
 
-		// We can join a 1132 game, but can't take over hosting its existing clients.
-		if ( ServerProtocol == Protocol.LegacyNetwork )
-		{
-			LeaveBecauseHostLeft();
-			return;
-		}
-
 		// Our own Config is the default one we joined with - the game's privacy comes from the old host
 		if ( _handoffAccess is { } access )
 		{

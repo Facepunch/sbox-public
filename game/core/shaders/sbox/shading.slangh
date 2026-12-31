@@ -71,6 +71,7 @@ struct FinalCombinerInput_t
 	float3 vEmissive;
 	float3 vNormalWs;
 	float flAmbientOcclusion;
+	bool bThinSurface;
 	float flFresnelExponent;
 	float flRetroReflectivity;
 

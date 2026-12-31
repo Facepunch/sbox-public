@@ -105,7 +105,7 @@ public class ClutterList : ListView
 		var isSelected = clutter == SelectedClutter || item.Selected;
 		if ( isSelected || Paint.HasMouseOver )
 		{
-			Paint.SetBrush( Theme.Blue.WithAlpha( isSelected ? 0.5f : 0.2f ) );
+			Paint.SetBrush( isSelected ? Theme.SelectedBackground : Color.White.WithAlpha( 0.06f ) );
 			Paint.ClearPen();
 			Paint.DrawRect( item.Rect, 4 );
 		}

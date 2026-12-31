@@ -202,6 +202,9 @@ public sealed partial class ClutterGridSystem
 				// Read instance count
 				var instanceCount = reader.Stream.Read<int>();
 
+				if ( instanceCount < 0 || instanceCount > reader.Stream.ReadRemaining / 32 )
+					throw new System.IO.InvalidDataException( $"{instanceCount} instances don't fit in {reader.Stream.ReadRemaining} bytes" );
+
 				var instances = new List<Instance>( instanceCount );
 
 				// Read each instance

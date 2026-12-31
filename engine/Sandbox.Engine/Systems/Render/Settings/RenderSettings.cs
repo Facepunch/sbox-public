@@ -258,7 +258,7 @@ public partial class RenderSettings
 		ResetGraphicsConfig();
 	}
 
-	/// <summary>Window, resolution, vsync, frame rate caps and field of view.</summary>
+	/// <summary>Window, resolution, vsync, HDR, frame rate caps and field of view.</summary>
 	public void ResetDisplayConfig()
 	{
 		var size = SdlDisplay.GetDesktopSize( SdlDisplay.Current );
@@ -268,6 +268,9 @@ public partial class RenderSettings
 		Fullscreen = false;
 		Borderless = true;
 		VSync = false;
+		Hdr = false;
+		HdrPaperWhite = 0;
+		HdrPeakBrightness = 0;
 		MaxFrameRate = 0;
 		MaxFrameRateInactive = 90;
 		MaxFrameRateMenu = 400;

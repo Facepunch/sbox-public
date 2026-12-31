@@ -6,16 +6,16 @@ partial class FaceTool
 {
 	public partial class FaceSelectionWidget
 	{
-		public bool TextureTreatAsOne { get; set; } = false;
+		[Title( "Treat as One" )] public bool TextureTreatAsOne { get; set; } = false;
 
 		[Range( 0, 128, slider: false ), Step( 1 ), WideMode]
 		public Vector2Int TextureFit { get; set; } = 1;
 
-		public bool HotspotTiling { get; set; } = false;
-		public bool HotspotConforming { get; set; } = true;
-		public bool HotspotUseActiveMaterial { get; set; } = true;
-		public bool HotspotAllowMirrorHorizontal { get; set; } = false;
-		public bool HotspotAllowMirrorVertical { get; set; } = false;
+		[Title( "Tiling" )] public bool HotspotTiling { get; set; } = false;
+		[Title( "Conforming" )] public bool HotspotConforming { get; set; } = true;
+		[Title( "Use Active Material" )] public bool HotspotUseActiveMaterial { get; set; } = true;
+		[Title( "Mirror Horizontally" )] public bool HotspotAllowMirrorHorizontal { get; set; } = false;
+		[Title( "Mirror Vertically" )] public bool HotspotAllowMirrorVertical { get; set; } = false;
 
 		private void LoadTextureSettings()
 		{
@@ -26,7 +26,6 @@ partial class FaceTool
 			HotspotAllowMirrorVertical = EditorCookie.Get( nameof( HotspotAllowMirrorVertical ), HotspotAllowMirrorVertical );
 			TextureFit = EditorCookie.Get( nameof( TextureFit ), TextureFit );
 			TextureTreatAsOne = EditorCookie.Get( nameof( TextureTreatAsOne ), TextureTreatAsOne );
-			_activePanel = EditorCookie.Get<string>( "TextureActivePanel", null );
 		}
 
 		private void SaveTextureSettings()
@@ -38,331 +37,173 @@ partial class FaceTool
 			EditorCookie.Set( nameof( HotspotAllowMirrorVertical ), HotspotAllowMirrorVertical );
 			EditorCookie.Set( nameof( TextureFit ), TextureFit );
 			EditorCookie.Set( nameof( TextureTreatAsOne ), TextureTreatAsOne );
-			EditorCookie.Set( "TextureActivePanel", _activePanel );
 		}
 
-		string _activePanel = null;
-		Widget _panelContainer;
-		SerializedObject _textureTarget;
-
-		private void BuildTextureUI( SerializedObject so, SerializedObject target )
+		sealed class TextureAxis( MeshFace[] faces, Func<MeshFace, Vector2> read, Action<MeshFace, Vector2> write, int axis ) : SerializedProperty
 		{
-			_textureTarget = target;
-
-			bool hasSelectedFaces = _faces.Length > 0;
-
+			public override SerializedObject Parent { get; } = faces.GetSerialized();
+			public override string Name => axis == 0 ? "X" : "Y";
+			public override Type PropertyType => typeof( float );
+			public override bool IsMultipleValues => faces.Length > 1;
+			public override bool IsMultipleDifferentValues
 			{
-				var group = AddGroup( "Texture", collapsible: true );
+				get
+				{
+					var first = read( faces[0] )[axis];
+					foreach ( var face in faces.AsSpan( 1 ) )
+						if ( read( face )[axis] != first ) return true;
 
-				var modeLabelRow = group.AddRow();
-				modeLabelRow.Add( new Label.Small( "Mode" ) );
-				modeLabelRow.AddStretchCell();
-
-				var row1 = group.AddRow();
-				row1.Spacing = 4;
-				row1.AddStretchCell();
-
-				AddToggleButton( "Align", "meshtools/texture_tool_buttons/texture_align.png", hasSelectedFaces, row1, "align" );
-				AddToggleButton( "Scale", "meshtools/texture_tool_buttons/texture_scale.png", hasSelectedFaces, row1, "scale" );
-				AddToggleButton( "Shift", "meshtools/texture_tool_buttons/texture_shift.png", hasSelectedFaces, row1, "shift" );
-				AddToggleButton( "Fit", "meshtools/texture_tool_buttons/texture_fit.png", hasSelectedFaces, row1, "fit" );
-				AddToggleButton( "Justify", "meshtools/texture_tool_buttons/texture_justify.png", hasSelectedFaces, row1, "justify" );
-				AddToggleButton( "Hotspot", "meshtools/texture_tool_buttons/texture_hotspot.png", hasSelectedFaces, row1, "hotspot" );
-
-				row1.AddStretchCell();
-
-				_panelContainer = new Widget();
-				_panelContainer.Layout = Layout.Column();
-				_panelContainer.Layout.Spacing = 2;
-				group.Add( _panelContainer );
-
-				RebuildPanel();
+					return false;
+				}
 			}
 
-			if ( hasSelectedFaces )
+			public override T GetValue<T>( T defaultValue = default ) => ValueToType<T>( read( faces[0] )[axis], defaultValue );
+
+			public override void SetValue<T>( T value )
+			{
+				var number = ValueToType<float>( value );
+				NotePreChange();
+				foreach ( var face in faces )
+				{
+					if ( !face.IsValid ) continue;
+					var uv = read( face );
+					uv[axis] = number;
+					write( face, uv );
+				}
+				NoteChanged();
+			}
+		}
+
+		private void BuildTextureUI( SerializedObject target )
+		{
+			BuildTextureActions( target );
+
+			if ( _faces.Length > 0 )
 			{
 				var group = AddGroup( "Texture Selection", collapsible: true );
 
+				void AddAxes( string icon, Func<MeshFace, Vector2> read, Action<MeshFace, Vector2> write )
 				{
-					var r = group.AddRow();
-					r.Spacing = 4;
-					r.Add( new IconLabel( "swap_horiz" ) );
-					r.Add( ControlWidget.Create( so.GetProperty( nameof( MeshFace.TextureOffset ) ) ) );
+					var row = group.AddRow();
+					row.Spacing = 4;
+					row.Add( new IconLabel( icon ) );
+					row.Add( new FloatControlWidget( new TextureAxis( _faces, read, write, 0 ) ) { Label = "X", HighlightColor = Theme.Red } );
+					row.Add( new FloatControlWidget( new TextureAxis( _faces, read, write, 1 ) ) { Label = "Y", HighlightColor = Theme.Green } );
 				}
 
-				{
-					var r = group.AddRow();
-					r.Spacing = 4;
-					r.Add( new IconLabel( "open_in_full" ) );
-					r.Add( ControlWidget.Create( so.GetProperty( nameof( MeshFace.TextureScale ) ) ) );
-				}
+				AddAxes( "swap_horiz", f => f.TextureOffset, ( f, value ) => f.TextureOffset = value );
+				AddAxes( "open_in_full", f => f.TextureScale, ( f, value ) => f.TextureScale = value );
 
 				{
 					var row = group.AddRow();
 					row.Spacing = 4;
 
 					var apply = new Button( "Apply Material (Ctrl + RMB)", "format_color_fill" );
-					apply.ToolTip = $"{apply.Text} [{EditorShortcuts.GetKeys( "mesh.apply-material" )}]";
-					apply.Clicked = () => ApplyMaterial();
+					apply.ToolTip = ShortcutTip( apply.Text, "mesh.apply-material" );
+					apply.Clicked = _meshTool.ApplyMaterial;
 					row.Add( apply );
 				}
 			}
 		}
 
-		private void RebuildPanel()
+		private void BuildTextureActions( SerializedObject target )
 		{
-			if ( _panelContainer is null ) return;
+			var group = AddGroup( "Texture", collapsible: true );
+			bool enabled = _faces.Length > 0;
 
-			_panelContainer.Layout.Clear( true );
-
-			if ( _faces.Length == 0 )
-				return;
-
-			_activePanel ??= "align";
-
-			var submodeLabelRow = _panelContainer.Layout.AddRow();
-			submodeLabelRow.Add( new Label.Small( _activePanel switch
+			Layout ActionRow( string label )
 			{
-				"align" => "Align",
-				"scale" => "Scale",
-				"shift" => "Shift",
-				"fit" => "Fit",
-				"justify" => "Justify",
-				"hotspot" => "Hotspot",
-				_ => "Align"
-			} ) );
-			submodeLabelRow.AddStretchCell();
+				var row = group.AddRow();
+				row.Spacing = 2;
+				row.Add( new Label.Small( label ) ).FixedWidth = 48;
+				return row;
+			}
 
-			var row = _panelContainer.Layout.AddRow();
-			row.Spacing = 4;
-			row.AddStretchCell();
-
-			if ( _activePanel == "align" )
+			void AddAction( Layout row, string icon, Action action, string tooltip, string shortcut )
 			{
-				AddIconBtn( "meshtools/texture_tool_buttons/align_to_grid.png", AlignToGrid, true, row, "Align to Grid", "mesh.texture-align-grid" );
-				AddIconBtn( "meshtools/texture_tool_buttons/align_to_face.png", AlignToFace, true, row, "Align to Face", "mesh.texture-align-face" );
-				AddIconBtn( "meshtools/texture_tool_buttons/align_to_view.png", AlignToView, true, row, "Align to View", "mesh.texture-align-view" );
-				AddIconBtn( "meshtools/texture_tool_buttons/rotate_cw.png", RotateClockwise, true, row, "Rotate CW", "mesh.texture-rotate-clockwise" );
-				AddIconBtn( "meshtools/texture_tool_buttons/rotate_ccw.png", RotateCounterclockwise, true, row, "Rotate CCW", "mesh.texture-rotate-counterclockwise" );
+				row.Add( new SidebarButton( $"meshtools/texture_tool_buttons/{icon}.png", action )
+				{
+					Enabled = enabled,
+					IconSize = 20,
+					FixedSize = 24,
+					ToolTip = ShortcutTip( tooltip, shortcut ),
+				} );
+			}
+
+			void AddSettings( Layout row, string tooltip, params string[] properties )
+			{
 				row.AddStretchCell();
-			}
-			else if ( _activePanel == "scale" )
-			{
-				AddIconBtn( "meshtools/texture_tool_buttons/scale_x_up.png", ScaleXUp, true, row, "Scale X Up", "mesh.texture-scale-x-up" );
-				AddIconBtn( "meshtools/texture_tool_buttons/scale_x_down.png", ScaleXDown, true, row, "Scale X Down", "mesh.texture-scale-x-down" );
-				AddIconBtn( "meshtools/texture_tool_buttons/scale_y_up.png", ScaleYUp, true, row, "Scale Y Up", "mesh.texture-scale-y-up" );
-				AddIconBtn( "meshtools/texture_tool_buttons/scale_y_down.png", ScaleYDown, true, row, "Scale Y Down", "mesh.texture-scale-y-down" );
-				row.AddStretchCell();
-			}
-			else if ( _activePanel == "shift" )
-			{
-				AddIconBtn( "meshtools/texture_tool_buttons/shift_left.png", ShiftLeft, true, row, "Shift Left", "mesh.texture-shift-left" );
-				AddIconBtn( "meshtools/texture_tool_buttons/shift_right.png", ShiftRight, true, row, "Shift Right", "mesh.texture-shift-right" );
-				AddIconBtn( "meshtools/texture_tool_buttons/shift_up.png", ShiftUp, true, row, "Shift Up", "mesh.texture-shift-up" );
-				AddIconBtn( "meshtools/texture_tool_buttons/shift_down.png", ShiftDown, true, row, "Shift Down", "mesh.texture-shift-down" );
-				row.AddStretchCell();
-			}
-			else if ( _activePanel == "fit" )
-			{
-				AddIconBtn( "meshtools/texture_tool_buttons/fit_both.png", FitBoth, true, row, "Fit Both", "mesh.texture-fit-both" );
-				AddIconBtn( "meshtools/texture_tool_buttons/fit_x.png", FitX, true, row, "Fit X", "mesh.texture-fit-x" );
-				AddIconBtn( "meshtools/texture_tool_buttons/fit_y.png", FitY, true, row, "Fit Y", "mesh.texture-fit-y" );
-
-				var settingsBtn = new IconButton( "meshtools/additionals/settings.png" )
+				var button = row.Add( new SidebarButton( "meshtools/additionals/settings.png" )
 				{
-					IconSize = 24,
-					FixedSize = 32,
-					ToolTip = "Fit Settings",
+					Enabled = enabled,
+					IconSize = 18,
+					FixedSize = 24,
+					ToolTip = tooltip,
+				} );
+				button.OnClick = () =>
+				{
+					var popup = new PopupWidget( button ) { MaximumWidth = 200 };
+					popup.Layout = Layout.Column();
+					popup.Layout.Margin = 8;
+					popup.Layout.Spacing = 4;
+					foreach ( var property in properties )
+						popup.Layout.Add( ControlSheetRow.Create( target.GetProperty( property ) ) );
+
+					popup.AdjustSize();
+					popup.OpenAt( button.ScreenRect.BottomLeft, animateOffset: new Vector2( 0, -8 ) );
 				};
-				settingsBtn.OnClick = () =>
-				{
-					var p = new PopupWidget( _panelContainer );
-					p.Layout = Layout.Column();
-					p.Layout.Spacing = 4;
-					p.Layout.Margin = 8;
-					p.MaximumWidth = 200;
-
-					p.Layout.Add( ControlSheetRow.Create( _textureTarget.GetProperty( nameof( TextureFit ) ) ) );
-
-					p.AdjustSize();
-					p.OpenAt( settingsBtn.ScreenRect.BottomLeft, animateOffset: new Vector2( 0, -8 ) );
-				};
-				row.Add( settingsBtn );
-				row.AddStretchCell();
-			}
-			else if ( _activePanel == "justify" )
-			{
-				AddIconBtn( "meshtools/texture_tool_buttons/justify_left.png", JustifyLeft, true, row, "Left", "mesh.texture-justify-left" );
-				AddIconBtn( "meshtools/texture_tool_buttons/justify_top.png", JustifyTop, true, row, "Top", "mesh.texture-justify-top" );
-				AddIconBtn( "meshtools/texture_tool_buttons/justify_center.png", JustifyCenter, true, row, "Center", "mesh.texture-justify-center" );
-				AddIconBtn( "meshtools/texture_tool_buttons/justify_bottom.png", JustifyBottom, true, row, "Bottom", "mesh.texture-justify-bottom" );
-				AddIconBtn( "meshtools/texture_tool_buttons/justify_right.png", JustifyRight, true, row, "Right", "mesh.texture-justify-right" );
-
-				var settingsBtn = new IconButton( "meshtools/additionals/settings.png" )
-				{
-					IconSize = 24,
-					FixedSize = 32,
-					ToolTip = "Justify Settings",
-				};
-				settingsBtn.OnClick = () =>
-				{
-					var p = new PopupWidget( _panelContainer );
-					p.Layout = Layout.Column();
-					p.Layout.Spacing = 4;
-					p.Layout.Margin = 8;
-
-					var optRow = p.Layout.AddRow();
-					optRow.Spacing = 4;
-					optRow.Add( ControlWidget.Create( _textureTarget.GetProperty( nameof( TextureTreatAsOne ) ) ) ).FixedHeight = Theme.ControlHeight;
-					optRow.Add( new Label( "Treat as one" ) );
-					optRow.AddStretchCell();
-
-					p.AdjustSize();
-					p.OpenAt( settingsBtn.ScreenRect.BottomLeft, animateOffset: new Vector2( 0, -8 ) );
-				};
-				row.Add( settingsBtn );
-				row.AddStretchCell();
-			}
-			else if ( _activePanel == "hotspot" )
-			{
-				var applyRow = _panelContainer.Layout.AddRow();
-				applyRow.Spacing = 2;
-				applyRow.AddStretchCell();
-				AddIconBtn( "meshtools/texture_tool_buttons/apply_by_hotspot.png", ApplyMaterialByHotspot, true, applyRow, "Apply Hotspot", "mesh.apply-hotspot" );
-				AddIconBtn( "meshtools/texture_tool_buttons/apply_by_hotspot_(per_face).png", ApplyMaterialByHotspotPerFace, true, applyRow, "Apply Hotspot (Per Face)", "mesh.apply-hotspot-per-face" );
-
-				var settingsBtn = new IconButton( "meshtools/additionals/settings.png" )
-				{
-					IconSize = 24,
-					FixedSize = 32,
-					ToolTip = "Hotspot Settings",
-				};
-				settingsBtn.OnClick = () =>
-				{
-					var p = new PopupWidget( _panelContainer );
-					p.Layout = Layout.Column();
-					p.Layout.Spacing = 2;
-					p.Layout.Margin = 8;
-
-					var materialSourceRow = p.Layout.AddRow();
-					materialSourceRow.Spacing = 4;
-					materialSourceRow.Add( ControlWidget.Create( _textureTarget.GetProperty( nameof( HotspotUseActiveMaterial ) ) ) ).FixedHeight = Theme.ControlHeight;
-					materialSourceRow.Add( new Label( "Use Active Material" ) );
-					materialSourceRow.AddStretchCell();
-
-					var optionsRow = p.Layout.AddRow();
-					optionsRow.Spacing = 4;
-					optionsRow.Add( ControlWidget.Create( _textureTarget.GetProperty( nameof( HotspotTiling ) ) ) ).FixedHeight = Theme.ControlHeight;
-					optionsRow.Add( new Label( "Tiling" ) );
-					optionsRow.Add( ControlWidget.Create( _textureTarget.GetProperty( nameof( HotspotConforming ) ) ) ).FixedHeight = Theme.ControlHeight;
-					optionsRow.Add( new Label( "Conforming" ) );
-					optionsRow.AddStretchCell();
-
-					var mirrorHRow = p.Layout.AddRow();
-					mirrorHRow.Spacing = 4;
-					mirrorHRow.Add( ControlWidget.Create( _textureTarget.GetProperty( nameof( HotspotAllowMirrorHorizontal ) ) ) ).FixedHeight = Theme.ControlHeight;
-					mirrorHRow.Add( new Label( "Mirror H" ) );
-					mirrorHRow.Add( ControlWidget.Create( _textureTarget.GetProperty( nameof( HotspotAllowMirrorVertical ) ) ) ).FixedHeight = Theme.ControlHeight;
-					mirrorHRow.Add( new Label( "Mirror V" ) );
-					mirrorHRow.AddStretchCell();
-
-					p.AdjustSize();
-					p.OpenAt( settingsBtn.ScreenRect.BottomLeft, animateOffset: new Vector2( 0, -8 ) );
-				};
-				applyRow.Add( settingsBtn );
-				applyRow.AddStretchCell();
 			}
 
-			_panelContainer.AdjustSize();
-			_panelContainer.UpdateGeometry();
-			_panelContainer.Parent?.AdjustSize();
-		}
+			var align = ActionRow( "Align" );
+			AddAction( align, "align_to_grid", AlignToGrid, "Align to Grid", "mesh.texture-align-grid" );
+			AddAction( align, "align_to_face", AlignToFace, "Align to Face", "mesh.texture-align-face" );
+			AddAction( align, "align_to_view", AlignToView, "Align to View", "mesh.texture-align-view" );
+			AddAction( align, "rotate_cw", RotateClockwise, "Rotate CW", "mesh.texture-rotate-clockwise" );
+			AddAction( align, "rotate_ccw", RotateCounterclockwise, "Rotate CCW", "mesh.texture-rotate-counterclockwise" );
+			align.AddStretchCell();
 
-		private void AddToggleButton( string tooltip, string icon, bool enabled, Layout row, string panelName )
-		{
-			var btn = new IconButton( icon )
-			{
-				Enabled = enabled,
-				IconSize = 24,
-				FixedSize = 32,
-				ToolTip = tooltip,
-				IsActive = _activePanel == panelName,
-			};
-			btn.OnClick = () =>
-			{
-				if ( _activePanel == panelName )
-					return;
+			var scale = ActionRow( "Scale" );
+			AddAction( scale, "scale_x_up", ScaleXUp, "Scale X Up", "mesh.texture-scale-x-up" );
+			AddAction( scale, "scale_x_down", ScaleXDown, "Scale X Down", "mesh.texture-scale-x-down" );
+			AddAction( scale, "scale_y_up", ScaleYUp, "Scale Y Up", "mesh.texture-scale-y-up" );
+			AddAction( scale, "scale_y_down", ScaleYDown, "Scale Y Down", "mesh.texture-scale-y-down" );
+			scale.AddStretchCell();
 
-				_activePanel = panelName;
-				EditorCookie.Set( "TextureActivePanel", _activePanel );
+			var shift = ActionRow( "Shift" );
+			AddAction( shift, "shift_left", ShiftLeft, "Shift Left", "mesh.texture-shift-left" );
+			AddAction( shift, "shift_right", ShiftRight, "Shift Right", "mesh.texture-shift-right" );
+			AddAction( shift, "shift_up", ShiftUp, "Shift Up", "mesh.texture-shift-up" );
+			AddAction( shift, "shift_down", ShiftDown, "Shift Down", "mesh.texture-shift-down" );
+			shift.AddStretchCell();
 
-				foreach ( var sibling in btn.Parent.Children.OfType<IconButton>() )
-				{
-					sibling.IsActive = sibling == btn;
-				}
+			var fit = ActionRow( "Fit" );
+			AddAction( fit, "fit_both", FitBoth, "Fit Both", "mesh.texture-fit-both" );
+			AddAction( fit, "fit_x", FitX, "Fit X", "mesh.texture-fit-x" );
+			AddAction( fit, "fit_y", FitY, "Fit Y", "mesh.texture-fit-y" );
+			AddSettings( fit, "Fit Settings", nameof( TextureFit ) );
 
-				RebuildPanel();
-			};
-			row.Add( btn );
-		}
+			var justify = ActionRow( "Justify" );
+			AddAction( justify, "justify_left", JustifyLeft, "Left", "mesh.texture-justify-left" );
+			AddAction( justify, "justify_top", JustifyTop, "Top", "mesh.texture-justify-top" );
+			AddAction( justify, "justify_center", JustifyCenter, "Center", "mesh.texture-justify-center" );
+			AddAction( justify, "justify_bottom", JustifyBottom, "Bottom", "mesh.texture-justify-bottom" );
+			AddAction( justify, "justify_right", JustifyRight, "Right", "mesh.texture-justify-right" );
+			AddSettings( justify, "Justify Settings", nameof( TextureTreatAsOne ) );
 
-		static void AddIconBtn( string icon, Action clicked, bool enabled, Layout row, string tooltip, string shortcut )
-		{
-			var keys = EditorShortcuts.GetDisplayKeys( shortcut );
-			var btn = new IconButton( icon, clicked )
-			{
-				Enabled = enabled,
-				IconSize = 24,
-				FixedSize = 32,
-				ToolTip = string.IsNullOrEmpty( keys ) ? tooltip : $"{tooltip} [{keys}]",
-			};
-			row.Add( btn );
-		}
-
-		[Shortcut( "mesh.apply-material", "SHIFT+T", typeof( SceneViewWidget ) )]
-		void ApplyMaterial()
-		{
-			var material = _meshTool.ActiveMaterial;
-			if ( !material.IsValid() ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Apply Material" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				foreach ( var group in _faces.GroupBy( x => x.Component.Mesh ) )
-				{
-					group.Key.AssignMaterialToFaces( group.Select( x => x.Handle ), material );
-				}
-			}
+			var hotspot = ActionRow( "Hotspot" );
+			AddAction( hotspot, "apply_by_hotspot", ApplyMaterialByHotspot, "Apply Hotspot", "mesh.apply-hotspot" );
+			AddAction( hotspot, "apply_by_hotspot_(per_face)", ApplyMaterialByHotspotPerFace, "Apply Hotspot (Per Face)", "mesh.apply-hotspot-per-face" );
+			AddSettings( hotspot, "Hotspot Settings", nameof( HotspotUseActiveMaterial ), nameof( HotspotTiling ),
+				nameof( HotspotConforming ), nameof( HotspotAllowMirrorHorizontal ), nameof( HotspotAllowMirrorVertical ) );
 		}
 
 		static Vector2 CalculateTextureSize( Material material )
 		{
-			Vector2 textureSize = 512;
-			if ( material is null )
-				return textureSize;
-
 			var width = material.Attributes.GetInt( "WorldMappingWidth" );
 			var height = material.Attributes.GetInt( "WorldMappingHeight" );
-			var texture = material.FirstTexture;
-
-			if ( texture != null )
-			{
-				textureSize.x = width > 0 ? width : (texture.Size.x * 0.25f);
-				textureSize.y = height > 0 ? height : (texture.Size.y * 0.25f);
-			}
-			else
-			{
-				if ( width > 0 ) textureSize.x = width;
-				if ( height > 0 ) textureSize.y = height;
-			}
-
-			return textureSize;
+			var size = material.FirstTexture?.Size * 0.25f ?? new Vector2( 512 );
+			return new Vector2( width > 0 ? width : size.x, height > 0 ? height : size.y );
 		}
-
-		static readonly RectEditor.RectAssetData EmptyRectData = new();
 
 		[Shortcut( "mesh.apply-hotspot", "Alt+H", typeof( SceneViewWidget ) )]
 		void ApplyMaterialByHotspot() => ApplyMaterialByHotspot( _meshTool.ActiveMaterial, false );
@@ -373,46 +214,42 @@ partial class FaceTool
 		void ApplyMaterialByHotspot( Material material, bool perFace )
 		{
 			using var scope = SceneEditorSession.Scope();
-			if ( HotspotUseActiveMaterial && (material is null || !material.IsValid()) ) return;
+			var layouts = new Dictionary<Material, RectEditor.RectAssetData>();
+			var mapped = 0;
 
-			using ( SceneEditorSession.Active.UndoScope( "Apply Material By Hotspot" )
+			using var undo = SceneEditorSession.Active.UndoScope( "Apply Material By Hotspot" )
 				.WithComponentChanges( _components )
-				.Push() )
-			{
-				foreach ( var group in _faceGroups )
-				{
-					var mesh = group.Key.Mesh;
-					if ( HotspotUseActiveMaterial )
-					{
-						var faces = group.Select( x => x.Handle ).ToArray();
-						mesh.AssignMaterialToFaces( faces, material );
+				.Push();
 
-						ApplyHotspotForFaces( mesh, group.Key.WorldTransform, faces, material, perFace );
-					}
-					else
+			foreach ( var group in _faceGroups )
+			{
+				var mesh = group.Key.Mesh;
+				foreach ( var selection in group.GroupBy( face => HotspotUseActiveMaterial ? material : mesh.GetFaceMaterial( face.Handle ) ) )
+				{
+					var target = selection.Key;
+					if ( !target.IsValid() ) continue;
+
+					if ( !layouts.TryGetValue( target, out var layout ) )
 					{
-						foreach ( var materialGroup in group.GroupBy( face => mesh.GetFaceMaterial( face.Handle ) ) )
-						{
-							var faces = materialGroup.Select( x => x.Handle ).ToArray();
-							ApplyHotspotForFaces( mesh, group.Key.WorldTransform, faces, materialGroup.Key, perFace );
-						}
+						layout = RectEditor.RectAssetData.Find( AssetSystem.FindByPath( target.ResourcePath ) );
+						layouts[target] = layout;
 					}
+					if ( layout is null ) continue;
+
+					var faces = selection.Select( x => x.Handle ).ToArray();
+					mapped += ComputeHotspotUVsForFaces( mesh, group.Key.WorldTransform, faces, target, layout,
+						CalculateTextureSize( target ), perFace, HotspotTiling, HotspotConforming, HotspotAllowMirrorHorizontal, HotspotAllowMirrorVertical );
 				}
 			}
+
+			if ( mapped < _faces.Length )
+			{
+				var message = HotspotUseActiveMaterial && mapped == 0
+					? $"Cannot apply hotspot. Check the Rectangle Definition on the active material ({material?.ResourcePath})."
+					: $"Skipped {_faces.Length - mapped} faces without a matching hotspot. Check their material and rectangle definition.";
+				EditorWindow.StatusBar.ShowMessage( message );
+			}
 		}
-
-		private void ApplyHotspotForFaces( PolygonMesh mesh, Transform transform, FaceHandle[] faces, Material material, bool perFace )
-		{
-			if ( faces.Length == 0 ) return;
-
-			var resourcePath = material is not null && material.IsValid() ? material.ResourcePath : null;
-			var data = !string.IsNullOrEmpty( resourcePath )
-				? RectEditor.RectAssetData.Find( AssetSystem.FindByPath( resourcePath ) ) ?? EmptyRectData
-				: EmptyRectData;
-			var size = CalculateTextureSize( material );
-			ComputeHotspotUVsForFaces( mesh, transform, faces, data, (int)size.x, (int)size.y, perFace, HotspotTiling, HotspotConforming, HotspotAllowMirrorHorizontal, HotspotAllowMirrorVertical );
-		}
-
 
 		[Shortcut( "mesh.find-replace-material-tool", "SHIFT+R", typeof( SceneViewWidget ) )]
 		void OpenFindReplaceMaterialTool()

@@ -25,7 +25,7 @@ public class AssetLocations : TreeView
 	public AssetLocations( AssetBrowser parent ) : base( parent )
 	{
 		// Sorry logic
-		SetStyles( $"AssetLocations{{ border: 8px solid {Theme.ControlBackground.Hex}; }}" );
+		SetStyles( $"AssetLocations{{ border: 8px solid {Theme.WidgetBackground.Hex}; }}" );
 
 		MinimumSize = 200;
 		ItemSelected = OnItemClicked;
@@ -48,7 +48,7 @@ public class AssetLocations : TreeView
 	protected override void OnPaint()
 	{
 		Paint.ClearPen();
-		Paint.SetBrush( Theme.ControlBackground );
+		Paint.SetBrush( Theme.WidgetBackground );
 		Paint.DrawRect( LocalRect );
 
 		base.OnPaint();

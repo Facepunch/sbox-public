@@ -301,6 +301,43 @@ public readonly partial struct Fill
 		return new Fill( gradient, coordinates );
 	}
 
+	/// <summary>
+	/// A linear gradient between two drawing-coordinate points, resolved for the one shape with these bounds. Unlike the
+	/// public overload it doesn't allocate, so a caller keeping its own brush can build it for each draw.
+	/// Points must be distinct and stops ordered.
+	/// </summary>
+	internal static Fill LinearGradient( Rect bounds, Vector2 start, Vector2 end, in GradientStop first, in GradientStop last )
+	{
+		return CreatePlacedGradient( bounds, start, end, GradientInfo.GradientTypes.Linear, first, last );
+	}
+
+	/// <summary>
+	/// A circular gradient around a drawing-coordinate point, resolved for the one shape with these bounds without
+	/// allocating. The radius must be positive and stops ordered.
+	/// </summary>
+	internal static Fill RadialGradient( Rect bounds, Vector2 center, float radius, in GradientStop first, in GradientStop last )
+	{
+		return CreatePlacedGradient( bounds, center, center + new Vector2( radius, 0 ), GradientInfo.GradientTypes.Radial, first, last );
+	}
+
+	static Fill CreatePlacedGradient( Rect bounds, Vector2 start, Vector2 end, GradientInfo.GradientTypes type, in GradientStop first, in GradientStop last )
+	{
+		ValidateStop( first.Offset, first.Color, 0 );
+		ValidateStop( last.Offset, last.Color, first.Offset );
+		var delta = end - start;
+		var distance = delta.Length;
+		if ( !start.IsFinite || !float.IsFinite( distance * 2 ) || distance <= 0 )
+			throw new ArgumentOutOfRangeException( nameof( end ), "Gradient points must be finite and distinct." );
+
+		var gradient = CreateGradientInfo( type, 0 );
+		gradient.Circle = type == GradientInfo.GradientTypes.Radial;
+		gradient.ColorOffsets = gradient.ColorOffsets
+			.Add( new() { color = first.Color, offset = first.Offset } )
+			.Add( new() { color = last.Color, offset = last.Offset } );
+		GradientCoordinates.Place( bounds, start, delta, distance, ref gradient, out var tile );
+		return new Fill( Color.Transparent, null, gradient, tile, Color.White, BackgroundRepeat.Clamp, default, 0, default );
+	}
+
 	// Shared by value copies of Fill. Pixel and percentage resolution does not allocate;
 	// calc expressions use Length's existing expression evaluator.
 	sealed class GradientCoordinates
@@ -343,6 +380,14 @@ public readonly partial struct Fill
 		public void Resolve( Rect bounds, ref GradientInfo gradient, out Vector4 backgroundRect )
 		{
 			GetPoints( bounds, out var start, out var delta, out var distance );
+			Place( bounds, start, delta, distance, ref gradient, out backgroundRect );
+		}
+
+		/// <summary>
+		/// Works out the tile, relative to the bounds, that puts the shader's gradient between the resolved points.
+		/// </summary>
+		public static void Place( Rect bounds, Vector2 start, Vector2 delta, float distance, ref GradientInfo gradient, out Vector4 backgroundRect )
+		{
 			if ( gradient.GradientType == GradientInfo.GradientTypes.Conic )
 			{
 				var offset = start - bounds.Position;

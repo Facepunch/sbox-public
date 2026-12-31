@@ -26,7 +26,21 @@ internal sealed class MeshletStore : IDisposable
 	public readonly record struct Range( int PageSlot, uint FirstIndex, uint IndexCount, int BaseVertex, int PositionPage, long PositionOffset );
 
 	/// <summary>Where a range's indices and vertices are on the CPU, to build from.</summary>
-	public sealed record Source( BufferHandle IndexPage, IndexFormat Format, MeshIndexBuffer Indices, int IndexBase, MeshVertexBuffer Vertices, Borealis.Source2.Models.VertexField Position, int VertexBase );
+	public sealed record Source( BufferHandle IndexPage, IndexFormat Format, MeshIndexBuffer Indices, int IndexBase, MeshVertexBuffer Vertices, Borealis.Source2.Models.VertexField Position, int VertexBase )
+	{
+		/// <summary>A draw's indices and vertices, from where these start: shared vertices where they're stored, not written out.</summary>
+		public Source At( int firstIndex, int baseVertex )
+		{
+			var (vertices, position, vertex) = (Vertices, Position, VertexBase + baseVertex);
+			if ( vertices.Shared is { } shared )
+			{
+				(_, vertices, vertex) = shared.Stored( vertex );
+				position = vertices.Find( "POSITION" ) ?? position;
+			}
+
+			return this with { IndexBase = IndexBase + firstIndex, Vertices = vertices, Position = position, VertexBase = vertex };
+		}
+	}
 
 	/// <summary>Records each meshlet page holds.</summary>
 	public const int PageRecords = 1 << 17;

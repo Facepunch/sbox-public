@@ -237,12 +237,12 @@ public sealed partial class Session
 
 		if ( resource.Compiled is { } compiled )
 		{
-			return new MovieProject( compiled ) { Color = Theme.Primary };
+			return new MovieProject( compiled ) { Color = Theme.Blue };
 		}
 
 		// Fall back to an empty project
 
-		return new MovieProject { Color = Theme.Primary };
+		return new MovieProject { Color = Theme.Blue };
 	}
 
 	private static JsonNode? LoadEditorData( IMovieResource resource )
@@ -356,7 +356,7 @@ public sealed partial class Session
 
 	public CreateSequenceResult CreateSequence( IReadOnlyList<TrackView> trackViews, MovieTimeRange timeRange )
 	{
-		var project = new MovieProject { Color = Theme.Primary };
+		var project = new MovieProject { Color = Theme.Blue };
 
 		var minTime = MovieTime.MaxValue;
 		var maxTime = MovieTime.MinValue;

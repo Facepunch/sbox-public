@@ -1,4 +1,5 @@
 using Sandbox.Network;
+using Button = Sandbox.Mapping.Button;
 
 namespace NetSim;
 
@@ -90,6 +91,44 @@ public class RpcTests
 			var count = RpcProbe.Calls.Count( c => c == expected );
 			Assert.AreEqual( on.Contains( peer ) ? 1 : 0, count, $"{call} on {peer}. Calls:\n{string.Join( "\n", RpcProbe.Calls )}" );
 		}
+	}
+
+	[TestMethod]
+	[DataRow( 0 )]
+	[DataRow( 2 )]
+	public void EngineRpcAcceptsOlderAndNewerSenders( int count )
+	{
+		using var sim = new NetSimulation();
+		var client = sim.Join();
+		sim.RunSeconds( 1 );
+		sim.As( sim.Host, () =>
+		{
+			var button = new GameObject().Components.Create<Button>();
+			Assert.IsFalse( button.IsOn );
+			var bs = ByteStream.Create( 64 );
+			try
+			{
+				bs.Write( Rpc.RpcTarget.Object );
+				bs.Write( button.GameObject.Id );
+				bs.Write( button.Id );
+				bs.Write( MethodDescription.GetScriptIdentity( typeof( Button ).GetMethod( nameof( Button.TurnOn ) ) ) );
+				bs.Write( (byte)0 ); // No generic arguments
+				bs.Write( (byte)count );
+				if ( count > 0 )
+				{
+					bs.Write( (byte)BytePack.Identifier.Null ); // Presser
+					bs.Write( (byte)0xff ); // Unknown to this build
+				}
+
+				bs.Position = 0;
+				Rpc.IncomingRpc( bs, Connection.Find( client.Local.Id ) );
+				Assert.IsTrue( button.IsOn );
+			}
+			finally
+			{
+				bs.Dispose();
+			}
+		} );
 	}
 
 	[TestMethod]

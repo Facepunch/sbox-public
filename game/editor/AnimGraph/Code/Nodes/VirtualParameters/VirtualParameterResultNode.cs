@@ -8,5 +8,5 @@ public abstract class VirtualParameterResultNode : Node
 {
 	public override bool CanClone => false;
 	public override bool CanRemove => HasDuplicate;
-	public override Color PrimaryColor => Theme.Red;
+	public override Color PrimaryColor => GraphColors.Red;
 }

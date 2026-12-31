@@ -8,6 +8,7 @@ internal interface IShaderGraph
 	SurfaceSettings Surface { get; }
 	bool IsSubgraph { get; }
 	bool UsesLegacyTextureKeys { get; }
+	(string Name, string Description) FunctionInfo { get; }
 	GraphNode MaterialOutput { get; }
 	IEnumerable<GraphNode> Nodes { get; }
 	IEnumerable<GraphNode> WarningNodes => Nodes;
@@ -27,6 +28,7 @@ internal sealed class GraphSnapshot : IShaderGraph
 	public SurfaceSettings Surface { get; }
 	public bool IsSubgraph { get; }
 	public bool UsesLegacyTextureKeys { get; }
+	public (string Name, string Description) FunctionInfo { get; }
 	public IEnumerable<GraphNode> Nodes => nodes;
 	public GraphNode MaterialOutput => outputCount switch
 	{
@@ -42,6 +44,7 @@ internal sealed class GraphSnapshot : IShaderGraph
 		Surface = document.Surface;
 		IsSubgraph = document.IsSubgraph;
 		UsesLegacyTextureKeys = document.UsesLegacyTextureKeys;
+		FunctionInfo = document.FunctionInfo;
 		outputCount = document.OutputNodes.Count;
 		if ( outputCount > 0 ) output = document.OutputNodes[0].Id;
 
@@ -90,6 +93,7 @@ internal sealed class PreviewGraph : IShaderGraph
 	public SurfaceSettings Surface { get; private set; }
 	public bool IsSubgraph { get; }
 	public bool UsesLegacyTextureKeys { get; }
+	public (string Name, string Description) FunctionInfo { get; }
 	public IEnumerable<GraphNode> Nodes => nodes.Values;
 	private readonly HashSet<string> materialOutputs = new();
 	public GraphNode MaterialOutput => materialOutputs.Count switch
@@ -106,6 +110,7 @@ internal sealed class PreviewGraph : IShaderGraph
 		Surface = source.Surface;
 		IsSubgraph = source.IsSubgraph;
 		UsesLegacyTextureKeys = source.UsesLegacyTextureKeys;
+		FunctionInfo = source.FunctionInfo;
 		nodes = source.Nodes.ToDictionary( node => node.Id, node => node.CopyForCompiler() );
 		foreach ( var node in nodes.Values )
 			if ( node.IsOutput ) materialOutputs.Add( node.Id );
@@ -141,6 +146,7 @@ internal sealed class WorkerGraph( GraphSnapshot snapshot ) : IShaderGraph
 	public SurfaceSettings Surface => snapshot.Surface;
 	public bool IsSubgraph => snapshot.IsSubgraph;
 	public bool UsesLegacyTextureKeys => snapshot.UsesLegacyTextureKeys;
+	public (string Name, string Description) FunctionInfo => snapshot.FunctionInfo;
 	public GraphNode MaterialOutput => Copy( snapshot.MaterialOutput );
 	public IEnumerable<GraphNode> Nodes => snapshot.Nodes.Select( Copy );
 

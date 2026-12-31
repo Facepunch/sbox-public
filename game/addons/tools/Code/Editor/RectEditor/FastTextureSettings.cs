@@ -1,4 +1,4 @@
-﻿namespace Editor.RectEditor;
+namespace Editor.RectEditor;
 
 public enum MappingMode
 {
@@ -6,14 +6,14 @@ public enum MappingMode
 	/// Unwrap the selected faces and attempt to fit them into the current rectangle.
 	/// Forces the faces into a grid-like alignment (straightens curves).
 	/// </summary>
-	[Icon( "auto_awesome_mosaic" )]
+	[Title( "Square" ), Icon( "auto_awesome_mosaic" )]
 	UnwrapSquare,
 
 	/// <summary>
 	/// Unwrap the selected faces while maintaining their shape and angles.
 	/// Best for organic shapes or when distortion should be minimized.
 	/// </summary>
-	[Icon( "texture" )]
+	[Title( "Conform" ), Icon( "texture" )]
 	UnwrapConforming,
 
 	/// <summary>
@@ -25,7 +25,7 @@ public enum MappingMode
 	/// <summary>
 	/// Use the existing UVs of the selected faces, but fit them to the current rectangle
 	/// </summary>
-	[Icon( "view_in_ar" )]
+	[Title( "Existing" ), Icon( "view_in_ar" )]
 	UseExisting
 }
 
@@ -40,7 +40,7 @@ public enum AlignmentMode
 
 public enum ScaleMode
 {
-	[Title( "Fit To Rectangle" ), Icon( "aspect_ratio" )]
+	[Title( "Fit" ), Icon( "aspect_ratio" )]
 	Fit,
 
 	[Title( "World Scale" ), Icon( "public" )]
@@ -101,7 +101,7 @@ public class FastTextureSettings
 		Load();
 	}
 
-	[Category( "UV Mapping" ), WideMode( HasLabel = false )]
+	[WideMode]
 	public MappingMode Mapping
 	{
 		get => _mapping;
@@ -115,7 +115,6 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "UV Mapping" )]
 	public bool ShowRects
 	{
 		get => _showRects;
@@ -129,7 +128,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "UV Mapping" ), Title( "Tile View" )]
+	[Title( "Tile View" )]
 	public bool IsTileView
 	{
 		get => _isTileView;
@@ -143,7 +142,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Alignment" ), WideMode( HasLabel = false )]
+	[WideMode]
 	public AlignmentMode Alignment
 	{
 		get => _alignment;
@@ -157,7 +156,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Alignment" ), Title( "Horizontal Flip" )]
+	[Title( "Horizontal Flip" )]
 	public bool IsFlippedHorizontal
 	{
 		get => _isFlippedHorizontal;
@@ -171,7 +170,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Alignment" ), Title( "Vertical Flip" )]
+	[Title( "Vertical Flip" )]
 	public bool IsFlippedVertical
 	{
 		get => _isFlippedVertical;
@@ -185,7 +184,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Tiling" ), WideMode( HasLabel = false )]
+	[WideMode]
 	public ScaleMode ScaleMode
 	{
 		get => _scaleMode;
@@ -197,9 +196,11 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Tiling" )]
-	[HideIf( nameof( ScaleMode ), ScaleMode.Fit )]
-	[WideMode( HasLabel = false )]
+	[Hide] private bool Tiled => ScaleMode is ScaleMode.TileU or ScaleMode.TileV;
+	[Hide] private bool CanRepeat => Tiled && TileMode == TileMode.Repeat;
+
+	[ShowIf( nameof( Tiled ), true )]
+	[WideMode]
 	public TileMode TileMode
 	{
 		get => _tileMode;
@@ -211,8 +212,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Tiling" )]
-	[HideIf( nameof( ScaleMode ), ScaleMode.Fit )]
+	[ShowIf( nameof( CanRepeat ), true )]
 	[WideMode]
 	[Range( 0.125f, 8.0f ), Step( 0.125f )]
 	public float Repeat
@@ -226,7 +226,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Debug" ), WideMode( HasLabel = false )]
+	[WideMode]
 	public DebugMode DebugMode
 	{
 		get => _debugMode;
@@ -238,8 +238,8 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Inset" )]
-	[WideMode( HasLabel = false )]
+	[HideIf( nameof( ScaleMode ), ScaleMode.WorldScale )]
+	[WideMode]
 	[Range( 0.0f, 32.0f ), Step( 1.0f )]
 	public float InsetX
 	{
@@ -254,8 +254,8 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Inset" )]
-	[WideMode( HasLabel = false )]
+	[HideIf( nameof( ScaleMode ), ScaleMode.WorldScale )]
+	[WideMode]
 	[Range( 0.0f, 32.0f ), Step( 1.0f )]
 	public float InsetY
 	{
@@ -317,7 +317,7 @@ public class FastTextureSettings
 		}
 	}
 
-	[Category( "Alignment" ), Button( "Pick Edge", "border_vertical" )]
+	[Hide]
 	public void PickEdge()
 	{
 		IsPickingEdge = !IsPickingEdge;

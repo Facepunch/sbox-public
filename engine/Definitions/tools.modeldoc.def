@@ -1,8 +1,8 @@
 ident "modeldoc"
 nativedll tools/modeldoc_service.dll
 inherit "engine.def"
-inherit "tools.def"
-skipall "tools.def"
+inherit "tools.assetsystem.def"
+skipall "tools.assetsystem.def"
 
 
 // A static function to report exceptions to in C#
@@ -21,5 +21,4 @@ pch "modeldoc_service_pch.h"
 include "tier3"
 include "common/*"
 include "resources"
-include "tools/*"
 include "modeldoc/*"

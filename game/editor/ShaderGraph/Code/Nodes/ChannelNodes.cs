@@ -4,6 +4,9 @@ namespace Editor.ShaderGraph;
 
 public enum SwizzleChannel { Red, Green, Blue, Alpha }
 
+// Each non-empty combination is both a saved option and an XYZW bit mask.
+internal enum MaskChannels { X = 1, Y, XY, Z, XZ, YZ, XYZ, W, XW, YW, XYW, ZW, XZW, YZW, XYZW }
+
 [Sandbox.SkipHotload]
 internal static class ChannelNodes
 {
@@ -30,6 +33,45 @@ internal static class ChannelNodes
 			(ShaderChoice)new ShaderChoice<SwizzleChannel>( $"{channel}Out", defaultValue: channel )
 			{ Description = $"Choose which input component to copy into {channel}." } )
 	};
+
+	internal static readonly ShaderChoice<MaskChannels> Mask = new( "Channels", defaultValue: MaskChannels.XY )
+	{
+		Preview = ChoicePreview.Declaration,
+		Description = "Keep at least one channel. Selected channels are packed in XYZW order."
+	};
+
+	internal static readonly NodeDefinition ComponentMask = new( "ComponentMask", ["Input"], ["Result"], MaskComponents,
+		ResultWidth: 2, Category: "Channel", Title: "Component Mask", Aliases: ["Channel Mask", "RGBA Mask"] )
+	{
+		Choices = [Mask],
+		Description = "Keep selected components in order. XZW returns a float3 containing X, Z and W. Missing components return zero."
+	};
+
+	private static readonly NodeDefinition[] MaskWidths =
+	[
+		ComponentMask with { ResultWidth = 1 },
+		ComponentMask,
+		ComponentMask with { ResultWidth = 3 },
+		ComponentMask with { ResultWidth = 4 }
+	];
+
+	internal static NodeDefinition DescribeMask( GraphNode node )
+	{
+		var index = node.SelectedIndex( Mask );
+		return index < 0 ? ComponentMask : MaskWidths[Mask.Options[index].Length - 1];
+	}
+
+	internal static string ReadMask( GraphNode node ) => Mask.Options[Mask.Read( node )];
+
+	private static SurfaceCompiler.Value MaskComponents( SurfaceCompiler compiler, GraphNode node, string output )
+	{
+		var input = compiler.Input( node, "Input" );
+		var channels = ReadMask( node );
+		if ( channels.Length == 1 ) return input.Component( "XYZW".IndexOf( channels[0] ) );
+
+		var source = input.Width == 1 ? $"float4( {input.Code}, 0, 0, 0 )" : input.As( 4 );
+		return new( $"{source}.{channels.ToLowerInvariant()}", channels.Length );
+	}
 
 	internal static string AppendError( int a, int b ) =>
 		$"Append Vector has {a + b} components ({a} + {b}). Choose a smaller output or use Split Vector to keep at most four.";

@@ -6,7 +6,8 @@ namespace Sandbox;
 [Expose]
 [Title( "Spot Light" )]
 [Category( "Light" )]
-[Icon( "light_mode" )]
+[Icon( "highlight" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/spotlight.png" )]
 [Alias( "SpotLightComponent" )]
 public class SpotLight : Light

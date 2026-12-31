@@ -29,6 +29,7 @@ internal static class LightPacking
 		ref readonly var d = ref light.Description;
 		var cookie = light.LightCookie is { } texture && texture.IsValid() && !texture.IsError;
 		packed = d.Type == SceneLight.TypeDirectional ? PackBakedDirectional( d ) : Pack( d, cookie );
+		if ( light is SceneAreaLight area ) area.Emitter.Pack( ref packed, d.Range );
 		packed.LightModulatorOffset = d.LightModulatorOffset;
 		packed.LightModulatorCount = d.LightModulatorCount;
 		flags = d.Flags;

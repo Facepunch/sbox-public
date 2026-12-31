@@ -146,16 +146,10 @@ public class ErrorList : Widget
 	{
 		var rect = btn.LocalRect;
 
-		Paint.SetBrush( Theme.Primary.WithAlpha( Paint.HasMouseOver ? 0.2f : 0.1f ) );
-		Paint.ClearPen();
+		if ( active ) Theme.DrawButtonBox( rect, Theme.ButtonBackground );
+		else Theme.DrawHover( rect );
 
-		if ( active )
-		{
-			Paint.SetPen( Theme.Primary.WithAlpha( 0.4f ), 2.0f );
-			Paint.DrawRect( rect, 2 );
-		}
-
-		rect = rect.Shrink( 8, 3 );
+		rect = rect.Shrink( 6, 3 );
 
 		Paint.Antialiasing = true;
 		Paint.SetPen( color.WithAlpha( Paint.HasMouseOver ? 1 : 0.7f ), 3.0f );
@@ -170,7 +164,7 @@ public class ErrorList : Widget
 		rect.Left = iconRect.Right + 2;
 		Paint.SetDefaultFont();
 		Paint.SetPen( Theme.Text.WithAlpha( active ? 1 : 0.4f ), 3.0f );
-		Paint.DrawText( rect, btn.Text, TextFlag.Center );
+		Paint.DrawText( rect, btn.Text, TextFlag.LeftCenter );
 
 		return true;
 	}

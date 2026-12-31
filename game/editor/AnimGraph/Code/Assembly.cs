@@ -1,5 +1,4 @@
 global using Editor;
-global using Editor.NodeEditor;
 global using Editor.AnimGraph;
 global using Editor.AnimGraph.Nodes;
 global using System;

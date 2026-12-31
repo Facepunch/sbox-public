@@ -5,7 +5,7 @@ internal readonly struct ClipEventLayout( float width, int frameCount, float fra
 	public const float HeaderWidth = 200;
 	public const float LaneHeight = 32;
 	public const float RulerHeight = 24;
-	public static Color RangeBackground => Theme.ControlBackground.LerpTo( Theme.WidgetBackground, 0.2f );
+	public static Color RangeBackground => GraphColors.Background.LerpTo( GraphColors.Panel, 0.2f );
 
 	public float LastFrame => MathF.Max( frameCount - 1, 1 );
 	public float FrameRate => frameRate > 0 ? frameRate : 1;
@@ -89,19 +89,19 @@ internal readonly struct ClipEventLayout( float width, int frameCount, float fra
 		}
 	}
 
-	public void PaintGrid( float height )
+	public void DrawGrid( Painter painter, float height )
 	{
-		Paint.SetPen( Theme.TextControl.WithAlpha( 0.02f ), 1 );
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.02f ), 1 );
 		foreach ( var frame in RulerFrames( true ) )
 		{
 			var x = MathF.Round( FrameToX( frame ) ) + 0.5f;
-			Paint.DrawLine( new Vector2( x, 0 ), new Vector2( x, height ) );
+			painter.Line( new Vector2( x, 0 ), new Vector2( x, height ) );
 		}
-		Paint.SetPen( Theme.TextControl.WithAlpha( 0.02f ), 2 );
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.02f ), 2 );
 		foreach ( var frame in RulerFrames() )
 		{
 			var x = MathF.Round( FrameToX( frame ) ) + 0.5f;
-			Paint.DrawLine( new Vector2( x, 0 ), new Vector2( x, height ) );
+			painter.Line( new Vector2( x, 0 ), new Vector2( x, height ) );
 		}
 	}
 }

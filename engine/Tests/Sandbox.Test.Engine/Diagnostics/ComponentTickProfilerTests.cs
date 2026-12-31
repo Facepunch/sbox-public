@@ -67,7 +67,7 @@ public class ComponentTickProfilerTests : SceneTest
 		var result = capture.GetAwaiter().GetResult();
 		CollectionAssert.AreEqual( new[] { 1, 2, 3 }, calls );
 		Assert.AreEqual( 0UL, result.DroppedEvents );
-		Assert.AreEqual( 0, result.IncompleteScopes );
+		Assert.IsFalse( OwnSpans.On( result, "Test.ComponentTick.Body" ).Any( x => x.Incomplete ) );
 		var names = result.Sites.ToDictionary( x => x.Id, x => x.Name );
 		var ticks = result.Spans.Where( x => names[x.ScopeId] == $"{typeof( CpuTickProbe ).FullName}.{phase}"
 			|| names[x.ScopeId] == $"{typeof( OtherCpuTickProbe ).FullName}.{phase}" ).ToArray();

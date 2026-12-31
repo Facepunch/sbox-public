@@ -183,6 +183,9 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		return obj;
 	}
 
+	// LoadGameResource reads the file. A native manifest here would also load and pin every dependency of every registered
+	// prefab, outfit, etc. A project registers them all at once, and more than 65535 resources loading at once is fatal in
+	// native. WaitForLoadAsync makes a manifest for the tools that need one.
 	private void InitPromise( ResourceId id )
 	{
 		// a GUID-only promise has no path yet, will only become known by something else finding it
@@ -196,11 +199,6 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 			ResourceId = ResourcePath.FastHash();
 #pragma warning restore CS0618 // Type or member is obsolete
 			ResourceIdLong = ResourcePath.FastHash64();
-
-			// LoadGameResource reads the file. A native manifest here would also load and pin
-			// every dependency of every registered prefab, outfit, etc. Tools await it in WaitForLoadAsync.
-			if ( Application.IsEditor )
-				Manifest = AsyncResourceLoader.Load( ResourcePath );
 		}
 
 		if ( id.Guid is Guid guid && guid != default )

@@ -213,7 +213,7 @@ public sealed class LightingDock : Widget
 		actions.Add( new Button( "Bake lightmap", "wb_twilight" )
 		{
 			FixedHeight = actionHeight,
-			Tint = Color.Lerp( Theme.SidebarBackground, Theme.Primary, 0.55f ),
+			Tint = Theme.Primary,
 			Enabled = !session.IsMounted && session.Scene.Source is not null,
 			Clicked = Bake
 		}, 1 );

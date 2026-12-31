@@ -14,7 +14,7 @@ internal static partial class ThumbLoader
 		return url.StartsWith( "thumb:" );
 	}
 
-	internal static Texture Load( string filename )
+	internal static Texture Load( string filename, bool compress = false )
 	{
 		try
 		{
@@ -25,7 +25,7 @@ internal static partial class ThumbLoader
 
 			placeholder.IsLoaded = false;
 
-			_ = LoadIntoTexture( filename, placeholder, GlobalContext.Current.CancellationTokenSource?.Token ?? default );
+			_ = LoadIntoTexture( filename, placeholder, compress, GlobalContext.Current.CancellationTokenSource?.Token ?? default );
 
 			return placeholder;
 		}
@@ -36,7 +36,7 @@ internal static partial class ThumbLoader
 		}
 	}
 
-	internal static async Task LoadIntoTexture( string url, Texture placeholder, CancellationToken ct = default )
+	internal static async Task LoadIntoTexture( string url, Texture placeholder, bool compress = false, CancellationToken ct = default )
 	{
 		try
 		{
@@ -86,7 +86,7 @@ internal static partial class ThumbLoader
 				var packageInfo = await Package.FetchAsync( filename, true );
 				if ( packageInfo == null || ct.IsCancellationRequested ) return;
 
-				var thumb = await ImageUrl.LoadFromUrl( packageInfo.Thumb, ct );
+				var thumb = await ImageUrl.LoadFromUrl( packageInfo.Thumb, compress, ct );
 				if ( thumb == null || ct.IsCancellationRequested )
 				{
 					thumb?.Dispose();

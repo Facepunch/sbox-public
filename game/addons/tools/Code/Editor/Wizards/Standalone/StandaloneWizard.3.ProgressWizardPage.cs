@@ -90,7 +90,7 @@ partial class StandaloneWizard
 			r.Width *= LastProgress.ProgressFraction.Clamp( 0, 1 );
 
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue );
+			Paint.SetBrush( Theme.Primary );
 			Paint.DrawRect( r, Theme.ControlRadius );
 
 			return false;

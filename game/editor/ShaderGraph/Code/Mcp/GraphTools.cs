@@ -11,7 +11,7 @@ namespace Editor.ShaderGraph;
 /// <summary>Headless edits share an open tab's undo history. Each mutation returns the revision for the next edit.</summary>
 public static partial class GraphTools
 {
-	/// <summary>Create a Surface or PostProcess graph and its sibling shader under the project's Assets folder. A new post-process passes scene color through.</summary>
+	/// <summary>Create a Surface, Sky or PostProcess graph and its sibling shader under the project's Assets folder. A new post-process passes scene color through.</summary>
 	[McpTool( "shadergraph_create" )]
 	public static async Task<object> CreateAsync( string path, string domain = "Surface" )
 	{
@@ -32,13 +32,14 @@ public static partial class GraphTools
 		return domain?.ToLowerInvariant() switch
 		{
 			"surface" => GraphDocument.Create(),
+			"sky" => GraphDocument.CreateSky(),
 			"postprocess" => GraphDocument.CreatePostProcess(),
-			_ => throw new ArgumentException( "Choose Surface or PostProcess." )
+			_ => throw new ArgumentException( "Choose Surface, Sky or PostProcess." )
 		};
 	}
 
 	/// <summary>Inspect a graph, including unsaved tab edits. Use includeNodes=false to get its revision and output ID without reading every node.
-	/// Domain identifies Surface, PostProcess or Function. Undo and redo name the available actions.
+	/// Domain identifies Surface, Sky, PostProcess or Function. Undo and redo name the available actions.
 	/// If output is null, outputNodes lists the candidates for repair. Inspect the output ID with shadergraph_inspect_node for its sockets.
 	/// When pendingEdit has a message, inspect again after the editor finishes its change.</summary>
 	[McpTool.ReadOnly( "shadergraph_inspect" )]
@@ -51,11 +52,11 @@ public static partial class GraphTools
 	{
 		var (doc, revision, unsaved, pendingEdit) = graph;
 		var settings = doc.HasSurfaceSettings
-			? new { shadingModel = doc.ShadingModel.ToString(), blendMode = doc.BlendMode.ToString() } : null;
+			? new { shadingModel = doc.ShadingModel.ToString(), blendMode = doc.BlendMode.ToString(), renderFace = doc.RenderFace.ToString() } : null;
 		return new
 		{
 			revision, unsaved, pendingEdit, settings, output = doc.MaterialOutput?.Id,
-			domain = doc.IsSubgraph ? "Function" : doc.Domain == NodeDomain.PostProcess ? "PostProcess" : "Surface",
+			domain = doc.DomainName,
 			undo = graph.Actions.Undo, redo = graph.Actions.Redo,
 			availablePreviewChannels = doc.MaterialOutput?.Kind == "FunctionResult" ? doc.PreviewMaterial.Inputs : null,
 			outputNodes = doc.OutputNodes.Select( n => n.Id ).ToArray(),
@@ -64,9 +65,9 @@ public static partial class GraphTools
 		};
 	}
 
-	/// <summary>Set surface shading (Lit, Unlit or Advanced) and blending (Opaque, Masked or Translucent). Omitted settings keep their current value.</summary>
+	/// <summary>Set surface shading (Lit, Unlit or Advanced) blending (Opaque, Masked or Translucent) and render face (Front, Both or Dynamic). Omitted settings keep their current value.</summary>
 	[McpTool( "shadergraph_set_surface" )]
-	public static Task<string> SetSurface( string path, string revision, string shadingModel = null, string blendMode = null )
+	public static Task<string> SetSurface( string path, string revision, string shadingModel = null, string blendMode = null, string renderFace = null )
 	{
 		static T Parse<T>( string name ) where T : struct, Enum =>
 			Enum.TryParse<T>( name, true, out var result ) && string.Equals( result.ToString(), name, StringComparison.OrdinalIgnoreCase ) && Enum.IsDefined( result )
@@ -74,8 +75,9 @@ public static partial class GraphTools
 
 		ShadingModel? shading = shadingModel == null ? null : Parse<ShadingModel>( shadingModel );
 		BlendMode? blend = blendMode == null ? null : Parse<BlendMode>( blendMode );
-		return EditAsync( path, revision, doc => doc.SetSurface( shading, blend ),
-			port: shading.HasValue ? nameof( ShadingModel ) : nameof( BlendMode ) );
+		RenderFace? faces = renderFace == null ? null : Parse<RenderFace>( renderFace );
+		return EditAsync( path, revision, doc => doc.SetSurface( shading, blend, faces ),
+			port: shading.HasValue ? nameof( ShadingModel ) : blend.HasValue ? nameof( BlendMode ) : nameof( RenderFace ) );
 	}
 
 	private sealed record GraphRead( GraphDocument Document, string Revision, bool Unsaved, string PendingEdit )
@@ -172,7 +174,7 @@ public static partial class GraphTools
 
 	private static object DescribeTypes( GraphRead graph, string filter, string node, string input, string output )
 	{
-		var nodes = graph == null ? NodeCatalog.Creatable : NodeCatalog.ForGraph( graph.Document.Domain );
+		var nodes = graph == null ? NodeCatalog.Creatable : NodeCatalog.ForGraph( graph.Document );
 		var socket = input ?? output;
 		int width = 0;
 		if ( node != null || socket != null )
@@ -271,11 +273,12 @@ public static partial class GraphTools
 	/// <summary>Edit a CommentNode annotation. Omitted fields keep their current values. Size is in canvas coordinates.</summary>
 	[McpTool( "shadergraph_set_comment" )]
 	public static Task<string> SetComment( string path, string revision, string node, string title = null, string description = null,
-		CommentColor? color = null, Vector2? size = null ) =>
+		CommentColor? color = null, Vector2? size = null, bool? shrink = null ) =>
 		EditAsync( path, revision, doc =>
 		{
 			var model = doc.FindNode( node );
 			var current = model.Comment;
+			if ( size.HasValue && (shrink ?? current.Shrink) ) throw new ArgumentException( "Turn off Shrink to set a manual size." );
 			if ( color.HasValue && !Enum.IsDefined( color.Value ) ) throw new ArgumentException( "Choose a comment color from the list." );
 			if ( size is {} s && (!s.IsFinite || GraphNode.CommentLimits.ClosestPoint( s ) != s) )
 				throw new ArgumentException( "Use a comment width and height between 64 and 10000." );
@@ -284,6 +287,7 @@ public static partial class GraphTools
 				Title = title ?? current.Title,
 				Description = description ?? current.Description,
 				Color = color ?? current.Color,
+				Shrink = shrink ?? current.Shrink,
 				Size = size ?? current.Size
 			} );
 		}, node, "Comment" );
@@ -346,7 +350,7 @@ public static partial class GraphTools
 	public static Task<string> RepairMaterialSettings( string path, string revision, string node ) =>
 		EditAsync( path, revision, doc => doc.RepairMaterialSettings( doc.FindNode( node ) ), node, "UI" );
 
-	/// <summary>Set the editing increment for a numeric constant. Zero restores the default increment.</summary>
+	/// <summary>Set the editing increment for a numeric constant or floating-point function input. Zero restores the default increment.</summary>
 	[McpTool( "shadergraph_set_parameter_step" )]
 	public static Task<string> SetParameterStep( string path, string revision, string node, float step ) =>
 		EditAsync( path, revision, doc => doc.SetParameterStep( doc.FindNode( node ), step ), node, "Step" );

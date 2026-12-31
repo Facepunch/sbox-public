@@ -1,9 +1,9 @@
 namespace Editor.AnimGraph;
 
 /// <summary>
-/// Marks a widget as the full-page editor for a node type, opened by
+/// Marks a panel as the full-page editor for a node type, opened by
 /// double-clicking the node in the graph. That's all it takes to add a page -
-/// give the widget a <c>( Widget parent, TNode node, Window window )</c>
+/// give the panel a <c>( TNode node, Window window )</c>
 /// constructor and implement <see cref="INodePage"/>.
 /// </summary>
 [AttributeUsage( AttributeTargets.Class )]
@@ -13,8 +13,8 @@ internal sealed class NodePageAttribute( Type nodeType ) : Attribute
 }
 
 /// <summary>
-/// Implemented by node page widgets so undo can swap the graph out from under
-/// them without recreating the widget - keeps view position and selection,
+/// Implemented by node page panels so undo can swap the graph out from under
+/// them without recreating the panel - keeps view position and selection,
 /// no flicker.
 /// </summary>
 internal interface INodePage
@@ -28,7 +28,7 @@ internal interface INodePage
 	/// <summary>
 	/// The canvas whose view gets remembered when navigating away.
 	/// </summary>
-	CanvasWidget ViewCanvas => this as CanvasWidget;
+	GraphViewport ViewCanvas => this as GraphViewport;
 
 	/// <summary>
 	/// The graph view currently receiving editing shortcuts.

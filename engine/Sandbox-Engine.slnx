@@ -17,6 +17,7 @@
     <Project Path="Launcher/SboxCli/Sbox-Cli.csproj" />
     <Project Path="Launcher/SboxBench/SboxBench.csproj" />
     <Project Path="Launcher/CrashReporter/CrashReporter.csproj" Id="652c4b4b-7f21-4884-9ad5-6a9032ce4ef9" />
+    <Project Path="Launcher/CrashWindow/CrashWindow.csproj" />
   </Folder>
   <Folder Name="/Borealis/">
     <Project Path="Borealis/Borealis.csproj" />

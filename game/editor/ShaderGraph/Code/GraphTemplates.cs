@@ -6,7 +6,7 @@ namespace Editor.ShaderGraph;
 /// <summary>Ordinary editable graphs built with the same validated operations as a blank canvas.</summary>
 internal static class GraphTemplates
 {
-	internal static readonly string[] Names = ["Textured Surface", "Rim Light", "Weathered Metal", "Screen Tint"];
+	internal static readonly string[] Names = ["Textured Surface", "Rim Light", "Weathered Metal", "Line", "Sprite", "Screen Tint"];
 
 	internal static GraphDocument Create( string name )
 	{
@@ -34,6 +34,45 @@ internal static class GraphTemplates
 				doc.SetConstant( roughness, [0.45f] );
 				doc.SetMaterialParameter( roughness, "Roughness", false );
 				Link( output, "Roughness", roughness );
+				break;
+			case "Line":
+			case "Sprite":
+				doc.SetSurface( ShadingModel.Unlit, BlendMode.Translucent, RenderFace.Both );
+				doc.PreviewModel = "primitive:plane";
+				var texture = Add( "TextureSampler" );
+				doc.SetTextureName( texture, name + "Texture" );
+				doc.SetChoice( texture, "AddressU", "Clamp" );
+				var color = Add( "Multiply" );
+				Link( color, "A", texture );
+				Link( output, "Albedo", color );
+
+				if ( name == "Line" )
+				{
+					var gradient = Add( "VertexColor" );
+					var linear = Add( "SrgbGammaToLinear" );
+					Link( linear, "In", gradient, "RGB" );
+					Link( color, "B", linear, "Out" );
+					var alpha = Add( "Multiply" );
+					Link( alpha, "A", texture, "A" );
+					Link( alpha, "B", gradient, "Alpha" );
+					Link( output, "Opacity", alpha );
+				}
+				else
+				{
+					doc.SetChoice( texture, "AddressV", "Clamp" );
+					var sheet = Add( "Flipbook" );
+					doc.SetInput( sheet, "Columns", [1] );
+					doc.SetInput( sheet, "Rows", [1] );
+					var frame = Add( "Float" );
+					doc.SetMaterialParameter( frame, "Frame", false );
+					Link( sheet, "Frame", frame );
+					Link( texture, "Coords", sheet );
+
+					Link( color, "B", Add( "Tint" ), "RGBA" );
+					var split = Add( "SplitVector" );
+					Link( split, "Input", color );
+					Link( output, "Opacity", split, "W" );
+				}
 				break;
 			case "Rim Light":
 			case "Screen Tint":

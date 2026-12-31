@@ -205,7 +205,14 @@ Mode( Forward );
 
     float LoadViewDepth( int2 fullResPos, GTAOConstants consts )
     {
-        return XeGTAO_ClampDepth( XeGTAO_ScreenSpaceToViewSpaceDepth( Depth::Get( fullResPos ), consts ) );
+        bool oblique = any( g_matProjectionToView[2].xy != 0.0f ) || any( g_matProjectionToView[3].xy != 0.0f );
+        if ( !oblique )
+            return XeGTAO_ClampDepth( XeGTAO_ScreenSpaceToViewSpaceDepth( Depth::Get( fullResPos ), consts ) );
+
+        // Oblique world geometry can reach the depth range normally reserved for viewmodels.
+        float depth = g_tDepthChain.Load( int3( fullResPos, 0 ) ).r;
+        float z = Depth::Linearize( Depth::Normalize( depth ), fullResPos + g_flPixelCenter );
+        return XeGTAO_ClampDepth( depth > g_flViewportMinZ && z > 0 ? z : g_flFarPlane );
     }
 
     // The prefilter's groups run past the edges of its MIPs; a write past the end of a storage image isn't safe everywhere

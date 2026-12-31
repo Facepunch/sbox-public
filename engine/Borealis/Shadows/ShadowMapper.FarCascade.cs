@@ -172,7 +172,7 @@ internal partial class ShadowMapper
 		// The camera can be half a cell from the centre on each axis, and a sphere of the distance around it must fit
 		var side = distance * 2.0f / (1.0f - 1.0f / FarCacheCells);
 		var grid = side / FarCacheCells;
-		var depthRange = extended ? FarCacheDepthRange : 131072f;
+		var depthRange = extended ? FarCacheDepthRange : CasterDistance;
 
 		var renderTags = view.RenderTags ?? [];
 		var excludeTags = view.ExcludeTags ?? [];

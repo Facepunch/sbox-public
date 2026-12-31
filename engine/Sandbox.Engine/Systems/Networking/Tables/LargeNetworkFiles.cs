@@ -559,5 +559,11 @@ internal partial class LargeNetworkFiles
 
 	// An unnamed request for a versioned source returns its manifest.
 	[Expose]
-	public record struct RequestFile( string Name, string Source = null, long Version = 0, long Offset = 0, ulong Fingerprint = 0 );
+	[BytePack.AppendOnly]
+	public record struct RequestFile(
+		string Name,
+		string Source = null,
+		long Version = 0,
+		long Offset = 0,
+		ulong Fingerprint = 0 );
 }

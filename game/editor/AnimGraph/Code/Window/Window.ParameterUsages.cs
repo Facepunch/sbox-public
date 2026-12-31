@@ -9,6 +9,6 @@ public partial class Window
 
 	internal void FindParameterUsages( IParameter parameter )
 	{
-		new ParameterUsagePopup( this, parameter ).OpenAtCursor();
+		ParameterUsagePopup.Open( this, parameter );
 	}
 }

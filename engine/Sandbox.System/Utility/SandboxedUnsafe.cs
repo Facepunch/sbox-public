@@ -54,6 +54,9 @@ internal static class SandboxedUnsafe
 
 	private static bool IsAcceptableUncached( Type t )
 	{
+		if ( t.IsDefined( typeof( BytePack.AppendOnlyAttribute ), false ) )
+			return false;
+
 		//Log.Info( $"Acceptable: {t} ?" );
 		foreach ( var field in t.GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public ) )
 		{

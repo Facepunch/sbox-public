@@ -21,7 +21,7 @@ public static partial class AssetSystem
 	/// Returns the primary asset from a registered project or installs the published package into the cloud directory.
 	/// </summary>
 	/// <param name="package"></param>
-	/// <param name="skipIfInstalled">Skip downloading the remote package if any version of this package is already installed.</param>
+	/// <param name="skipIfInstalled">Keep the installed revision, downloading any missing or incomplete files.</param>
 	/// <param name="loading"></param>
 	/// <param name="token"></param>
 	/// <exception cref="AggregateException">One or more files failed to download or verify. The package is not marked installed.</exception>
@@ -49,7 +49,15 @@ public static partial class AssetSystem
 		if ( !CanCloudInstall( package ) )
 			return null;
 
-		if ( !skipIfInstalled || !IsCloudInstalled( package ) )
+		// Selecting an asset can give us the latest package. Restore files from the installed
+		// revision so a missing dependency doesn't silently upgrade the project.
+		var installed = skipIfInstalled ? CloudDirectory.FindPackage( package.FullIdent ) : null;
+		var complete = installed is not null && await CloudDirectory.ValidatePackageAsync( installed, token );
+		if ( installed is not null && !ReferenceEquals( installed, CloudDirectory?.FindPackage( package.FullIdent ) ) )
+			return null; // Uninstalled or replaced while checking the files.
+
+		package = installed ?? package;
+		if ( !complete )
 		{
 			// download the manifest
 			await package.Revision.DownloadManifestAsync( token );
@@ -87,8 +95,7 @@ public static partial class AssetSystem
 			EditorEvent.Run( "package.changed.installed", package );
 		}
 
-		var primaryAssetName = package.PrimaryAsset;
-		return FindByPath( primaryAssetName );
+		return FindByPath( package.PrimaryAsset );
 	}
 
 	internal static void UninstallPackage( Package package )
@@ -205,6 +212,57 @@ public static partial class AssetSystem
 	}
 
 	/// <summary>
+	/// Returns the local primary path if the revision observed before a download is still
+	/// installed and its primary file is usable, even if a dependency is missing.
+	/// </summary>
+	public static string GetInstalledPrimaryPath( string packageIdent, Package.IRevision revision )
+	{
+		var package = CloudDirectory?.FindPackage( packageIdent );
+		return revision is not null && ReferenceEquals( package?.Revision, revision ) ? LocalPrimaryPath( package ) : null;
+	}
+
+	static string LocalPrimaryPath( Package package )
+	{
+		var path = package?.PrimaryAsset;
+		return !string.IsNullOrEmpty( path ) && CloudDirectory.HasPrimaryFile( path ) ? path : null;
+	}
+
+	/// <summary>
+	/// Returns the local primary path for an immediate drag while checking its dependencies
+	/// in the background. A missing primary takes the normal package download path.
+	/// </summary>
+	public static string GetCloudDragPath( string packageIdent )
+	{
+		var package = CloudDirectory.FindPackage( packageIdent );
+		var path = LocalPrimaryPath( package );
+		if ( path is null )
+			return null;
+
+		if ( checkingDragPackages.Add( package ) )
+			_ = CheckDragPackage( package );
+
+		return path;
+	}
+
+	static readonly HashSet<Package> checkingDragPackages = new( ReferenceEqualityComparer.Instance );
+
+	static async Task CheckDragPackage( Package package )
+	{
+		try
+		{
+			await InstallAsync( package );
+		}
+		catch ( Exception ex )
+		{
+			Log.Warning( ex, $"Failed to restore cloud files for {package.FullIdent}" );
+		}
+		finally
+		{
+			checkingDragPackages.Remove( package );
+		}
+	}
+
+	/// <summary>
 	/// Is a version this package installed in our cloud directory?
 	/// </summary>
 	public static bool IsCloudInstalled( Package package, bool exactVersion = false )
@@ -278,16 +336,21 @@ public static partial class AssetSystem
 	/// <summary>
 	/// Initialize the files from the package manifest. Returns the manifest paths of the files that were written.
 	/// </summary>
-	private static async Task<HashSet<string>> DownloadCloudFiles( Package package, Action<float> progress, CancellationToken token )
+	internal static async Task<HashSet<string>> DownloadCloudFiles( Package package, Action<float> progress, CancellationToken token )
 	{
-		long totalSize = package.Revision.Manifest.Files.Sum( x => x.Size );
+		token.ThrowIfCancellationRequested();
+		// An offline fetch without a cached manifest can complete without providing a file list.
+		if ( package.Revision.Manifest?.Files is not { } files )
+			throw new AggregateException( $"Failed to install cloud files for {package.FullIdent}", new System.IO.InvalidDataException( "Package manifest or file list unavailable." ) );
+
+		long totalSize = files.Sum( x => x.Size );
 		long downloaded = 0;
 		var written = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		var failures = new List<Exception>();
 
 		IToolsDll.Current?.RunEvent( "package.download.start", package, token );
 
-		await package.Revision.Manifest.Files.ForEachTaskAsync( async ( e ) =>
+		await files.ForEachTaskAsync( async ( e ) =>
 		{
 			if ( token.IsCancellationRequested ) return;
 
@@ -309,7 +372,14 @@ public static partial class AssetSystem
 			}
 		}, Package.MaxParallelDownloads );
 
-		// All started downloads have finished before the caller releases its watcher suppression.
+		// Watchers are suppressed. Replace cached placeholders once all downloads have settled,
+		// even on partial failure, since a retry skips files that already verified.
+		foreach ( var path in written )
+		{
+			if ( path.EndsWith( ".vtex_c", StringComparison.OrdinalIgnoreCase ) )
+				Material.ReloadTextureFile( path[..^2] );
+		}
+
 		token.ThrowIfCancellationRequested();
 		if ( failures.Count > 0 )
 			throw new AggregateException( $"Failed to install cloud files for {package.FullIdent}", failures );
@@ -318,6 +388,19 @@ public static partial class AssetSystem
 		return written;
 	}
 
+	internal static bool NeedsCloudFile( string ident, string path )
+	{
+		if ( path.TrimStart( '/' ).Equals( $"{ident}/thumb.png", StringComparison.OrdinalIgnoreCase ) )
+			return false;
+
+		if ( path.EndsWith( ".dll", StringComparison.OrdinalIgnoreCase ) )
+			return false;
+
+		return !EngineFileSystem.CoreContent.FileExists( path );
+	}
+
+	static readonly Dictionary<string, TaskCompletionSource> activeCloudDownloads = new( StringComparer.OrdinalIgnoreCase );
+
 	/// <summary>
 	/// Download a manifest file into the cloud folder. False if it didn't need writing.
 	/// </summary>
@@ -325,25 +408,31 @@ public static partial class AssetSystem
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		//
-		// Ignore thumbnails
-		//
-		string path = entry.Path.StartsWith( "/" ) ? entry.Path : $"/{entry.Path}";
-		if ( path == $"/{package.FullIdent}/thumb.png" )
+		if ( !NeedsCloudFile( package.FullIdent, entry.Path ) )
 			return false;
 
-		//
-		// Ignore assemblies
-		//
-		if ( entry.Path.EndsWith( ".dll" ) )
-			return false;
+		// Identical files share a cache record. Wait for the previous writer's verification
+		// or cleanup before claiming it, then check whether we still need to download.
+		var path = entry.Path.NormalizeFilename( true );
+		while ( activeCloudDownloads.TryGetValue( path, out var pending ) )
+			await pending.Task.WaitAsync( token );
 
-		//
-		// This file exists in core, no need to download it (at this moment)
-		//
-		if ( EngineFileSystem.CoreContent.FileExists( entry.Path ) )
-			return false;
+		token.ThrowIfCancellationRequested();
+		var finished = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
+		activeCloudDownloads.Add( path, finished );
+		try
+		{
+			return await EnsureCloudFileAsync( package, entry, token );
+		}
+		finally
+		{
+			activeCloudDownloads.Remove( path );
+			finished.SetResult();
+		}
+	}
 
+	static async Task<bool> EnsureCloudFileAsync( Package package, ManifestSchema.File entry, CancellationToken token )
+	{
 		if ( !CloudDirectory.AddFile( entry.Path, entry.Crc, entry.Size, package ) )
 			return false; // unwanted - newer revision already registered
 
@@ -357,6 +446,27 @@ public static partial class AssetSystem
 
 		CloudDirectory.TryGetFile( entry.Path, out var downloadRecord );
 		CloudDirectory.InvalidateFileVerification( entry.Path );
+		try
+		{
+			await WriteCloudFile( entry, token );
+			var isCurrent = await CloudDirectory.IsFileCurrentAsync( entry.Path, crc, entry.Size, token );
+			if ( !CloudDirectory.TryGetFile( entry.Path, out var currentRecord ) || !ReferenceEquals( downloadRecord, currentRecord ) )
+				return false; // superseded during download or verification
+
+			if ( !isCurrent )
+				throw new System.IO.InvalidDataException( $"Downloaded cloud file doesn't match its manifest: {entry.Path}" );
+
+			return true;
+		}
+		catch
+		{
+			CloudDirectory.ForgetFailedDownload( downloadRecord );
+			throw;
+		}
+	}
+
+	static async Task WriteCloudFile( ManifestSchema.File entry, CancellationToken token )
+	{
 		var targetFile = FileSystem.Cloud.GetFullPath( entry.Path );
 		var targetPath = System.IO.Path.GetDirectoryName( entry.Path );
 		FileSystem.Cloud.CreateDirectory( targetPath );
@@ -376,18 +486,6 @@ public static partial class AssetSystem
 			if ( !await Sandbox.Utility.Web.DownloadFile( url, targetFile, token ) )
 				throw new System.IO.IOException( $"Failed to download cloud file {entry.Path} from {url}" );
 		}
-
-		var isCurrent = await CloudDirectory.IsFileCurrentAsync( entry.Path, crc, entry.Size, token );
-		if ( !CloudDirectory.TryGetFile( entry.Path, out var currentRecord ) || !ReferenceEquals( downloadRecord, currentRecord ) )
-			return false; // superseded during download or verification - leave the newer record alone
-
-		if ( !isCurrent )
-		{
-			CloudDirectory.InvalidateFileVerification( entry.Path );
-			throw new System.IO.InvalidDataException( $"Downloaded cloud file doesn't match its manifest: {entry.Path}" );
-		}
-
-		return true;
 	}
 }
 

@@ -55,7 +55,10 @@ public class Tonemapping : BasePostProcess<Tonemapping>
 	[ShowIf( nameof( Mode ), TonemappingMode.HableFilmic )]
 	[Property] public ExposureColorSpaceEnum ExposureMethod { get; set; } = ExposureColorSpaceEnum.RGB;
 
-	/// <summary>Optional material to map the HDR color buffer to display-linear color instead of the built-in curve.</summary>
+	/// <summary>
+	/// Optional material to map the HDR color buffer to display-linear color instead of the built-in curve. On an HDR display
+	/// it can go above 1, up to its <c>HdrHeadroom</c> attribute, which is 1 everywhere else.
+	/// </summary>
 	[Property] public Material CurveMaterial { get; set; }
 
 	public override void Render()

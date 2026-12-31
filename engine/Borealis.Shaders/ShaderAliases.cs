@@ -79,7 +79,6 @@ public static class ShaderAliases
 		["tools_2d_generic"] = "tools/tools_2d_generic",
 		["tools_generic"] = "tools/tools_generic",
 		["tools_light_probe"] = "tools/tools_light_probe",
-		["tools_selection_mask"] = "tools/tools_selection_mask",
 		["tools_selection_outline"] = "tools/tools_selection_outline",
 		["tools_selection_overlay"] = "tools/tools_selection_overlay",
 		["tools_selection_stencil_copy"] = "tools/tools_selection_stencil_copy",

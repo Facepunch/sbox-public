@@ -1,199 +1,131 @@
-﻿
+using UI = Sandbox.UI;
+
 namespace Editor.SoundEditor;
 
-[EditorForAssetType( "vsnd" )]
-public class Window : DockWindow, IAssetEditor, AssetSystem.IEventListener
+public sealed class Window : PanelAssetEditor, AssetSystem.IEventListener
 {
-	public bool CanOpenMultipleAssets => true;
+	private readonly Timeline timeline;
+	private readonly Properties properties;
+	private readonly Preview preview;
+	private readonly UI.Button generate, subtitles;
+	private readonly Asset asset;
+	private readonly SoundFile sound;
+	private int revision;
 
-	private Preview Preview;
-	private Timeline Timeline;
-	private Properties Properties;
-	private Asset Asset;
-	private SoundFile SoundFile;
-	private short[] Samples;
-	private float Duration;
-	private string Sound;
+	[EditorForAssetType( "vsnd" )]
+	public static void OpenAsset( Asset asset ) => new Window( asset ).ShowEditor();
 
-	public Window()
+	private Window( Asset asset ) : base( $"Sound Editor - {asset.Name}", "volume_up", new( 1100, 800 ) )
 	{
-		DeleteOnClose = true;
+		Host.MinSize = new( 900, 640 );
+		this.asset = asset;
+		TrackAsset( asset );
+		sound = SoundFile.Load( asset.Path );
 
-		Title = "Sound Editor";
-		Size = new Vector2( 1000, 800 );
+		var file = Menus.AddMenu( "File" );
+		file.AddOption( "Save", "save", Save ).Shortcut = "Ctrl+S";
+		file.AddOption( "Full Recompile", "refresh", Recompile );
+		file.AddSeparator();
+		file.AddOption( "Open Asset Location", "folder", () => EditorUtility.OpenFolder( asset.AbsolutePath ) );
+		file.AddSeparator();
+		file.AddOption( "Close Window", "close", Host.RequestClose ).Shortcut = "Ctrl+Q";
 
-		CreateToolBar();
-		CreateUI();
-		Show();
-		StateCookie = "SoundEditor";
-	}
+		Tools.AddButton( "", "save", Save ).Tooltip = "Save lip sync and subtitles (Ctrl+S)";
+		Tools.AddSeparator();
+		generate = Tools.AddButton( "Generate Lip Sync", "record_voice_over", GenerateLipSync );
+		generate.Tooltip = "Replace the viseme track with mouth shapes generated from this sound.";
+		subtitles = Tools.AddButton( "Set Subtitles...", "subtitles", () => timeline.EditTranscript() );
+		subtitles.Tooltip = "Enter a transcript and distribute words along the speech.";
+		Tools.AddSpacer();
+		Tools.AddButton( "", "refresh", Recompile ).Tooltip = "Recompile the sound from source";
 
-	public void AssetOpen( Asset asset )
-	{
-		if ( Asset != null )
-			return;
-
-		if ( asset == null )
-			return;
-
-		Asset = asset;
-		SoundFile = SoundFile.Load( asset.Path );
-		Title = $"Sound Editor - {asset.Name}";
-		Timeline.SetAsset( Asset );
-		Properties.SetAsset( Asset );
-
+		timeline = new Timeline( asset );
+		preview = new Preview();
+		properties = new Properties( asset );
+		AddDock( "Preview", "face", preview );
+		AddDock( "Properties", "edit", properties, DockPosition.Right, 0.32f );
+		AddDock( "Timeline", "timeline", timeline, DockPosition.Bottom, 0.32f, "Preview" );
+		Status.AddLeft( new UI.Label( "Space to play or pause. Drag edges to retime. Right-click to add words and visemes." ) );
 		ReloadSound();
 	}
 
-	// Generic multicast editor event - fires whenever any asset recompiles. Refresh when it's ours.
-	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
+	public override void AssetOpen( Asset other )
 	{
-		if ( asset != Asset )
-			return;
+		if ( other == asset ) Host.Focus();
+		else OpenAsset( other );
+	}
 
-		ReloadSound();
+	void AssetSystem.IEventListener.OnAssetChanged( Asset changed )
+	{
+		if ( changed == asset ) ReloadSound();
 	}
 
 	private async void ReloadSound()
 	{
-		if ( !IsValid )
-			return;
+		var request = ++revision;
+		generate.Disabled = subtitles.Disabled = true;
+		try
+		{
+			if ( !sound.IsValid() || !await sound.LoadAsync() )
+			{
+				if ( request == revision ) Status.ShowMessage( "Unable to load the sound." );
+				return;
+			}
 
-		if ( !SoundFile.IsValid() )
-			return;
-
-		if ( !await SoundFile.LoadAsync() )
-			return;
-
-		Samples = await SoundFile.GetSamplesAsync();
-		Duration = SoundFile.Duration;
-		Sound = SoundFile.ResourcePath;
-		Timeline.SetSamples( Samples, Duration, Sound );
+			if ( request != revision ) return;
+			var samples = await sound.GetSamplesAsync();
+			if ( request != revision ) return;
+			timeline.SetSamples( samples, sound.Duration, sound.ResourcePath );
+			generate.Disabled = samples is not { Length: > 0 };
+			subtitles.Disabled = sound.Duration <= 0;
+		}
+		catch ( Exception e )
+		{
+			if ( request == revision ) Status.ShowMessage( e.Message );
+		}
 	}
 
-	[EditorEvent.Frame]
-	protected void OnFrame()
+	private void GenerateLipSync()
 	{
-		if ( Timeline.Frames == null )
-			return;
-
-		Preview.AddVisemes( Timeline.Frames, Timeline.Time, 0.08f );
+		if ( !generate.Disabled )
+			timeline.SetVisemes( LipSyncGenerator.Generate( timeline.Samples, timeline.Duration ) );
 	}
 
-	public void CreateUI()
+	private void Recompile()
 	{
-		if ( Asset != null )
-			Title = $"Sound Editor - {Asset.Name}";
-
-		BuildMenuBar();
-
-		Preview = new Preview( this );
-		Properties = new Properties( this );
-		Properties.SetAsset( Asset );
-		Timeline = new Timeline( this );
-		Timeline.SetSamples( Samples, Duration, Sound );
-		Timeline.SetAsset( Asset );
-
-		DockManager.AddDock( "Preview", "photo", Preview, DockArea.Center );
-		DockManager.AddDock( "Properties", "edit", Properties, DockArea.Right );
-		DockManager.AddDock( "Timeline", "timeline", Timeline, DockArea.Bottom );
-	}
-
-	protected override void BuildDefaultLayout()
-	{
-		var preview = DockManager.OpenDock( "Preview", DockArea.Center );
-		DockManager.OpenDock( "Properties", DockArea.Right );
-		DockManager.SetSplitterProportions( preview, 0.72f, 0.28f );
-
-		var timeline = DockManager.OpenDock( "Timeline", DockArea.Bottom, preview );
-		DockManager.SetSplitterProportions( timeline, 0.72f, 0.28f );
-	}
-
-	[EditorEvent.Hotload]
-	public void OnHotload()
-	{
-		MenuBar.Clear();
-		BuildMenuBar();
+		timeline.Save( asset );
+		properties.Flush( forceCompile: true );
 	}
 
 	private void Save()
 	{
-		if ( Asset == null )
-			return;
-
-		// Setting null removes the key, so deleting every item on a track and
-		// saving clears it from the .meta - otherwise stale data would keep
-		// compiling into the sound forever. Null lists mean "never loaded", so
-		// leave whatever is there alone.
-		if ( Timeline.Frames != null )
-		{
-			Asset.MetaData.Set( "visemes", Timeline.Frames.Count > 0 ? Timeline.Frames : null );
-		}
-
-		if ( Timeline.Words != null )
-		{
-			Asset.MetaData.Set( "subtitles", Timeline.Words.Count > 0 ? Timeline.Words : null );
-		}
+		properties.Flush();
+		timeline.Save( asset );
 	}
 
-	// Analyze the loaded audio offline and replace the timeline's visemes.
-	private void GenerateLipSync()
+	public override void Tick()
 	{
-		if ( SoundFile == null || Samples == null )
-			return;
-
-		Timeline.SetVisemes( LipSyncGenerator.Generate( Samples, Duration ) );
+		base.Tick();
+		properties.UpdateSettings();
+		timeline.UpdatePlayback();
+		if ( preview.IsVisible ) preview.UpdatePose( timeline.Frames, timeline.Time );
 	}
 
-	private void CreateToolBar()
+	public override void OnButtonTyped( ButtonEvent e )
 	{
-		var toolBar = new ToolBar( this, "SoundEditorToolbar" );
-		AddToolBar( toolBar, ToolbarPosition.Top );
-
-		toolBar.AddOption( "Save", "common/save.png", Save ).StatusTip = "Save";
-		toolBar.AddOption( "Generate Lip Sync", "record_voice_over", GenerateLipSync ).StatusTip = "Generate visemes from the audio";
-		toolBar.AddOption( "Set Subtitles", "subtitles", () => Timeline.EditTranscript() ).StatusTip = "Type the sound's transcript to lay out subtitle words on the timeline";
-		toolBar.AddOption( "Full Recompile", "refresh", () => Asset.Compile( true ) ).StatusTip = "Full Recompile";
+		if ( e.StopPropagation ) return;
+		if ( e.HasCtrl && e.Button == "s" ) Save();
+		else if ( e.HasCtrl && e.Button == "q" ) Host.RequestClose();
+		else if ( e.Button == "space" ) timeline.Play( e.HasCtrl );
+		else { base.OnButtonTyped( e ); return; }
+		e.StopPropagation = true;
 	}
 
-	public void BuildMenuBar()
+	public override void OnDeleted()
 	{
-		var file = MenuBar.AddMenu( "File" );
-		file.AddOption( "Save", "common/save.png", Save, "Ctrl+S" ).StatusTip = "Save";
-		file.AddOption( "Full Recompile", "refresh", () => Asset.Compile( true ) ).StatusTip = "Full Recompile";
-		file.AddSeparator();
-		file.AddOption( "Open Asset Location", "folder", () => EditorUtility.OpenFolder( Asset.AbsolutePath ) ).StatusTip = "Open Asset Location";
-		file.AddSeparator();
-		file.AddOption( "Quit", null, Close, "Ctrl+Q" ).StatusTip = "Quit";
-
-		var view = MenuBar.AddMenu( "View" );
-		view.AboutToShow += () => OnViewMenu( view );
-	}
-
-	private void OnViewMenu( Menu view )
-	{
-		view.Clear();
-		view.AddOption( "Restore To Default", "settings_backup_restore", ResetLayout );
-		view.AddSeparator();
-
-		foreach ( var dock in DockManager.DockTypes )
-		{
-			var o = view.AddOption( dock.Title, dock.Icon );
-			o.Checkable = true;
-			o.Checked = DockManager.IsDockOpen( dock.Title );
-			o.Toggled += ( b ) => DockManager.SetDockState( dock.Title, b );
-		}
-	}
-
-	protected override void OnClosed()
-	{
-		base.OnClosed();
-
-		SoundFile = null;
+		revision++;
+		timeline.Stop();
 		Save();
-	}
-	void IAssetEditor.SelectMember( string memberName )
-	{
-		throw new System.NotImplementedException();
+		base.OnDeleted();
 	}
 }

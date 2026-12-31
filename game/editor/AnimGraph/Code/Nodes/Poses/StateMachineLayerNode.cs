@@ -10,8 +10,6 @@ namespace Editor.AnimGraph.Nodes;
 [Title( "State Machine Layer" ), Group( "Layers" ), Icon( "layers" )]
 public class StateMachineLayerNode : Node
 {
-	private const float DebugHeight = 24;
-
 	[Input( typeof( PoseLink ) ), Title( "State Machine" )]
 	public NodeInput StateMachine { get; set; }
 
@@ -38,20 +36,7 @@ public class StateMachineLayerNode : Node
 
 	public StateMachineLayerNode()
 	{
-		ExpandSize = new Vector2( 0, DebugHeight + 8 );
-	}
-
-	public override void OnPaint( Rect rect )
-	{
-		var area = new Rect( rect.Left + 8, rect.Bottom - DebugHeight - 8, rect.Width - 16, DebugHeight );
-
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.WidgetBackground );
-		Paint.DrawRect( area, 4 );
-
-		Paint.SetDefaultFont( 7 );
-		Paint.SetPen( Theme.Text );
-		Paint.DrawText( area, HasLiveLayerWeight ? LiveLayerWeight.ToString( "0.00" ) : "-", TextFlag.Center );
+		ExpandSize = new Vector2( 0, Graphs.GraphCanvas.GridSpacing );
 	}
 
 	public bool SetLiveLayerWeight( bool hasWeight, float weight = 0.0f )

@@ -11,6 +11,12 @@ namespace Sandbox;
 internal static class BorealisVulkanStartup
 {
 	/// <summary>
+	/// What Borealis.Backend throws, as an <see cref="InvalidOperationException"/>, when it goes to read the engine's shaders and
+	/// has no <c>core/shaders</c> to read them from. It's thrown for nothing else.
+	/// </summary>
+	const string NoShaderFolder = "No content folder to find the engine's shaders in";
+
+	/// <summary>
 	/// Creates and sets up the backend. Startup failures are reported to the player and propagate in unit tests.
 	/// </summary>
 	public static BorealisVulkanRenderBackend Create( Func<BorealisVulkanRenderBackend> create, Action<BorealisVulkanRenderBackend> setUp = null )
@@ -61,8 +67,12 @@ internal static class BorealisVulkanStartup
 		return new GpuException( e.Message, stage, adapters, e );
 	}
 
-	static string PlayerMessage( GpuException e )
+	/// <summary>What the player's told when Borealis.Vulkan can't start, and what they can do about it.</summary>
+	internal static string PlayerMessage( GpuException e )
 	{
+		// Steam puts the folder back, a graphics driver can't
+		if ( e.InnerException is InvalidOperationException { Message: NoShaderFolder } ) return "The game's core/shaders folder couldn't be found, so it can't start.\n\nIn Steam, right-click the game and choose Properties > Installed Files > Verify integrity of game files.\nIf that doesn't fix it, install the game again.";
+
 		var first = e.Adapters.Count > 0 ? e.Adapters[0] : null;
 		var text = new System.Text.StringBuilder();
 		if ( e.Stage == "loader" ) text.Append( $"The game couldn't start Vulkan. It requires a Vulkan 1.2 or newer loader and a Vulkan 1.3 capable GPU and driver.\n\n{e.Message}\n\n" );

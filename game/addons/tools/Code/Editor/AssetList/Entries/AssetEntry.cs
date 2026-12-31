@@ -77,32 +77,6 @@ public class AssetEntry : IAssetListEntry
 	//
 	public void DrawOverlay( Rect rect )
 	{
-		Paint.BilinearFiltering = true;
-
-		//
-		// Mini icon
-		//
-		Paint.ClearPen();
-		Paint.SetBrush( TypeColor );
-		var miniIconRect = rect.Shrink( 4 );
-		miniIconRect.Width = 16;
-		miniIconRect.Height = 16;
-		Paint.Draw( miniIconRect, IconSmall );
-
-		Paint.BilinearFiltering = false;
-
-		//
-		// Asset type strip
-		//
-		Paint.ClearPen();
-		Paint.SetBrush( TypeColor );
-		var stripRect = rect;
-		stripRect.Top = rect.Top + rect.Width - 4;
-		stripRect.Left = rect.Left + 4;
-		stripRect.Right = rect.Right - 4;
-		stripRect.Height = 4;
-		Paint.DrawRect( stripRect );
-
 		//
 		// Legacy badge: a VFX shader
 		//
@@ -146,39 +120,13 @@ public class AssetEntry : IAssetListEntry
 
 		Paint.BilinearFiltering = true;
 
-		Paint.ClearPen();
-
-		var aPos = rect.TopLeft;
-		var bPos = rect.BottomLeft;
-
-		var aColor = TypeColor.WithAlpha( 0 );
-		var bColor = TypeColor.WithAlpha( 0.5f );
-
-		Paint.SetBrushLinear( aPos, bPos, aColor, bColor );
-		Paint.DrawRect( rect );
-		Paint.Draw( rect, iconLarge );
+		AssetTile.DrawThumbnailBackground( rect );
+		Paint.Draw( rect, iconLarge, borderRadius: 6 );
 
 		Paint.BilinearFiltering = false;
 	}
 
-	public void DrawText( Rect rect )
-	{
-		Paint.SetDefaultFont( 7 );
-		Paint.ClearPen();
-		Paint.SetPen( Theme.Text.WithAlpha( 0.7f ) );
-
-		rect.Top += 2; // Pull down to avoid conflicting with asset type strip
-
-		var strText = Path.GetFileNameWithoutExtension( Name );
-		strText = Paint.GetElidedText( strText, rect.Width, ElideMode.Middle );
-
-		Paint.DrawText( rect, strText, TextFlag.LeftTop );
-
-		rect.Top += 12;
-
-		Paint.SetPen( Theme.Text.WithAlpha( 0.5f ) );
-		Paint.DrawText( rect, Legacy ? $"{TypeName} (legacy)" : TypeName, TextFlag.LeftTop );
-	}
+	public void DrawText( Rect rect ) => AssetTile.DrawText( rect, Path.GetFileNameWithoutExtension( Name ), Legacy ? $"{TypeName} (legacy)" : TypeName, TypeColor );
 
 	public void Delete()
 	{

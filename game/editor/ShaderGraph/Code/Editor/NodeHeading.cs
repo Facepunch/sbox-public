@@ -35,12 +35,21 @@ internal sealed class NodeHeading : Panel
 		badge = Add.Panel( "kind" );
 		badge.Style.BackgroundColor = NodeView.Accent( node, type );
 		badge.Add.Icon( title.Icon );
-		badge.Tooltip = operation + "\n" + title.Description;
+		badge.OnTooltip = panel => GraphTooltip.Show( panel, operation, title.Description );
 
 		caption = Add.Label( null, "caption" );
 		caption.Selectable = false;
+		caption.OnTooltip = panel => GraphTooltip.Show( panel, caption.Text, "Double-click or press F2 to rename. Clear to restore automatic naming." );
 		caption.AddEventListener( "ondoubleclick", BeginRename );
 		SetTitle( title.Name );
+	}
+
+	internal void RefreshGroup( GraphNode group )
+	{
+		if ( !node.IsInstanceOf( group ) ) return;
+		var info = NodeView.Describe( node, null, page.Document );
+		badge.OnTooltip = panel => GraphTooltip.Show( panel, operation, info.Description );
+		SetTitle( info.Name );
 	}
 
 	internal void SetTitle( string title )
@@ -48,7 +57,6 @@ internal sealed class NodeHeading : Panel
 		if ( title != operation ) kind ??= badge.Add.Label( operation );
 		if ( kind != null ) kind.Style.Display = title == operation ? DisplayMode.None : DisplayMode.Flex;
 		caption.Text = title;
-		caption.Tooltip = $"{title}\nDouble-click or press F2 to rename. Clear to restore automatic naming.";
 	}
 
 	internal void BeginRename()

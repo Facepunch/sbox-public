@@ -15,6 +15,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Benchmark" )]
 
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
+[assembly: InternalsVisibleTo( "Sandbox.Compiling" )]
 [assembly: InternalsVisibleTo( "Sandbox.Graphics" )]
 [assembly: InternalsVisibleTo( "Sandbox.Mounting" )]
 [assembly: InternalsVisibleTo( "Sandbox.Tools" )]
@@ -40,5 +41,6 @@ using System.Runtime.CompilerServices;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.Desktop" )]
 
 [assembly: InternalsVisibleTo( "sbox-launcher" )]
+[assembly: InternalsVisibleTo( "CrashWindow" )]
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo( "Sandbox.Desktop.Test" )]

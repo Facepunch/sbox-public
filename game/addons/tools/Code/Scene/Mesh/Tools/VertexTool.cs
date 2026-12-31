@@ -38,13 +38,15 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 
 		using var scope = Gizmo.Scope( "VertexTool" );
 
-		var closestVertex = MeshTrace.GetClosestVertex( 8, out var closestFace );
+		var canHover = Manager.IsCurrentViewFocused && Gizmo.HasMouseFocus && !Gizmo.IsRightMouseDown;
+		MeshFace closestFace = default;
+		var closestVertex = canHover ? MeshTrace.GetClosestVertex( 8, out closestFace ) : default;
 		if ( closestVertex.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( closestVertex.PositionWorld );
 		else if ( Gizmo.IsDoubleClicked && closestFace.IsValid() && MeshTrace.TraceFace( out var hitPosition ).IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
-		if ( Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
+		if ( CanSelectHoveredElement( closestVertex, canHover ) )
 		{
 			SelectVertex( closestVertex );
 		}
@@ -52,16 +54,16 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 		UpdateMoveMode();
 		DrawSelectedElements();
 
-		if ( ShowSelectionBounds )
-			DrawBounds();
+		DrawBounds();
 	}
 
-	private void DrawBounds()
+	protected override IEnumerable<MeshVertex> GetBoundaryElements()
 	{
-		using ( Gizmo.Scope( "Vertex Size" ) )
+		foreach ( var edge in BoundaryEdges() )
 		{
-			var box = CalculateSelectionBounds();
-			DimensionDisplay.DrawBounds( box );
+			edge.Component.Mesh.GetEdgeVertices( edge.Handle, out var a, out var b );
+			yield return new MeshVertex( edge.Component, a );
+			yield return new MeshVertex( edge.Component, b );
 		}
 	}
 
@@ -200,8 +202,11 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 	{
 		foreach ( var component in SelectedMeshes )
 		{
-			foreach ( var hVertex in component.Mesh.VertexHandles )
-				yield return new MeshVertex( component, hVertex );
+			foreach ( var vertex in component.Mesh.VertexHandles )
+			{
+				if ( !component.Mesh.IsVertexHidden( vertex ) )
+					yield return new MeshVertex( component, vertex );
+			}
 		}
 	}
 
@@ -209,9 +214,7 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 	{
 		var unique = new HashSet<MeshVertex>();
 
-		foreach ( var component in Selection.OfType<GameObject>()
-			.Select( x => x.GetComponent<MeshComponent>() )
-			.Where( x => x.IsValid() ) )
+		foreach ( var component in SelectedMeshObjects() )
 		{
 			foreach ( var vertex in component.Mesh.VertexHandles )
 			{

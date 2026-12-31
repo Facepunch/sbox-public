@@ -22,8 +22,37 @@ internal sealed partial class GraphDocument
 		Converters = { new NodeWriter( includeLayout: true ) }
 	};
 
+	// Two open graphs can have identical node IDs, for example after copying a graph file.
+	private readonly Guid clipboardId = Guid.NewGuid();
+
 	internal string SerializeSelection( IEnumerable<GraphNode> selection ) =>
-		JsonSerializer.Serialize( WithContents( selection ), ClipboardOptions );
+		JsonSerializer.Serialize( new { ShaderGraph = clipboardId, Nodes = WithContents( selection ) }, ClipboardOptions );
+
+	private static (JsonObject[] Nodes, Guid? Source) ReadSelection( string text )
+	{
+		if ( text.AsSpan().TrimStart() is not ['[' or '{', ..] ) return default;
+
+		JsonNode clipboard;
+		try { clipboard = JsonNode.Parse( text, documentOptions: new() { AllowDuplicateProperties = false } ); }
+		catch ( JsonException ) { return default; }
+
+		// Older selections are bare arrays with no known source document.
+		Guid? source = null;
+		if ( clipboard is JsonObject obj )
+		{
+			if ( obj["ShaderGraph"] is not JsonValue id || !id.TryGetValue<Guid>( out var graph ) ) return default;
+			source = graph;
+			clipboard = obj["Nodes"];
+		}
+
+		if ( clipboard is not JsonArray { Count: > 0 } nodes || nodes.Any( n => n is not JsonObject node ||
+			node["_class"]?.GetValueKind() != JsonValueKind.String || node["Identifier"]?.GetValueKind() != JsonValueKind.String ) )
+			return default;
+
+		var assets = nodes.Cast<JsonObject>().ToArray();
+		nodes.Clear();
+		return (assets, source);
+	}
 
 	// Keep the engine's Gradient format, but round-trip HDR and very small color channels.
 	private sealed class ColorWriter : JsonConverter<Color>
@@ -128,12 +157,20 @@ internal sealed partial class GraphDocument
 	}
 
 	// The file stores a domain enum. NodeDomain is a mask of supported node contexts.
-	private enum AssetDomain { Surface, PostProcess }
+	private enum AssetDomain { Surface, PostProcess, Sky }
+
+	// Add Node only needs the function metadata, never the node models or their dependencies.
+	internal static GraphOptions ReadOptions( ReadOnlyMemory<byte> asset ) =>
+		ReadOptions( JsonNode.Parse( asset.Span ) as JsonObject ?? throw new JsonException() );
 
 	private static GraphOptions ReadOptions( JsonObject asset ) => new(
 		ReadOption<ShadingModel>( asset["ShadingModel"] ),
 		ReadOption<BlendMode>( asset["BlendMode"] ),
-		asset["Model"]?.ToString() );
+		asset["Model"]?.ToString(),
+		FunctionFields.Text( asset["MenuCategory"] ),
+		FunctionFields.Text( asset["FunctionName"] ),
+		ReadOption<RenderFace>( asset["RenderFace"] ),
+		FunctionFields.Text( asset["FunctionDescription"] ) );
 
 	// Legacy assets accept both numbers and case-insensitive names. Preserve invalid
 	// options as null so an explicit repair to the default is still a document edit.
@@ -156,7 +193,11 @@ internal sealed partial class GraphDocument
 			var (settings, current, original, preview, _, _, _) = graph;
 			var shading = current.Shading != original.Shading ? Enum.GetName( current.Shading.Value ) : null;
 			var blend = current.Blend != original.Blend ? Enum.GetName( current.Blend.Value ) : null;
+			var faces = current.Faces != original.Faces ? Enum.GetName( current.Faces.Value ) : null;
 			var modelChanged = current.Model != original.Model;
+			var nameChanged = current.FunctionName != original.FunctionName;
+			var descriptionChanged = current.FunctionDescription != original.FunctionDescription;
+			var categoryChanged = current.MenuCategory != original.MenuCategory;
 			writer.WriteStartObject();
 			for ( int i = 0; i < settings.Count; i++ )
 			{
@@ -169,15 +210,23 @@ internal sealed partial class GraphDocument
 				}
 				else if ( key == "ShadingModel" && shading != null ) writer.WriteString( key, shading );
 				else if ( key == "BlendMode" && blend != null ) writer.WriteString( key, blend );
+				else if ( key == "RenderFace" && faces != null ) writer.WriteString( key, faces );
 				else if ( key == "Model" && modelChanged )
 				{
 					if ( current.Model != null ) writer.WriteString( key, current.Model );
 				}
+				else if ( key == "FunctionName" && nameChanged ) continue;
+				else if ( key == "FunctionDescription" && descriptionChanged ) continue;
+				else if ( key == "MenuCategory" && categoryChanged ) continue;
 				else if ( key == "PreviewSettings" ) WriteField( writer, key, preview ?? value );
 				else WriteField( writer, key, value );
 			}
+			if ( nameChanged && current.FunctionName != null ) writer.WriteString( "FunctionName", current.FunctionName );
+			if ( descriptionChanged && current.FunctionDescription != null ) writer.WriteString( "FunctionDescription", current.FunctionDescription );
+			if ( categoryChanged && current.MenuCategory != null ) writer.WriteString( "MenuCategory", current.MenuCategory );
 			if ( shading != null && !settings.ContainsKey( "ShadingModel" ) ) writer.WriteString( "ShadingModel", shading );
 			if ( blend != null && !settings.ContainsKey( "BlendMode" ) ) writer.WriteString( "BlendMode", blend );
+			if ( faces != null && !settings.ContainsKey( "RenderFace" ) ) writer.WriteString( "RenderFace", faces );
 			if ( modelChanged && current.Model != null && !settings.ContainsKey( "Model" ) ) writer.WriteString( "Model", current.Model );
 			if ( preview != null && !settings.ContainsKey( "PreviewSettings" ) ) WriteField( writer, "PreviewSettings", preview );
 			writer.WriteEndObject();
@@ -211,14 +260,14 @@ internal sealed partial class GraphNode
 
 	private Dictionary<string, IFieldEdit> fieldEdits;
 
-	// A repair is the only edit that replaces an unreadable import. Restore the exact
+	// A repair can replace an unreadable import. Restore the exact
 	// token and its position on undo, including any unknown extension fields.
-	internal void RepairField( GraphDocument document, string key, JsonObject replacement = null )
+	internal void RepairField( GraphDocument document, string key, JsonNode replacement = null )
 	{
 		var original = data[key];
 		if ( JsonNode.DeepEquals( original, replacement ) ) return;
 		var index = data.IndexOf( key );
-		document.History.Record( () => Apply( original ), () => Apply( replacement ) );
+		document.History.Record( () => Apply( original ), () => Apply( replacement ), this );
 		Apply( replacement );
 
 		void Apply( JsonNode value )
@@ -227,6 +276,11 @@ internal sealed partial class GraphNode
 			else if ( data.ContainsKey( key ) ) data[key] = value;
 			else data.Insert( index, key, value );
 
+			if ( key == "SubgraphPath" )
+			{
+				functionPath = null;
+				InvalidateCaption();
+			}
 			if ( key is "UI" or "Sampler" ) InvalidateMaterialSettings();
 			if ( Kind == "FunctionResult" ) InvalidateInputs();
 			document.NotifyShaderNodeChanged( this );

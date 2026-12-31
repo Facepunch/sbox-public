@@ -1,25 +1,44 @@
-using Editor.Assets;
+using Sandbox.UI;
+using UI = Sandbox.UI;
 
 namespace Editor.AnimGraph;
 
-internal sealed class SkeletonAssetPreview : PreviewSceneWidget
+internal sealed class SkeletonAssetPreview : ModelViewport
 {
-	private readonly PreviewSkeleton _source;
+	private string _rootBone;
+	private HashSet<string> _included;
+	public IReadOnlyDictionary<string, float> Weights { get; set; }
 	private readonly AnimationPreviewModelPicker _modelPicker;
 	private string _modelName;
 
-	public SkeletonAssetPreview( Widget parent, PreviewSkeleton source, Action modelChanged ) : base( parent, "Skeleton Preview" )
+	public SkeletonAssetPreview( Action modelChanged ) : base( "Skeleton Preview" )
 	{
-		_source = source;
-		Toolbar.Add( new PreviewOptions( this, "skeleton", PreviewOption.All & ~PreviewOption.RootMotion, true ).CreateBar( this ), 1 );
-		SetSkeleton( Skeleton.Load( source.Asset.Path ) );
-		_modelPicker = Layout.Add( new AnimationPreviewModelPicker( this, modelChanged ) );
+		new PreviewOptions( this, "skeleton", PreviewOption.All & ~PreviewOption.RootMotion, true ).Build();
+		_modelPicker = AddChild( new AnimationPreviewModelPicker( modelChanged ) );
 	}
 
-	public void SetDocument( SkeletonDocument document, bool readOnly )
+	public void SetDocument( SkeletonDocument document, bool readOnly, Skeleton skeleton )
 	{
 		_modelPicker.SetDocument( document, readOnly );
 		SetPreviewModel( document?.PreviewModel );
+		if ( PreviewSkeleton == skeleton && _rootBone == document?.RootBone )
+			return;
+
+		SetSkeleton( skeleton );
+		_rootBone = document?.RootBone;
+		_included = null;
+		if ( PreviewSkeleton is null || string.IsNullOrEmpty( _rootBone ) )
+			return;
+
+		// The skeleton stores parents before their children.
+		var bones = PreviewSkeleton.Bones;
+		foreach ( var bone in bones )
+		{
+			if ( string.Equals( bone.Name, _rootBone, StringComparison.OrdinalIgnoreCase ) )
+				_included = new( StringComparer.OrdinalIgnoreCase ) { bone.Name };
+			else if ( bone.ParentIndex >= 0 && _included?.Contains( bones[bone.ParentIndex].Name ) == true )
+				_included.Add( bone.Name );
+		}
 	}
 
 	private void SetPreviewModel( string name )
@@ -34,10 +53,14 @@ internal sealed class SkeletonAssetPreview : PreviewSceneWidget
 			FrameCamera();
 	}
 
-	public void SetBoneWeights( IReadOnlyDictionary<string, float> weights, bool showWeights, string rootBone )
-		=> _source.SetBoneWeights( weights, showWeights, rootBone );
+	protected override Color BoneColor( string bone, bool hovered )
+	{
+		if ( _included is not null && !_included.Contains( bone ) )
+			return Color.White.WithAlpha( 0.15f );
 
-	protected override Color BoneColor( string bone, bool hovered ) => _source.GetBoneColor( bone, hovered );
+		return Weights is null ? base.BoneColor( bone, hovered )
+			: Color.Lerp( GraphColors.Red, GraphColors.Green, Weights.GetValueOrDefault( bone ) );
+	}
 }
 
 internal sealed class ClipAssetPreview : ClipEditor, AssetSystem.IEventListener
@@ -49,10 +72,11 @@ internal sealed class ClipAssetPreview : ClipEditor, AssetSystem.IEventListener
 	protected override bool AllowSkeletonPreview => true;
 	protected override string NoModelHint => "Compile this clip and its skeleton to preview its animation.";
 
-	public ClipAssetPreview( Widget parent, Asset asset, Action modelChanged ) : base( parent, "Animation Clip Preview" )
+	public ClipAssetPreview( Asset asset, Action modelChanged ) : base( "Animation Clip Preview" )
 	{
 		_asset = asset;
-		_modelPicker = Layout.Add( new AnimationPreviewModelPicker( this, modelChanged ) );
+		EditorEvent.Register( this );
+		_modelPicker = AddChild( new AnimationPreviewModelPicker( modelChanged ) );
 		UpdateSource();
 	}
 
@@ -78,6 +102,12 @@ internal sealed class ClipAssetPreview : ClipEditor, AssetSystem.IEventListener
 		ShowBones = Options.Cookie( "bones", model is null );
 	}
 
+	public override void OnDeleted()
+	{
+		EditorEvent.Unregister( this );
+		base.OnDeleted();
+	}
+
 	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
 	{
 		if ( asset != _asset && !_asset.GetReferences( false ).Contains( asset ) )
@@ -92,34 +122,25 @@ internal sealed class ClipAssetPreview : ClipEditor, AssetSystem.IEventListener
 	}
 }
 
-internal sealed class AnimationPreviewModelPicker : Widget
+internal sealed class AnimationPreviewModelPicker( Action changed ) : Panel
 {
-	private readonly Action _changed;
 	public IAnimationDocument Document { get; private set; }
-
-	public AnimationPreviewModelPicker( Widget parent, Action changed ) : base( parent )
-	{
-		_changed = changed;
-		Layout = Layout.Row();
-		Layout.Margin = new Sandbox.UI.Margin( 0, 2, 0, 0 );
-	}
 
 	public void SetDocument( IAnimationDocument document, bool readOnly )
 	{
-		Enabled = !readOnly;
-		Visible = document is not null;
+		Style.PointerEvents = readOnly ? PointerEvents.None : PointerEvents.All;
+		Style.Display = document is not null ? DisplayMode.Flex : DisplayMode.None;
 		if ( Document == document )
 			return;
 
 		Document = document;
-		Layout.Clear( true );
+		DeleteChildren( true );
 		if ( document is null )
 			return;
 
 		var serialized = EditorTypeLibrary.GetSerializedObject( document );
-		serialized.OnPropertyChanged += _ => _changed?.Invoke();
-		var picker = ControlWidget.Create( serialized.GetProperty( nameof( IAnimationDocument.PreviewModel ) ) );
-		picker.HorizontalSizeMode = SizeMode.Flexible;
-		Layout.Add( picker, 1 );
+		serialized.OnPropertyChanged += _ => changed?.Invoke();
+		var picker = UI.BaseControl.CreateFor( serialized.GetProperty( nameof( IAnimationDocument.PreviewModel ) ) );
+		AddChild( picker ).Style.FlexGrow = 1;
 	}
 }

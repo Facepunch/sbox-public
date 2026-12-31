@@ -1,5 +1,6 @@
 using HalfEdgeMesh;
 using Sandbox.Helpers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Editor.MeshEditor;
@@ -16,6 +17,10 @@ public enum PivotSpace
 public abstract class SelectionTool( MeshTool tool ) : EditorTool
 {
 	public MeshTool Tool { get; } = tool;
+
+	internal virtual IEnumerable<MeshVertex> GetProjectionVertices() => [];
+
+	internal virtual bool MovesVertex( MeshVertex vertex ) => false;
 
 	/// <summary>
 	/// Whether clicking in the scene should change the selection. The move mode can
@@ -92,6 +97,8 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 	public bool DragStarted { get; private set; }
 
+	internal virtual void BeginMoveToFurthest() { }
+
 	public bool GlobalSpace { get; set; }
 
 	public virtual Vector3 CalculateSelectionOrigin()
@@ -118,6 +125,14 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 	public virtual BBox CalculateSelectionBounds()
 	{
 		return default;
+	}
+
+	protected void DrawBounds()
+	{
+		if ( !ShowSelectionBounds || Tool?.MoveMode is ResizeMode ) return;
+
+		using var scope = Gizmo.Scope( "Bounds" );
+		DimensionDisplay.DrawBounds( CalculateSelectionBounds() );
 	}
 
 	public virtual BBox CalculateLocalBounds()
@@ -200,13 +215,20 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 	{
 	}
 
-	public override Widget CreateShortcutsWidget() => new SelectionToolShortcutsWidget( this );
+	public override Widget CreateShortcutsWidget()
+	{
+		var widget = new SelectionToolShortcutsWidget( this );
+		if ( Tool?.UsesMoveModes ?? false ) _ = new MoveModeShortcuts( widget, Tool );
+		return widget;
+	}
 
-	/// <summary>
-	/// Stores the previous selection for each tool type so that re-entering the tool restores it.
-	/// </summary>
+	// Selected elements reference their mesh components. Keep them only as long as the
+	// owning document, and never restore a selection from another scene tab.
 	[SkipHotload]
-	protected static readonly Dictionary<Type, SelectionSystem> PreviousSelections = [];
+	static readonly ConditionalWeakTable<SceneEditorSession, Dictionary<Type, SelectionSystem>> SelectionsBySession = new();
+
+	protected static Dictionary<Type, SelectionSystem> PreviousSelections =>
+		SceneEditorSession.Active is { } session ? SelectionsBySession.GetOrCreateValue( session ) : [];
 
 	/// <summary>
 	/// Key used to store/restore previous selections. Tools sharing the same
@@ -233,32 +255,39 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 	public static void ClearPreviousSelections<T>()
 	{
-		if ( PreviousSelections.TryGetValue( typeof( T ), out var stored ) )
-		{
-			stored.Clear();
-		}
+		PreviousSelections.Remove( typeof( T ) );
 	}
 
 	protected void SaveCurrentSelection<T>() where T : IValid
 	{
-		var stored = PreviousSelections.GetOrCreate( PreviousSelectionKey );
+		var selections = SelectionsBySession.GetOrCreateValue( Manager.CurrentSession );
+		var stored = selections.GetOrCreate( PreviousSelectionKey );
 		stored.Clear();
 
 		foreach ( var element in Selection.OfType<T>().Where( x => x.IsValid() ) )
 		{
 			stored.Add( element );
 		}
+
+		if ( stored.Count == 0 ) selections.Remove( PreviousSelectionKey );
 	}
 
 	protected void RestorePreviousSelection<T>() where T : IValid
 	{
-		if ( !PreviousSelections.TryGetValue( PreviousSelectionKey, out var previousSelection ) )
+		var selections = SelectionsBySession.GetOrCreateValue( Manager.CurrentSession );
+		if ( !selections.TryGetValue( PreviousSelectionKey, out var previousSelection ) )
 			return;
 
 		foreach ( var element in previousSelection.OfType<T>().Where( x => x.IsValid() ) )
 		{
 			Selection.Add( element );
 		}
+	}
+
+	public bool ShowSubdivisionGrid
+	{
+		get => EditorCookie.Get( "mesh.show-subdivision-grid", true );
+		set => EditorCookie.Set( "mesh.show-subdivision-grid", value );
 	}
 
 	protected virtual bool ShowSelectionBoundsDefault => false;
@@ -282,6 +311,15 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 {
+	[Shortcut( "mesh.project-mesh", "", typeof( SceneViewWidget ) )]
+	void ProjectMesh() => ProjectMeshTool.Open( tool );
+
+	[Shortcut( "mesh.repeat-move", "Ctrl+R", typeof( SceneViewWidget ) )]
+	void RepeatTransform() => tool.Tool.MoveMode?.Repeat( tool );
+
+	[Shortcut( "mesh.move-to-furthest", "Alt+W", typeof( SceneViewWidget ) )]
+	public void MoveToFurthest() => tool.BeginMoveToFurthest();
+
 	[Shortcut( "mesh.select-all", "CTRL+A", typeof( SceneViewWidget ) )]
 	public void SelectAll() => tool.SelectAll();
 
@@ -333,12 +371,17 @@ file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 	public void ToggleSelectionBounds() => tool.ShowSelectionBounds = !tool.ShowSelectionBounds;
 }
 
-public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) where T : IMeshElement
+public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) where T : IMeshElement
 {
 	protected override Type PreviousSelectionKey => typeof( T );
+	internal override bool MovesVertex( MeshVertex vertex ) => _vertexSelection.Contains( vertex );
+
 	readonly HashSet<MeshVertex> _vertexSelection = [];
-	readonly Dictionary<MeshVertex, Vector3> _transformVertices = [];
-	List<MeshFace> _transformFaces;
+	protected readonly Dictionary<MeshVertex, Vector3> _transformVertices = [];
+	readonly List<(MeshEdge Edge, float Length)> _dragEdges = [];
+	readonly Dictionary<MeshComponent, MeshDrag> _drags = [];
+	readonly List<(MeshFace Side, FaceHandle Cap)> _sides = [];
+	readonly HashSet<FaceHandle> _extruded = [];
 	IDisposable _undoScope;
 
 	protected override bool LockTextureOnMove => Tool.TextureLockComponent;
@@ -385,10 +428,11 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		if ( !_overlaySelectionDirty && ReferenceEquals( _overlaySelectionSource, selection ) )
 			return;
 
+		Action changed = OnSelectionGeometryChanged;
 		_overlaySelectionSource = selection;
 		_overlaySelection.Clear();
 		foreach ( var component in _overlayComponents )
-			component.EditorRenderDataChanged -= OnSelectionGeometryChanged;
+			component.EditorRenderDataChanged -= changed;
 		_overlayComponents.Clear();
 		foreach ( var element in selection.OfType<IMeshElement>() )
 		{
@@ -399,7 +443,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 				_overlaySelection.Add( selected );
 		}
 		foreach ( var component in _overlayComponents )
-			component.EditorRenderDataChanged += OnSelectionGeometryChanged;
+			component.EditorRenderDataChanged += changed;
 		OnSelectionGeometryChanged();
 		_overlaySelectionDirty = false;
 	}
@@ -439,7 +483,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		_selectedHashMarks.Clear();
 		foreach ( var element in _overlaySelection )
 		{
-			if ( !element.IsValid() || !element.Component.Active || element.Component.GameObject.Tags.Has( "hidden" ) )
+			if ( !element.IsValid || !element.Component.Active || element.Component.GameObject.Tags.Has( "hidden" ) )
 				continue;
 
 			if ( element is MeshVertex vertex )
@@ -499,7 +543,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		{
 			var position = entry.Value + delta;
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 
 		Pivot.Drag( delta );
@@ -517,7 +561,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			position += origin;
 
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 	}
 
@@ -533,7 +577,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			position += origin;
 
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 	}
 
@@ -555,14 +599,14 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			position = position * basis + origin;
 
 			var transform = entry.Key.Transform;
-			entry.Key.Component.Mesh.SetVertexPosition( entry.Key.Handle, transform.PointToLocal( position ) );
+			SetDragPosition( entry.Key, transform.PointToLocal( position ) );
 		}
 	}
 
 	public override BBox CalculateLocalBounds()
 	{
-		return BBox.FromPoints( _vertexSelection
-			.Select( x => CalculateSelectionBasis().Inverse * x.PositionWorld ) );
+		var inverse = CalculateSelectionBasis().Inverse;
+		return BBox.FromPoints( _vertexSelection.Select( x => inverse * x.PositionWorld ) );
 	}
 
 	public override void OnEnabled()
@@ -570,7 +614,6 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		Selection.OnItemAdded += OnMeshSelectionChanged;
 		Selection.OnItemRemoved += OnMeshSelectionChanged;
 
-		RestorePreviousSelection<T>();
 		SelectElements();
 		CalculateSelectionVertices();
 		Pivot.Reset();
@@ -580,9 +623,11 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	public override void OnDisabled()
 	{
+		_furthestCenter = null;
 		Selection.OnItemAdded -= OnMeshSelectionChanged;
 		Selection.OnItemRemoved -= OnMeshSelectionChanged;
 
+		if ( DragStarted ) EndDrag();
 		EndMoveSelection();
 		EndBoxSelectUndoScope();
 		EndSelection();
@@ -745,6 +790,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			_invertSelection = false;
 		}
 
+		if ( _furthestCenter.HasValue ) UpdateMoveToFurthest();
 		HandleGlobalMaterialOperations();
 	}
 
@@ -753,6 +799,9 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 	/// </summary>
 	private void HandleGlobalMaterialOperations()
 	{
+		// Alt + RMB belongs to texture wrapping in Face mode.
+		if ( this is FaceTool && Gizmo.IsAltPressed ) return;
+
 		if ( Gizmo.WasRightMousePressed && Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Shift ) )
 		{
 			LiftMaterialFromHoveredFace();
@@ -808,9 +857,19 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		}
 	}
 
-	protected void UpdateMoveMode()
+	protected override void OnAfterUndoRedo()
 	{
-		if ( Gizmo.WasLeftMousePressed && _pressedElement is null )
+		_dragEdges.Clear();
+
+		// Undo restores the old elements as well as the pivot. Use them as the
+		// baseline before the next frame checks for a new user selection.
+		if ( Pivot.IsInstalled && _meshSelectionDirty )
+			CalculateSelectionVertices();
+	}
+
+	protected void UpdateMoveMode( MeshFace? hoverFace = null )
+	{
+		if ( Gizmo.WasLeftMousePressed && _pressedElement is null && !Gizmo.IsDoubleClicked )
 			_lastToggleClickElement = null;
 
 		if ( IsAllowedToSelect && Gizmo.WasLeftMouseReleased && !Gizmo.Pressed.Any &&
@@ -826,18 +885,19 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 		if ( _meshSelectionDirty )
 		{
-			var previous = _vertexSelection.ToArray();
+			// During a box drag only a manually placed pivot needs the old vertices for comparison.
+			var previous = _boxSelection is null || Pivot.IsInstalled ? _vertexSelection.ToArray() : null;
 
 			CalculateSelectionVertices();
 
 			// Undo restores the selection, firing add and remove for the same elements.
 			// That isn't a change, so the pivot stays where it is.
-			if ( !_vertexSelection.SetEquals( previous ) )
+			if ( previous is null || !_vertexSelection.SetEquals( previous ) )
 				Pivot.Reset();
 		}
 
 		Pivot.Update();
-		UpdateMeshRenderFlags();
+		UpdateMeshRenderFlags( hoverFace );
 
 		if ( !HasMoveMode ) return;
 		if ( Tool is null ) return;
@@ -845,29 +905,73 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		if ( !Selection.OfType<IMeshElement>().Any() ) return;
 
 		Tool.MoveMode.Update( this );
+
+		if ( DragStarted && _dragEdges.Count > 0 && Gizmo.Pressed.Any )
+			DrawEdgeLengths();
+	}
+
+	void DrawEdgeLengths()
+	{
+		using var scope = Gizmo.Scope( "Edge Lengths" );
+		Gizmo.Transform = Transform.Zero;
+
+		foreach ( var (edge, original) in _dragEdges )
+		{
+			if ( !edge.IsValid ) continue;
+
+			var line = edge.Line;
+			var transform = edge.Transform;
+			var world = new Line( transform.PointToWorld( line.Start ), transform.PointToWorld( line.End ) );
+			var length = world.Start.Distance( world.End );
+			if ( !length.AlmostEqual( original ) )
+				DimensionDisplay.DrawEdge( world, length );
+		}
 	}
 
 	void SelectElements()
 	{
-		var elements = Selection.OfType<T>().ToArray();
-
-		bool isConverting = Application.KeyboardModifiers.Contains( KeyboardModifiers.Alt );
-		var convertedElements = isConverting ?
-			ConvertSelectionToCurrentType().ToArray() : [];
-
-		var connectedElements = Application.KeyboardModifiers.Contains( KeyboardModifiers.Shift ) ?
-			GetConnectedSelectionElements().ToArray() : [];
-
-		Selection.Clear();
-
-		if ( !isConverting )
+		var modifiers = Application.KeyboardModifiers;
+		IEnumerable<T> elements;
+		if ( modifiers.Contains( KeyboardModifiers.Alt ) )
+			elements = ConvertSelectionToCurrentType();
+		else if ( modifiers.Contains( KeyboardModifiers.Shift ) || (modifiers == KeyboardModifiers.None && ShouldAutoConvertSelection()) )
+			elements = GetConnectedSelectionElements();
+		else if ( modifiers.Contains( KeyboardModifiers.Ctrl ) && typeof( T ) != typeof( MeshFace ) && Selection.OfType<MeshFace>().Any() )
+			elements = GetBoundaryElements();
+		else
 		{
-			foreach ( var element in elements.Where( element => IsSelectableElement( element ) ) ) Selection.Add( element );
+			RestorePreviousSelection<T>();
+			elements = Selection.OfType<T>();
 		}
 
-		foreach ( var element in convertedElements.Where( element => IsSelectableElement( element ) ) ) Selection.Add( element );
-		foreach ( var element in connectedElements.Where( element => IsSelectableElement( element ) ) ) Selection.Add( element );
+		var selected = elements.Where( element => IsSelectableElement( element ) ).ToArray();
+		Selection.Clear();
+		foreach ( var element in selected ) Selection.Add( element );
 	}
+
+	bool ShouldAutoConvertSelection()
+	{
+		if ( !Tool.AutoConvertSelection || this is not (VertexTool or EdgeTool or FaceTool) )
+			return false;
+
+		return Selection.Any( x => x is IMeshElement and not T ) || SelectedMeshObjects().Any();
+	}
+
+	protected IEnumerable<MeshComponent> SelectedMeshObjects() => Selection.OfType<GameObject>()
+		.Where( go => go.IsValid() )
+		.Select( go => go.GetComponent<MeshComponent>() )
+		.Where( component => component.IsValid() && component.Mesh is not null );
+
+	protected IEnumerable<MeshEdge> BoundaryEdges()
+	{
+		foreach ( var group in Selection.OfType<MeshFace>().Where( f => f.IsValid ).GroupBy( f => f.Component ) )
+		{
+			group.Key.Mesh.FindBoundaryEdgesConnectedToFaces( group.Select( f => f.Handle ).ToArray(), out var edges );
+			foreach ( var edge in edges ) yield return new MeshEdge( group.Key, edge );
+		}
+	}
+
+	protected virtual IEnumerable<T> GetBoundaryElements() => [];
 
 	protected virtual IEnumerable<T> ConvertSelectionToCurrentType() => [];
 
@@ -889,6 +993,9 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			element.Component.GameObject.Tags.Has( "hidden" ) )
 			return false;
 
+		if ( Manager.CurrentSession.EditingInstance is { } root && element.Component.GameObject.Parent?.IsAncestor( root ) != true )
+			return false;
+
 		var mesh = element.Component.Mesh;
 		return element switch
 		{
@@ -901,12 +1008,16 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	public override void SelectAll()
 	{
-		ApplyElementSelection( GetAllSelectedElements(), KeyboardModifiers.Shift, "Select All" );
+		ApplySelection( GetAllSelectedElements().ToArray(), KeyboardModifiers.Shift, "Select All" );
 	}
 
 	protected void ApplyElementSelection( IEnumerable<IMeshElement> elements, KeyboardModifiers modifiers, string title )
 	{
-		var candidates = elements.Where( IsSelectableElement ).Distinct().ToArray();
+		ApplySelection( elements.Where( IsSelectableElement ).Distinct().ToArray(), modifiers, title );
+	}
+
+	void ApplySelection( IMeshElement[] candidates, KeyboardModifiers modifiers, string title )
+	{
 		if ( candidates.Length == 0 )
 			return;
 
@@ -925,7 +1036,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 		foreach ( var element in candidates )
 		{
-			if ( add && remove && Gizmo.IsDoubleClicked && Equals( element, _lastToggleClickElement ) )
+			if ( add && remove && IsDoubleClick && Equals( element, _lastToggleClickElement ) )
 				continue;
 
 			if ( remove && (!add || Selection.Contains( element )) )
@@ -935,13 +1046,13 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		}
 	}
 
-	void UpdateMeshRenderFlags()
+	void UpdateMeshRenderFlags( MeshFace? hoverFace )
 	{
 		UpdateOverlaySelection();
 		_nextActiveMeshes.Clear();
 		if ( IsAllowedToSelect )
 		{
-			var face = TraceFace();
+			var face = hoverFace ?? TraceFace();
 			if ( face.IsValid() )
 				_hoverMesh = face.Component;
 			if ( _hoverMesh.IsValid() )
@@ -959,6 +1070,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 				component.EditorRenderFlags = MeshComponent.MeshRenderFlags.None;
 		}
 		var flags = MeshComponent.MeshRenderFlags.Wireframe;
+		if ( ShowSubdivisionGrid )
+			flags |= MeshComponent.MeshRenderFlags.Subdivision;
 		if ( DrawVertices )
 			flags |= MeshComponent.MeshRenderFlags.Vertices;
 		foreach ( var component in _nextActiveMeshes )
@@ -1156,65 +1269,36 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	Vector3 PivotOrigin => PivotSpace == PivotSpace.Local ? Pivot.Position : Vector3.Zero;
 
+	internal bool EditingPosition { get; set; }
+
 	/// <summary>
-	/// Move the selected vertices by a world space delta. The undo scope is held open
-	/// until <see cref="EndMoveSelection"/> so a drag records a single undo entry.
+	/// Group inspector drags into one undo entry. Standalone writes commit immediately.
 	/// </summary>
 	public void MoveSelection( Vector3 delta )
 	{
+		if ( _meshSelectionDirty ) CalculateSelectionVertices();
 		if ( _vertexSelection.Count == 0 || delta.LengthSquared < 0.0001f )
 			return;
 
-		var components = _vertexSelection.Select( v => v.Component ).Distinct();
-
 		using var scope = SceneEditorSession.Scope();
-		_undoScope ??= SceneEditorSession.Active.UndoScope( "Move Selection" ).WithComponentChanges( components ).Push();
-
+		BeginVertexDrag( "Move Selection" );
 		foreach ( var vertex in _vertexSelection )
-			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, vertex.Transform.PointToLocal( vertex.PositionWorld + delta ) );
+			SetDragPosition( vertex, vertex.Transform.PointToLocal( vertex.PositionWorld + delta ) );
 
-		Tool?.MoveMode?.OnBegin( this );
-	}
-
-	(MeshVertex Vertex, Vector3 Start, Vector3 End)[] _sphere;
-
-	internal void BeginToSphere()
-	{
-		if ( _meshSelectionDirty ) CalculateSelectionVertices();
-		if ( _vertexSelection.Count < 3 ) return;
-
-		var center = CalculateSelectionOrigin();
-		var radius = _vertexSelection.Average( v => v.PositionWorld.Distance( center ) );
-		_sphere = _vertexSelection.Select( vertex =>
-		{
-			var start = vertex.PositionWorld;
-			return (vertex, start, center + (start - center).Normal * radius);
-		} ).ToArray();
-	}
-
-	internal void UpdateToSphere( float amount )
-	{
-		if ( _sphere is null ) return;
-
-		using var scope = SceneEditorSession.Scope();
-		_undoScope ??= SceneEditorSession.Active.UndoScope( "To Sphere" )
-			.WithComponentChanges( _sphere.Select( v => v.Vertex.Component ).Distinct() ).Push();
-
-		foreach ( var (vertex, start, end) in _sphere )
-		{
-			var position = Vector3.Lerp( start, end, amount );
-			vertex.Component.Mesh.SetVertexPosition( vertex.Handle, vertex.Transform.PointToLocal( position ) );
-		}
-
-		UpdateSelectionTextures();
+		if ( !EditingPosition ) EndMoveSelection();
 		Tool?.MoveMode?.OnBegin( this );
 	}
 
 	public void EndMoveSelection()
 	{
-		_sphere = null;
-		_undoScope?.Dispose();
-		_undoScope = null;
+		EditingPosition = false;
+		if ( !DragStarted && _undoScope is not null ) OnEndDrag();
+	}
+
+	internal override IEnumerable<MeshVertex> GetProjectionVertices()
+	{
+		CalculateSelectionVertices();
+		return _vertexSelection;
 	}
 
 	public void CalculateSelectionVertices()
@@ -1223,11 +1307,15 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 		foreach ( var face in Selection.OfType<MeshFace>() )
 		{
-			foreach ( var vertex in face.Component.Mesh.GetFaceVertices( face.Handle )
-				.Select( i => new MeshVertex( face.Component, i ) ) )
+			if ( !face.IsValid ) continue;
+			var first = face.Handle.Edge;
+			var edge = first;
+			do
 			{
-				_vertexSelection.Add( vertex );
+				_vertexSelection.Add( new MeshVertex( face.Component, edge.Vertex ) );
+				edge = edge.NextEdge;
 			}
+			while ( edge != first );
 		}
 
 		foreach ( var vertex in Selection.OfType<MeshVertex>() )
@@ -1256,6 +1344,8 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 	private void OnMeshSelectionChanged( object o )
 	{
+		if ( EditingPosition ) EndMoveSelection();
+
 		_hoverMesh = null;
 		_overlaySelectionDirty = true;
 		_meshSelectionDirty = true;
@@ -1281,12 +1371,39 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		_paintedElements.Clear();
 	}
 
+	bool _handleClick;
+	bool _handleDoubleClick;
+	bool IsHandleClick => _handleClick && Gizmo.WasLeftMouseReleased && Gizmo.Pressed.IsChild;
+	bool IsDoubleClick => Gizmo.IsDoubleClicked || (IsHandleClick && _handleDoubleClick);
+
+	protected bool CanSelectHoveredElement( T element, bool canHover = true )
+	{
+		var canSelect = canHover && IsAllowedToSelect && !IsLassoSelecting;
+		if ( canSelect && Manager.CurrentSession.EditingInstance is { } root )
+			canSelect = element.IsValid && element.Component.GameObject.Parent?.IsAncestor( root ) == true;
+
+		if ( !Gizmo.Pressed.IsChild )
+			return canSelect && Gizmo.IsHovered;
+
+		// A drag can return to its start or stay on the same grid point. Only pass through a stationary click.
+		if ( Gizmo.WasLeftMousePressed )
+		{
+			_handleClick = true;
+			_handleDoubleClick = Gizmo.IsDoubleClicked;
+		}
+
+		if ( !canSelect || !Gizmo.HasMouseFocus || DragStarted || Gizmo.Pressed.CursorDelta != Vector2.Zero )
+			_handleClick = false;
+
+		return IsHandleClick && element.IsValid;
+	}
+
 	public void UpdateSelection( IMeshElement element )
 	{
 		if ( Tool?.MoveMode?.AllowSceneSelection == false )
 			return;
 
-		if ( Gizmo.IsDoubleClicked && OnDoubleClick( element ) )
+		if ( IsDoubleClick && OnDoubleClick( element ) )
 		{
 			_lastToggleClickElement = null;
 			_pressedElement = element;
@@ -1294,7 +1411,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			return;
 		}
 
-		if ( Gizmo.WasLeftMousePressed )
+		if ( Gizmo.WasLeftMousePressed || IsHandleClick )
 		{
 			EndSelection();
 			_pressedElement = element;
@@ -1346,96 +1463,141 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		}
 	}
 
-	protected override void OnStartDrag()
+	protected override void OnStartDrag() => BeginVertexDrag( Gizmo.IsShiftPressed ? "Extrude Selection" : "Move Selection", Gizmo.IsShiftPressed );
+
+	sealed class MeshDrag( PolygonMesh mesh )
 	{
-		if ( _transformVertices.Count != 0 )
-			return;
+		public readonly PolygonMesh.DisplacementStroke Stroke = new( mesh );
+		public readonly HashSet<FaceHandle> Faces = [];
+	}
 
-		var components = Selection.OfType<IMeshElement>()
-			.Select( x => x.Component )
-			.Distinct();
+	protected void SetDragPosition( MeshVertex vertex, Vector3 position )
+		=> _drags[vertex.Component].Stroke.SetVertexPosition( vertex.Handle, position );
 
-		_undoScope ??= SceneEditorSession.Active.UndoScope( $"{(Gizmo.IsShiftPressed ? "Extrude" : "Move")} Selection" )
-			.WithComponentChanges( components )
-			.Push();
+	protected void BeginVertexDrag( string title, bool extrude = false )
+	{
+		if ( _transformVertices.Count != 0 ) return;
+		if ( _meshSelectionDirty ) CalculateSelectionVertices();
 
-		if ( Gizmo.IsShiftPressed )
-		{
-			_transformFaces = ExtrudeSelection();
-		}
+		var components = Selection.OfType<IMeshElement>().Select( x => x.Component ).Distinct();
+		_undoScope ??= SceneEditorSession.Active.UndoScope( title ).WithComponentChanges( components ).Push();
 
+		if ( extrude )
+			PrepareExtrusion( ExtrudeSelection() );
+
+		var measure = ShowSelectionBounds;
 		foreach ( var vertex in _vertexSelection )
 		{
 			_transformVertices[vertex] = vertex.PositionWorld;
+			if ( !_drags.TryGetValue( vertex.Component, out var drag ) )
+				_drags.Add( vertex.Component, drag = new( vertex.Component.Mesh ) );
+
+			// Connectivity stays fixed for the drag, including the new edges after extrusion.
+			var first = vertex.Handle.Edge;
+			if ( !first.IsValid ) continue;
+			var edge = first;
+			do
+			{
+				if ( edge.Face.IsValid ) drag.Faces.Add( edge.Face );
+
+				if ( measure )
+				{
+					var other = new MeshVertex( vertex.Component, edge.Vertex );
+					if ( !_transformVertices.ContainsKey( other ) && !vertex.Component.Mesh.IsEdgeHidden( edge ) )
+						_dragEdges.Add( (new MeshEdge( vertex.Component, edge ), vertex.PositionWorld.Distance( other.PositionWorld )) );
+				}
+
+				edge = edge.OppositeEdge.NextEdge;
+			}
+			while ( edge != first );
 		}
+
+		foreach ( var (side, _) in _sides )
+		{
+			if ( _drags.TryGetValue( side.Component, out var drag ) )
+				drag.Faces.Remove( side.Handle );
+		}
+	}
+
+	void PrepareExtrusion( List<MeshFace> sides )
+	{
+		if ( sides is not { Count: > 0 } ) return;
+
+		foreach ( var cap in Selection.OfType<MeshFace>() )
+			_extruded.Add( cap.Handle );
+
+		foreach ( var side in sides )
+		{
+			var first = side.Handle.Edge;
+			var edge = first;
+			var cap = FaceHandle.Invalid;
+			do
+			{
+				var neighbor = edge.OppositeEdge.Face;
+				if ( _extruded.Contains( neighbor ) )
+				{
+					cap = neighbor;
+					break;
+				}
+
+				edge = edge.NextEdge;
+			}
+			while ( edge != first );
+
+			_sides.Add( (side, cap) );
+		}
+
+		foreach ( var side in sides )
+			_extruded.Add( side.Handle );
 	}
 
 	protected override void OnUpdateDrag()
 	{
-		var sideFaces = new Dictionary<MeshComponent, HashSet<FaceHandle>>();
-		if ( _transformFaces is not null )
+		var locked = ShouldLockTexture();
+		foreach ( var (component, drag) in _drags )
 		{
-			var extrudedFaces = Selection.OfType<MeshFace>()
-				.GroupBy( x => x.Component )
-				.ToDictionary( g => g.Key, g => g.Select( x => x.Handle ).ToHashSet() );
-
-			foreach ( var group in _transformFaces.GroupBy( x => x.Component ) )
-			{
-				var mesh = group.Key.Mesh;
-				var handles = group.Select( x => x.Handle ).ToHashSet();
-
-				var exclude = new HashSet<FaceHandle>( handles );
-				if ( extrudedFaces.TryGetValue( group.Key, out var newFaces ) )
-					exclude.UnionWith( newFaces );
-
-				foreach ( var face in group )
-				{
-					if ( !mesh.TextureWrapFromNeighbour( face.Handle, exclude ) )
-						mesh.TextureAlignToGrid( mesh.Transform, face.Handle );
-				}
-
-				sideFaces[group.Key] = handles;
-			}
+			var faces = drag.Faces;
+			if ( faces.Count == 0 ) continue;
+			if ( locked )
+				component.Mesh.ComputeFaceTextureParametersFromCoordinates( faces );
+			else
+				component.Mesh.ComputeFaceTextureCoordinatesFromParameters( faces );
 		}
 
-		if ( !ShouldLockTexture() )
+		foreach ( var (side, cap) in _sides )
 		{
-			foreach ( var component in _transformVertices.Keys.Select( x => x.Component ).Distinct() )
+			var mesh = side.Component.Mesh;
+
+			// Insetting a face continues its projection across the surrounding ring.
+			if ( _transformKind == TextureLockTransform.Scale && cap.IsValid )
 			{
-				component.Mesh.ComputeFaceTextureCoordinatesFromParameters();
-				component.RebuildMesh();
+				mesh.ComputeFaceNormal( side.Handle, out var normal );
+				mesh.ComputeFaceNormal( cap, out var capNormal );
+				if ( normal.AlmostEqual( capNormal ) && mesh.TextureWrapFromFace( cap, side.Handle ) )
+					continue;
 			}
 
-			return;
+			if ( !mesh.TextureWrapFromNeighbour( side.Handle, _extruded ) )
+				mesh.TextureAlignToGrid( mesh.Transform, side.Handle );
 		}
 
-		foreach ( var group in _transformVertices.Keys.GroupBy( x => x.Component ) )
-		{
-			var mesh = group.Key.Mesh;
-			var faces = new HashSet<FaceHandle>();
-
-			foreach ( var vertex in group )
-			{
-				if ( mesh.GetFacesConnectedToVertex( vertex.Handle, out var connected ) )
-				{
-					foreach ( var face in connected )
-						faces.Add( face );
-				}
-			}
-
-			if ( sideFaces.TryGetValue( group.Key, out var excluded ) )
-				faces.ExceptWith( excluded );
-
-			if ( faces.Count > 0 )
-				mesh.ComputeFaceTextureParametersFromCoordinates( faces );
-			group.Key.RebuildMesh();
-		}
+		foreach ( var component in _drags.Keys )
+			component.RebuildMesh();
 	}
 
 	protected override void OnEndDrag()
 	{
+		foreach ( var (component, drag) in _drags )
+		{
+			drag.Stroke.Dispose();
+			if ( component.IsValid() ) component.RebuildMesh();
+		}
+
+		_dragEdges.Clear();
 		_transformVertices.Clear();
-		_transformFaces = null;
+		_drags.Clear();
+		_sides.Clear();
+		_extruded.Clear();
 		_transformKind = TextureLockTransform.Move;
 
 		_undoScope?.Dispose();
@@ -1493,234 +1655,181 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 			bounds = bounds.AddPoint( point );
 
 		if ( bounds.Width > 0 && bounds.Height > 0 )
-			LassoSelection( lassoPoints, bounds, Gizmo.Camera.GetFrustum( bounds ) );
+			SelectRegion( new DragSelection(), bounds, Gizmo.Camera.GetFrustum( bounds ), lassoPoints );
+	}
+
+	sealed class DragSelection
+	{
+		public readonly HashSet<T> Inside = [];
+		public readonly HashSet<int> Vertices = [];
+		public readonly List<object> Keep = [];
+		public readonly Dictionary<Vector3, bool> Occluded = [];
+		public Vector3 Eye;
 	}
 
 	IDisposable _boxSelectUndoScope;
+	DragSelection _boxSelection;
 
 	void EndBoxSelectUndoScope()
 	{
 		_boxSelectUndoScope?.Dispose();
 		_boxSelectUndoScope = null;
+		_boxSelection = null;
 	}
 
-	// A box is just a four point lasso, so vertices, edges and faces all select the same way. This
-	// runs every frame of the drag, so hold a single undo scope open for the whole thing
 	protected override void OnBoxSelect( Frustum frustum, Rect screenRect, bool isFinal )
 	{
 		_boxSelectUndoScope ??= SceneEditorSession.Active.UndoScope( "Box Selection" ).Push();
+		_boxSelection ??= new();
 
-		LassoSelection( [screenRect.TopLeft, screenRect.TopRight, screenRect.BottomRight, screenRect.BottomLeft], screenRect, frustum );
+		// Recheck on release in case geometry moved during the drag.
+		if ( isFinal ) _boxSelection.Occluded.Clear();
+		SelectRegion( _boxSelection, screenRect, frustum );
 	}
 
-	/// <summary>
-	/// Check if a vertex position is occluded by geometry when viewed from the camera.
-	/// </summary>
 	protected bool IsVertexOccluded( Vector3 worldPos, Vector3 cameraPos )
 	{
-		var trace = Scene.Trace
-			.Ray( cameraPos, worldPos )
-			.UseRenderMeshes()
-			.Run();
+		var limit = cameraPos.Distance( worldPos ) - 0.1f;
 
-		if ( trace.Hit )
-		{
-			var distanceToVertex = Vector3.DistanceBetween( cameraPos, worldPos );
-			var distanceToHit = Vector3.DistanceBetween( cameraPos, trace.HitPosition );
-			return distanceToHit < distanceToVertex - 0.1f;
-		}
+		// Skip the render mesh scan when physics already blocks the vertex.
+		var physics = Scene.PhysicsWorld.Trace.Ray( cameraPos, worldPos ).Run();
+		if ( physics.Hit && cameraPos.Distance( physics.HitPosition ) < limit ) return true;
 
-		return false;
+		// Keep the full trace here. A render-only trace also hits non-colliding terrain.
+		var hit = Scene.Trace.Ray( cameraPos, worldPos ).UseRenderMeshes().Run();
+		return hit.Hit && cameraPos.Distance( hit.HitPosition ) < limit;
 	}
 
-	void LassoSelection( List<Vector2> lassoPoints, Rect lassoBounds, Frustum frustum )
+	void SelectRegion( DragSelection drag, Rect bounds, Frustum frustum, List<Vector2> lasso = null )
 	{
-		var cameraPos = Gizmo.Camera.Position;
-		var cameraForward = Gizmo.Camera.Rotation.Forward;
+		var camera = Gizmo.Camera;
+		var cameraPos = camera.Position;
+		var forward = camera.Rotation.Forward;
+		var partial = Tool.LassoPartialSelection;
+		var through = Tool.SelectionThrough;
+		var root = Manager.CurrentSession.EditingInstance;
 
-		HashSet<T> selection = [];
-		HashSet<T> previous = [];
+		if ( drag.Eye != cameraPos )
+		{
+			drag.Occluded.Clear();
+			drag.Eye = cameraPos;
+		}
 
-		// previous only exists to drop things that are already selected, so meshes the lasso can't
-		// reach don't need their topology walked at all
-		var selectedElements = Selection.OfType<T>().ToLookup( x => x.Component );
+		var inside = drag.Inside;
+		var vertices = drag.Vertices;
+		inside.Clear();
 
-		foreach ( var component in Scene.GetAllComponents<MeshComponent>() )
+		var components = root is null ? Scene.GetAllComponents<MeshComponent>() : root.GetComponentsInChildren<MeshComponent>( includeSelf: false );
+		foreach ( var component in components )
 		{
 			var mesh = component.Mesh;
-			if ( mesh == null ) continue;
+			if ( mesh is null || component.GameObject.Tags.Has( "hidden" ) ) continue;
 
-			if ( component.GameObject.Tags.Has( "hidden" ) ) continue;
+			var transform = component.WorldTransform;
+			if ( !frustum.IsInside( mesh.CalculateBounds( transform ), partially: true ) ) continue;
 
-			var transform = component.Transform.World;
-			var worldBounds = mesh.CalculateBounds( transform );
-			if ( !frustum.IsInside( worldBounds, partially: true ) )
+			// Project and test each vertex once, regardless of how many edges or faces share it.
+			vertices.Clear();
+			foreach ( var vertex in mesh.VertexHandles )
 			{
-				foreach ( var element in selectedElements[component] )
-					previous.Add( element );
+				if ( typeof( T ) == typeof( MeshVertex ) && mesh.IsVertexHidden( vertex ) ) continue;
+				var world = transform.PointToWorld( mesh.GetVertexPosition( vertex ) );
+				var depth = Vector3.Dot( world - cameraPos, forward );
+				if ( depth <= 0 ) continue;
+				if ( typeof( T ) == typeof( MeshVertex ) && depth < 0.1f ) continue;
+				if ( typeof( T ) == typeof( MeshEdge ) && depth <= 0.1f ) continue;
 
-				continue;
+				// Match the lasso's half-open bounds for rectangular selections.
+				var point = camera.ToScreen( world );
+				if ( point.x < bounds.Left || point.x >= bounds.Right || point.y < bounds.Top || point.y >= bounds.Bottom ) continue;
+				if ( lasso is not null && !IsPointInLasso( point, lasso ) ) continue;
+				if ( !through && Occluded( world ) ) continue;
+
+				if ( typeof( T ) == typeof( MeshVertex ) )
+					inside.Add( (T)(object)new MeshVertex( component, vertex ) );
+				else
+					vertices.Add( vertex.Index );
 			}
 
-			if ( typeof( T ) == typeof( MeshVertex ) )
+			if ( vertices.Count == 0 ) continue;
+
+			if ( typeof( T ) == typeof( MeshEdge ) )
 			{
-				foreach ( var h in mesh.VertexHandles )
+				foreach ( var edge in mesh.HalfEdgeHandles )
 				{
-					if ( mesh.IsVertexHidden( h ) )
-						continue;
-
-					var worldPos = transform.PointToWorld( mesh.GetVertexPosition( h ) );
-					var vertex = (T)(object)new MeshVertex( component, h );
-
-					var toVertex = worldPos - cameraPos;
-					if ( Vector3.Dot( toVertex, cameraForward ) < 0.1f )
-					{
-						previous.Add( vertex );
-						continue;
-					}
-
-					var screenPos = Gizmo.Camera.ToScreen( worldPos );
-
-					if ( !lassoBounds.IsInside( screenPos ) || !IsPointInLasso( screenPos, lassoPoints ) )
-					{
-						previous.Add( vertex );
-						continue;
-					}
-
-					// An occlusion trace is expensive, only pay for it once we know it's a candidate
-					if ( !Tool.SelectionThrough && IsVertexOccluded( worldPos, cameraPos ) )
-						previous.Add( vertex );
-					else
-						selection.Add( vertex );
-				}
-			}
-			else if ( typeof( T ) == typeof( MeshEdge ) )
-			{
-				foreach ( var h in mesh.HalfEdgeHandles )
-				{
-					if ( h.Index > mesh.GetOppositeHalfEdge( h ).Index )
-						continue;
-
-					if ( mesh.IsEdgeHidden( h ) )
-						continue;
-
-					mesh.GetEdgeVertices( h, out var vA, out var vB );
-					var worldPosA = transform.PointToWorld( mesh.GetVertexPosition( vA ) );
-					var worldPosB = transform.PointToWorld( mesh.GetVertexPosition( vB ) );
-					var edge = (T)(object)new MeshEdge( component, h );
-
-					var toVertexA = worldPosA - cameraPos;
-					var toVertexB = worldPosB - cameraPos;
-					bool aInFront = Vector3.Dot( toVertexA, cameraForward ) > 0.1f;
-					bool bInFront = Vector3.Dot( toVertexB, cameraForward ) > 0.1f;
-
-					if ( !aInFront && !bInFront )
-					{
-						previous.Add( edge );
-						continue;
-					}
-
-					var screenPosA = Gizmo.Camera.ToScreen( worldPosA );
-					var screenPosB = Gizmo.Camera.ToScreen( worldPosB );
-
-					bool aInLasso = aInFront && lassoBounds.IsInside( screenPosA ) && IsPointInLasso( screenPosA, lassoPoints );
-					bool bInLasso = bInFront && lassoBounds.IsInside( screenPosB ) && IsPointInLasso( screenPosB, lassoPoints );
-
-					// Occlusion traces are expensive, only pay for them once we know it's a candidate
-					if ( !Tool.SelectionThrough )
-					{
-						if ( aInLasso && IsVertexOccluded( worldPosA, cameraPos ) )
-							aInLasso = false;
-
-						if ( bInLasso && IsVertexOccluded( worldPosB, cameraPos ) )
-							bInLasso = false;
-					}
-
-					bool isSelected = Tool.LassoPartialSelection ? (aInLasso || bInLasso) : (aInLasso && bInLasso);
-
-					if ( isSelected )
-						selection.Add( edge );
-					else
-						previous.Add( edge );
+					if ( edge.Index > edge.OppositeEdge.Index || mesh.IsEdgeHidden( edge ) ) continue;
+					mesh.GetEdgeVertices( edge, out var a, out var b );
+					var hitA = vertices.Contains( a.Index );
+					var hitB = vertices.Contains( b.Index );
+					if ( partial ? hitA || hitB : hitA && hitB )
+						inside.Add( (T)(object)new MeshEdge( component, edge ) );
 				}
 			}
 			else if ( typeof( T ) == typeof( MeshFace ) )
 			{
-				foreach ( var h in mesh.FaceHandles )
+				foreach ( var face in mesh.FaceHandles )
 				{
-					if ( mesh.IsFaceHidden( h ) )
-						continue;
-
-					mesh.GetVerticesConnectedToFace( h, out var vertices );
-					var face = (T)(object)new MeshFace( component, h );
-
-					// A face with nothing in the lasso is never selected, whatever the occlusion
-					// traces below would say, so skip them entirely
-					var anyInLasso = false;
-
-					foreach ( var v in vertices )
-					{
-						if ( !IsInLasso( transform.PointToWorld( mesh.GetVertexPosition( v ) ) ) ) continue;
-
-						anyInLasso = true;
-						break;
-					}
-
-					if ( !anyInLasso )
-					{
-						previous.Add( face );
-						continue;
-					}
-
-					int inFrontCount = 0;
-					int inLassoCount = 0;
-					int totalCount = 0;
-
-					foreach ( var v in vertices )
-					{
-						var worldPos = transform.PointToWorld( mesh.GetVertexPosition( v ) );
-						totalCount++;
-
-						var toVertex = worldPos - cameraPos;
-						if ( Vector3.Dot( toVertex, cameraForward ) <= 0 )
-							continue;
-
-						if ( !Tool.SelectionThrough && IsVertexOccluded( worldPos, cameraPos ) )
-							continue;
-
-						inFrontCount++;
-
-						var screenPos = Gizmo.Camera.ToScreen( worldPos );
-						if ( lassoBounds.IsInside( screenPos ) && IsPointInLasso( screenPos, lassoPoints ) )
-							inLassoCount++;
-					}
-
-					if ( inFrontCount == 0 )
-					{
-						previous.Add( face );
-						continue;
-					}
-
-					bool isSelected = Tool.LassoPartialSelection ? (inLassoCount > 0) : (inLassoCount == totalCount);
-
-					if ( isSelected )
-						selection.Add( face );
-					else
-						previous.Add( face );
+					if ( !mesh.IsFaceHidden( face ) && IncludesFace( face ) )
+						inside.Add( (T)(object)new MeshFace( component, face ) );
 				}
 			}
 		}
 
-		ApplyDragSelection( selection, previous );
+		ApplyMeshSelection( drag );
 
-		bool IsInLasso( Vector3 worldPos )
+		bool Occluded( Vector3 world )
 		{
-			if ( Vector3.Dot( worldPos - cameraPos, cameraForward ) <= 0 )
-				return false;
-
-			var screenPos = Gizmo.Camera.ToScreen( worldPos );
-			return lassoBounds.IsInside( screenPos ) && IsPointInLasso( screenPos, lassoPoints );
+			if ( drag.Occluded.TryGetValue( world, out var hidden ) ) return hidden;
+			return drag.Occluded[world] = IsVertexOccluded( world, cameraPos );
 		}
+
+		bool IncludesFace( FaceHandle face )
+		{
+			var first = face.Edge;
+			var edge = first;
+			do
+			{
+				var hit = vertices.Contains( edge.Vertex.Index );
+				if ( partial && hit ) return true;
+				if ( !partial && !hit ) return false;
+				edge = edge.NextEdge;
+			}
+			while ( edge != first );
+
+			return !partial;
+		}
+	}
+
+	void ApplyMeshSelection( DragSelection drag )
+	{
+		var inside = drag.Inside;
+		var extend = Gizmo.IsShiftPressed;
+		var subtract = Gizmo.IsCtrlPressed;
+		if ( subtract && inside.Count == 0 ) return;
+
+		// Removing individual items from an ordered selection shifts the rest on every removal.
+		// Keep the original order and only rebuild when something actually drops out.
+		var keep = drag.Keep;
+		keep.Clear();
+		foreach ( var item in Selection )
+		{
+			if ( item is T element )
+			{
+				var hit = inside.Remove( element );
+				if ( subtract && hit ) continue;
+				if ( !subtract && !extend && !hit && IsSelectableElement( element ) ) continue;
+			}
+			keep.Add( item );
+		}
+
+		if ( keep.Count != Selection.Count )
+		{
+			Selection.Clear();
+			foreach ( var item in keep ) Selection.Add( item );
+		}
+
+		if ( !subtract )
+			foreach ( var element in inside ) Selection.Add( element );
 	}
 
 	protected void WrapTextureToSelection( MeshFace sourceFace )
@@ -1853,6 +1962,11 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 
 public static class SelectionToolSidebarExtensions
 {
+	internal static void AddProjectMeshButton( this ToolSidebarWidget sidebar, SelectionTool tool, bool enabled, Layout row )
+	{
+		sidebar.CreateButton( "Project Mesh", "vertical_align_bottom", "mesh.project-mesh", () => ProjectMeshTool.Open( tool ), enabled, row );
+	}
+
 	/// <summary>
 	/// Add a "Transform" group for moving the selection relative to its pivot.
 	/// </summary>
@@ -1862,9 +1976,15 @@ public static class SelectionToolSidebarExtensions
 		var hasSelection = tool.Selection.OfType<T>().Any();
 
 		var so = tool.GetSerialized();
-		so.OnPropertyFinishEdit += _ => tool.EndMoveSelection();
+		var property = so.GetProperty( nameof( SelectionTool<T>.PivotPosition ) );
+		property.OnStartEdit += _ => tool.EditingPosition = true;
+		property.OnFinishEdit += _ => tool.EndMoveSelection();
 
-		var position = ControlWidget.Create( so.GetProperty( nameof( SelectionTool<T>.PivotPosition ) ) );
+		var position = ControlWidget.Create( property );
+		position.VisibilityChanged += visible =>
+		{
+			if ( !visible && tool.EditingPosition ) tool.EndMoveSelection();
+		};
 		position.FixedHeight = Theme.ControlHeight;
 		position.Enabled = hasSelection;
 		group.Add( position );
@@ -1872,18 +1992,6 @@ public static class SelectionToolSidebarExtensions
 		var space = ControlWidget.Create( so.GetProperty( nameof( SelectionTool.PivotSpace ) ) );
 		space.Enabled = hasSelection;
 		group.Add( space );
-
-		var row = group.AddRow();
-		row.Spacing = 8;
-		row.Add( new Label( "To Sphere" ) );
-		var slider = row.Add( new FloatSlider( sidebar ) { Maximum = 1, Value = 0, Enabled = hasSelection }, 1 );
-		slider.EditingStarted = tool.BeginToSphere;
-		slider.OnValueEdited = () => tool.UpdateToSphere( slider.Value );
-		slider.EditingFinished = () =>
-		{
-			tool.EndMoveSelection();
-			slider.Value = 0;
-		};
 	}
 
 	/// <summary>

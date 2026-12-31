@@ -50,6 +50,11 @@ public readonly ref partial struct Painter
 		public BackgroundRepeat BackgroundRepeat;
 		public FilterMode FilterMode;
 
+		/// <summary>
+		/// Cover whole pixels, and cut whole pixels where it's clipped, instead of smoothing edges.
+		/// </summary>
+		internal bool HardEdges;
+
 		internal BlendMode BackgroundBlendMode;
 		internal BlendMode OverrideBlendMode;
 

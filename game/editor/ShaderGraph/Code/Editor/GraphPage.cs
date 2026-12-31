@@ -147,9 +147,9 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 
 	public void UpdateCallers()
 	{
-		if ( draggingValue != null && (!draggingValue.IsValid || !draggingValue.HasActive) )
+		if ( valueEditor != null && !EditingValue( valueEditor ) )
 		{
-			draggingValue = null;
+			valueEditor = null;
 			if ( document.History.EditingValue ) Commit();
 		}
 		if ( IsFunction && IsOpen )
@@ -223,6 +223,23 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 		catch ( Exception e ) when ( GraphDocument.IsFunctionReadError( e ) ) { return null; }
 	}
 
+	internal void RefreshFunctionPaths()
+	{
+		if ( !document.HasFunctionCalls ) return;
+		bool moved = false;
+		foreach ( var node in document.NodeModels )
+		{
+			if ( node.Kind != "SubgraphNode" || !node.ResolveFunction() ) continue;
+			document.NotifyShaderNodeChanged( node );
+			moved = true;
+		}
+		if ( !moved ) return;
+
+		if ( initialized ) SyncNodes( SelectedIds(), node => node.Kind == "SubgraphNode" );
+		else ClearNodes();
+		preview.RefreshGraph();
+	}
+
 	internal void RefreshFunction( string path, GraphDocument.Signature? signature, bool shader, List<FunctionValue> values )
 	{
 		if ( signature is {} value )
@@ -260,6 +277,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 		var recovered = IsRecovered;
 		var saved = await GraphAssets.SaveAs( this, destination, expected );
 		if ( saved == null || !IsOpen ) return false;
+		owner.CloseDestination( destination );
 		if ( !recovered ) return true;
 		if ( !IsRecovered || ShaderGraphWindow.FindOpenGraph( destination ) != null )
 			throw new IOException( "The copy was saved, but the destination is already open. Review both tabs before closing." );
@@ -368,7 +386,8 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 
 	private GraphSnapshot CaptureSnapshot()
 	{
-		if ( compilerSnapshot == null || snapshotNodeRevision != document.NodeRevision || compilerSnapshot.Surface != document.Surface )
+		if ( compilerSnapshot == null || snapshotNodeRevision != document.NodeRevision ||
+			compilerSnapshot.Surface != document.Surface || compilerSnapshot.FunctionInfo != document.FunctionInfo )
 		{
 			compilerSnapshot = new GraphSnapshot( document, compilerSnapshot );
 			snapshotNodeRevision = document.NodeRevision;
@@ -483,6 +502,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 	{
 		if ( forward ? !CanRedo : !CanUndo ) return;
 		if ( document.History.Replay( forward ) is not {} edit ) return;
+		view?.RestoreCommentBounds();
 		RefreshEdit( edit, forward );
 		Changed?.Invoke();
 	}
@@ -511,7 +531,8 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 
 	private void RefreshPreview( SurfacePreview preview, GraphHistory.Edit edit )
 	{
-		if ( edit.Port == "Title" ) preview.RefreshTargetLabel();
+		if ( edit.InstancesChanged && edit.AffectsShader ) preview.RefreshGraph();
+		else if ( edit.Port == "Title" ) preview.RefreshTargetLabel();
 		else if ( !edit.LayoutOnly )
 		{
 			if ( edit.PreviewBindings != null )
@@ -519,7 +540,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 				foreach ( var (node, port) in edit.PreviewBindings.Keys ) RefreshBinding( preview, node, port );
 			}
 			else if ( edit.IsParameterRename || edit.Port is "InputLabel" or "OutputLabel" ) preview.RefreshTargetLabel();
-			else if ( edit.RepairsValue || edit.Port is "Slang" or "Name" or "IsAttribute" or "InputType" or "FunctionOutputs" or "OutputType" or "PreviewChannel" ) preview.RefreshGraph();
+			else if ( edit.RepairsValue || edit.Port is "Slang" or "Name" or "IsAttribute" or "InputType" or "InputNames" or "FunctionOutputs" or "OutputType" or "PreviewChannel" ) preview.RefreshGraph();
 			else if ( edit.ValueNode != null && document.FindNodeOrDefault( edit.ValueNode ) is {} model )
 				RefreshBinding( preview, model, edit.Port );
 			else preview.RefreshAfterEdit( edit );
@@ -535,6 +556,7 @@ internal sealed partial class GraphPage : IDisposable, IHotloadManaged
 	private void RefreshBinding( SurfacePreview preview, GraphNode model, string port )
 	{
 		if ( port == "Comment" && model.Kind == "Reroute" ) return;
+		if ( port == "Step" && model.Kind == "SubgraphInput" ) return;
 		if ( port is "MaterialGroup" or "FileSuffix" or "Control" or "Step" or "Range" && model.SupportsMaterialSettings ) return;
 		var id = model.Id;
 		var definition = document.Describe( model );

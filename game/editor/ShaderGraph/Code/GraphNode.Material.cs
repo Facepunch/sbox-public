@@ -7,20 +7,28 @@ namespace Editor.ShaderGraph;
 internal sealed partial class GraphNode
 {
 	// These values describe the published material editor. They do not affect shading.
-	private readonly record struct MaterialDetails( string Group, int Priority, string Suffix );
+	private readonly record struct MaterialDetails( string Group, int GroupOrder, int Priority, string Suffix );
 	private MaterialEdit Details => (fieldEdits?.GetValueOrDefault( "UI" ) as OptionBlock)?.Material;
 	internal string ParameterGroup => Details?.Value.Group ?? ReadName( MaterialSettings?["PrimaryGroup"] as JsonObject ) ?? "";
+	internal int GroupOrder => Details?.Value.GroupOrder ?? Priority( MaterialSettings?["PrimaryGroup"] as JsonObject );
 	internal int ParameterOrder => Details?.Value.Priority ?? Priority( MaterialSettings );
 	private string CustomSuffix => Details?.Value.Suffix ?? GraphDocument.NormalizeSuffix( MaterialSettings?["CustomExtension"]?.ToString() );
 
-	internal void SetMaterialDetails( GraphDocument document, string group = null, int? priority = null, string suffix = null )
+	internal void SetMaterialDetails( GraphDocument document, string group = null, int? priority = null, string suffix = null, int? groupOrder = null )
 	{
-		var current = Details?.Value ?? new MaterialDetails( ParameterGroup, ParameterOrder, CustomSuffix );
-		var next = new MaterialDetails( group ?? current.Group, priority ?? current.Priority, suffix ?? current.Suffix );
+		var current = Details?.Value ?? new MaterialDetails( ParameterGroup, GroupOrder, ParameterOrder, CustomSuffix );
+		var next = current with
+		{
+			Group = group ?? current.Group,
+			GroupOrder = groupOrder ?? current.GroupOrder,
+			Priority = priority ?? current.Priority,
+			Suffix = suffix ?? current.Suffix
+		};
 		if ( current == next ) return;
 
 		var edit = EditBlock( "UI" ).Material ??= new( current, MaterialSettingsError != null );
-		document.History.SetSetting( document, this, edit, next );
+		// A Blackboard reorder changes material presentation only. Keep the existing preview and node panels.
+		document.History.SetSetting( document, this, edit, next, previewPort: suffix == null ? "MaterialGroup" : "FileSuffix" );
 	}
 
 	// A single history endpoint covers group, sort order and suffix. Never replace
@@ -39,6 +47,7 @@ internal sealed partial class GraphNode
 		public MaterialDetails Value { get; set; }
 		public bool Changed => Value != original;
 		public bool GroupChanged => Value.Group != original.Group;
+		public bool GroupOrderChanged => Value.GroupOrder != original.GroupOrder;
 		public bool PriorityChanged => Value.Priority != original.Priority;
 		private bool SuffixChanged => Value.Suffix != original.Suffix;
 
@@ -59,7 +68,7 @@ internal sealed partial class GraphNode
 
 		public bool Replaced( string key ) => key switch
 		{
-			"PrimaryGroup" => GroupChanged,
+			"PrimaryGroup" => GroupChanged || GroupOrderChanged,
 			"Priority" => PriorityChanged,
 			"CustomExtension" => SuffixChanged,
 			_ => false
@@ -67,11 +76,15 @@ internal sealed partial class GraphNode
 
 		public void Encode( JsonObject ui )
 		{
-			if ( GroupChanged )
+			if ( GroupChanged || GroupOrderChanged )
 			{
 				var primary = ui["PrimaryGroup"] as JsonObject ?? new();
-				if ( Value.Group.Length == 0 ) primary.Remove( "Name" );
-				else primary["Name"] = Value.Group;
+				if ( GroupChanged )
+				{
+					if ( Value.Group.Length == 0 ) primary.Remove( "Name" );
+					else primary["Name"] = Value.Group;
+				}
+				if ( GroupOrderChanged ) primary["Priority"] = Value.GroupOrder;
 				if ( primary.Count == 0 ) ui.Remove( "PrimaryGroup" );
 				else if ( primary.Parent == null ) ui["PrimaryGroup"] = primary;
 			}
@@ -91,16 +104,18 @@ internal sealed partial class GraphNode
 		{
 			if ( PriorityChanged && Value.Priority != 0 ) writer.WriteNumber( "Priority", Value.Priority );
 			if ( SuffixChanged && Value.Suffix.Length > 0 ) writer.WriteString( "CustomExtension", "_" + Value.Suffix );
-			if ( !GroupChanged ) return;
+			if ( !GroupChanged && !GroupOrderChanged ) return;
 
 			var primary = ui?["PrimaryGroup"] as JsonObject;
-			if ( Value.Group.Length == 0 && (primary == null || primary.Count == 1 && primary.ContainsKey( "Name" )) ) return;
+			if ( !GroupOrderChanged && Value.Group.Length == 0 && (primary == null || primary.Count == 1 && primary.ContainsKey( "Name" )) ) return;
 			writer.WriteStartObject( "PrimaryGroup" );
-			if ( Value.Group.Length > 0 ) writer.WriteString( "Name", Value.Group );
+			if ( GroupChanged && Value.Group.Length > 0 ) writer.WriteString( "Name", Value.Group );
+			if ( GroupOrderChanged ) writer.WriteNumber( "Priority", Value.GroupOrder );
 			for ( int i = 0; i < (primary?.Count ?? 0); i++ )
 			{
 				var (key, value) = primary.GetAt( i );
-				if ( key != "Name" ) GraphDocument.WriteField( writer, key, value );
+				if ( (key == "Name" && GroupChanged) || (key == "Priority" && GroupOrderChanged) ) continue;
+				GraphDocument.WriteField( writer, key, value );
 			}
 			writer.WriteEndObject();
 		}

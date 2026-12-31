@@ -120,11 +120,9 @@ internal class NativeAsset : Asset
 
 
 	/// <summary>
-	/// Try to open this asset in a supported editor.
-	/// You can specify nativeEditor to open in a specific editor.
+	/// Try to open this asset in a supported editor, or else in the program the system opens its file with.
 	/// </summary>
-	/// <param name="nativeEditor">A native editor specified in enginetools.txt (e.g modeldoc_editor, hammer, pet..)</param>
-	public override void OpenInEditor( string nativeEditor = null )
+	public override void OpenInEditor()
 	{
 		if ( AssetType == AssetType.Material )
 		{
@@ -138,14 +136,9 @@ internal class NativeAsset : Asset
 			return;
 		}
 
-		if ( nativeEditor != null )
+		if ( AssetType == AssetType.MapFile )
 		{
-			if ( !EngineTools.EnsureAvailable( nativeEditor ) )
-			{
-				return;
-			}
-
-			native.OpenInSecondaryTool( nativeEditor );
+			EditorEvent.Run( "open.map", this );
 			return;
 		}
 
@@ -153,12 +146,12 @@ internal class NativeAsset : Asset
 		{
 			return;
 		}
-		if ( AssetType == AssetType.Model && !EngineTools.EnsureAvailable( "modeldoc_service" ) )
-		{
-			return;
-		}
 
-		native.OpenInTool();
+		var path = GetSourceFile( true );
+		if ( string.IsNullOrEmpty( path ) ) path = AbsolutePath;
+
+		RecordOpened();
+		EditorUtility.OpenFile( path );
 	}
 
 	/// <summary>
@@ -316,7 +309,7 @@ internal class NativeAsset : Asset
 	/// </summary>
 	public override Model GetPreviewModel()
 	{
-		return Model.FromNative( IAssetPreviewSystem.GetModelForAsset( native ), true );
+		return Model.FromNative( Native.PreviewModel.Load( GetSourceFile( true ) ), true );
 	}
 
 	/// <summary>

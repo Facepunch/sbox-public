@@ -50,6 +50,50 @@ public partial class ComponentSheet : Widget
 	/// </summary>
 	internal bool Expanded { get; set; } = true;
 
+	/// <summary>
+	/// What's being searched for. Only the properties that match show, all of them if it's the component's own name.
+	/// </summary>
+	internal string Search
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+
+			Header.IsExpanded = Expanded || Searching;
+			Header.Update();
+			RebuildContent();
+		}
+	} = "";
+
+	bool Searching => !string.IsNullOrEmpty( Search );
+
+	/// <summary>
+	/// Whether the component is switched on. An object's transform always is.
+	/// </summary>
+	internal bool IsEnabled => TargetObject.Targets.FirstOrDefault() is not Component component || (component.IsValid() && component.Enabled);
+
+	/// <summary>
+	/// Whether there's anything here that a search would find.
+	/// </summary>
+	internal bool Matches( string search )
+	{
+		if ( TitleMatches( search ) ) return true;
+
+		var showAdvanced = ShowAdvanced;
+		return TargetObject.Any( x => FilterProperties( x, showAdvanced ) && x.ShouldShow() && PropertyMatches( x, search ) );
+	}
+
+	bool TitleMatches( string search ) => Header.Title?.Contains( search, StringComparison.OrdinalIgnoreCase ) ?? false;
+
+	static bool PropertyMatches( SerializedProperty property, string search )
+	{
+		return property.DisplayName.AutoLocalize().Contains( search, StringComparison.OrdinalIgnoreCase )
+			|| property.Name.Contains( search, StringComparison.OrdinalIgnoreCase )
+			|| (property.GroupName?.Contains( search, StringComparison.OrdinalIgnoreCase ) ?? false);
+	}
+
 	internal bool ShowAdvanced
 	{
 		get
@@ -76,6 +120,8 @@ public partial class ComponentSheet : Widget
 	internal void SetExpanded( bool expanded )
 	{
 		Expanded = expanded;
+		Header.IsExpanded = expanded;
+		Header.Update();
 		RebuildContent();
 		ExpandedCookie = expanded;
 	}
@@ -115,13 +161,13 @@ public partial class ComponentSheet : Widget
 
 		if ( draggingComponentAbove )
 		{
-			Paint.SetPen( Theme.Blue.Lighten( 0.2f ), 2f, PenStyle.Dot );
+			Paint.SetPen( Theme.Primary, 2f );
 			Paint.DrawLine( rect.TopLeft, rect.TopRight );
 		}
 
 		if ( draggingComponentBelow )
 		{
-			Paint.SetPen( Theme.Blue.Lighten( 0.2f ), 2f, PenStyle.Dot );
+			Paint.SetPen( Theme.Primary, 2f );
 			Paint.DrawLine( rect.BottomLeft, rect.BottomRight );
 		}
 	}
@@ -225,11 +271,14 @@ public partial class ComponentSheet : Widget
 
 	void BuildInstanceContent()
 	{
-		if ( !Expanded ) return;
+		if ( !Expanded && !Searching ) return;
 
 		using var sup = SuspendUpdates.For( this );
 
-		if ( ViewMode == ComponentViewMode.Default )
+		// A component with an editor of its own is shown as plain properties if it's one of them that's being looked for
+		var onlyMatches = Searching && !TitleMatches( Search ) && TargetObject.Targets.FirstOrDefault() is Component;
+
+		if ( ViewMode == ComponentViewMode.Default && !onlyMatches )
 		{
 			var componentEditor = ComponentEditorWidget.Create( TargetObject );
 			if ( componentEditor.IsValid() )
@@ -246,11 +295,12 @@ public partial class ComponentSheet : Widget
 
 		var cs = new ControlSheet();
 		cs.IncludePropertyNames = true;
+		cs.OpenGroups = onlyMatches;
 
 		Content.Add( cs );
 
 		var showAdvanced = ShowAdvanced;
-		cs.AddObject( TargetObject, ( o ) => FilterProperties( o, showAdvanced ) );
+		cs.AddObject( TargetObject, ( o ) => FilterProperties( o, showAdvanced ) && (!onlyMatches || PropertyMatches( o, Search )) );
 	}
 
 	bool FilterProperties( SerializedProperty o, bool showAdvanced )

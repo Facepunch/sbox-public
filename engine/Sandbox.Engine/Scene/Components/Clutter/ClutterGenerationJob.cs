@@ -150,6 +150,8 @@ class ClutterGenerationJob
 		var parts = model.Physics.Parts;
 		var referenceTransform = parts.Count > 0 ? parts[0].Transform : Transform.Zero;
 		var bodyTransform = transform.ToWorld( referenceTransform );
+		if ( !bodyTransform.IsValid ) return null;
+
 		var body = world.CreateBody( new PhysicsBodySettings
 		{
 			Position = bodyTransform.Position,
@@ -163,13 +165,13 @@ class ClutterGenerationJob
 			var relativePart = referenceTransform.ToLocal( part.Transform );
 			var partTransform = scaleOnly.ToWorld( relativePart );
 			foreach ( var sphere in part.Spheres )
-				body.AddSphereShape( partTransform.PointToWorld( sphere.Sphere.Center ), sphere.Sphere.Radius * partTransform.UniformScale ).Tags.Add( "clutter" );
+				body.AddSphereShape( partTransform.PointToWorld( sphere.Sphere.Center ), sphere.Sphere.Radius * partTransform.UniformScale )?.Tags.Add( "clutter" );
 			foreach ( var capsule in part.Capsules )
-				body.AddCapsuleShape( partTransform.PointToWorld( capsule.Capsule.CenterA ), partTransform.PointToWorld( capsule.Capsule.CenterB ), capsule.Capsule.Radius * partTransform.UniformScale ).Tags.Add( "clutter" );
+				body.AddCapsuleShape( partTransform.PointToWorld( capsule.Capsule.CenterA ), partTransform.PointToWorld( capsule.Capsule.CenterB ), capsule.Capsule.Radius * partTransform.UniformScale )?.Tags.Add( "clutter" );
 			foreach ( var hull in part.Hulls )
-				body.AddShape( hull, partTransform ).Tags.Add( "clutter" );
+				body.AddShape( hull, partTransform )?.Tags.Add( "clutter" );
 			foreach ( var mesh in part.Meshes )
-				body.AddShape( mesh, partTransform, false ).Tags.Add( "clutter" );
+				body.AddShape( mesh, partTransform, false )?.Tags.Add( "clutter" );
 		}
 
 		return body;

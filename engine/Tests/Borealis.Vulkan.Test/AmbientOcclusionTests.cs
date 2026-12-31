@@ -146,7 +146,7 @@ public class AmbientOcclusionTests : RenderGpuTest
 	/// The AO of a floor and a wall seen from <paramref name="pitch"/> degrees down, at a 1 / <paramref name="scale"/> AO
 	/// resolution, as a visibility per pixel (1 is none), and which pixels are on the surface the middle of the screen shows.
 	/// </summary>
-	float[] Render( int width, int height, int scale, float pitch, string name, out bool[] surface )
+	float[] Render( int width, int height, int scale, float pitch, string name, out bool[] surface, Plane? clip = null )
 	{
 		using var backend = new BackendDevice( Device );
 		var previousHost = RenderHost.Current;
@@ -166,6 +166,11 @@ public class AmbientOcclusionTests : RenderGpuTest
 			var view = new RenderView { Name = "AO test", FieldOfView = 90, ZNear = 4, ZFar = 8000, Viewport = new Rect( 0, 0, width, height ) };
 			view.Rotation = Rotation.From( pitch, 0, 0 );
 			view.Position = new Vector3( 0, 0, 64 );
+			if ( clip is { } plane )
+			{
+				var projection = Matrix.CreateProjection( view.ZNear, view.ZFar, view.FieldOfView, (float)width / height );
+				view.Projection = Matrix.CreateObliqueProjection( new Transform( view.Position, view.Rotation ), plane, projection );
+			}
 
 			backend.BeginFrame();
 			RenderHost.Current.NextFrame();
@@ -275,6 +280,19 @@ public class AmbientOcclusionTests : RenderGpuTest
 		// Below the middle as above it: the floor away from the wall is barely occluded
 		var below = rows.Skip( centre + 2 ).Where( r => !float.IsNaN( r ) ).DefaultIfEmpty( 1 ).Min();
 		if ( pitch > 0 ) Assert.IsTrue( below > 0.9f, $"the floor below the middle is occluded to {below:F3}" );
+	}
+
+	// The plane cuts only empty space. It changes the depth encoding but leaves every surface in view.
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 2 )]
+	public void ObliqueNearPlanePreservesOcclusion( int scale )
+	{
+		var plane = new Plane( new Vector3( 24, 0, 64 ), new Vector3( 1, 0.4f, 0 ).Normal );
+		var plain = Render( 320, 180, scale, 0, $"ao-plain-{scale}", out _ );
+		var oblique = Render( 320, 180, scale, 0, $"ao-oblique-{scale}", out _, plane );
+		var error = plain.Zip( oblique, ( a, b ) => MathF.Abs( a - b ) ).Average();
+		Assert.IsTrue( error < 0.01f, $"mean visibility difference {error:F4} with an oblique near plane" );
 	}
 
 	/// <summary>The floor at the screen's middle row, AO at full resolution, looking down.</summary>

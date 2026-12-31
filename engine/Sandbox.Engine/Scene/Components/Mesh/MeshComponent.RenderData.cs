@@ -1,17 +1,44 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
-using HalfEdgeMesh;
 
 namespace Sandbox;
 
 public sealed partial class MeshComponent
 {
+	/// <summary>Display temporary geometry without replacing the serialized mesh, its collision or its pick surface.</summary>
+	internal void SetEditorPreview( PolygonMesh mesh )
+	{
+		if ( !Scene.IsEditor || !CanPreview ) return;
+
+		if ( mesh is null )
+		{
+			DeletePreview();
+			UpdateRenderFlags();
+		}
+		else if ( mesh.IsDirty || !_previewActive || _editorMesh != mesh )
+		{
+			mesh.SetSmoothingAngle( SmoothingAngle );
+			mesh.BuildRenderMeshes();
+			ShowPreview( mesh );
+		}
+		else
+		{
+			mesh.UpdateVertexData( Model, _preview );
+		}
+
+		UpdateEditorRenderData( positionsChanged: true, mesh: mesh );
+	}
+
 	[Flags]
 	public enum MeshRenderFlags
 	{
 		None = 0,
 		Wireframe = 1,
-		Vertices = 2
+		Vertices = 2,
+		Subdivision = 4,
+
+		/// <summary>Draw topology edits without replacing the model or its collision until the tool finishes.</summary>
+		Preview = 8
 	}
 
 	[Hide, JsonIgnore]
@@ -23,7 +50,10 @@ public sealed partial class MeshComponent
 			if ( field == value )
 				return;
 
+			var finishPreview = field.HasFlag( MeshRenderFlags.Preview ) && !value.HasFlag( MeshRenderFlags.Preview );
 			field = value;
+			if ( finishPreview ) RebuildRenderMesh();
+			_editorEdges?.MarkDirty();
 			UpdateEditorRenderData();
 		}
 	}
@@ -36,9 +66,6 @@ public sealed partial class MeshComponent
 	PolygonMesh _editorMesh;
 	Model _editorModel;
 	int _editorTopologyVersion;
-	VertexHandle[] _editorVertexHandles = [];
-	readonly List<Vector3> _editorPositions = [];
-	readonly List<Vector3> _editorVisiblePositions = [];
 	readonly List<int> _editorEdgeIndices = [];
 	Color _editorWireframeColor;
 	bool _editorHidden;
@@ -53,54 +80,38 @@ public sealed partial class MeshComponent
 		_editorVertices = null;
 		_editorMesh = null;
 		_editorModel = null;
-		_editorVertexHandles = [];
-		_editorPositions.Clear();
-		_editorVisiblePositions.Clear();
 		_editorEdgeIndices.Clear();
 		EditorRenderDataChanged?.Invoke();
 	}
 
-	void UpdateEditorRenderData()
+	void UpdateEditorRenderData( bool positionsChanged = false, PolygonMesh mesh = null )
 	{
-		if ( Scene?.IsEditor != true || !Active || Mesh is null || Model is null )
+		mesh ??= Mesh;
+		if ( Scene?.IsEditor != true || !Active || mesh is null || Model is null )
 			return;
 
-		var topologyChanged = _editorMesh != Mesh || _editorTopologyVersion != Mesh.TopologyVersion;
-		var geometryChanged = topologyChanged || _editorModel != Model;
+		var topologyChanged = _editorMesh != mesh || _editorTopologyVersion != mesh.TopologyVersion;
+		var geometryChanged = positionsChanged || topologyChanged || _editorModel != Model;
 		if ( topologyChanged )
 		{
-			_editorVertexHandles = Mesh.VertexHandles.ToArray();
-			var vertexIndices = new Dictionary<VertexHandle, int>( _editorVertexHandles.Length );
-			for ( var i = 0; i < _editorVertexHandles.Length; ++i )
-				vertexIndices.Add( _editorVertexHandles[i], i );
 			_editorEdgeIndices.Clear();
-			foreach ( var edge in Mesh.GetVisibleEdgeHandles() )
+			_editorEdgeIndices.EnsureCapacity( mesh.Topology.HalfEdgeCount );
+			foreach ( var edge in mesh.GetVisibleEdgeHandles() )
 			{
-				Mesh.GetEdgeVertices( edge, out var a, out var b );
-				_editorEdgeIndices.Add( vertexIndices[a] );
-				_editorEdgeIndices.Add( vertexIndices[b] );
+				mesh.GetEdgeVertices( edge, out var a, out var b );
+				_editorEdgeIndices.Add( a.Index );
+				_editorEdgeIndices.Add( b.Index );
 			}
 		}
 
 		if ( geometryChanged )
 		{
-			CollectionsMarshal.SetCount( _editorPositions, _editorVertexHandles.Length );
-			var positions = CollectionsMarshal.AsSpan( _editorPositions );
-			_editorVisiblePositions.Clear();
-			for ( var i = 0; i < _editorVertexHandles.Length; ++i )
-			{
-				var vertex = _editorVertexHandles[i];
-				var position = Mesh.GetVertexPosition( vertex );
-				positions[i] = position;
-				if ( !Mesh.IsVertexHidden( vertex ) )
-					_editorVisiblePositions.Add( position );
-			}
 			_editorWireframe?.MarkDirty();
 			_editorEdges?.MarkDirty();
 			_editorVertices?.MarkDirty();
-			_editorMesh = Mesh;
+			_editorMesh = mesh;
 			_editorModel = Model;
-			_editorTopologyVersion = Mesh.TopologyVersion;
+			_editorTopologyVersion = mesh.TopologyVersion;
 		}
 
 		_editorWireframe ??= new ToolRenderable( RenderEditorWireframe );
@@ -112,7 +123,9 @@ public sealed partial class MeshComponent
 			_editorEdges = null;
 		}
 		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Vertices ) )
+		{
 			_editorVertices ??= new ToolRenderable( RenderEditorVertices );
+		}
 		else
 		{
 			_editorVertices?.Dispose();
@@ -156,7 +169,7 @@ public sealed partial class MeshComponent
 		context.Component = this;
 		context.Tag = "editor_wireframe";
 		context.Color = _editorWireframeColor;
-		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
 	}
 
 	void RenderEditorEdges( ToolRenderContext context )
@@ -167,25 +180,46 @@ public sealed partial class MeshComponent
 		context.IgnoreDepth = false;
 		context.RenderOrder = 1;
 		context.LineThickness = 2;
-		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Subdivision ) )
+		{
+			context.LineThickness = 1;
+			context.Color = context.Color.WithAlpha( 0.55f );
+			_editorMesh.DrawSubdivisionGrid( context );
+		}
 		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.2f );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 2;
 		context.LineThickness = 1;
-		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
+		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
 	}
 
 	void RenderEditorVertices( ToolRenderContext context )
 	{
+		// Edges index the topology directly. Only points need a compacted view of sparse or hidden vertices.
+		var positions = _editorMesh.VertexPositions;
+		bool filter = _editorMesh.HasHiddenFaces || !_editorMesh.Topology.VerticesPacked;
+		using var visible = filter ? new PooledSpan<Vector3>( positions.Length ) : default;
+		if ( filter )
+		{
+			int count = 0;
+			foreach ( var vertex in _editorMesh.VertexHandles )
+			{
+				if ( !_editorMesh.IsVertexHidden( vertex ) )
+					visible.Span[count++] = positions[vertex.Index];
+			}
+			positions = visible.Span[..count];
+		}
+
 		context.Component = this;
 		context.Tag = "editor_overlay";
 		context.Color = new Color( 1, 1, 0.3f, 1 );
 		context.IgnoreDepth = false;
 		context.RenderOrder = 3;
-		context.DrawPoints( CollectionsMarshal.AsSpan( _editorVisiblePositions ) );
+		context.DrawPoints( positions );
 		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.4f );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 4;
-		context.DrawPoints( CollectionsMarshal.AsSpan( _editorVisiblePositions ) );
+		context.DrawPoints( positions );
 	}
 }

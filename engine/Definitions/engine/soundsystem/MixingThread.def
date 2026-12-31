@@ -1,6 +1,4 @@
-#include "sbox/media/mediainterface.h"
-
-managed static class Sandbox.Audio.MixingThread
+managed static class Sandbox.Audio.AudioOutput
 {
-	static void MixOneBuffer();
+	static void OnDemand( int frames );
 }

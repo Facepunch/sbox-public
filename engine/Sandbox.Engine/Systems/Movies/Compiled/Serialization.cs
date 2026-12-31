@@ -350,6 +350,9 @@ file sealed class CompiledSampleBlockConverterFactory : JsonConverterFactory
 file class CompressedSampleBlockConverter<T> : JsonConverter<CompiledSampleBlock<T>>
 	where T : unmanaged
 {
+	// The most samples a block can have, with room to spare
+	private const int MaxSampleBytes = 128 * 1024 * 1024;
+
 	private sealed record Model( MovieTimeRange TimeRange,
 		[property: JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )] MovieTime Offset,
 		int SampleRate, JsonNode Samples );
@@ -394,7 +397,7 @@ file class CompressedSampleBlockConverter<T> : JsonConverter<CompiledSampleBlock
 		{
 			using var compressed = ByteStream.CreateReader( Convert.FromBase64String( base64 ) );
 
-			var stream = compressed.Decompress();
+			var stream = compressed.Decompress( MaxSampleBytes );
 
 			try
 			{

@@ -12,6 +12,13 @@ internal partial class BytePack
 	[AttributeUsage( AttributeTargets.Class, Inherited = false )]
 	internal sealed class ConstructibleAttribute : Attribute { }
 
+	/// <summary>
+	/// Write this struct in declaration order with a single length prefix for the entire body.
+	/// Only append fields whose defaults are safe when reading an older message.
+	/// </summary>
+	[AttributeUsage( AttributeTargets.Struct, Inherited = false )]
+	internal sealed class AppendOnlyAttribute : Attribute { }
+
 	readonly Dictionary<Type, Packer> types = new();
 	readonly Dictionary<Identifier, Packer> handlers = new();
 	readonly Dictionary<int, Packer> typeHandler = new();

@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -12,7 +11,6 @@ namespace Editor.AnimGraph.Nodes;
 [Title( "Parameterized Selector" ), Group( "Flow" ), Icon( "shuffle" )]
 public class ParameterizedSelectorNode : VariationDataNode<ParameterizedSelectorNode.Data>
 {
-	public override void OnPaint( Rect rect ) => EntrySelectionHint.Draw( rect );
 
 	/// <summary>
 	/// The parts of a parameterized selector that can differ per variation.
@@ -60,9 +58,9 @@ public class ParameterizedSelectorNode : VariationDataNode<ParameterizedSelector
 
 	public override Color PrimaryColor => Color.Parse( "#e5c07b" ).Value;
 
-	private readonly List<IPlugIn> _optionPlugs = new();
+	private readonly List<AnimPlugIn> _optionPlugs = new();
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{
@@ -111,9 +109,9 @@ public class ParameterizedSelectorNode : VariationDataNode<ParameterizedSelector
 		}
 	}
 
-	public override Menu CreateContextMenu( NodeUI node )
+	public override Sandbox.UI.Menu CreateContextMenu( Window editor )
 	{
-		var menu = new Menu( "Parameterized Selector" );
+		var menu = new Sandbox.UI.Menu( "Parameterized Selector" );
 		menu.AddOption( "Add Option", "add", () => { Options.Add( new Option() ); Update(); } );
 
 		if ( Options.Count > 0 )

@@ -86,6 +86,18 @@ public partial class GameTransform
 		}
 	}
 
+	bool ValidateLocalWrite( in Transform value, string property )
+	{
+		if ( value.IsValid ) return true;
+
+		var reason = !value.Position.IsFinite ? "position must be finite"
+			: !value.Scale.IsFinite ? "scale must be finite"
+			: !value.Rotation.IsFinite ? "rotation must be finite"
+			: "a zero quaternion is invalid. Use Rotation.Identity for no rotation";
+		ExceptionThrottle.WarnInvalidValue( GameObject, property, reason );
+		return false;
+	}
+
 	/// <summary>
 	/// The current local transform.
 	/// </summary>
@@ -108,11 +120,8 @@ public partial class GameTransform
 			if ( value == default )
 				value = Transform.Zero;
 
-			if ( value.Position.IsNaN )
-			{
-				Log.Warning( "Ignoring NaN Position" );
+			if ( !ValidateLocalWrite( value, nameof( GameObject.LocalTransform ) ) )
 				return;
-			}
 
 			if ( GameObject is null ) return;
 			GameObject.ApplyTransformRestrictions( ref value, worldSpace: false );
@@ -129,7 +138,11 @@ public partial class GameTransform
 
 	void SetLocalTransform( in Transform value, bool interpolate = false )
 	{
-		if ( _targetLocal == value )
+		// Compare rotation exactly. The approximate operator swallows small steps, so adding
+		// a tiny angle every frame would never rotate at all.
+		if ( _targetLocal.Position == value.Position
+			&& _targetLocal.Rotation.Equals( value.Rotation )
+			&& _targetLocal.Scale == value.Scale )
 			return;
 
 		GameObject._net?.MarkTransformDirty( _targetLocal, value );
@@ -159,7 +172,7 @@ public partial class GameTransform
 	/// </summary>
 	internal bool SetLocalTransformFast( in Transform value )
 	{
-		if ( _targetLocal == value )
+		if ( !value.IsValid || _targetLocal == value )
 			return false;
 
 		GameObject._net?.MarkTransformDirty( _targetLocal, value );
@@ -177,6 +190,8 @@ public partial class GameTransform
 	/// </summary>
 	internal void SetLocalTransformExact( in Transform value )
 	{
+		if ( !value.IsValid ) return;
+
 		// Exact bitwise comparison — avoid Vector3/Rotation operator== which use AlmostEqual
 		if ( _targetLocal.Position.Equals( value.Position )
 			&& _targetLocal.Rotation.Equals( value.Rotation )
@@ -264,11 +279,8 @@ public partial class GameTransform
 		if ( value == default )
 			value = Transform.Zero;
 
-		if ( value.Position.IsNaN )
-		{
-			Log.Warning( "Ignoring NaN Position" );
+		if ( !ValidateLocalWrite( value, nameof( GameObject.WorldTransform ) ) )
 			return;
-		}
 
 		if ( Proxy is not null )
 		{
@@ -284,8 +296,17 @@ public partial class GameTransform
 			return;
 		}
 
-		var localTransform = GameObject.Parent.WorldTransform.ToLocal( value );
-		SetLocalTransform( localTransform, interpolate );
+		var parentWorld = GameObject.Parent.WorldTransform;
+		var localTransform = parentWorld.ToLocal( value );
+
+		// If the world rotation isn't changing, keep our local rotation. Converting it back through
+		// the parent adds rounding error, which would count as a rotation and stop its interpolation.
+		var localRotation = Local.Rotation;
+		if ( parentWorld.RotationToWorld( localRotation ).Equals( value.Rotation ) )
+			localTransform.Rotation = localRotation;
+
+		if ( ValidateLocalWrite( localTransform, nameof( GameObject.WorldTransform ) ) )
+			SetLocalTransform( localTransform, interpolate );
 	}
 
 	/// <summary>
@@ -394,6 +415,9 @@ public partial class GameTransform
 
 	internal void FromNetwork( Transform transform, bool clearInterpolation, double time )
 	{
+		// Reject the whole sample before it can replace a good target or clear interpolation.
+		if ( !transform.IsValid ) return;
+
 		if ( !Application.IsHeadless && GameObject.Network.Interpolation && !clearInterpolation )
 		{
 			var buffer = _networkTransformBuffer ??= new( TransformState.CreateInterpolator() );
@@ -414,7 +438,15 @@ public partial class GameTransform
 		else
 		{
 			if ( clearInterpolation )
+			{
 				Interpolate = false;
+			}
+			else if ( (GameObject.Network.Flags & NetworkFlags.NoRotationSync) != 0 )
+			{
+				// This rotation is our own target, not one that arrived. Keep the one we're showing,
+				// or a position update would snap us to the target and stop our interpolation.
+				transform.Rotation = _interpolatedLocal.Rotation;
+			}
 
 			SetLocalTransform( transform );
 			if ( clearInterpolation ) InterpolationSystem?.NotifyReset( GameObject );

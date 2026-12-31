@@ -102,7 +102,6 @@ core/tools/terrain_brush.shader	ok
 core/tools/tools_2d_generic.shader	ok
 core/tools/tools_generic.shader	ok
 core/tools/tools_light_probe.shader	ok
-core/tools/tools_selection_mask.shader	ok
 core/tools/tools_selection_outline.shader	ok
 core/tools/tools_selection_overlay.shader	ok
 core/tools/tools_selection_stencil_copy.shader	ok

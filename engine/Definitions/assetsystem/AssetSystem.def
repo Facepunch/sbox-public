@@ -23,28 +23,4 @@ managed static class Editor.AssetSystem
 	bool YieldContentBuild();
 	void OnSoundReload( string filename );
 	void OnSoundReloaded( string filename );
-
-	// The material editor's view of a shader only a Slang module describes, for a feature state (IAssetSystem::DescribeModuleShader)
-	string DescribeModuleShader( string modulePath, string featureValues );
-
-	// Lots of parameters, a struct would be nice but pointers are weird in structs
-	void OpenPicker( QWidget pParentWidget, CUtlVectorAssetType assetTypes, IAssetPickerListener callback, int viewmode, IAsset selectedAsset, string titleAndSettingsName, bool cloudAllowed, string initialSearchText );
-	void PopulateAssetMenu( QMenu qMenu, IAsset asset );
-}
-
-// Wraps a AssetPickedInfo_t struct, least bullshit way to do it and we only use it once
-native class AssetPickedWrapper
-{
-	void DeleteThis(); [delete]
-	static AssetPickedWrapper Create(); [new]
-
-	void AddAsset( IAsset asset );
-}
-
-native class IAssetPickerListener
-{
-	inline void NotifyAssetPicked( AssetPickedWrapper wrapper )
-	{
-		self->NotifyAssetPicked( wrapper->m_info );
-	}
 }

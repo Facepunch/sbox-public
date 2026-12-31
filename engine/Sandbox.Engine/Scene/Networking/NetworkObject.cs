@@ -12,6 +12,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	Guid IDeltaSnapshot.Id => Id;
 	uint IDeltaSnapshot.DirtyRevision => DirtyRevision;
+	bool IDeltaSnapshot.AcceptsSnapshotFrom( Connection source ) => source.IsHost || HasControl( source );
 
 	/// <summary>
 	/// The unique <see cref="Guid"/> of the underlying <see cref="GameObject"/>.
@@ -199,7 +200,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	/// <summary>
 	/// Initialize this networked object from a create message.
 	/// </summary>
-	internal void Initialize( ObjectCreateMsg msg )
+	internal void Initialize( ObjectCreateMsg msg, Connection source = null )
 	{
 		if ( _initialized )
 			throw new( "NetworkObject already initialized" );
@@ -212,7 +213,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		Owner = msg.Owner;
 
 		CreateDataTable();
-		OnCreateMessage( msg );
+		OnCreateMessage( msg, source );
 
 		GameObject.Scene.RegisterNetworkedObject( this );
 	}
@@ -515,7 +516,25 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	private BBox _cachedLocalBounds;
 
 	/// <summary>
-	/// Only cull this object if we've been invisible for this long.
+	/// <see cref="GameObject.GetLocalBounds"/>, refreshed at most every half a second because it's slow
+	/// </summary>
+	internal BBox CachedLocalBounds
+	{
+		get
+		{
+			if ( _nextUpdateCachedBounds )
+			{
+				_nextUpdateCachedBounds = 0.5f;
+				_cachedLocalBounds = GameObject.GetLocalBounds();
+			}
+
+			return _cachedLocalBounds;
+		}
+	}
+
+	/// <summary>
+	/// Only cull this object if we've been invisible for this long. Smooths bounds based culling,
+	/// an <see cref="Component.INetworkVisible"/> doesn't wait for it.
 	/// </summary>
 	private const float CullDelay = 2f;
 
@@ -585,6 +604,9 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			{
 				var target = targets[i];
 
+				// Start over, a stale culled state would stop us hiding it once we're culling again.
+				_cullStates.Remove( target.Id );
+
 				if ( !_culledConnections.Remove( target.Id ) )
 					continue;
 
@@ -601,15 +623,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			return false;
 		}
 
-		if ( _nextUpdateCachedBounds )
-		{
-			// Let's update the cached local bounds every half a second.
-			_nextUpdateCachedBounds = 0.5f;
-			_cachedLocalBounds = GameObject.GetLocalBounds();
-		}
-
 		var shouldTransmitToAny = false;
-		var worldBounds = _cachedLocalBounds + GameObject.WorldPosition;
+		var worldBounds = CachedLocalBounds + GameObject.WorldPosition;
 		var timeNow = Time.Now;
 
 		var rootNetworkObject = RootNetworkObject;
@@ -633,7 +648,17 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			if ( !state.Culled )
 				shouldTransmitToAny = true;
 
-			if ( (root?.ShouldTransmit( target ) ?? false) || IsVisible( target, worldBounds ) )
+			// A custom culler hides on purpose (e.g. a dead player), so it applies at once. Its callback can remove it
+			// or disable us, so look before each check: that connection is the culler's, the next one uses our bounds.
+			var cullDelay = HasCustomVisibility ? 0f : CullDelay;
+
+			var isVisible = (root?.ShouldTransmit( target ) ?? false) || IsVisible( target, worldBounds );
+
+			// The callback can also destroy or detach us, then there's nothing left to cull.
+			if ( !IsValid )
+				return false;
+
+			if ( isVisible )
 			{
 				state.LastVisibleAt = timeNow;
 
@@ -657,7 +682,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			{
 				var timeSinceVisible = timeNow - state.LastVisibleAt;
 
-				if ( state.Culled || timeSinceVisible < CullDelay )
+				if ( state.Culled || timeSinceVisible < cullDelay )
 					continue;
 
 				if ( !_culledConnections.Add( target.Id ) )
@@ -739,6 +764,11 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	}
 
 	/// <summary>
+	/// Whether an <see cref="Component.INetworkVisible"/> decides our visibility, see <see cref="IsVisible"/>.
+	/// </summary>
+	private bool HasCustomVisibility => GameObject.Enabled && GameObject.NetworkVisibility is not null;
+
+	/// <summary>
 	/// Is this network object visible to the provided <see cref="Connection"/>. We'll check if we
 	/// have a culler component and use that, but we'll also use our bounds to determine if we're
 	/// visible.
@@ -747,7 +777,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	{
 		// Do we have a INetworkVisible? We're going to let that take priority.
 		var go = GameObject;
-		if ( go.Enabled && go.NetworkVisibility is not null )
+		if ( HasCustomVisibility )
 		{
 			return go.NetworkVisibility.IsVisibleToConnection( target, worldBounds );
 		}
@@ -786,6 +816,10 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	void IDeltaSnapshot.SendNetworkUpdate( bool queryValues )
 	{
+		// A visibility callback can destroy or detach us during the send.
+		if ( !IsValid )
+			return;
+
 		if ( queryValues && dataTable.QueryValues( true ) )
 			ExtendDormancyGrace();
 
@@ -961,7 +995,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 				GameObject.PreserveFromHostSyncMembers( jsonObj );
 			}
 
-			GameObject.SetParentFromNetwork( scene.Directory.FindByGuid( message.Parent ) );
+			GameObject.SetParentFromNetwork( scene.Directory.FindByGuid( message.Parent ), source: source );
 			GameObject.NetworkRefresh( jsonObj, source.IsHost );
 		}
 
@@ -1004,14 +1038,14 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		bs.Dispose();
 	}
 
-	internal void OnCreateMessage( ObjectCreateMsg msg )
+	internal void OnCreateMessage( ObjectCreateMsg msg, Connection source = null )
 	{
 		LocalSnapshotState.Version = msg.SnapshotVersion;
 
 		var parent = GameObject.Scene.Directory.FindByGuid( msg.Parent );
 		var oldParent = GameObject.Parent;
 		var moved = GameObject.Transform.SetLocalTransformFast( msg.Transform );
-		GameObject.SetParentFromNetwork( parent );
+		GameObject.SetParentFromNetwork( parent, source: source );
 
 		// Reparenting already notified
 		if ( moved && GameObject.Parent == oldParent )
@@ -1062,6 +1096,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	void OnOwnerChanged( Guid newOwner, Guid prevOwner )
 	{
+		GameObject.Scene?.UpdateNetworkObjectOwner( this, prevOwner );
+
 		var wasOwner = (prevOwner == Connection.Local.Id) || (prevOwner == Guid.Empty && Networking.IsHost);
 		var isOwner = (newOwner == Connection.Local.Id) || (newOwner == Guid.Empty && Networking.IsHost);
 

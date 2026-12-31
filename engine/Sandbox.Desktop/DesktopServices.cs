@@ -7,7 +7,12 @@ internal interface IDesktopWindowRenderer : IDisposable
 	Vector2 Size { get; }
 	Texture Target { get; }
 	bool Update( Vector2 size );
-	bool Present( Color background, bool clear, Action draw );
+
+	/// <summary>
+	/// Draw into <see cref="Target"/> and put it on screen. With <paramref name="only"/> the target keeps what the last
+	/// frame drew outside it, and isn't cleared.
+	/// </summary>
+	bool Present( Color background, bool clear, Action draw, Rect? only = null );
 	bool VSync { get; }
 	void SetVSync( bool enabled );
 	void ReleaseTarget();

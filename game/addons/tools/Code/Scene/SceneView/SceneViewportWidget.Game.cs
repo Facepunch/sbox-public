@@ -14,6 +14,7 @@ public partial class SceneViewportWidget
 	{
 		Renderer.Scene = Session.Scene;
 		GizmoInstance.Selection = Session.Selection;
+		Overlay.ShowBars( viewMode != SceneViewWidget.ViewMode.Game );
 
 		if ( _editorCamera.IsValid() && _editorCamera.Scene != Session.Scene )
 		{

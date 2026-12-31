@@ -43,6 +43,95 @@ public class PanelWindowDragTests
 		void IPanelWindowDragSession.OnWindowClosing( IPanelWindow window ) => WindowClosing?.Invoke( window );
 	}
 
+	sealed class DropHandler : ISurfaceInputHandler
+	{
+		internal readonly List<string> Events = new();
+		internal bool Takes = true;
+
+		bool ISurfaceInputHandler.IsBlocked => false;
+
+		void ISurfaceInputHandler.MouseMoved( Vector2 position ) { }
+		void ISurfaceInputHandler.MouseLeft() { }
+		bool ISurfaceInputHandler.MouseButton( ButtonCode button, bool down, int clicks, KeyboardModifiers modifiers ) => false;
+		bool ISurfaceInputHandler.MouseWheel( Vector2 delta, KeyboardModifiers modifiers ) => false;
+		bool ISurfaceInputHandler.Key( in SurfaceKey key ) => false;
+		bool ISurfaceInputHandler.Text( string text ) => false;
+		void ISurfaceInputHandler.FocusChanged( bool focused ) { }
+
+		bool ISurfaceInputHandler.DragEnter( IReadOnlyList<string> files, string text )
+		{
+			Events.Add( $"enter {string.Join( ',', files ?? [] )}|{text}" );
+			return Takes;
+		}
+
+		DropAction? ISurfaceInputHandler.DragOver( Vector2 position )
+		{
+			Events.Add( $"over {position.x},{position.y}" );
+			return Takes ? DropAction.Copy : null;
+		}
+
+		void ISurfaceInputHandler.DragLeave() => Events.Add( "leave" );
+
+		DropAction? ISurfaceInputHandler.Drop( Vector2 position )
+		{
+			Events.Add( $"drop {position.x},{position.y}" );
+			return Takes ? DropAction.Move : null;
+		}
+	}
+
+	/// <summary>
+	/// A window's input handler has the system's drags before the panels, live or as plain drop events.
+	/// </summary>
+	[TestMethod]
+	public void InputHandlerTakesSystemDrags()
+	{
+		using var surface = new UISurface { Size = new Vector2( 200, 200 ), MouseInside = true };
+		var panel = new RecordingPanel { Parent = surface.Root };
+		panel.Style.Width = 100;
+		panel.Style.Height = 100;
+		panel.Style.PointerEvents = PointerEvents.All;
+		Frame( surface );
+		Frame( surface );
+
+		var panelDrops = 0;
+		panel.AddEventListener( "ondrop", () => panelDrops++ );
+
+		var handler = new DropHandler();
+		surface.InputHandler = handler;
+
+		var window = new FakePanelWindow { Handle = 4321, Surface = surface };
+		PanelWindows.Register( window );
+
+		try
+		{
+			PanelWindowInput.OnDragEnter( window.Handle, "a.png\nb.png", null );
+			Assert.AreEqual( (int)DropAction.Copy, PanelWindowInput.OnDragOver( window.Handle, 10, 20 ) );
+			PanelWindowInput.OnDragLeave( window.Handle );
+			PanelWindowInput.OnDragEnter( window.Handle, null, "words" );
+			Assert.AreEqual( (int)DropAction.Move, PanelWindowInput.OnDragDrop( window.Handle, 30, 40 ) );
+			CollectionAssert.AreEqual( new[] { "enter a.png,b.png|", "over 10,20", "leave", "enter |words", "drop 30,40" }, handler.Events );
+
+			handler.Events.Clear();
+			PanelWindowInput.OnDropFile( window.Handle, "a.png" );
+			PanelWindowInput.OnDropFile( window.Handle, "b.png" );
+			PanelWindowInput.OnDropComplete( window.Handle, 5, 6 );
+			PanelWindowInput.OnDropText( window.Handle, "words" );
+			PanelWindowInput.OnDropComplete( window.Handle, 5, 6 );
+			CollectionAssert.AreEqual( new[] { "enter a.png,b.png|", "drop 5,6", "enter |words", "drop 5,6" }, handler.Events );
+			Assert.AreEqual( 0, panelDrops );
+
+			// One that leaves them to the panels
+			handler.Takes = false;
+			PanelWindowInput.OnDragEnter( window.Handle, null, "words" );
+			PanelWindowInput.OnDragOver( window.Handle, 10, 20 );
+			Assert.AreEqual( 1, panelDrops );
+		}
+		finally
+		{
+			PanelWindows.Unregister( window );
+		}
+	}
+
 	sealed class RecordingPanel : Panel
 	{
 		internal readonly List<string> Events = new();

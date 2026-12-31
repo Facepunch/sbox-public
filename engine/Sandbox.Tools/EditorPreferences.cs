@@ -16,6 +16,32 @@ public static class EditorPreferences
 		set => EditorCookie.Set( "NotificationSounds", value );
 	}
 
+	/// <summary>
+	/// Fade and slide things in the editor's windows, rather than have them change at once
+	/// </summary>
+	public static bool Animations
+	{
+		get => _animations ??= EditorCookie?.Get<bool>( "Animations", true ) ?? true;
+		set
+		{
+			_animations = value;
+			EditorCookie?.Set( "Animations", value );
+		}
+	}
+
+	// Asked for whenever anything is painted
+	static bool? _animations;
+
+	/// <summary>
+	/// The Settings/Mute menu option, saved with the editor's own convars so the client never loads it.
+	/// </summary>
+	[ConVar( "snd_mute_editor", ConVarFlags.Saved | ConVarFlags.Hidden, Help = "Mute the editor, without muting the client" )]
+	internal static bool MuteSound
+	{
+		get => Sandbox.Audio.AudioEngine.EditorMute;
+		set => Sandbox.Audio.AudioEngine.EditorMute = value;
+	}
+
 	public static bool ClearConsoleOnPlay
 	{
 		get => EditorCookie.Get<bool>( "ClearConsoleOnPlay", false );

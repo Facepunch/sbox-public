@@ -2,7 +2,7 @@
 namespace Sandbox;
 
 /// <summary>
-/// Applies fire damage to any IDamageable in our Root object. 
+/// Applies fire damage to the nearest object with an IDamageable (itself or an ancestor).
 /// Damage is tagged "fire" and "burn"
 /// </summary>
 [Expose]
@@ -34,8 +34,13 @@ public sealed class FireDamage : Component
 
 	void InflictDamage()
 	{
+		// Burn the nearest damageable object we're attached to, not everything under the root,
+		// otherwise siblings grouped under a shared parent all catch fire together.
+		if ( GetComponentInParent<IDamageable>() is not Component owner )
+			return;
+
 		DamageInfo damageInfo = null;
-		GameObject.Root.RunEvent<IDamageable>( target =>
+		owner.GameObject.RunEvent<IDamageable>( target =>
 		{
 			if ( damageInfo is null )
 			{
@@ -51,6 +56,6 @@ public sealed class FireDamage : Component
 			}
 
 			target.OnDamage( damageInfo );
-		} );
+		}, FindMode.EnabledInSelf );
 	}
 }

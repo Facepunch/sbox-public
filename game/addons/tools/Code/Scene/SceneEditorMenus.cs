@@ -106,25 +106,11 @@ public static class SceneEditorMenus
 		// Store selection as array because we are modifying the enumerable before deletion
 		var objects = EditorScene.Selection.OfType<GameObject>().Where( x => x.IsDeletable() ).ToArray();
 
+		if ( objects.Length == 0 ) return;
+
 		using ( SceneEditorSession.Active.UndoScope( "Delete Object(s)" ).WithGameObjectDestructions( objects ).Push() )
 		{
-			var lastSelected = objects.LastOrDefault();
-			if ( lastSelected != null )
-			{
-				var nextSelect = lastSelected.GetNextSibling( false );
-				while ( nextSelect.IsValid() && nextSelect.Flags.Contains( GameObjectFlags.Hidden ) )
-					nextSelect = nextSelect.GetNextSibling( false );
-
-				for ( var p = lastSelected.Parent; !nextSelect.IsValid() && p.IsValid(); p = p.Parent )
-					if ( p is not Scene && !p.Flags.Contains( GameObjectFlags.Hidden ) )
-						nextSelect = p;
-
-				if ( SceneEditorSession.Active.Selection.Contains( lastSelected ) )
-				{
-					SceneEditorSession.Active.Selection.Clear();
-					SceneEditorSession.Active.Selection.Add( nextSelect );
-				}
-			}
+			EditorScene.Selection.Clear();
 
 			foreach ( var go in objects )
 			{
@@ -153,6 +139,44 @@ public static class SceneEditorMenus
 		}
 
 		selectedObjects.First().Scene.Editor.FrameTo( bbox );
+	}
+
+	internal static void AddCenterProbeOriginsOption( SceneEditorSession session, Menu menu )
+	{
+		var probes = session.Selection.OfType<GameObject>()
+			.Select( go => go.GetComponent<EnvmapProbe>( true ) )
+			.Where( probe => probe.IsValid() )
+			.ToArray();
+
+		if ( probes.Length == 0 ) return;
+
+		const string title = "Center Probe Origins in Bounds";
+		var option = menu.AddOption( title, "center_focus_strong", () =>
+		{
+			using var undo = session.UndoScope( title )
+				.WithGameObjectChanges( probes.Select( p => p.GameObject ), GameObjectUndoFlags.Components )
+				.WithGameObjectChanges( probes.SelectMany( p => p.GameObject.Children ), GameObjectUndoFlags.Properties )
+				.Push();
+
+			foreach ( var probe in probes )
+			{
+				var center = probe.Bounds.Center;
+				if ( center == Vector3.Zero ) continue;
+
+				probe.WorldPosition = probe.WorldTransform.PointToWorld( center );
+				probe.Bounds = BBox.FromPositionAndSize( Vector3.Zero, probe.Bounds.Size );
+
+				foreach ( var child in probe.GameObject.Children )
+					child.LocalPosition -= center;
+
+				// Combined probes share an origin, but light volume bounds ignore object scale.
+				if ( probe.GetComponent<LightProbeVolume>( true ) is { } volume )
+					volume.Bounds += -center * probe.WorldScale;
+			}
+		} );
+
+		if ( probes.Any( p => p.Mode == EnvmapProbe.EnvmapProbeMode.Baked ) )
+			option.ToolTip = "Rebake the probes after centering to capture reflections from their new origins.";
 	}
 
 	[Menu( "Editor", "Scene/Align To View" )]
@@ -460,28 +484,40 @@ public static class SceneEditorMenus
 		picker.Show();
 	}
 
+	// Children inherit visibility. Capturing them for undo would also edit linked instance contents.
+	static bool IsSelectionRoot( GameObject go, HashSet<GameObject> selection )
+	{
+		if ( go is Scene ) return false;
+
+		for ( var parent = go.Parent; parent is not null and not Scene; parent = parent.Parent )
+			if ( selection.Contains( parent ) ) return false;
+
+		return true;
+	}
+
+	static void SetHidden( string name, IEnumerable<GameObject> objects, bool hidden )
+	{
+		var selection = objects.ToHashSet();
+
+		// Hide at the highest selected level, but remove every explicitly selected hidden tag.
+		var changed = hidden
+			? selection.Where( go => !go.Tags.Has( "hidden" ) && IsSelectionRoot( go, selection ) ).ToArray()
+			: selection.Where( go => go.Tags.Has( "hidden", false ) ).ToArray();
+		if ( changed.Length == 0 ) return;
+
+		using var undo = SceneEditorSession.Active.UndoScope( name )
+			.WithGameObjectChanges( changed, GameObjectUndoFlags.Properties ).Push();
+
+		foreach ( var go in changed )
+			go.Tags.Set( "hidden", hidden );
+	}
+
 	[Menu( "Editor", "Scene/View/Hide Selected" )]
 	[Shortcut( "editor.hide-selected-objects", "H" )]
 	public static void HideSelectedObjects()
 	{
 		using var scope = SceneEditorSession.Scope();
-
-		var gos = EditorScene.Selection
-			.OfType<GameObject>()
-			.Where( go => !go.Tags.Has( "hidden" ) )
-			.ToArray();
-		if ( gos.Length == 0 )
-			return;
-
-		using ( SceneEditorSession.Active.UndoScope( "Hide Selected Object(s)" )
-			.WithGameObjectChanges( gos, GameObjectUndoFlags.Properties )
-			.Push() )
-		{
-			foreach ( var go in gos )
-			{
-				go.Tags.Add( "hidden" );
-			}
-		}
+		SetHidden( "Hide Selected Object(s)", EditorScene.Selection.OfType<GameObject>(), true );
 	}
 
 	[Menu( "Editor", "Scene/View/Unhide All" )]
@@ -489,43 +525,24 @@ public static class SceneEditorMenus
 	public static void UnhideAllObjects()
 	{
 		using var scope = SceneEditorSession.Scope();
-
-		var hiddenObjects = SceneEditorSession.Active.Scene
-			.GetAllObjects( true )
-			.Where( go => go.Tags.Has( "hidden" ) )
-			.ToArray();
-		if ( hiddenObjects.Length == 0 )
-			return;
-
-		using ( SceneEditorSession.Active.UndoScope( "Unhide All Object(s)" )
-			.WithGameObjectChanges( hiddenObjects, GameObjectUndoFlags.Properties )
-			.Push() )
-		{
-			foreach ( var go in hiddenObjects ) go.Tags.Remove( "hidden" );
-		}
+		SetHidden( "Unhide All Object(s)", SceneEditorSession.Active.Scene.GetAllObjects( false ), false );
 	}
 
 	[Menu( "Editor", "Scene/View/Toggle Visibility" )]
 	[Shortcut( "editor.toggle-visibility", "Alt+H" )]
 	public static void ToggleVisibility()
 	{
+		ToggleVisibility( EditorScene.Selection.OfType<GameObject>().ToArray() );
+	}
+
+	/// <summary>
+	/// Hide these from view in the editor, or show them if they're all hidden.
+	/// </summary>
+	internal static void ToggleVisibility( GameObject[] gos )
+	{
 		using var scope = SceneEditorSession.Scope();
-
-		var gos = EditorScene.Selection.OfType<GameObject>().ToArray();
-		if ( gos.Length == 0 )
-			return;
-
-		using ( SceneEditorSession.Active.UndoScope( "Toggle Visibility" )
-			.WithGameObjectChanges( gos, GameObjectUndoFlags.Properties )
-			.Push() )
-		{
-			var anyVisible = gos.Any( x => !x.Tags.Has( "hidden" ) );
-			foreach ( var go in gos )
-			{
-				if ( anyVisible ) go.Tags.Add( "hidden" );
-				else go.Tags.Remove( "hidden" );
-			}
-		}
+		var objects = gos.Where( go => go is not Scene ).ToArray();
+		SetHidden( "Toggle Visibility", objects, objects.Any( go => !go.Tags.Has( "hidden" ) ) );
 	}
 
 	[Menu( "Editor", "Scene/View/Isolate Selection" )]
@@ -534,35 +551,41 @@ public static class SceneEditorMenus
 	{
 		using var scope = SceneEditorSession.Scope();
 
-		var selected = EditorScene.Selection
-			.OfType<GameObject>()
-			.Where( go => go is not Scene )
-			.ToArray();
-		if ( selected.Length == 0 )
-			return;
-
-		var visible = new HashSet<GameObject>();
-		foreach ( var s in selected )
-			for ( var go = s; go is not null and not Scene; go = go.Parent )
-				visible.Add( go );
-
-		var changedObjects = SceneEditorSession.Active.Scene
-			.GetAllObjects( true )
-			.Where( go => go is not Scene )
-			.Where( go => go.Tags.Has( "hidden" ) == visible.Contains( go ) )
-			.ToArray();
-		if ( changedObjects.Length == 0 )
-			return;
-
-		using ( SceneEditorSession.Active.UndoScope( "Isolate Selection" )
-			.WithGameObjectChanges( changedObjects, GameObjectUndoFlags.Properties )
-			.Push() )
+		// Only siblings along the path to a selected object need to be hidden.
+		var show = new HashSet<GameObject>();
+		var parents = new HashSet<GameObject>();
+		var selection = EditorScene.Selection.OfType<GameObject>().ToHashSet();
+		foreach ( var go in selection )
 		{
-			foreach ( var go in changedObjects )
+			// Reveal every selection path, but keep siblings inside selected groups visible.
+			var isolate = IsSelectionRoot( go, selection );
+			for ( var child = go; child is not null and not Scene; child = child.Parent )
 			{
-				if ( visible.Contains( go ) ) go.Tags.Remove( "hidden" );
-				else go.Tags.Add( "hidden" );
+				if ( child.Tags.Has( "hidden", false ) ) show.Add( child );
+				if ( child.Parent is null || (isolate && !parents.Add( child.Parent )) ) break;
 			}
 		}
+
+		if ( parents.Count == 0 ) return;
+
+		var hide = new List<GameObject>();
+		foreach ( var parent in parents )
+		{
+			foreach ( var child in parent.Children )
+			{
+				if ( child is null || parents.Contains( child ) || EditorScene.Selection.Contains( child ) ) continue;
+				if ( !child.Tags.Has( "hidden", false ) ) hide.Add( child );
+			}
+		}
+
+		if ( show.Count == 0 && hide.Count == 0 ) return;
+
+		using var undo = SceneEditorSession.Active.UndoScope( "Isolate Selection" )
+			.WithGameObjectChanges( show, GameObjectUndoFlags.Properties )
+			.WithGameObjectChanges( hide, GameObjectUndoFlags.Properties ).Push();
+
+		// Reveal parents first. Adding an inherited tag would otherwise do nothing.
+		foreach ( var go in show ) go.Tags.Remove( "hidden" );
+		foreach ( var go in hide ) go.Tags.Add( "hidden" );
 	}
 }

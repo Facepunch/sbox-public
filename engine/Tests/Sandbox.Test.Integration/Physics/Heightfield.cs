@@ -89,4 +89,50 @@ public class HeightfieldTest
 			ArrayPool<byte>.Shared.Return( materials );
 		}
 	}
+
+	/// <summary>
+	/// Box3D refuses to make a heightfield body move and leaves the world locked, so it ignores removals
+	/// until a velocity change unlocks it. Our side of the shape is freed anyway, so Box3D must not keep it.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void RemovedHullLeavesBox3DAfterChangingAHeightfieldBodyType( bool useMotionEnabled )
+	{
+		// Not deleted if an assert fails, that would free the shape Box3D kept a second time
+		var world = new PhysicsWorld();
+
+		var terrain = new PhysicsBody( world ) { BodyType = PhysicsBodyType.Static, Position = new Vector3( 0, 0, -1000 ) };
+		terrain.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 );
+
+		var body = new PhysicsBody( world ) { BodyType = PhysicsBodyType.Static };
+		var hull = body.AddBoxShape( Vector3.Zero, Rotation.Identity, new Vector3( 10 ) );
+
+		var mover = new PhysicsBody( world ) { BodyType = PhysicsBodyType.Dynamic, Position = new Vector3( 0, 1000, 0 ) };
+		mover.AddBoxShape( Vector3.Zero, Rotation.Identity, new Vector3( 10 ) );
+
+		bool Traced() => world.Trace.Ray( new Vector3( -100, 0, 0 ), new Vector3( 100, 0, 0 ) ).Run().Hit;
+
+		// Reads the shapes Box3D has on the body without touching ours, and gives the body's position when there are none
+		float ClosestX( PhysicsBody target ) => target.FindClosestPoint( target.Position + new Vector3( 100, 0, 0 ) ).x;
+
+		Assert.IsTrue( Traced() );
+		Assert.AreEqual( 10f, ClosestX( body ), 0.1f );
+
+		if ( useMotionEnabled ) terrain.MotionEnabled = true;
+		else terrain.BodyType = PhysicsBodyType.Keyframed;
+
+		hull.Remove();
+		mover.Velocity = Vector3.Up;
+
+		// A locked world answers zero for every body, which would look like the hull is gone
+		Assert.AreEqual( 10f, ClosestX( mover ), 0.1f, "The world is still locked" );
+		Assert.AreEqual( 0f, ClosestX( body ), 0.1f, "Box3D kept the removed hull, so traces can still reach it" );
+
+		// Safe now, a trace reaching the kept hull would have read its freed shape
+		Assert.IsFalse( Traced() );
+		Assert.AreEqual( PhysicsBodyType.Static, terrain.BodyType );
+
+		world.Delete();
+	}
 }

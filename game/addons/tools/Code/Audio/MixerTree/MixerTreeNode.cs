@@ -33,7 +33,7 @@ public class MixerTreeNode : TreeNode<Mixer>
 		if ( isSelected )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Primary );
+			Paint.SetBrush( Theme.SelectedBackground );
 			Paint.DrawRect( new Rect( 0, item.Rect.Top, 1024, item.Rect.Height ) );
 			Paint.Pen = Theme.Text;
 		}

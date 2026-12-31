@@ -44,6 +44,6 @@ Layer0
 
 	ToolAttributes
 	{
-		SubrectDefinition "materials\trimsheets\trim_sheet_master_01a.rect"
+		SubrectDefinition "materials/sbox/trimsheets/trim_sheet_master_01a.rect"
 	}
 }

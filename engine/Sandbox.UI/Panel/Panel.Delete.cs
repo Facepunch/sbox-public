@@ -168,6 +168,7 @@ public partial class Panel
 			LayoutTree = null;
 
 			ComputedStyle = null;
+			_wantsMouseAt = 0;
 			_paintCache = default;
 			StyleSheet = default;
 			HostOwner = null;

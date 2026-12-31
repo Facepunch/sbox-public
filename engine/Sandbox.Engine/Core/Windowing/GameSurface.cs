@@ -7,10 +7,10 @@ namespace Sandbox.Engine;
 /// <summary>
 /// Borrowed snapshot of the game window or editor play widget. Do not retain it across window disposal.
 /// </summary>
-/// <param name="Window">The SDL window, or zero where the host owns the window and none wraps it.</param>
+/// <param name="Window">The SDL window it is or is part of, or zero where the host owns the window and none wraps it.</param>
 /// <param name="VSyncOverride">Whether the swap chain waits for vertical sync, if not the setting.</param>
-/// <param name="HostSize">The surface's size in pixels where the host owns the window and no SDL window wraps it.</param>
-/// <param name="HostScale">The surface's display scale where the host owns the window and no SDL window wraps it, else zero.</param>
+/// <param name="HostSize">The surface's size in pixels where it's only part of a window, or no SDL window wraps the host's.</param>
+/// <param name="HostScale">The surface's display scale where the host gives its size, else zero.</param>
 internal readonly record struct GameSurface( IntPtr Window, bool? VSyncOverride = null, Vector2 HostSize = default, float HostScale = 0 )
 {
 	internal static GameSurface? Current => GameWindow.Current?.Surface ?? IToolsDll.Current?.GameSurface;
@@ -27,7 +27,7 @@ internal readonly record struct GameSurface( IntPtr Window, bool? VSyncOverride 
 	/// </summary>
 	internal float RefreshRate => SdlDisplay.GetCurrentMode( Display ).RefreshRate;
 	/// <summary>
-	/// The window's size in pixels, or zero without a window.
+	/// The surface's size in pixels, or zero without a window.
 	/// </summary>
-	internal Vector2 Size => Window != default && Sdl.GetWindowSizeInPixels( Window, out var width, out var height ) ? new Vector2( width, height ) : HostSize;
+	internal Vector2 Size => HostSize == default && Window != default && Sdl.GetWindowSizeInPixels( Window, out var width, out var height ) ? new Vector2( width, height ) : HostSize;
 }

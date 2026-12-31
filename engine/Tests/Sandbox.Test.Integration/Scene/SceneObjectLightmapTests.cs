@@ -127,4 +127,57 @@ public class SceneObjectLightmapTests
 			world.Delete();
 		}
 	}
+
+	/// <summary>
+	/// A baked mesh or model scaled after the bake would unwrap to charts of another size in the place the bake gave it,
+	/// overlapping its neighbours, so it leaves the bake. Moving or turning it doesn't.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void RescalingLeavesTheBake( bool model )
+	{
+		if ( model ) TestGraphics.Require();
+
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			scene.LightingMode = SceneLightingMode.Lightmap;
+			scene.Lightmap.LuxelSize = 4;
+			scene.Lightmap.Textures = new LightmapTextures( Texture.White, Texture.White, Texture.Black, Texture.White );
+
+			var go = scene.CreateObject();
+			go.IsStatic = true;
+			Component baked;
+			if ( model )
+			{
+				var renderer = go.AddComponent<ModelRenderer>();
+				renderer.Model = Model.Load( "models/dev/box.vmdl" );
+				renderer.LightmapOffset = new Vector2( 16, 32 );
+				Assert.IsNotNull( renderer.SceneObject.Lightmap );
+				baked = renderer;
+			}
+			else
+			{
+				var mesh = go.AddComponent<MeshComponent>();
+				mesh.Mesh = new PolygonMesh();
+				mesh.Mesh.AddFace( mesh.Mesh.AddVertex( Vector3.Zero ), mesh.Mesh.AddVertex( new Vector3( 16, 0, 0 ) ), mesh.Mesh.AddVertex( new Vector3( 16, 16, 0 ) ) );
+				mesh.LightmapOffset = new Vector2( 16, 32 );
+				baked = mesh;
+			}
+
+			Vector2? Offset() => model ? ((ModelRenderer)baked).LightmapOffset : ((MeshComponent)baked).LightmapOffset;
+
+			go.WorldTransform = new Transform( new Vector3( 100, 200, 300 ), Rotation.From( 20, 30, 10 ) );
+			Assert.AreEqual( new Vector2( 16, 32 ), Offset(), "moved and turned it keeps its place" );
+
+			go.WorldScale = 2;
+			Assert.IsNull( Offset(), "rescaled it leaves the bake" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 }

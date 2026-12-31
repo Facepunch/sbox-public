@@ -191,7 +191,7 @@ public class TerrainMaterialList : ListView
 
 		if ( item.Selected || Paint.HasMouseOver )
 		{
-			Paint.SetBrush( Theme.Blue.WithAlpha( item.Selected ? 0.5f : 0.2f ) );
+			Paint.SetBrush( item.Selected ? Theme.SelectedBackground : Color.White.WithAlpha( 0.06f ) );
 			Paint.ClearPen();
 			Paint.DrawRect( item.Rect, 4 );
 		}

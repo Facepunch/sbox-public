@@ -569,6 +569,98 @@ public class MemoryAllocatorTests : GpuTest
 	}
 
 	/// <summary>
+	/// A render target made while a frame starts, with no memory left but what a destroyed target the GPU has finished with
+	/// still holds, takes that memory back and succeeds: it failed, in system memory too, as the target was only freed when
+	/// the frame collected it. A target the frame being recorded may still use is left alone.
+	/// </summary>
+	[TestMethod]
+	public void RenderTargetOutOfMemoryTakesBackWhatTheGpuHasFinishedWith() => OutOfMemoryTakesBackWhatTheGpuHasFinishedWith( image: true );
+
+	/// <summary>As <see cref="RenderTargetOutOfMemoryTakesBackWhatTheGpuHasFinishedWith"/>, for a storage buffer.</summary>
+	[TestMethod]
+	public void StorageBufferOutOfMemoryTakesBackWhatTheGpuHasFinishedWith() => OutOfMemoryTakesBackWhatTheGpuHasFinishedWith( image: false );
+
+	void OutOfMemoryTakesBackWhatTheGpuHasFinishedWith( bool image )
+	{
+		const int Size = 8 << 20;
+		var allocator = Device.Allocator;
+
+		TextureHandle Target( string name )
+		{
+			var info = TextureInfo.Texture2D( 2048, 1024, Format.RGBA8Unorm, name: name );
+			info.Usage |= TextureUsage.ColorTarget;
+			return Device.CreateTexture( info );
+		}
+
+		bool Make()
+		{
+			if ( image ) return Device.IsAlive( Target( "Needed" ) );
+			return Device.IsAlive( Device.CreateBuffer( new BufferInfo { Size = Size, Usage = BufferUsage.Storage, Memory = MemoryLocation.Device, Name = "Needed" } ) );
+		}
+
+		var retired = Target( "Retired" );
+		var block = Device.Get( retired ).Memory.Block;
+		Assert.IsTrue( block.Dedicated, "the target has a block of its own" );
+		var list = Device.BeginCommandList( QueueType.Graphics, "Last use" );
+		list.Barrier( TextureBarrier.Transition( retired, ImageLayout.Undefined, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.None, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+		Device.Submit( list );
+		Device.Destroy( retired );
+
+		// Its frame is still open: more of it may be recorded, so the memory stays and the request fails
+		allocator.RefuseAllForTests = true;
+		Assert.ThrowsException<GpuException>( () => Make() );
+		allocator.RefuseAllForTests = false;
+		Assert.IsTrue( block.Used > 0, "what the open frame may use isn't freed" );
+		var failures = Device.AllocationFailures;
+
+		// The frame has closed and the GPU finished it, but BeginFrame hasn't collected what it destroyed yet
+		var made = false;
+		GpuException failure = null;
+		UploadPageTests.RefuseUntilBlockFreed freed = null;
+		Device.FrameSwitchedForTests = () =>
+		{
+			Device.Wait( Device.LastSubmitted( QueueType.Graphics ) );
+			Device.Wait( Device.LastSubmitted( QueueType.Compute ) );
+
+			// Out of memory until the driver has the target's block back, with driver frees on this thread only
+			allocator.HoldReleasesForTests = true;
+			try
+			{
+				allocator.FinishReleases();
+				freed = new UploadPageTests.RefuseUntilBlockFreed( allocator, block, allocator.DriverFrees, System.Threading.Thread.CurrentThread.ManagedThreadId );
+				Device.Profiler = freed;
+				allocator.RefuseAllForTests = true;
+				made = Make();
+			}
+			catch ( GpuException e )
+			{
+				failure = e;
+			}
+			finally
+			{
+				Device.Profiler = null;
+				allocator.RefuseAllForTests = false;
+				allocator.ReleaseHeldForTests();
+			}
+		};
+
+		try
+		{
+			Device.BeginFrame();
+		}
+		finally
+		{
+			Device.FrameSwitchedForTests = null;
+		}
+
+		Assert.IsNull( failure, $"it failed while a target the GPU had finished with held {Size >> 20} MiB: {failure?.Message}" );
+		Assert.IsTrue( made );
+		Assert.IsTrue( freed.Ended, "the target's block went back to the driver before the retry" );
+		Assert.AreEqual( failures, Device.AllocationFailures, "nothing is reported" );
+		Assert.AreEqual( 0, Device.RetiringBytes, "and it's counted as freed once" );
+	}
+
+	/// <summary>
 	/// A content image block under half full, whose contents fit in the room its kind's other blocks have, is drained: it
 	/// takes nothing new, and once what's in it has gone elsewhere it's empty and stops draining.
 	/// </summary>

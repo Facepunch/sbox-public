@@ -64,6 +64,14 @@ public partial class GameTransform
 		}
 	}
 
+	// The fixed step that first placed us, NaN if it wasn't in one or the placing is over
+	double _placedStep = double.NaN;
+
+	/// <summary>
+	/// Whatever moves us from here on is movement to interpolate, even in the step that placed us.
+	/// </summary>
+	internal void FinishPlacing() => _placedStep = double.NaN;
+
 	/// <summary>
 	/// This will be true if the GameObject is enabled, we're in a Fixed Update context, and interpolation
 	/// is not disabled for this GameObject.
@@ -80,6 +88,10 @@ public partial class GameTransform
 	/// </summary>
 	bool WouldInterpolate()
 	{
+		// Position and rotation are often set one after the other, so the rest of the fixed step
+		// that first places us is still placing us, not moving us.
+		if ( _placedStep == Time.NowDouble ) return false;
+
 		var isEnabled = GameObject?.Enabled ?? false;
 		var isFixedUpdate = GameObject?.Scene?.IsFixedUpdate ?? false;
 		var isStatic = GameObject?.IsStatic ?? false;
@@ -104,7 +116,8 @@ public partial class GameTransform
 			shouldInterpolate = true;
 		}
 
-		if ( _targetLocal.Rotation != value.Rotation )
+		// Exact, so small steps add up
+		if ( !_targetLocal.Rotation.Equals( value.Rotation ) )
 		{
 			_rotationBuffer ??= new( RotationState.CreateInterpolator() );
 			if ( _rotationBuffer.IsEmpty )
@@ -135,7 +148,13 @@ public partial class GameTransform
 
 	void UpdateLocal( in Transform value )
 	{
-		_hasPositionSet = true;
+		if ( !_hasPositionSet )
+		{
+			_hasPositionSet = true;
+
+			if ( GameObject?.Scene?.IsFixedUpdate ?? false )
+				_placedStep = Time.NowDouble;
+		}
 
 		var didTransformChange = false;
 
@@ -147,7 +166,8 @@ public partial class GameTransform
 			didTransformChange = true;
 		}
 
-		if ( _interpolatedLocal.Rotation != value.Rotation )
+		// Exact, so small steps add up
+		if ( !_interpolatedLocal.Rotation.Equals( value.Rotation ) )
 		{
 			_interpolatedLocal.Rotation = value.Rotation;
 			_targetLocal.Rotation = value.Rotation;
@@ -346,7 +366,8 @@ public partial class GameTransform
 			tx.Scale = _scaleBuffer?.IsEmpty == false ? _scaleBuffer.QueryAndCull( now, cullBefore ).Value : _targetLocal.Scale;
 		}
 
-		var changed = tx != _interpolatedLocal || target != _targetLocal;
+		// Exact, so tiny per-frame steps still reach our children
+		var changed = !tx.Equals( _interpolatedLocal ) || !target.Equals( _targetLocal );
 		_interpolatedLocal = tx;
 		_targetLocal = target;
 

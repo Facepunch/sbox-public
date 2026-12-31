@@ -10,6 +10,39 @@ namespace Editor.ShaderGraph;
 
 internal static partial class GraphAssets
 {
+	internal static NodeDefinition FunctionEntry( string path, GraphOptions metadata )
+	{
+		var category = metadata.MenuCategory;
+		if ( string.IsNullOrWhiteSpace( category ) )
+			category = path.Contains( '/' ) ? path[..path.LastIndexOf( '/' )] : "Functions";
+
+		var title = string.IsNullOrWhiteSpace( metadata.FunctionName ) ? Path.GetFileNameWithoutExtension( path ).ToTitleCase() : metadata.FunctionName;
+		return new( path, [], [], Category: category, Title: title )
+		{
+			Icon = "functions", Description = metadata.FunctionDescription, Aliases = ["Shader Function"]
+		};
+	}
+
+	internal static List<NodeDefinition> FindFunctions( string root )
+	{
+		var functions = new List<NodeDefinition>();
+		var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+		foreach ( var file in Directory.EnumerateFiles( root, "*.shdrfunc", options ) )
+		{
+			var path = Path.GetRelativePath( root, file ).Replace( Path.DirectorySeparatorChar, '/' );
+			try
+			{
+				functions.Add( FunctionEntry( path, GraphDocument.ReadOptions( ReadAsset( file ) ) ) );
+			}
+			catch ( Exception e ) when ( e is IOException or JsonException or UnauthorizedAccessException )
+			{
+				// A file being saved or repaired must not hide the other functions.
+			}
+		}
+		functions.Sort( (a, b) => StringComparer.OrdinalIgnoreCase.Compare( a.DisplayName, b.DisplayName ) );
+		return functions;
+	}
+
 	// Workers read snapshots only. A draft can introduce a cycle even if the file on disk is safe.
 	private sealed class FunctionDrafts
 	{
@@ -76,8 +109,8 @@ internal static partial class GraphAssets
 		foreach ( var node in nodes.EnumerateArray() )
 			if ( node.ValueKind == JsonValueKind.Object && node.TryGetProperty( "_class", out var kind ) &&
 				kind.ValueKind == JsonValueKind.String && kind.ValueEquals( "SubgraphNode" ) &&
-				node.TryGetProperty( "SubgraphPath", out var call ) && call.ValueKind == JsonValueKind.String )
-				yield return call.GetString();
+				node.TryGetProperty( "SubgraphPath", out var call ) && call.ValueKind is JsonValueKind.String or JsonValueKind.Object )
+				yield return GraphNode.ResolvePath( call.Deserialize<ResourceId>( EditorJsonOptions ) );
 	}
 
 	// Follow published functions between edited ones as well. Each file is read at most once.
@@ -117,16 +150,18 @@ internal static partial class GraphAssets
 
 	/// <summary>Publish a validated function before wiring the call. Never hold the save lock across a caller edit.</summary>
 	internal static async Task ExtractFunctionAsync( string owner, GraphPage page, string revision, string[] selection,
-		string destination, Func<Func<GraphDocument, string>, Task> replace, Action checkSelection = null )
+		string destination, Func<Func<GraphDocument, string>, Task> replace, Action checkSelection = null, FileRevision expected = null )
 	{
 		var path = GraphDocument.ResolveFunctionPath( destination );
+		if ( string.Equals( path, owner, StringComparison.OrdinalIgnoreCase ) )
+			throw new IOException( "Choose a different file. A function cannot call itself." );
 		page?.CheckRevision( revision );
 		var snapshot = page?.Document.CaptureAsset();
 		var drafts = new FunctionDrafts();
 
 		var (apply, asset, saved) = await Task.Run( () =>
 		{
-			CheckRevision( path, null );
+			CheckRevision( path, expected?.Graph );
 			var source = snapshot is {} draft ? GraphDocument.Parse( draft.SerializeUtf8() ) : LoadRevision( owner, revision );
 			var (function, apply) = source.ExtractSelection( path, selection );
 			var calls = FunctionGraph.Calls( function.NodeModels ).ToArray();
@@ -145,29 +180,61 @@ internal static partial class GraphAssets
 			checkSelection?.Invoke();
 		}
 
-		// Avoid creating an asset for a cancelled gesture. Edits can also arrive during the write.
-		CheckSource();
-		await Task.Run( () => PublishFiles( path, null, asset, saved ) );
-		try
+		// Keep the original file, including its encoding, until the caller edit succeeds.
+		var backup = expected != null && expected.Graph != saved.Revision ? TemporaryPath( path ) : null;
+		await QueueWrite( path, async () =>
 		{
 			CheckSource();
-			await replace( apply );
-		}
-		catch
-		{
-			// A superseding edit may still reference the function. Only undo our own file creation.
-			var caller = (page ?? ShaderGraphWindow.FindOpenGraph( owner ))?.Document;
-			if ( caller == null || !caller.NodeModels.Any( n => caller.CallsFunction( n, path ) ) )
+			var change = await Task.Run( () => PublishFiles( path, expected, asset, saved, backup ) );
+			try
 			{
-				await Task.Run( () =>
-				{
-					lock ( writeLock )
-						if ( File.Exists( path ) && MatchesRevision( path, saved.Revision ) ) File.Delete( path );
-				} );
+				CheckSource();
+				await replace( apply );
 			}
-			throw;
+			catch
+			{
+				// A superseding edit may already reference a newly created function.
+				var caller = (page ?? ShaderGraphWindow.FindOpenGraph( owner ))?.Document;
+				if ( change.Graph != null && (backup != null || caller?.NodeModels.Any( n => caller.CallsFunction( n, path ) ) != true) )
+					await Task.Run( Rollback );
+				throw;
+			}
+
+			if ( backup != null ) File.Delete( backup );
+			if ( expected == null ) Register( path );
+			else await RegisterChanges( change );
+		} );
+
+		void Rollback()
+		{
+			try
+			{
+				lock ( writeLock )
+				{
+					// An external edit or deletion supersedes this extraction.
+					if ( ReadRevision( path ) != saved.Revision )
+					{
+						if ( backup != null ) File.Delete( backup );
+						return;
+					}
+					if ( backup != null ) RestoreBackup( backup, path );
+					else File.Delete( path );
+				}
+			}
+			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+			{
+				if ( backup == null || !File.Exists( backup ) )
+				{
+					// Report the cleanup failure separately so the caller still sees why extraction failed.
+					Log.Warning( $"Could not roll back extraction of '{path}'. {e.Message}" );
+					return;
+				}
+
+				var message = $"Extraction failed. The original function is backed up at '{backup}'.";
+				Log.Warning( $"{message} {e.Message}" );
+				throw new IOException( message, e );
+			}
 		}
-		Register( path );
 	}
 
 	internal static GraphDocument LoadRevision( string absolute, string revision )

@@ -13,7 +13,7 @@ public class ParticleFloatControlWidget : ControlWidget
 
 	Button ModeSwitchButton;
 
-	public ParticleFloatControlWidget( SerializedProperty property ) : this( property, "f", Theme.Green )
+	public ParticleFloatControlWidget( SerializedProperty property ) : this( property, null, Theme.Green )
 	{
 	}
 
@@ -293,7 +293,7 @@ file class ParticleFloatConfigPopup : PopupWidget
 		{
 			if ( isCurrent || Paint.HasMouseOver )
 			{
-				Paint.SetBrushAndPen( Theme.Blue.Darken( 0.5f ).WithAlpha( 0.5f ) );
+				Paint.SetBrushAndPen( isCurrent ? Theme.SelectedBackground : Color.White.WithAlpha( 0.06f ) );
 				Paint.DrawRect( Paint.LocalRect, 4 );
 			}
 

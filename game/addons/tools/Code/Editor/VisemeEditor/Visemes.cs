@@ -213,7 +213,7 @@ public class Visemes : Widget
 
 		Paint.SetDefaultFont( 8, 1000 );
 
-		var bg = v.Selected ? Theme.Blue.Darken( 0.5f ) : Theme.ControlBackground.WithAlpha( 0.7f ).Lighten( v.Hovered ? 0.5f : 0.0f );
+		var bg = v.Selected ? Theme.SelectedBackground : Theme.ControlBackground.WithAlpha( 0.7f ).Lighten( v.Hovered ? 0.5f : 0.0f );
 
 		Paint.ClearPen();
 		Paint.SetBrush( bg );

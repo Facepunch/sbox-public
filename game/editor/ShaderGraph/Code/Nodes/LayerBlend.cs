@@ -16,7 +16,7 @@ internal sealed partial class SurfaceCompiler
 		{
 			ShaderInput Layer( string layer ) => new( layer + channel.Name, channel.Width, channel.Default )
 			{
-				Label = layer + " " + channel.Label, IsRgb = channel.IsRgb, Description = channel.Description
+				Section = "Layer " + layer, Label = layer + " " + channel.Label, IsRgb = channel.IsRgb, Description = channel.Description
 			};
 			var a = Layer( "A" );
 			var b = Layer( "B" );

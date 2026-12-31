@@ -68,8 +68,9 @@ internal partial class ShadowMapper
 
 		GPUProjectedShadow shadow;
 		// GetSunVisibility recovers the unbiased depth for its range test from the bias stored in orthographic w.
-		shadow.WorldToShadowMatrix = WithCompareBias( scaleBias * viewProjection.Transpose(), light.Bias );
-		shadow.WorldToShadowMatrix._numerics.M44 += light.Bias;
+		var bias = DepthBias( light.Bias, cascade, cascade );
+		shadow.WorldToShadowMatrix = WithCompareBias( scaleBias * viewProjection.Transpose(), bias );
+		shadow.WorldToShadowMatrix._numerics.M44 += bias;
 		shadow.ShadowMapTextureIndex = 0; // filled in by ResolveTextureIndices
 		shadow.ShadowHardness = 1.0f + light.Hardness * 4.0f;
 		shadow.InvShadowMapRes = 1.0f / size;

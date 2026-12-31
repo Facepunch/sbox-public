@@ -26,8 +26,12 @@ QScrollBar::handle:vertical {
 	min-height: 8px;
 }
 
+QScrollBar::handle:hover {
+	background: $MultipleValues;
+}
+
 QScrollBar::handle:pressed {
-	background: $Blue;
+	background: $TextLight;
 }
 
 QScrollBar::add-line {

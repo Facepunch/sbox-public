@@ -42,10 +42,10 @@ public class FootIKNode : VariationDataNode<FootIKNode.Data>
 	[Input( typeof( TargetLink ) ), Title( "Right Foot Target" )]
 	public NodeInput RightFootTarget { get; set; }
 
-	[Input( typeof( TargetLink ) )]
+	[Input( typeof( TargetLink ) ), Group( "Pole Targets" ), Title( "Left Pole" )]
 	public NodeInput LeftPoleTarget { get; set; }
 
-	[Input( typeof( TargetLink ) )]
+	[Input( typeof( TargetLink ) ), Group( "Pole Targets" ), Title( "Right Pole" )]
 	public NodeInput RightPoleTarget { get; set; }
 
 	[Input( typeof( BoolLink ) )]

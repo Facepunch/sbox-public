@@ -59,5 +59,15 @@ native static class global as NativeEngine.EngineGlobal
 
 	bool AppIsDedicatedServer();
 
+	void ToolsStallMonitor_Initialize( ulong stallThresholdMs );
+	void ToolsStallMonitor_Shutdown();
 	void ToolsStallMonitor_IndicateActivity();
+
+	// Four bytes a pixel, blue first
+	void ToolsStallMonitor_SetDisplayImageRGBA( int width, int height, CastTo[const byte*] IntPtr pixels );
+
+	inline void ToolsStallMonitor_SetPlatWindow( IntPtr window )
+	{
+		ToolsStallMonitor_SetMainThreadWindow( Plat_WindowToOsSpecificHandle( (PlatWindow_t)window ) );
+	}
 }

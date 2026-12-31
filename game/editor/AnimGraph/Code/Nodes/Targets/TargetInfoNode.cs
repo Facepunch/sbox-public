@@ -3,15 +3,19 @@ using System.Text.Json.Serialization;
 namespace Editor.AnimGraph.Nodes;
 
 /// <summary>
-/// Extracts an angle, distance, or delta-orientation component from a target relative to the character.
+/// Extracts an angle, distance, or delta-orientation component from a target relative to the character or another target.
 /// <br/><br/><b>Use when:</b>&#160;Driving animation parameters from a target's relative direction, distance, or orientation.
-/// <br/><b>Important:</b>&#160;<b>Is World Space Target</b> controls how the incoming target is interpreted. The target input is required.
+/// <br/><b>Important:</b>&#160;<b>Is World Space Target</b> applies to both transform targets. Bone targets use the character pose.
 /// </summary>
 [Title( "Target Info" ), Group( "Values" ), Icon( "info" )]
 public class TargetInfoNode : Node
 {
 	[Input( typeof( TargetLink ) )]
 	public NodeInput Target { get; set; }
+
+	/// <summary>Optional origin and orientation for the measurement. Defaults to the character.</summary>
+	[Input( typeof( TargetLink ) )]
+	public NodeInput RelativeTo { get; set; }
 
 	[Property]
 	public GraphBuilder.TargetInfoType Info { get; set; } = GraphBuilder.TargetInfoType.Distance;
@@ -33,7 +37,7 @@ public class TargetInfoNode : Node
 			return compiler.ConstFloat( 0.0f );
 		}
 
-		return compiler.Builder.TargetInfo( input, Info, IsWorldSpaceTarget );
+		return compiler.Builder.TargetInfo( input, Info, compiler.EmitValue( this, RelativeTo ), IsWorldSpaceTarget );
 	}
 
 }

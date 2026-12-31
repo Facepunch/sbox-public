@@ -1,4 +1,5 @@
 using Sandbox.Engine;
+using Sandbox.Tasks;
 using Sandbox.UI;
 using NativeEngine;
 
@@ -135,5 +136,104 @@ public class MouseClickTests
 		Button( false );
 		Assert.AreEqual( 1, panel.DoubleClicks );
 		Assert.AreEqual( 1, panel.TripleClicks );
+	}
+
+	/// <summary>
+	/// Keeps the cursor out every frame, like a game's menu scene does.
+	/// </summary>
+	public sealed class CursorHolder : Component, Sandbox.Internal.IUpdateSubscriber
+	{
+		protected override void OnUpdate() => Mouse.Visibility = MouseVisibility.Visible;
+	}
+
+	/// <summary>
+	/// Joining a server from a game that keeps the cursor out lets the joined game have the mouse. That game leaves
+	/// <see cref="Mouse.Visibility"/> alone, so the mouse would never be captured and it couldn't look around.
+	/// </summary>
+	[TestMethod]
+	public void JoinedGameGetsTheMouseAfterAGameThatShowedTheCursor()
+	{
+		using var scope = GlobalContext.GameScope();
+		var dll = (GameInstanceDll)IGameInstanceDll.Current;
+		if ( GameInstanceDll.Current is null )
+			dll.Bootstrap();
+
+		var wasPlaying = Game.IsPlaying;
+
+		try
+		{
+			Start( GameLoadingFlags.Host );
+			Game.ActiveScene = new Scene();
+			Game.ActiveScene.CreateObject().Components.Create<CursorHolder>();
+			Game.ActiveScene.GameTick();
+			Assert.AreEqual( MouseVisibility.Visible, Mouse.Visibility, "The first game's scene shows the cursor" );
+
+			// Every join leaves the running game first. Without an address it stops there, before the network.
+			Assert.IsFalse( SyncContext.RunBlocking( Networking.TryConnect( "" ) ) );
+			Assert.IsNull( IGameInstance.Current, "Joining leaves the first game" );
+
+			Start( GameLoadingFlags.Remote );
+			dll.SimulateUI();
+			Assert.AreEqual( InputContext.InputState.Game, dll.InputContext.MouseState, "The last game's cursor is stuck on screen in the joined game" );
+		}
+		finally
+		{
+			dll.CloseGame();
+			Mouse.Visibility = MouseVisibility.Auto;
+			Game.IsPlaying = wasPlaying;
+		}
+	}
+
+	/// <summary>
+	/// Closing a game puts <see cref="Mouse.Visibility"/> back straight away, because the menu's UI reads it before the
+	/// game is shut down on the next tick. The scene can still run in between, and what it sets doesn't outlive it.
+	/// </summary>
+	[TestMethod]
+	public void ClosedGameLetsGoOfTheCursorNowAndOnceItsGone()
+	{
+		using var scope = GlobalContext.GameScope();
+		var dll = (GameInstanceDll)IGameInstanceDll.Current;
+		if ( GameInstanceDll.Current is null )
+			dll.Bootstrap();
+
+		var wasPlaying = Game.IsPlaying;
+
+		try
+		{
+			Start( GameLoadingFlags.Host );
+			Game.ActiveScene = new Scene();
+			Game.ActiveScene.CreateObject().Components.Create<CursorHolder>();
+			Game.ActiveScene.GameTick();
+			Assert.AreEqual( MouseVisibility.Visible, Mouse.Visibility, "The game's scene shows the cursor" );
+
+			Game.Close();
+			Assert.IsTrue( GameInstanceDll.gameInstance.WantsToQuit, "The game is shut down later, not by closing it" );
+			Assert.AreEqual( MouseVisibility.Auto, Mouse.Visibility, "The menu gets the closed game's cursor until it's shut down" );
+
+			// A disconnect closes the game while it's receiving messages, then the scene runs the rest of that frame
+			Game.ActiveScene.GameTick();
+			Assert.AreEqual( MouseVisibility.Visible, Mouse.Visibility, "The closing game's scene still runs" );
+
+			// What the next tick does with a game that wants to quit
+			dll.CloseGame();
+			Assert.IsNull( IGameInstance.Current, "The game is gone" );
+
+			Start( GameLoadingFlags.Host );
+			dll.SimulateUI();
+			Assert.AreEqual( InputContext.InputState.Game, dll.InputContext.MouseState, "The closed game's cursor is stuck on screen in the next game" );
+		}
+		finally
+		{
+			dll.CloseGame();
+			Mouse.Visibility = MouseVisibility.Auto;
+			Game.IsPlaying = wasPlaying;
+		}
+	}
+
+	static void Start( GameLoadingFlags flags )
+	{
+		GameInstanceDll.gameInstance = new GameInstance( "test.game", flags );
+		IGameInstance.Current = GameInstanceDll.gameInstance;
+		Game.IsPlaying = true;
 	}
 }

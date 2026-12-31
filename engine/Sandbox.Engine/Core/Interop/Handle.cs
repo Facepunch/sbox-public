@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using System.Collections.Concurrent;
 using System.Threading;
 
@@ -119,22 +119,6 @@ namespace Sandbox
 			return default;
 		}
 
-		/// <summary>
-		/// An index for a managed object no native object stands behind (a native tool's world, <c>IToolSceneHost::CreateWorld</c>),
-		/// which native code keeps. <see cref="Unregister"/> forgets it.
-		/// </summary>
-		internal static int Register( IHandle obj )
-		{
-			ArgumentNullException.ThrowIfNull( obj );
-
-			var i = Interlocked.Increment( ref lastIndex );
-			Index[i] = obj;
-			return i;
-		}
-
-		/// <summary>Forget an index <see cref="Register"/> gave, leaving its object as it is.</summary>
-		internal static void Unregister( int index ) => Index.TryRemove( index, out _ );
-
 		internal static int RegisterHandle( IntPtr ptr, uint type )
 		{
 			// No auto create, should already be waiting in NextObject
@@ -160,7 +144,6 @@ namespace Sandbox
 			if ( type == Types.PhysicsGenericJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
 			if ( type == Types.PhysicsNullJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
 
-			if ( type == Types.AudioStream ) return New( ptr, ( h ) => new SoundStream( h ) );
 
 			var o = IToolsDll.Current?.RegisterHandle( ptr, type );
 			if ( o != null && o.Value != -1 ) return o.Value;
@@ -212,7 +195,6 @@ namespace Sandbox
 			internal static uint PhysicsGenericJoint { get; } = StringToken.FindOrCreate( "PhysicsGenericJoint" );
 			internal static uint PhysicsNullJoint { get; } = StringToken.FindOrCreate( "PhysicsNullJoint" );
 
-			internal static uint AudioStream { get; } = StringToken.FindOrCreate( "AudioStream" );
 		};
 	}
 }

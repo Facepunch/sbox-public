@@ -8,6 +8,39 @@ namespace BorealisVulkanTests;
 [TestClass]
 public class PipelineManifestUpgradeTests
 {
+	/// <summary>
+	/// A pipeline cache is saved with its checksum, and what's read back goes to the driver only if it still has that one. A bit
+	/// flipped in each of two words changes it: the top bit of both, however far apart they are, or any bit of one word with any
+	/// bit of the next. Version 2's came out the same for two top bits, so that damage went unseen.
+	/// </summary>
+	[TestMethod]
+	public void PipelineCacheChecksumSeesABitFlippedInEachOfTwoWords()
+	{
+		var payload = new byte[1000];
+		new Random( 3 ).NextBytes( payload );
+		var saved = PipelineCacheFile.Checksum( payload );
+		Assert.AreEqual( saved, PipelineCacheFile.Checksum( payload.ToArray() ), "an intact copy still matches" );
+
+		void AssertSeen( int first, int firstBit, int second, int secondBit )
+		{
+			var damaged = payload.ToArray();
+			damaged[first * 8 + firstBit / 8] ^= (byte)(1 << (firstBit % 8));
+			damaged[second * 8 + secondBit / 8] ^= (byte)(1 << (secondBit % 8));
+			Assert.AreNotEqual( saved, PipelineCacheFile.Checksum( damaged ), $"bit {firstBit} flipped in word {first} and bit {secondBit} in word {second}" );
+		}
+
+		var words = payload.Length / 8;
+		for ( int first = 0; first < words; first++ )
+		{
+			for ( int second = first + 1; second < words; second++ ) AssertSeen( first, 63, second, 63 );
+		}
+
+		for ( int bit = 0; bit < 64; bit++ )
+		{
+			for ( int next = 0; next < 64; next++ ) AssertSeen( 0, bit, 1, next );
+		}
+	}
+
 	[TestMethod]
 	public void OldPartsCannotQueueSavedSpirv()
 	{

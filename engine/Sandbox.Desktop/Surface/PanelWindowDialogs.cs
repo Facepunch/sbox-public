@@ -1,5 +1,6 @@
 using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -13,18 +14,22 @@ internal static class PanelWindowDialogs
 {
 	static Request pending;
 
-	internal static Task<string> PickFolder( IntPtr window, string defaultPath ) => First( Show( window, defaultPath, null, folder: true ) );
-	internal static Task<string> PickOpenFile( IntPtr window, string defaultPath, string filters ) => First( Show( window, defaultPath, filters ) );
-	internal static Task<string[]> PickOpenFiles( IntPtr window, string defaultPath, string filters ) => Show( window, defaultPath, filters, many: true );
-	internal static Task<string> PickSaveFile( IntPtr window, string defaultPath, string filters ) => First( Show( window, defaultPath, filters, save: true ) );
+	internal static Task<string> PickFolder( IntPtr window, string defaultPath, string title = null ) => First( Show( window, defaultPath, null, folder: true, title: title ) );
+	internal static Task<string> PickOpenFile( IntPtr window, string defaultPath, string filters, string title = null ) => First( Show( window, defaultPath, filters, title: title ) );
+	internal static Task<string[]> PickOpenFiles( IntPtr window, string defaultPath, string filters, string title = null ) => Show( window, defaultPath, filters, many: true, title: title );
+	internal static Task<string> PickSaveFile( IntPtr window, string defaultPath, string filters, string title = null ) => First( Show( window, defaultPath, filters, save: true, title: title ) );
 
 	static async Task<string> First( Task<string[]> files ) => (await files)?[0];
 
-	static unsafe Task<string[]> Show( IntPtr window, string defaultPath, string filters, bool folder = false, bool save = false, bool many = false )
+	static unsafe Task<string[]> Show( IntPtr window, string defaultPath, string filters, bool folder = false, bool save = false, bool many = false, string title = null )
 	{
 		ThreadSafe.AssertIsMainThread();
 		// Treat another request like cancellation; it must never receive the first dialog's selection.
 		if ( pending is not null ) return Task.FromResult<string[]>( null );
+
+		// SDL treats the last path component as a filename unless the directory ends in a separator.
+		if ( !folder && !save && !Path.EndsInDirectorySeparator( defaultPath ) && Directory.Exists( defaultPath ) )
+			defaultPath += Path.DirectorySeparatorChar;
 
 		var request = new Request( defaultPath, filters );
 		pending = request;
@@ -32,7 +37,9 @@ internal static class PanelWindowDialogs
 		{
 			var callback = (IntPtr)(delegate* unmanaged[Cdecl]< IntPtr, IntPtr, int, void >)&OnResult;
 			var userdata = GCHandle.ToIntPtr( request.Handle );
-			if ( folder )
+			if ( title is not null )
+				ShowWithTitle( request, callback, userdata, window, folder, save, many, title );
+			else if ( folder )
 				Sdl.ShowOpenFolderDialogAt( callback, userdata, window, request.DefaultPath );
 			else if ( save )
 				Sdl.ShowSaveFileDialog( callback, userdata, window, (IntPtr)request.Filters, request.FilterCount, request.DefaultPath );
@@ -47,6 +54,27 @@ internal static class PanelWindowDialogs
 		}
 		// SDL may invoke the callback before Show returns, so keep this request's task, not pending's.
 		return request.Completion.Task;
+	}
+
+	static unsafe void ShowWithTitle( Request request, IntPtr callback, IntPtr userdata, IntPtr window, bool folder, bool save, bool many, string title )
+	{
+		var properties = Sdl.CreateProperties();
+		try
+		{
+			Sdl.SetStringProperty( properties, "SDL.filedialog.title", title );
+			Sdl.SetPointerProperty( properties, "SDL.filedialog.window", window );
+			Sdl.SetPointerProperty( properties, "SDL.filedialog.filters", (IntPtr)request.Filters );
+			Sdl.SetNumberProperty( properties, "SDL.filedialog.nfilters", request.FilterCount );
+			Sdl.SetBooleanProperty( properties, "SDL.filedialog.many", many );
+			if ( request.DefaultPath != IntPtr.Zero ) Sdl.SetStringProperty( properties, "SDL.filedialog.location", Marshal.PtrToStringUTF8( request.DefaultPath ) );
+
+			Sdl.ShowFileDialogWithProperties( folder ? 2 : save ? 1 : 0, callback, userdata, properties );
+		}
+		finally
+		{
+			// It has taken what it needs
+			Sdl.DestroyProperties( properties );
+		}
 	}
 
 	[UnmanagedCallersOnly( CallConvs = [typeof( CallConvCdecl )] )]

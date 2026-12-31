@@ -179,7 +179,9 @@ public class FrameThreadTests
 	[TestMethod]
 	public void AJoinThatWaitsDoesntTellTheCallersContext()
 	{
-		var thread = new Sandbox.BorealisVulkanFrameThread( () => Thread.Sleep( 30 ), timed: false );
+		// Works until the caller is waiting for it, however late that is
+		var caller = Thread.CurrentThread;
+		var thread = new Sandbox.BorealisVulkanFrameThread( () => SpinWait.SpinUntil( () => (caller.ThreadState & ThreadState.WaitSleepJoin) != 0, 5000 ), timed: false );
 		var previous = SynchronizationContext.Current;
 		var context = new WaitNotifiedContext();
 		SynchronizationContext.SetSynchronizationContext( context );

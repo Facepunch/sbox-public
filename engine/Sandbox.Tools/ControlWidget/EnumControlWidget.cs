@@ -56,7 +56,7 @@ public class EnumControlWidget : ControlWidget
 
 		var value = SerializedProperty.GetValue<long>( 0 );
 
-		var color = IsControlHovered ? Theme.Blue : Theme.TextControl;
+		var color = Theme.TextControl;
 		if ( IsControlDisabled ) color = color.WithAlpha( 0.5f );
 
 		var rect = LocalRect;
@@ -290,10 +290,6 @@ file class MenuOption : Widget
 
 	protected override void OnPaint()
 	{
-		if ( Paint.HasMouseOver || HasValue() )
-		{
-			Paint.SetBrushAndPen( Theme.Blue.WithAlpha( HasValue() ? 0.5f : 0.1f ) );
-			Paint.DrawRect( LocalRect );
-		}
+		Theme.DrawRow( LocalRect.Shrink( 4, 0 ), Paint.HasMouseOver, HasValue(), 3 );
 	}
 }

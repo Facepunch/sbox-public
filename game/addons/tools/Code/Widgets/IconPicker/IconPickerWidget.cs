@@ -93,10 +93,8 @@ sealed class IconPickerWidget : Widget
 			if ( icon == Icon )
 				iconButton.OnPaintOverride = () =>
 				{
-					Paint.ClearPen();
-					Paint.SetBrush( Theme.Blue.WithAlpha( 1f ) );
-					Paint.DrawRect( iconButton.LocalRect, 2 );
-					Paint.SetBrushAndPen( Theme.ControlBackground, Theme.ControlBackground );
+					Theme.DrawButtonBox( iconButton.LocalRect, Theme.Primary );
+					Paint.SetPen( Theme.TextDark );
 					Paint.DrawIcon( iconButton.LocalRect, icon, 20 );
 					return true;
 				};

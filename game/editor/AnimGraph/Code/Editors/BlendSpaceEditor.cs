@@ -1,3 +1,5 @@
+using Sandbox.UI;
+using UI = Sandbox.UI;
 using Editor.AnimGraph.Nodes;
 
 namespace Editor.AnimGraph;
@@ -8,44 +10,24 @@ namespace Editor.AnimGraph;
 /// graph preview and its parameters.
 /// </summary>
 [NodePage( typeof( Blend2DNode ) )]
-internal sealed class BlendSpacePage : Widget, INodePage
+internal sealed class BlendSpacePage : UI.SplitContainer, INodePage
 {
 	private readonly BlendSpaceCanvas _canvas;
 	private readonly BlendSpacePreview _preview;
-	private readonly Splitter _splitter;
-
-	public CanvasWidget ViewCanvas => _canvas;
+	public GraphViewport ViewCanvas => _canvas;
 	public bool SupportsSecondaryView => true;
 
-	public BlendSpacePage( Widget parent, Blend2DNode node, Window window ) : base( parent )
+	public BlendSpacePage( Blend2DNode node, Window window )
 	{
-		Layout = Layout.Row();
-
-		_splitter = new Splitter( this );
-		_canvas = new BlendSpaceCanvas( _splitter, node, window );
-		_preview = new BlendSpacePreview( _splitter, node, window );
-
-		_splitter.AddWidget( _canvas );
-		_splitter.AddWidget( _preview );
-		_splitter.SetCollapsible( 0, false );
-		_splitter.SetCollapsible( 1, false );
-		_splitter.SetStretch( 0, 1 );
-		_splitter.SetStretch( 1, 1 );
-
-		var savedState = ProjectCookie.Get<string>( "AnimGraph.BlendSpaceSplitter", null );
-		if ( !string.IsNullOrEmpty( savedState ) )
-			_splitter.RestoreState( savedState );
-
-		Layout.Add( _splitter );
-
+		Style.FlexGrow = 1;
+		Style.MinHeight = 0;
+		Left.Style.MinWidth = Right.Style.MinWidth = 0;
+		UpdateSplitFraction( 0.6f );
+		FractionCookie = "AnimGraph.BlendSpaceSplit";
+		_canvas = Left.AddChild( new BlendSpaceCanvas( node, window ) );
+		_preview = Right.AddChild( new BlendSpacePreview( node, window ) );
 		_canvas.BlendValueChanged += _preview.SetBlendValue;
 		_canvas.PointsChanged += _preview.MarkDirty;
-	}
-
-	public override void OnDestroyed()
-	{
-		ProjectCookie.Set( "AnimGraph.BlendSpaceSplitter", _splitter.SaveState() );
-		base.OnDestroyed();
 	}
 
 	public bool Rebind( Node node )
@@ -57,11 +39,7 @@ internal sealed class BlendSpacePage : Widget, INodePage
 		return true;
 	}
 
-	public void OnGraphEdited()
-	{
-		_canvas.Update();
-		_preview.MarkDirty();
-	}
+	public void OnGraphEdited() => _preview.MarkDirty();
 }
 
 /// <summary>
@@ -69,17 +47,15 @@ internal sealed class BlendSpacePage : Widget, INodePage
 /// blend handle scrubbing the page's preview. Selected points edit in the
 /// properties panel.
 /// </summary>
-internal sealed class BlendSpaceCanvas : CanvasWidget
+internal sealed class BlendSpaceCanvas : BlendCanvas
 {
 	private Blend2DNode _node;
 
-	internal static BlendSpaceCanvas Current { get; private set; }
 	internal Blend2DNode Node => _node;
 
 	public int Selected { get; private set; } = -1;
 	public Blend2DNode.BlendPoint SelectedPoint => Selected >= 0 && Selected < _node.Points.Count ? _node.Points[Selected] : null;
 
-	private float _gridStep = 1;
 
 	private int _dragIndex = -1;
 	private int _hoverIndex = -1;
@@ -92,7 +68,6 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 	internal event Action PointsChanged;
 
 	protected override bool FlipY => true;
-	protected override float MaxZoom => 5000;
 
 	// Zoom floor adapts to the points — any value range can always be framed
 	// with room to spare, while unit-scale spaces keep a sane limit.
@@ -115,23 +90,9 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 		}
 	}
 
-	public BlendSpaceCanvas( Widget parent, Blend2DNode node, Window window ) : base( parent, window )
+	public BlendSpaceCanvas( Blend2DNode node, Window window ) : base( window )
 	{
 		_node = node;
-
-		MinimumSize = new Vector2( 300, 300 );
-
-		Current = this;
-	}
-
-	protected override Vector2 SizeHint() => new( 500, 500 );
-
-	public override void OnDestroyed()
-	{
-		base.OnDestroyed();
-
-		if ( Current == this )
-			Current = null;
 	}
 
 	protected override void Fit()
@@ -155,16 +116,8 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 		FrameView( (min + max) * 0.5f, MathF.Min( Width / span.x, Height / span.y ) );
 	}
 
-	private int HitPoint( Vector2 local )
-	{
-		for ( var i = _node.Points.Count - 1; i >= 0; i-- )
-		{
-			if ( ToCanvas( _node.Points[i].Position ).Distance( local ) <= 14 )
-				return i;
-		}
-
-		return -1;
-	}
+	protected override int PointCount => _node.Points.Count;
+	protected override Vector2 PointPosition( int index ) => ToCanvas( _node.Points[index].Position );
 
 	private bool HitHandle( Vector2 local ) => ToCanvas( _blendValue ).Distance( local ) <= 10;
 
@@ -172,7 +125,6 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 	{
 		_blendValue = value;
 		BlendValueChanged?.Invoke( value );
-		Update();
 	}
 
 	private void Select( int index )
@@ -182,14 +134,13 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 
 		Selected = index;
 		Editor.OnCanvasSelection( _node, SelectedPoint );
-		Update();
 	}
 
 	internal void SelectForTest( int index ) => Select( index );
 
 	/// <summary>
 	/// Points this canvas at the same node in a rebuilt graph, keeping the
-	/// view and selection - no widget churn, no flicker.
+	/// view and selection - no panel churn, no flicker.
 	/// </summary>
 	public bool Rebind( Node node )
 	{
@@ -202,16 +153,13 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 			Selected = -1;
 
 		Editor.OnCanvasSelection( _node, SelectedPoint );
-		Update();
 		return true;
 	}
 
 	private void Changed()
 	{
 		_node.Update();
-		Editor.MarkDirty();
 		PointsChanged?.Invoke();
-		Update();
 	}
 
 	private void AddPoint( Vector2 position )
@@ -235,18 +183,18 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 		Select( -1 );
 	}
 
-	protected override void OnMousePress( MouseEvent e )
+	protected override void OnMouseDown( MousePanelEvent e )
 	{
-		if ( e.LeftMouseButton )
+		if ( e.Button == "mouseleft" )
 		{
-			if ( HitHandle( e.LocalPosition ) )
+			if ( HitHandle( Pointer ) )
 			{
 				_draggingHandle = true;
-				e.Accepted = true;
+				e.StopPropagation();
 				return;
 			}
 
-			var hit = HitPoint( e.LocalPosition );
+			var hit = HitPoint( Pointer );
 			var canDrag = hit >= 0 && hit == Selected;
 			Select( hit );
 
@@ -257,29 +205,29 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 			}
 			else if ( hit < 0 )
 			{
-				StartPan( e.LocalPosition );
+				StartPan( Pointer );
 			}
 
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
 
-		if ( e.RightMouseButton )
+		if ( e.Button == "mouseright" )
 		{
-			OpenContextMenu( e.LocalPosition );
-			e.Accepted = true;
+			OpenContextMenu( Pointer );
+			e.StopPropagation();
 			return;
 		}
 
-		base.OnMousePress( e );
+		base.OnMouseDown( e );
 	}
 
-	protected override void OnDoubleClick( MouseEvent e )
+	protected override void OnDoubleClick( MousePanelEvent e )
 	{
-		if ( !e.LeftMouseButton )
+		if ( e.Button != "mouseleft" )
 			return;
 
-		var hit = HitPoint( e.LocalPosition );
+		var hit = HitPoint( Pointer );
 		if ( hit >= 0 )
 		{
 			if ( _dragIndex >= 0 )
@@ -290,31 +238,31 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 
 			Select( hit );
 			Editor.NavigateInto( SelectedPoint.Graph );
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
 
-		if ( !HitHandle( e.LocalPosition ) )
+		if ( !HitHandle( Pointer ) )
 		{
-			AddPoint( Snap( FromCanvas( e.LocalPosition ), true ) );
-			e.Accepted = true;
+			AddPoint( Snap( FromCanvas( Pointer ), true ) );
+			e.StopPropagation();
 		}
 	}
 
-	protected override void OnMouseMove( MouseEvent e )
+	protected override void OnMouseMove( MousePanelEvent e )
 	{
 		if ( _draggingHandle )
 		{
-			SetBlendValue( Snap( FromCanvas( e.LocalPosition ), e.HasCtrl ) );
-			e.Accepted = true;
+			SetBlendValue( Snap( FromCanvas( Pointer ), e.HasCtrl ) );
+			e.StopPropagation();
 			return;
 		}
 
 		if ( _dragIndex >= 0 && _dragIndex < _node.Points.Count )
 		{
-			_node.Points[_dragIndex].Position = Snap( FromCanvas( e.LocalPosition ), e.HasCtrl );
+			_node.Points[_dragIndex].Position = Snap( FromCanvas( Pointer ), e.HasCtrl );
 			Changed();
-			e.Accepted = true;
+			e.StopPropagation();
 			return;
 		}
 
@@ -323,19 +271,18 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 		if ( IsPanning )
 			return;
 
-		var hover = HitPoint( e.LocalPosition );
-		var hoverHandle = HitHandle( e.LocalPosition );
+		var hover = HitPoint( Pointer );
+		var hoverHandle = HitHandle( Pointer );
 
 		if ( hover != _hoverIndex || hoverHandle != _hoverHandle )
 		{
 			_hoverIndex = hover;
 			_hoverHandle = hoverHandle;
-			Cursor = hover >= 0 || hoverHandle ? CursorShape.Finger : CursorShape.Arrow;
-			Update();
+			Style.Cursor = hover >= 0 || hoverHandle ? "pointer" : "default";
 		}
 	}
 
-	protected override void OnMouseReleased( MouseEvent e )
+	protected override void OnMouseUp( MousePanelEvent e )
 	{
 		_draggingHandle = false;
 
@@ -345,18 +292,19 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 			Editor.PushGraphRedo();
 		}
 
-		base.OnMouseReleased( e );
+		base.OnMouseUp( e );
 	}
 
-	protected override void OnKeyPress( KeyEvent e )
+	public override void OnButtonTyped( ButtonEvent e )
 	{
-		switch ( e.Key )
+		switch ( e.Button )
 		{
-			case KeyCode.Delete when Selected >= 0:
+			case "delete" when Selected >= 0:
+				e.StopPropagation = true;
 				RemovePoint( Selected );
 				break;
 			default:
-				base.OnKeyPress( e );
+				base.OnButtonTyped( e );
 				break;
 		}
 	}
@@ -366,13 +314,13 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 		if ( !snap )
 			return p;
 
-		var step = _gridStep * 0.25f;
+		var step = GridStep * 0.25f;
 		return new Vector2( MathF.Round( p.x / step ) * step, MathF.Round( p.y / step ) * step );
 	}
 
 	private void OpenContextMenu( Vector2 local )
 	{
-		var menu = new Menu( this );
+		var menu = new UI.Menu();
 		var hit = HitPoint( local );
 
 		if ( hit >= 0 )
@@ -392,84 +340,21 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 		menu.AddSeparator();
 		menu.AddOption( "Fit View", "fit_screen", Fit );
 
-		menu.OpenAtCursor();
+		menu.Open( this, UI.Popup.PositionMode.UnderMouse );
 	}
 
-	protected override void PaintCanvas()
-	{
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.WindowBackground );
-		Paint.DrawRect( LocalRect );
-
-		PaintGrid();
-		PaintBlendSpace();
-		PaintHint();
-	}
-
-	private void PaintHint()
-	{
-		Paint.SetPen( Color.White.WithAlpha( 0.3f ) );
-		Paint.SetDefaultFont( 7 );
-		Paint.DrawText( LocalRect.Shrink( 0, 4, 0, 0 ),
-			"Double-click to add a point  ·  Drag to move  ·  Ctrl snaps to grid  ·  Right-click for options",
-			TextFlag.CenterTop );
-	}
-
-	private void PaintGrid()
-	{
-		// Pick a grid step that keeps lines a comfortable distance apart
-		_gridStep = 1;
-		while ( _gridStep * Zoom < 40 ) _gridStep *= 2;
-		while ( _gridStep * Zoom > 100 ) _gridStep *= 0.5f;
-
-		var min = FromCanvas( new Vector2( 0, Height ) );
-		var max = FromCanvas( new Vector2( Width, 0 ) );
-
-		Paint.ClearBrush();
-		Paint.SetDefaultFont( 7 );
-
-		for ( var x = MathF.Floor( min.x / _gridStep ) * _gridStep; x <= max.x; x += _gridStep )
-		{
-			var sx = ToCanvas( new Vector2( x, 0 ) ).x;
-			var zero = MathF.Abs( x ) < _gridStep * 0.5f;
-
-			Paint.SetPen( zero ? Theme.WindowBackground.Lighten( 0.7f ) : Theme.WindowBackground.Lighten( 0.3f ) );
-			Paint.DrawLine( new Vector2( sx, 0 ), new Vector2( sx, Height ) );
-
-			Paint.SetPen( Color.White.WithAlpha( zero ? 0.4f : 0.25f ) );
-			Paint.DrawText( new Rect( sx - 20, Height - 16, 40, 12 ), x.ToString( "0.##" ) );
-		}
-
-		for ( var y = MathF.Floor( min.y / _gridStep ) * _gridStep; y <= max.y; y += _gridStep )
-		{
-			var sy = ToCanvas( new Vector2( 0, y ) ).y;
-			var zero = MathF.Abs( y ) < _gridStep * 0.5f;
-
-			Paint.SetPen( zero ? Theme.WindowBackground.Lighten( 0.7f ) : Theme.WindowBackground.Lighten( 0.3f ) );
-			Paint.DrawLine( new Vector2( 0, sy ), new Vector2( Width, sy ) );
-
-			Paint.SetPen( Color.White.WithAlpha( zero ? 0.4f : 0.25f ) );
-			Paint.DrawText( new Rect( 4, sy - 6, 40, 12 ), y.ToString( "0.##" ), TextFlag.LeftCenter );
-		}
-	}
-
-	private void PaintBlendSpace()
+	protected override void PaintPoints( Painter painter )
 	{
 		var points = _node.Points;
-		if ( points.Count < 3 )
-			return;
 
-		var positions = points.Select( p => p.Position ).ToList();
-		var valid = BlendSpace.Triangulate( positions, out var triangles, out var hull );
-		var primary = valid ? Theme.Green : Theme.Red;
-		var weights = new float[points.Count];
+		var valid = _node.GetTriangulation( out var triangles, out var hull );
+		var primary = valid ? GraphColors.Green : GraphColors.Red;
+		var weights = _node.WeightsAt( _blendValue );
 
 		if ( valid )
 		{
-			weights = BlendSpace.CalculateWeights( positions, triangles, hull, _blendValue, out _ );
-
-			Paint.ClearBrush();
-			Paint.SetPen( primary.WithAlpha( 0.25f ) );
+			painter.Fill = default;
+			painter.Stroke = Stroke.Solid( primary.WithAlpha( 0.25f ) );
 
 			for ( var i = 0; i < triangles.Count; i += 3 )
 			{
@@ -477,77 +362,42 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 				var b = ToCanvas( points[triangles[i + 1]].Position );
 				var c = ToCanvas( points[triangles[i + 2]].Position );
 
-				Paint.DrawLine( a, b );
-				Paint.DrawLine( b, c );
-				Paint.DrawLine( c, a );
+				painter.Line( a, b );
+				painter.Line( b, c );
+				painter.Line( c, a );
 			}
 
-			Paint.SetPen( primary.WithAlpha( 0.7f ), 2 );
+			painter.Stroke = Stroke.Solid( primary.WithAlpha( 0.7f ), 2 );
 			for ( var i = 1; i < hull.Count; i++ )
-				Paint.DrawLine( ToCanvas( points[hull[i - 1]].Position ), ToCanvas( points[hull[i]].Position ) );
+				painter.Line( ToCanvas( points[hull[i - 1]].Position ), ToCanvas( points[hull[i]].Position ) );
 		}
 		else
 		{
-			Paint.SetPen( Theme.Red );
-			Paint.SetDefaultFont( 8, 500 );
-			Paint.DrawText( LocalRect, "Invalid Blend Space — points can't be duplicated or collinear" );
+			painter.TextStyle = new() { FontSize = 12, Color = GraphColors.Red, Alignment = TextFlag.CenterBottom };
+			painter.Text( points.Count < 3 ? "Add at least three points" : "Points cannot be duplicated or collinear", LocalRect.Shrink( 0, 0, 0, 32 ) );
 		}
 
 		for ( var i = 0; i < points.Count; i++ )
-			PaintPoint( ToCanvas( points[i].Position ), _node.PointTitle( i ), primary, i == Selected, i == _hoverIndex, weights[i] );
+			PaintPoint( painter, PointPosition( i ), _node.PointTitle( i ), primary, i == Selected, i == _hoverIndex, weights[i] );
 
 		if ( valid )
-			PaintHandle( ToCanvas( _blendValue ) );
+			PaintHandle( painter, ToCanvas( _blendValue ) );
 	}
 
-	private void PaintPoint( Vector2 screen, string title, Color primary, bool selected, bool hovered, float weight )
+	private void PaintHandle( Painter painter, Vector2 screen )
 	{
-		Paint.ClearPen();
-		Paint.SetBrush( Color.Black.WithAlpha( 0.3f ) );
-		Paint.DrawCircle( screen + new Vector2( 0, 2 ), 18 );
+		var color = GraphColors.Red.Lighten( 0.2f );
 
-		// Blend weight ring - grows with this point's contribution
-		if ( weight > 0.001f )
-		{
-			Paint.SetBrush( primary.WithAlpha( 0.15f + weight * 0.2f ) );
-			Paint.DrawCircle( screen, 18 + weight * 14 );
+		painter.Stroke = default;
+		painter.Fill = Color.Black.WithAlpha( 0.3f );
+		painter.Circle( screen + new Vector2( 0, 1 ), 8 );
 
-			Paint.ClearBrush();
-			Paint.SetPen( primary.WithAlpha( 0.4f + weight * 0.6f ), 2 );
-			Paint.DrawCircle( screen, 18 + weight * 14 );
-			Paint.ClearPen();
-		}
+		painter.Fill = _draggingHandle ? color.Darken( 0.2f ) : color;
+		painter.Circle( screen, _hoverHandle || _draggingHandle ? 8 : 7 );
 
-		Paint.SetBrush( primary.Darken( hovered || selected ? 0.4f : 0.55f ) );
-		Paint.DrawCircle( screen, 18 );
-
-		Paint.ClearBrush();
-		Paint.SetPen( selected ? SelectionColor : primary.WithAlpha( hovered ? 0.9f : 0.5f ), selected ? 2 : 1.2f );
-		Paint.DrawCircle( screen, 18 );
-
-		Paint.ClearPen();
-		Paint.SetBrush( selected ? SelectionColor : primary.Lighten( 0.5f ) );
-		Paint.DrawCircle( screen, 7 );
-
-		Paint.SetDefaultFont( 8, 500 );
-		Paint.SetPen( Theme.Text.WithAlpha( hovered || selected ? 1f : 0.75f ) );
-		Paint.DrawText( new Rect( screen + new Vector2( -60, 16 ), new Vector2( 120, 16 ) ), title );
-	}
-
-	private void PaintHandle( Vector2 screen )
-	{
-		var color = Theme.Red.Lighten( 0.2f );
-
-		Paint.ClearPen();
-		Paint.SetBrush( Color.Black.WithAlpha( 0.3f ) );
-		Paint.DrawCircle( screen + new Vector2( 0, 1 ), 8 );
-
-		Paint.SetBrush( _draggingHandle ? color.Darken( 0.2f ) : color );
-		Paint.DrawCircle( screen, _hoverHandle || _draggingHandle ? 8 : 7 );
-
-		Paint.ClearBrush();
-		Paint.SetPen( Color.White.WithAlpha( 0.9f ), 1.5f );
-		Paint.DrawCircle( screen, _hoverHandle || _draggingHandle ? 8 : 7 );
+		painter.Fill = default;
+		painter.Stroke = Stroke.Solid( Color.White.WithAlpha( 0.9f ), 1.5f );
+		painter.Circle( screen, _hoverHandle || _draggingHandle ? 8 : 7 );
 	}
 }
 
@@ -556,7 +406,7 @@ internal sealed class BlendSpaceCanvas : CanvasWidget
 /// space as a tiny compiled graph, scrubbed by the canvas blend handle.
 /// Independent of the graph preview and its parameters.
 /// </summary>
-internal sealed class BlendSpacePreview : PreviewSceneWidget
+internal sealed class BlendSpacePreview : ModelViewport
 {
 	private readonly Window _window;
 	private Blend2DNode _node;
@@ -564,24 +414,18 @@ internal sealed class BlendSpacePreview : PreviewSceneWidget
 	private bool _dirty = true;
 	private RealTimeSince _sinceDirty;
 	private Vector2 _blendValue;
-	private Label _hint;
+	private readonly UI.Label _hint;
 	private Graph _previewGraph;
 
-	public BlendSpacePreview( Widget parent, Blend2DNode node, Window window ) : base( parent, "Blend Space Preview" )
+	public BlendSpacePreview( Blend2DNode node, Window window ) : base( "Blend Space Preview" )
 	{
 		_window = window;
 		_node = node;
 
-		MinimumSize = new Vector2( 200, 200 );
-
-		Toolbar.Add( new PreviewOptions( this, "blendspace" ).CreateBar( this ), 1 );
-
-		_hint = new Label( "Connect an animation clip to every point to preview", this ) { Alignment = TextFlag.Center, WordWrap = true };
-		_hint.Visible = false;
-		Layout.Add( _hint );
+		new PreviewOptions( this, "blendspace" ).Build();
+		_hint = AddChild( new UI.Label { Text = "Connect an animation clip to every point to preview" } );
+		_hint.Style.Display = DisplayMode.None;
 	}
-
-	protected override Vector2 SizeHint() => new( 500, 500 );
 
 	public void Rebind( Blend2DNode node )
 	{
@@ -633,12 +477,12 @@ internal sealed class BlendSpacePreview : PreviewSceneWidget
 
 		if ( clips.Count < 3 || clips.Count != _node.Points.Count )
 		{
-			_hint.Visible = true;
+			_hint.Style.Display = DisplayMode.Flex;
 			Renderer.UseAnimGraph = false;
 			return;
 		}
 
-		_hint.Visible = false;
+		_hint.Style.Display = DisplayMode.None;
 
 		var builder = Graph.Builder;
 		builder.Skeleton = _window.Graph?.TargetSkeleton;
@@ -671,11 +515,10 @@ internal sealed class BlendSpacePreview : PreviewSceneWidget
 		_previewGraph = null;
 	}
 
-	public override void OnDestroyed()
+	public override void OnDeleted()
 	{
-		base.OnDestroyed();
-
 		ClearPreviewGraph();
+		base.OnDeleted();
 	}
 
 	protected override void OnScenePreFrame()

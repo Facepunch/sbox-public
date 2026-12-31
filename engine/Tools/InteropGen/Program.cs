@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -18,10 +19,10 @@ public static class Program
 	/// </summary>
 	public static bool ProcessDefinitionFile( string filename, bool skipNative )
 	{
-		return ProcessDefinitionFile( new InteropPipeline(), filename, skipNative );
+		return ProcessDefinitionFile( new InteropPipeline(), filename, skipNative, [] );
 	}
 
-	private static bool ProcessDefinitionFile( InteropPipeline pipeline, string filename, bool skipNative )
+	private static bool ProcessDefinitionFile( InteropPipeline pipeline, string filename, bool skipNative, ConcurrentBag<string> managedOutputs )
 	{
 		using ( Log.Group( ConsoleColor.Green, $"{System.IO.Path.GetFileName( filename )}" ) )
 		{
@@ -34,6 +35,7 @@ public static class Program
 				ManagedWriter managedWriter = new( definitions, definitions.SaveFileCs );
 				managedWriter.Generate();
 				managedWriter.SaveToFile( definitions.SaveFileCs );
+				managedOutputs.Add( System.IO.Path.GetFullPath( System.IO.Path.Combine( definitions.Root.FullName, definitions.SaveFileCs ) ) );
 
 				if ( !skipNative )
 				{
@@ -78,6 +80,7 @@ public static class Program
 			.ToArray();
 		List<Task<bool>> tasks = [];
 		var pipeline = new InteropPipeline();
+		var managedOutputs = new ConcurrentBag<string>();
 		var progressLock = new object();
 		var completed = 0;
 		progress?.Invoke( completed, paths.Length );
@@ -86,7 +89,7 @@ public static class Program
 		{
 			tasks.Add( Task.Run( () =>
 			{
-				var success = ProcessDefinitionFile( pipeline, path, skipNative );
+				var success = ProcessDefinitionFile( pipeline, path, skipNative, managedOutputs );
 				lock ( progressLock )
 				{
 					progress?.Invoke( ++completed, paths.Length );
@@ -96,6 +99,12 @@ public static class Program
 		}
 
 		Task.WaitAll( tasks.ToArray() );
-		return tasks.All( task => task.Result );
+		if ( !tasks.All( task => task.Result ) )
+		{
+			return false;
+		}
+
+		FileWriter.CleanRemovedDefinitions( managedOutputs );
+		return true;
 	}
 }

@@ -188,7 +188,7 @@ public class StateMachineNode : Node
 	[JsonIgnore]
 	public object Result => default;
 
-	public override Color PrimaryColor => Theme.Pink;
+	public override Color PrimaryColor => GraphColors.Pink;
 
 	public override IEnumerable<Data> SubGraphs
 	{

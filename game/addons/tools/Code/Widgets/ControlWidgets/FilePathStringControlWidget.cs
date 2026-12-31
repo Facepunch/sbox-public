@@ -89,8 +89,8 @@ public class FilePathStringControlWidget : ControlWidget
 			fileName = fileName.Remove( fileName.IndexOf( fileExt ) ).ToTitleCase().ToLower();
 
 			Paint.SetPen( Theme.Text.WithAlpha( 0.9f ) );
-			Paint.SetHeadingFont( 8, 450 );
-			var t = Paint.DrawText( textRect, $"{fileName}", TextFlag.LeftTop );
+			Paint.SetDefaultFont( 8, 450 );
+			var t = Paint.DrawText( textRect, $"{fileName}", TextFlag.LeftCenter );
 
 			textRect.Left = t.Right + 6;
 			Paint.SetDefaultFont( 7 );

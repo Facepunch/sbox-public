@@ -77,4 +77,10 @@ internal enum InternalMessageType : byte
 	/// An RPC call, see <see cref="Sandbox.Rpc"/>.
 	/// </summary>
 	Rpc,
+
+	/// <summary>
+	/// Several messages in one: flags, then for each a peer's id and the message. To the host it's who that message is
+	/// for, from the host it's who sent it.
+	/// </summary>
+	MulticastParts,
 }

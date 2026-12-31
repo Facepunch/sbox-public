@@ -10,70 +10,50 @@ internal interface IAnimationDocument
 	bool Save();
 }
 
-internal sealed class AnimationDocumentSession : AssetSystem.IEventListener
+internal sealed class AnimationDocumentSession
 {
-	private static readonly Dictionary<Asset, AnimationDocumentSession> Sessions = new();
 	private readonly Asset _asset;
 	private readonly Func<string, IAnimationDocument> _load;
 	private readonly UndoSystem _undo = new();
 	private string _committed;
 	private string _saved;
-	private int _users;
 
 	public IAnimationDocument Document { get; private set; }
 	public bool ReadOnly => Document is null || AssetSystem.IsCloudInstalled( _asset.Package );
 	public bool CanUndo => !ReadOnly && _undo.Back.Count > 0;
 	public bool CanRedo => !ReadOnly && _undo.Forward.Count > 0;
-	public event Action<object> Changed;
+	public event Action<bool> Changed;
 
-	private AnimationDocumentSession( Asset asset, Func<string, IAnimationDocument> load )
+	public AnimationDocumentSession( Asset asset, Func<string, IAnimationDocument> load )
 	{
 		_asset = asset;
 		_load = load;
 		Document = asset.HasSourceFile ? load( asset.GetSourceFile( true ) ) : null;
 		_saved = _committed = Document?.Snapshot();
 		_undo.Initialize();
-		EditorEvent.Register( this );
 	}
 
-	public static AnimationDocumentSession Acquire( Asset asset, Func<string, IAnimationDocument> load )
+	public bool Reload()
 	{
-		if ( !Sessions.TryGetValue( asset, out var session ) )
-			Sessions[asset] = session = new( asset, load );
+		if ( _committed != _saved || !_asset.HasSourceFile || Document?.Snapshot() != _saved )
+			return false;
 
-		session._users++;
-		return session;
-	}
-
-	public void Release()
-	{
-		if ( --_users == 0 )
-		{
-			Sessions.Remove( _asset );
-			EditorEvent.Unregister( this );
-		}
-	}
-
-	void AssetSystem.IEventListener.OnAssetChanged( Asset asset )
-	{
-		if ( asset != _asset || _committed != _saved || !asset.HasSourceFile || Document?.Snapshot() != _saved )
-			return;
-
-		var document = _load( asset.GetSourceFile( true ) );
+		var document = _load( _asset.GetSourceFile( true ) );
 		if ( document is null )
-			return;
+			return false;
 
 		var snapshot = document.Snapshot();
 		if ( snapshot == _saved )
-			return;
+			return false;
 
 		Document = document;
 		_saved = _committed = snapshot;
 		_undo.Initialize();
-		NotifyChanged( this );
+		NotifyChanged();
+		return true;
 	}
 
-	public void Commit( string name, object source )
+	public void Commit( string name )
 	{
 		if ( ReadOnly )
 			return;
@@ -85,7 +65,7 @@ internal sealed class AnimationDocumentSession : AssetSystem.IEventListener
 
 		_committed = after;
 		_undo.Insert( name, () => Restore( before ), () => Restore( after ) );
-		NotifyChanged( source );
+		NotifyChanged( refresh: false );
 	}
 
 	private void Restore( string snapshot )
@@ -94,19 +74,19 @@ internal sealed class AnimationDocumentSession : AssetSystem.IEventListener
 		_committed = Document.Snapshot();
 	}
 
-	private void NotifyChanged( object source = null )
+	private void NotifyChanged( bool refresh = true )
 	{
 		_asset.HasUnsavedChanges = !ReadOnly && _committed != _saved;
-		Changed?.Invoke( source );
+		Changed?.Invoke( refresh );
 	}
 
-	public bool Save( object source )
+	public bool Save()
 	{
 		if ( ReadOnly || !Document.Save() )
 			return false;
 
 		_saved = _committed = Document.Snapshot();
-		NotifyChanged( source );
+		NotifyChanged( refresh: false );
 		return true;
 	}
 

@@ -8,17 +8,8 @@ partial class StandaloneExporter
 	private static string[] DllBlacklist = [
 		// DLLs that *aren't* needed for the game to boot
 		"assetsystem.dll",
-		"Qt5Concurrent.dll",
-		"Qt5Core.dll",
-		"Qt5Gui.dll",
-		"Qt5Widgets.dll",
 		"steamdatagram_gamecoordinator.dll",
-		"toolframework2.dll",
-		"qtadvanceddocking.dll",
-		"toolscenenodes.dll",
-		"steamclient64.dll",
-		"propertyeditor.dll",
-		"OpenImageDenoise.dll"
+		"steamclient64.dll"
 	];
 
 	private static IEnumerable<string> GetDllFiles( string engineDir )

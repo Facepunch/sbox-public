@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Sandbox.PanelGallery;
 
 /// <summary>
-/// The editor's log output. Everything the Qt console does - filters with counts, repeat collapsing,
+/// The editor's log output. Everything the editor's console does - filters with counts, repeat collapsing,
 /// a clickable stack trace, and a command line with history and autocomplete - plus Unity's global
 /// collapse.
 /// <para>

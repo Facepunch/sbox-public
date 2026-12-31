@@ -188,7 +188,7 @@ public static partial class Networking
 	/// Get lobbies and servers that match the specified filters and a supported protocol, including
 	/// friends-only lobbies advertised by their hosts. Set <paramref name="includeOutdated"/>
 	/// to also list unsupported protocols (see <see cref="LobbyInformation.IsOutdated"/>).
-	/// Dedicated servers without a protocol tag are omitted.
+	/// Developer lobbies also require a matching API version. Dedicated servers without a protocol tag are omitted.
 	/// </summary>
 	public static Task<List<LobbyInformation>> QueryLobbies( Dictionary<string, string> filters, bool includeServers, bool includeOutdated, CancellationToken ct = default ) =>
 		QueryLobbies( filters, includeServers, includeOutdated, includeFriends: true, ct );
@@ -218,6 +218,13 @@ public static partial class Networking
 		}
 
 		var q = CreateLobbyQuery( filters );
+		if ( !includeOutdated )
+		{
+			q = q.WithKeyValue( "protocol", $"{Protocol.Network}" );
+			if ( filters.TryGetValue( "dev", out var dev ) && dev == "1" && !filters.ContainsKey( "api" ) )
+				q = q.WithKeyValue( "api", $"{Protocol.Api}" );
+		}
+
 		if ( includeFriends && SteamClient.IsValid && !ThreadSafe.IsMainThread )
 			await MainThread.Wait();
 
@@ -269,7 +276,7 @@ public static partial class Networking
 
 	internal static void AddLobbyResult( List<LobbyInformation> found, LobbyQuery query, LobbyInformation item, bool includeOutdated, ulong friendId = 0 )
 	{
-		if ( !includeOutdated && !Protocol.CanJoin( item.NetworkProtocol ) )
+		if ( !includeOutdated && (item.NetworkProtocol == 0 || item.IsOutdated) )
 			return;
 
 		if ( friendId != 0 )
@@ -308,6 +315,33 @@ public static partial class Networking
 			q = q.WithKeyValue( "hdn", "0" );
 
 		return q.WithMaxResults( 1000 );
+	}
+
+	/// <summary>
+	/// The order Quick Play tries them in: where friends are, then the ones that don't answer last, then
+	/// <see cref="LobbyInformation.JoinOrder"/> and the busiest.
+	/// </summary>
+	internal static IEnumerable<LobbyInformation> QuickPlayOrder( IEnumerable<LobbyInformation> lobbies, HashSet<ulong> withFriends, Func<LobbyInformation, bool> failed ) =>
+		lobbies.OrderByDescending( x => withFriends.Contains( x.LobbyId ) )
+			.ThenBy( failed )
+			.ThenBy( x => x.JoinOrder )
+			.ThenByDescending( x => x.Members );
+
+	/// <summary>
+	/// The lobbies and servers friends say they're in. Private ones aren't said.
+	/// </summary>
+	internal static HashSet<ulong> LobbiesWithFriends()
+	{
+		var lobbies = new HashSet<ulong>();
+
+		foreach ( var id in SteamFriends.GetFriendIds() )
+		{
+			var friend = new Friend( id );
+			if ( friend.IsPlayingThisGame && ulong.TryParse( friend.GetRichPresence( "steam_player_group" ), NumberStyles.None, CultureInfo.InvariantCulture, out var lobby ) )
+				lobbies.Add( lobby );
+		}
+
+		return lobbies;
 	}
 
 	// Steam leaves friends-only lobbies out of searches. Only their host advertises a connect string.

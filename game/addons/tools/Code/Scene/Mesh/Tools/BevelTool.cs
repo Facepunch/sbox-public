@@ -1,14 +1,6 @@
 using HalfEdgeMesh;
-using System.Text.Json.Serialization;
 
 namespace Editor.MeshEditor;
-
-public struct BevelEdges
-{
-	[Hide, JsonInclude] public MeshComponent Component { get; set; }
-	[Hide, JsonInclude] public PolygonMesh Mesh { get; set; }
-	[Hide, JsonInclude] public List<int> Edges { get; set; }
-}
 
 public record struct BevelParameters
 {
@@ -20,6 +12,9 @@ public record struct BevelParameters
 
 	[Title( "Shape" ), Range( 0.0f, 1.0f ), WideMode]
 	public float Shape { get; set; } = 1.0f;
+
+	[WideMode]
+	public PolygonMesh.BevelWidthType WidthType { get; set; }
 
 	[Title( "Width" ), Range( 0.0625f, 256.0f, clamped: false ), WideMode, DefaultValue( 8.0f )]
 	public float Width
@@ -49,15 +44,42 @@ public record struct BevelParameters
 }
 
 [Alias( "tools.bevel-tool" )]
-public partial class BevelTool( BevelEdges[] edges ) : EditorTool
+public partial class BevelTool : EditorTool
 {
+	sealed record Target( MeshComponent Component, PolygonMesh Mesh, int[] Indices )
+	{
+		public MeshComponent.MeshRenderFlags RenderFlags { get; set; }
+	}
+
+	readonly Target[] _targets;
+	readonly bool _vertices;
+
+	public BevelTool( IEnumerable<IGrouping<MeshComponent, MeshEdge>> edges )
+	{
+		_targets = edges.Select( group => new Target( group.Key, group.Key.Mesh, group.Select( e => e.HandleIndex ).ToArray() ) ).ToArray();
+	}
+
+	public BevelTool( IEnumerable<IGrouping<MeshComponent, MeshVertex>> vertices )
+	{
+		_vertices = true;
+		_targets = vertices.Select( group => new Target( group.Key, group.Key.Mesh, group.Select( v => v.HandleIndex ).ToArray() ) ).ToArray();
+	}
+
+	[Range( 0.0625f, 256.0f, clamped: false ), WideMode, DefaultValue( 8.0f )]
+	public float Width
+	{
+		get => Parameters.Width;
+		set => Parameters = Parameters with { Width = value };
+	}
+
 	private const string ParametersCookie = "MeshEditor.Bevel.Parameters";
 	private static readonly BevelParameters DefaultParameters = new();
 
-	private readonly Dictionary<MeshComponent, List<HalfEdgeHandle>> _newEdges = [];
+	private readonly List<IMeshElement> _results = [];
 	private readonly ToolUndoStack _undo = new();
 	private BevelParameters _parametersBeforeEdit;
 	private bool _applied;
+	private BevelParameters? _previewParameters;
 
 	[InlineEditor( Label = false )]
 	public BevelParameters Parameters { get; set; } = EditorCookie.Get( ParametersCookie, DefaultParameters );
@@ -65,6 +87,13 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 	public override void OnEnabled()
 	{
 		_undo.Push( "Activate Bevel Tool", CancelFromUndo );
+		foreach ( var target in _targets )
+		{
+			var component = target.Component;
+			if ( !component.IsValid() ) continue;
+			target.RenderFlags = component.EditorRenderFlags;
+			component.EditorRenderFlags |= MeshComponent.MeshRenderFlags.Wireframe | MeshComponent.MeshRenderFlags.Preview;
+		}
 	}
 
 	public override void OnDisabled()
@@ -72,49 +101,52 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 		if ( !_applied )
 			RestoreOriginals();
 
-		_undo.Clear();
-		_newEdges.Clear();
-	}
-
-	public override void OnUpdate()
-	{
-		if ( edges.Length == 0 ) return;
-
-		var color = new Color( 0.3137f, 0.7843f, 1f, 0.5f );
-
-		foreach ( var group in edges )
+		foreach ( var target in _targets )
 		{
-			var comp = group.Component;
-			if ( !comp.IsValid() ) continue;
-
-			using ( Gizmo.ObjectScope( comp.GameObject, comp.WorldTransform ) )
-			using ( Gizmo.Scope( "Edges" ) )
-			{
-				Gizmo.Draw.Color = color;
-				Gizmo.Draw.LineThickness = 2;
-				Gizmo.Draw.Lines( comp.Mesh.GetVisibleEdges() );
-			}
+			if ( target.Component.IsValid() )
+				target.Component.EditorRenderFlags = target.RenderFlags;
 		}
+
+		_previewParameters = null;
+		_undo.Clear();
+		_results.Clear();
 	}
+
+	public override void OnUpdate() => UpdateBevel();
 
 	public void UpdateBevel()
 	{
-		_newEdges.Clear();
 		var parameters = Parameters;
+		if ( _previewParameters == parameters ) return;
+		_previewParameters = parameters;
+		_results.Clear();
 
-		foreach ( var edgeGroup in edges )
+		foreach ( var target in _targets )
 		{
-			var component = edgeGroup.Component;
+			var component = target.Component;
 			if ( !component.IsValid() ) continue;
 
 			try
 			{
-				var mesh = new PolygonMesh { Transform = edgeGroup.Mesh.Transform };
-				mesh.MergeMesh( edgeGroup.Mesh, Transform.Zero, out _, out _, out _ );
+				var mesh = new PolygonMesh { Transform = target.Mesh.Transform };
+				mesh.MergeMesh( target.Mesh, Transform.Zero, out var vertices, out var edges, out _ );
 
-				var bevelEdges = edgeGroup.Edges
-					.Select( mesh.HalfEdgeHandleFromIndex )
-					.ToList();
+				if ( _vertices )
+				{
+					var corners = target.Indices.Select( i => vertices[target.Mesh.VertexHandleFromIndex( i )] ).ToArray();
+					if ( !mesh.BevelVertices( corners, parameters.Width, out var created ) )
+					{
+						component.Mesh = target.Mesh;
+						continue;
+					}
+
+					component.Mesh = mesh;
+					foreach ( var vertex in created )
+						_results.Add( new MeshVertex( component, vertex ) );
+					continue;
+				}
+
+				var bevelEdges = target.Indices.Select( i => edges[target.Mesh.HalfEdgeHandleFromIndex( i )] ).ToList();
 
 				var newOuterEdges = new List<HalfEdgeHandle>();
 				var newInnerEdges = new List<HalfEdgeHandle>();
@@ -127,12 +159,13 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 					parameters.SegmentCount,
 					parameters.Width,
 					parameters.Shape,
+					parameters.WidthType,
 					newOuterEdges,
 					newInnerEdges,
 					newFaces,
 					facesNeedingUVs ) )
 				{
-					component.Mesh = edgeGroup.Mesh;
+					component.Mesh = target.Mesh;
 					continue;
 				}
 
@@ -150,13 +183,13 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 
 				component.Mesh = mesh;
 				newOuterEdges.AddRange( newInnerEdges );
-				_newEdges[component] = newOuterEdges;
+				foreach ( var edge in newOuterEdges )
+					_results.Add( new MeshEdge( component, edge ) );
 			}
 			catch ( Exception e )
 			{
-				// Bad topology can make BevelEdges throw, show the original mesh so the tool stays usable
-				component.Mesh = edgeGroup.Mesh;
-				_newEdges.Remove( component );
+				// Bad topology can make beveling throw, show the original mesh so the tool stays usable
+				component.Mesh = target.Mesh;
 				Log.Warning( e, $"Bevel failed: {e.Message}" );
 			}
 		}
@@ -183,7 +216,8 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 
 	public void Apply()
 	{
-		var components = edges
+		UpdateBevel();
+		var components = _targets
 			.Select( x => x.Component )
 			.Where( x => x.IsValid() )
 			.ToArray();
@@ -200,7 +234,7 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 
 		using var scope = SceneEditorSession.Scope();
 
-		using ( SceneEditorSession.Active.UndoScope( "Bevel Edges" )
+		using ( SceneEditorSession.Active.UndoScope( _vertices ? "Bevel Vertices" : "Bevel Edges" )
 			.WithComponentChanges( components )
 			.Push() )
 		{
@@ -210,11 +244,8 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 			foreach ( var component in components )
 				component.Mesh = resultMeshes[component];
 
-			foreach ( var (component, newEdges) in _newEdges )
-			{
-				foreach ( var edge in newEdges )
-					selection.Add( new MeshEdge( component, edge ) );
-			}
+			foreach ( var element in _results )
+				selection.Add( element );
 		}
 
 		_applied = true;
@@ -247,15 +278,15 @@ public partial class BevelTool( BevelEdges[] edges ) : EditorTool
 
 	private void RestoreOriginals()
 	{
-		foreach ( var edgeGroup in edges )
+		foreach ( var target in _targets )
 		{
-			if ( edgeGroup.Component.IsValid() )
-				edgeGroup.Component.Mesh = edgeGroup.Mesh;
+			if ( target.Component.IsValid() )
+				target.Component.Mesh = target.Mesh;
 		}
 	}
 
-	private static void GoBack()
+	private void GoBack()
 	{
-		EditorToolManager.SetSubTool( nameof( EdgeTool ) );
+		EditorToolManager.SetSubTool( _vertices ? nameof( VertexTool ) : nameof( EdgeTool ) );
 	}
 }

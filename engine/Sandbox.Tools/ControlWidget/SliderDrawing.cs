@@ -15,7 +15,7 @@ public static class SliderDrawing
 	/// <summary>
 	/// Width of a slider handle, also used when mapping values to track positions.
 	/// </summary>
-	public const float HandleWidth = 7;
+	public const float HandleWidth = 9;
 
 	/// <summary>
 	/// Height of a slider handle.
@@ -25,7 +25,7 @@ public static class SliderDrawing
 	/// <summary>
 	/// Height of the track and its highlighted interval.
 	/// </summary>
-	public const float TrackHeight = 2;
+	public const float TrackHeight = 3;
 
 	/// <summary>
 	/// Draws the track and selected interval. Endpoint positions are measured from the left of rect,
@@ -34,11 +34,11 @@ public static class SliderDrawing
 	public static void DrawTrack( Rect rect, float start, float end, Color highlight, bool disabled = false )
 	{
 		var top = rect.Top + (rect.Height - TrackHeight) * 0.5f;
-		var color = highlight.WithAlpha( disabled ? 0.3f : 0.8f );
+		var color = highlight.WithAlpha( disabled ? 0.3f : 0.9f );
 
 		Paint.Antialiasing = true;
 		Paint.ClearPen();
-		Paint.SetBrush( color.WithAlphaMultiplied( 0.25f ) );
+		Paint.SetBrush( Theme.Text.WithAlpha( disabled ? 0.06f : 0.12f ) );
 		Paint.DrawRect( new Rect( rect.Left + HandleWidth * 0.5f, top, rect.Width - HandleWidth, TrackHeight ), TrackHeight * 0.5f );
 		Paint.SetBrush( color );
 		Paint.DrawRect( new Rect( rect.Left + MathF.Min( start, end ), top, MathF.Abs( end - start ), TrackHeight ), TrackHeight * 0.5f );

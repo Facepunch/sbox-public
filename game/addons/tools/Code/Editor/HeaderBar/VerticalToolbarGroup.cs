@@ -111,15 +111,13 @@ file class EditorToolButton : Widget
 
 		if ( active )
 		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.5f ) );
-			Paint.DrawRect( LocalRect, 4 );
-
-			Paint.Pen = Theme.Text;
+			Theme.DrawButtonBox( LocalRect, Theme.Active );
+			Paint.SetPen( Theme.TextSelected );
 		}
 		else
 		{
-			Paint.SetPen( Theme.SurfaceLightBackground );
+			Theme.DrawHover( LocalRect );
+			Paint.SetPen( Color.Lerp( Theme.TextLight, Theme.Text, Paint.HoverAmount ) );
 		}
 
 		Paint.DrawIcon( LocalRect, Icon, HeaderBarStyle.IconSize, TextFlag.Center );

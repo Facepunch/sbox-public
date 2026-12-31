@@ -1,4 +1,7 @@
 using Sandbox.Audio;
+using Sandbox.Tasks;
+using System.IO;
+using NativeEngine;
 using System;
 using System.Diagnostics;
 using System.Collections.Generic;
@@ -87,6 +90,90 @@ public class AudioMixBenchmark
 			scene.Destroy();
 			mixer.Destroy();
 		}
+	}
+
+	// Time the whole path from lookup to the first non-silent block. Unlike ReverbVoices
+	// this includes the manifest, file read, sample conversion and voice setup.
+	[TestMethod, TestCategory( "Slow" )]
+	public void CompiledSoundWorkingSet()
+	{
+		using var scope = SyncContext.Scope( SyncContext.MainThread );
+		var folder = $"audio_bench_{Guid.NewGuid():N}";
+		var root = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", folder );
+		Directory.CreateDirectory( root );
+		var mixer = Mixer.Master.AddChild();
+		try
+		{
+			const int size = 4 * 1024 * 1024;
+			var bytes = ResourceTests.AdpcmSoundTests.Compile( 1, [], format: (byte)SoundFormat.PCM8, size: size );
+			bytes.AsSpan( bytes.Length - size ).Fill( 192 );
+			var paths = new string[36];
+			for ( int i = 0; i < paths.Length; ++i )
+			{
+				paths[i] = $"{folder}/{i}.vsnd";
+				File.WriteAllBytes( Path.Combine( root, $"{i}.vsnd_c" ), bytes );
+			}
+
+			var clips = new List<WeakReference<PcmSource>>();
+			var held = SoundFile.Load( paths[0] );
+			Assert.IsNotNull( held );
+			MeasureStarts( "cold", paths.AsSpan( 0, 4 ), mixer, clips );
+			MeasureStarts( "warm", paths.AsSpan( 0, 4 ), mixer, null );
+			MeasureStarts( "churn", paths.AsSpan( 4 ), mixer, clips );
+			// Rotate the mix snapshots so they don't retain disposed handles.
+			for ( int i = 0; i < 4; ++i ) MixBlock();
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			int alive = clips.FindAll( x => x.TryGetTarget( out _ ) ).Count;
+			Console.WriteLine( $"After collection, {alive} of {paths.Length} clips retained ({alive * 8} MiB)" );
+			Assert.AreSame( held, SoundFile.Load( paths[0] ) );
+			Assert.IsTrue( held.IsLoaded );
+			Assert.IsTrue( alive <= 2, $"Unused compiled samples survived collection ({alive} clips)" );
+			MeasureStarts( "held replay", paths.AsSpan( 0, 1 ), mixer, null );
+			MeasureStarts( "released replay", paths.AsSpan( 1, 3 ), mixer, null );
+			GC.KeepAlive( held );
+		}
+		finally
+		{
+			mixer.Destroy();
+			Directory.Delete( root, true );
+		}
+	}
+
+	static void MixBlock()
+	{
+		MixingThread.UpdateGlobals();
+		MixingThread.MixOneBuffer();
+	}
+
+	static void MeasureStarts( string label, ReadOnlySpan<string> paths, Mixer mixer, List<WeakReference<PcmSource>> clips )
+	{
+		double total = 0, worst = 0;
+		int pending = 0;
+		foreach ( var path in paths )
+		{
+			long start = Stopwatch.GetTimestamp();
+			var file = SoundFile.Load( path );
+			using var handle = Sound.PlayFile( file );
+			handle.ListenLocal = true;
+			handle.TargetMixer = mixer;
+			if ( handle.sampler is null ) pending++;
+			do
+			{
+				Assert.IsTrue( Stopwatch.GetElapsedTime( start ).TotalSeconds < 5, path );
+				g_pResourceSystem.UpdateSimple();
+				SyncContext.MainThread.ProcessQueue();
+				MixBlock();
+			} while ( handle.sampler is null || handle.sampler.SamplePosition == 0 );
+
+			double ms = Stopwatch.GetElapsedTime( start ).TotalMilliseconds;
+			total += ms;
+			worst = Math.Max( worst, ms );
+			Assert.IsTrue( handle.sampler.GetLastReadSamples().Get( 0 ).Buffer[100] > 0.4f, path );
+			clips?.Add( new( file.CreateVoice() ) );
+		}
+		Console.WriteLine( $"{label} ({paths.Length}) {total / paths.Length:F2} ms average, {worst:F2} ms worst, {pending} pending at play" );
 	}
 
 	static double Measure( int buffers, Action perBuffer, bool paced = false )

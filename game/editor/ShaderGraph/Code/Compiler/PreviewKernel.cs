@@ -21,9 +21,12 @@ internal sealed class PreviewKernel
 	// Register zero is always zero. A scalar broadcasts, shorter vectors pad with zeros.
 	internal PreviewKernel( bool post, NodeDefinition[] nodes )
 	{
-		var header = new StringBuilder( post ? "" : "import sbox.surface;\n#include \"sbox/system.slangh\"\n" );
-		header.AppendLine( "import sbox.material;" );
+		var header = new StringBuilder();
+		var includes = new StringBuilder();
 		var imports = new HashSet<string>();
+		if ( !post ) Include( "sbox.surface" );
+		Include( "sbox.material" );
+		if ( !post ) Include( "sbox/view_environment.slangh" );
 		var functions = new StringBuilder();
 		var sceneFunctions = post ? new StringBuilder() : null;
 		var cases = new StringBuilder();
@@ -40,8 +43,9 @@ internal sealed class PreviewKernel
 
 		void Include( string module )
 		{
-			if ( post || module == null || !imports.Add( module ) ) return;
-			header.AppendLine( module.EndsWith( ".slangh", StringComparison.Ordinal ) ? $"#include \"{module}\"" : $"import {module};" );
+			if ( module == null || !imports.Add( module ) ) return;
+			if ( module.EndsWith( ".slangh", StringComparison.Ordinal ) ) includes.AppendLine( $"#include \"{module}\"" );
+			else header.AppendLine( $"import {module};" );
 		}
 
 		Add( "UV0", "float4( i.Uv, 0, 0 )" );
@@ -52,11 +56,11 @@ internal sealed class PreviewKernel
 		var inputsCompiler = SurfaceCompiler.ForInputs( domain );
 		foreach ( var node in nodes )
 		{
-			if ( !node.Supports( domain ) || node.Name is not ("Camera" or "WorldTangent" or "ViewportNode" or "Sun") ) continue;
+			if ( !node.IsContextInput || !node.Supports( domain ) ) continue;
 			foreach ( var port in node.Outputs )
 			{
 				var value = node.Emit( inputsCompiler, null, port ).As( 4 );
-				Add( node.Name + port, value, node.PixelOnly || node.PixelOutputs?.Contains( port ) == true ? "" : value );
+				Add( node.Name + port, value, node.RequiresPixel( port ) ? "" : value );
 			}
 		}
 		if ( !post )
@@ -67,6 +71,8 @@ internal sealed class PreviewKernel
 			Add( "Incident", "float4( normalize( a.xyz - i.Camera ), 0 )" );
 			Add( "NegativeView", "float4( -i.View, 0 )", "float4( -normalize( i.Camera - i.Position ), 0 )" );
 			Add( "Tint", "i.VertexTint", "" );
+			Add( "UV2", "float4( i.Varyings.UV2, 0, 0 )", "float4( v.UV2, 0, 0 )" );
+			Add( "UV3", "float4( i.Varyings.UV3, 0, 0 )", "float4( v.UV3, 0, 0 )" );
 			Add( "VertexColor", "i.Varyings.Color", "v.Color" );
 			Add( "VertexAlpha", "i.Varyings.Color.a", "v.Color.a" );
 			Add( "ObjectSpaceNormal", "float4( i.Varyings.ObjectNormal, 0 )", "float4( i.ObjectNormal, 0 )" );
@@ -99,8 +105,9 @@ internal sealed class PreviewKernel
 		Add( "ScreenCoordinate", $"float4( screenUV( {uv}, {pixel}.xy, {size}, uint( a.x ) ), 0, 0 )", "" );
 
 		const string scale = "(dot( a.xy, a.xy ) <= 1e-8 ? float2( 1 ) : a.xy)";
-		var secondary = post ? "float2( 0 )" : "i.Uv2";
-		Add( "TextureCoord", $"float4( (b.x != 0 ? {secondary} : i.Uv) * {scale}, 0, 0 )", $"float4( i.Uv * {scale}, 0, 0 )" );
+		string Coordinates( string fields ) => post ? "(b.x == 0 ? i.Uv : float2( 0 ))"
+			: $"(b.x == 2 ? {fields}.UV3 : b.x == 1 ? {fields}.UV2 : i.Uv)";
+		Add( "TextureCoord", $"float4( {Coordinates( "i.Varyings" )} * {scale}, 0, 0 )", $"float4( {Coordinates( "v" )} * {scale}, 0, 0 )" );
 		Add( "TileAndOffset", "r[extra.x].x != 0 ? frac( a * b + c ) : a * b + c" );
 		Add( "RemapValue", "remap( a, b, c, r[extra.x], r[extra.y], r[extra.z].x != 0 )" );
 		Add( "Select", "c.x != 0 ? a : b" );
@@ -164,9 +171,11 @@ internal sealed class PreviewKernel
 
 		// The common result write broadcasts scalars and clears unused vector lanes.
 		Add( "Cast", "a" );
+		Add( "CastBool", "float4( a.x != 0.0 ? 1.0 : 0.0 )" );
+		Add( "CastInt", "trunc( a )" );
 
 		var common = $$"""
-			{{header}}
+			{{header}}{{includes}}
 			{{functions}}
 
 			float addressUV( float x, uint mode )
@@ -293,6 +302,8 @@ internal sealed class PreviewKernel
 			struct PreviewVaryings
 			{
 			    float4 Color : COLOR0;
+			    float2 UV2 : TEXCOORD1;
+			    float2 UV3 : TEXCOORD2;
 			    float3 ObjectNormal;
 			    float3 ObjectPosition;
 			    float4 ObjectTangent;
@@ -381,18 +392,16 @@ internal sealed class PreviewKernel
 			#define S_TWO_LOBE_SPECULAR 1
 			#define SURFACE_VERTEX_HOOK 1
 			#define SURFACE_VARYINGS 1
-			#define SURFACE_SECONDARY_UV 1
 			typealias SurfaceType = GraphSurface;
 			#include "sbox/surface_passes.slangh"
 
-			{{GraphPass.ColorDerivatives}}
+			{{GraphPass.Derivatives( true, true, true )}}
 			""";
 
 		Shader = new( source, LivePass );
 	}
 
-	// A standalone pass keeps depth, culling and blending in the material state. The
-	// same vertex and pixel programs serve every blend mode, including socket previews.
+	// The renderer needs a static combo to draw translucent previews after the sky.
 	private static readonly GraphPass LivePass = new( """
 		#include "sbox/pass.slangh"
 		import graph;
@@ -400,9 +409,10 @@ internal sealed class PreviewKernel
 		Mode( Forward );
 		Mode( Depth );
 		Feature( F_TRANSLUCENT, 0..1 );
+		StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 		Feature( F_ALPHA_TEST, 0..1 );
 		Feature( F_RENDER_BACKFACES, 0..1 );
-		[Material][Stream( Stream.SecondaryUv )] public struct GraphPreview {}
+		[Material] public struct GraphPreview {}
 
 		BoolAttribute( ScreenDerivatives, true );
 		BoolAttribute( AnimatesVertices, true );
@@ -418,10 +428,12 @@ internal sealed class PreviewKernel
 
 		#if PROGRAM == VFX_PROGRAM_VS
 		[shader( "vertex" )]
-		SurfaceVertexOutput MainVs( VS_INPUT i, float4 color : COLOR0 )
+		SurfaceVertexOutput MainVs( VS_INPUT i, float4 color : COLOR0, float2 uv2 : TEXCOORD1, float2 uv3 : TEXCOORD2 )
 		{
 		    SurfaceVaryings v = {};
 		    v.Color = color;
+		    v.UV2 = uv2;
+		    v.UV3 = uv3;
 		    SurfaceVertexOutput output = SurfaceVertexMain( i, v );
 		    output.MaterialOffset = 0; // Preview values come from the program texture.
 		    return output;

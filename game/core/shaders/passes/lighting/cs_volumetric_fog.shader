@@ -123,16 +123,23 @@ Mode( Default );
 
 		float3 vLightColor = light.Color;
 		float flSpotAtten = flConeToDirection * light.SpotLightInnerOuterConeCosines.z;
+		float flLightFalloff = CalculateDistanceFalloff( flDistToLightSq, light.LinearFalloff, light.QuadraticFalloff, light.FalloffBias, 1.0 );
 
 		[branch]
-		if ( light.HasLightCookie() )
+		if ( IsAreaLight( light ) )
+		{
+			float3 vPicture;
+			if ( !AreaLight::AtPoint( light, vPositionWs, vPositionToLightDirWs, flLightFalloff, vPicture ) )
+				return 0;
+			vLightColor *= vPicture;
+			flSpotAtten = 1.0f;
+		}
+		else if ( light.HasLightCookie() )
 		{
 			float4 vCookieSample = light.SampleLightCookie( light.GetCookieUV( vPositionWs.xyz ) );
 			vLightColor.rgb *= vCookieSample.rgb * vCookieSample.a;
 			flSpotAtten = 1.0f;
 		}
-
-		float flLightFalloff = CalculateDistanceFalloff( flDistToLightSq, light.LinearFalloff, light.QuadraticFalloff, light.FalloffBias, 1.0 );
 
 		float flShadowScalar = 1.0;
 		if ( light.HasFogShadows() )

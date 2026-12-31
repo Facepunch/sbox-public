@@ -1,5 +1,7 @@
 using Sandbox.Diagnostics;
+using Sandbox.Network;
 using System;
+using System.Collections.Generic;
 using static Sandbox.Diagnostics.PerformanceStats;
 
 internal static class Analytics
@@ -9,7 +11,7 @@ internal static class Analytics
 	static string gameIdent;
 	static string gameVersion;
 	static string mapIdent;
-	static object net;
+	static Dictionary<string, object> net;
 
 	static RealTimeUntil timeUntilThink;
 
@@ -92,21 +94,56 @@ internal static class Analytics
 
 	/// <summary>
 	/// Solo, hosting or joined, and how many others were there - playing alone is the norm for new players.
-	/// And how many are in our party, 0 without one.
+	/// And how many are in our party, 0 without one, and which dedicated server we're on.
 	/// </summary>
-	static object SampleNetwork()
+	static Dictionary<string, object> SampleNetwork()
 	{
 		var party = PartyRoom.Current?.MemberCount ?? 0;
 
 		if ( !Networking.IsActive )
-			return new { mode = "solo", players = 1, max = 1, party };
+			return new() { ["mode"] = "solo", ["players"] = 1, ["max"] = 1, ["party"] = party };
+
+		return new()
+		{
+			["mode"] = Networking.IsHost ? "host" : "client",
+			["players"] = Connection.All.Count( x => x.State == Connection.ChannelState.Connected ),
+			["max"] = Networking.MaxPlayers,
+			["party"] = party,
+			["server"] = SampleServer(),
+		};
+	}
+
+	static object SampleServer()
+	{
+		if ( !AccountInformation.UseAnalytics ) return null;
+
+		return Connection.Host switch
+		{
+			SteamNetwork.IdConnection host => DescribeServer( host.ConnectedSteamId, null, Networking.ServerName ),
+			SteamNetwork.IpConnection host => DescribeServer( host.HostSteamId, host.Address, Networking.ServerName ),
+			_ => null
+		};
+	}
+
+	/// <summary>
+	/// The dedicated server we've joined, null for anything else. With an <paramref name="address"/> we joined by that,
+	/// and the Steam ID is only what the server says it is. Without one, Steam connected us to that ID.
+	/// The name is always the server's word. One on the player's own network isn't anyone else's business.
+	/// </summary>
+	internal static object DescribeServer( SteamId steamId, string address, string name )
+	{
+		var isServer = steamId.AccountType is SteamId.AccountTypes.GameServer or SteamId.AccountTypes.AnonGameServer;
+		if ( !isServer && address is null ) return null;
+		if ( address is not null && System.Net.IPEndPoint.TryParse( address, out var endpoint ) && endpoint.Address.IsPrivate() ) return null;
+
+		// The longest name Steam lists. The server picks it, and it's sent every minute.
+		const int maxName = 64;
 
 		return new
 		{
-			mode = Networking.IsHost ? "host" : "client",
-			players = Connection.All.Count( x => x.State == Connection.ChannelState.Connected ),
-			max = Networking.MaxPlayers,
-			party,
+			id = isServer ? steamId.ToString() : null,
+			address,
+			name = name?.Length > maxName ? name[..maxName] : name,
 		};
 	}
 }

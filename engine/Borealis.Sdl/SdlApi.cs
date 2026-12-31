@@ -187,6 +187,14 @@ internal static unsafe partial class SdlApi
 		}
 	}
 
+	internal static bool SetPointerProperty( uint props, string name, nint value )
+	{
+		fixed ( byte* p_name = Native.SdlNative.Utf8( name ) )
+		{
+			return Calls.SetPointerProperty( props, p_name, value ) != 0;
+		}
+	}
+
 	internal static bool SetStringProperty( uint props, string name, string value )
 	{
 		fixed ( byte* p_name = Native.SdlNative.Utf8( name ) )
@@ -217,6 +225,27 @@ internal static unsafe partial class SdlApi
 		fixed ( byte* p_name = Native.SdlNative.Utf8( name ) )
 		{
 			return Calls.GetBooleanProperty( props, p_name, (defaultValue ? (byte)1 : (byte)0) ) != 0;
+		}
+	}
+
+	/// <summary>
+	/// What the display a window is on shows above standard white: false when it isn't in HDR. <paramref name="whiteLevel"/> is
+	/// standard white's brightness in multiples of 80 nits, <paramref name="headroom"/> how many times brighter the display goes.
+	/// </summary>
+	internal static bool GetWindowHdr( nint window, out float whiteLevel, out float headroom )
+	{
+		whiteLevel = headroom = 1;
+		var properties = Calls.GetWindowProperties( window );
+		if ( properties == 0 ) return false;
+
+		fixed ( byte* enabled = "SDL.window.HDR_enabled"u8 )
+		fixed ( byte* white = "SDL.window.SDR_white_level"u8 )
+		fixed ( byte* range = "SDL.window.HDR_headroom"u8 )
+		{
+			if ( Calls.GetBooleanProperty( properties, enabled, 0 ) == 0 ) return false;
+			whiteLevel = Calls.GetFloatProperty( properties, white, 1 );
+			headroom = Calls.GetFloatProperty( properties, range, 1 );
+			return true;
 		}
 	}
 
@@ -735,6 +764,40 @@ internal static unsafe partial class SdlApi
 		Calls.ShowSaveFileDialog( callback, userdata, window, filters, filterCount, defaultPath );
 	}
 
+	/// <summary>
+	/// A file dialog set up with "SDL.filedialog" properties: 0 opens files, 1 saves one, 2 opens folders.
+	/// </summary>
+	internal static void ShowFileDialogWithProperties( int type, nint callback, nint userdata, uint properties )
+	{
+		Calls.ShowFileDialogWithProperties( type, callback, userdata, properties );
+	}
+
+	/// <summary>
+	/// Take what the system has for us into the queue, without handling any of it.
+	/// </summary>
+	internal static void PumpEvents()
+	{
+		Calls.PumpEvents();
+	}
+
+	internal static nint CreateTray( nint icon, string tooltip )
+	{
+		fixed ( byte* p_tooltip = Native.SdlNative.Utf8( tooltip ) )
+		{
+			return Calls.CreateTray( icon, p_tooltip );
+		}
+	}
+
+	internal static void SetTrayIcon( nint tray, nint icon )
+	{
+		Calls.SetTrayIcon( tray, icon );
+	}
+
+	internal static void DestroyTray( nint tray )
+	{
+		Calls.DestroyTray( tray );
+	}
+
 	internal static string GetPathDriveType( string path )
 	{
 		fixed ( byte* p_path = Native.SdlNative.Utf8( path ) )
@@ -831,10 +894,12 @@ internal static unsafe partial class SdlApi
 		internal static delegate* unmanaged< uint, void > DestroyProperties = (delegate* unmanaged< uint, void >)Native.SdlNative.GetExport( "SDL_DestroyProperties" );
 		internal static delegate* unmanaged< nint, uint > GetWindowProperties = (delegate* unmanaged< nint, uint >)Native.SdlNative.GetExport( "SDL_GetWindowProperties" );
 		internal static delegate* unmanaged< uint, byte*, nint, nint > GetPointerProperty = (delegate* unmanaged< uint, byte*, nint, nint >)Native.SdlNative.GetExport( "SDL_GetPointerProperty" );
+		internal static delegate* unmanaged< uint, byte*, nint, byte > SetPointerProperty = (delegate* unmanaged< uint, byte*, nint, byte >)Native.SdlNative.GetExport( "SDL_SetPointerProperty" );
 		internal static delegate* unmanaged< uint, byte*, byte*, byte > SetStringProperty = (delegate* unmanaged< uint, byte*, byte*, byte >)Native.SdlNative.GetExport( "SDL_SetStringProperty" );
 		internal static delegate* unmanaged< uint, byte*, long, byte > SetNumberProperty = (delegate* unmanaged< uint, byte*, long, byte >)Native.SdlNative.GetExport( "SDL_SetNumberProperty" );
 		internal static delegate* unmanaged< uint, byte*, byte, byte > SetBooleanProperty = (delegate* unmanaged< uint, byte*, byte, byte >)Native.SdlNative.GetExport( "SDL_SetBooleanProperty" );
 		internal static delegate* unmanaged< uint, byte*, byte, byte > GetBooleanProperty = (delegate* unmanaged< uint, byte*, byte, byte >)Native.SdlNative.GetExport( "SDL_GetBooleanProperty" );
+		internal static delegate* unmanaged< uint, byte*, float, float > GetFloatProperty = (delegate* unmanaged< uint, byte*, float, float >)Native.SdlNative.GetExport( "SDL_GetFloatProperty" );
 		internal static delegate* unmanaged< uint, nint > CreateWindowWithProperties = (delegate* unmanaged< uint, nint >)Native.SdlNative.GetExport( "SDL_CreateWindowWithProperties" );
 		internal static delegate* unmanaged< nint, uint > GetDisplayForWindow = (delegate* unmanaged< nint, uint >)Native.SdlNative.GetExport( "SDL_GetDisplayForWindow" );
 		internal static delegate* unmanaged< nint, nint, byte > SetWindowFullscreenMode = (delegate* unmanaged< nint, nint, byte >)Native.SdlNative.GetExport( "SDL_SetWindowFullscreenMode" );
@@ -923,6 +988,11 @@ internal static unsafe partial class SdlApi
 		internal static delegate* unmanaged< nint, byte > DestroyWindowSurface = (delegate* unmanaged< nint, byte >)Native.SdlNative.GetExport( "SDL_DestroyWindowSurface" );
 		internal static delegate* unmanaged< nint, nint, nint, nint, int, nint, byte, void > ShowOpenFileDialog = (delegate* unmanaged< nint, nint, nint, nint, int, nint, byte, void >)Native.SdlNative.GetExport( "SDL_ShowOpenFileDialog" );
 		internal static delegate* unmanaged< nint, nint, nint, nint, int, nint, void > ShowSaveFileDialog = (delegate* unmanaged< nint, nint, nint, nint, int, nint, void >)Native.SdlNative.GetExport( "SDL_ShowSaveFileDialog" );
+		internal static delegate* unmanaged< int, nint, nint, uint, void > ShowFileDialogWithProperties = (delegate* unmanaged< int, nint, nint, uint, void >)Native.SdlNative.GetExport( "SDL_ShowFileDialogWithProperties" );
+		internal static delegate* unmanaged< void > PumpEvents = (delegate* unmanaged< void >)Native.SdlNative.GetExport( "SDL_PumpEvents" );
+		internal static delegate* unmanaged< nint, byte*, nint > CreateTray = (delegate* unmanaged< nint, byte*, nint >)Native.SdlNative.GetExport( "SDL_CreateTray" );
+		internal static delegate* unmanaged< nint, nint, void > SetTrayIcon = (delegate* unmanaged< nint, nint, void >)Native.SdlNative.GetExport( "SDL_SetTrayIcon" );
+		internal static delegate* unmanaged< nint, void > DestroyTray = (delegate* unmanaged< nint, void >)Native.SdlNative.GetExport( "SDL_DestroyTray" );
 	}
 
 	internal static class Extensions

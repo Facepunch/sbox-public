@@ -61,17 +61,12 @@ internal partial class FullScreenManager
 	private Vector2 GetTargetPosition()
 	{
 		var position = new Vector2( 0, EditorWindow.MenuWidget.Size.y );
-		if ( EditorWindow.IsMaximized )
-			position += 8;
 		return position;
 	}
 
 	private Vector2 GetTargetSize()
 	{
-		var size = EditorWindow.Size - Widget.Position - new Vector2( 0, EditorWindow.StatusBar.Size.y + 4 );
-		if ( EditorWindow.IsMaximized )
-			size -= 8;
-		return size;
+		return EditorWindow.Size - GetTargetPosition() - new Vector2( 0, EditorWindow.StatusBar.Size.y );
 	}
 
 	private void SetWidgetLayout()

@@ -36,6 +36,12 @@ internal record LabPreset
 	public bool Spot { get; init; }
 
 	/// <summary>
+	/// An area light: where it is, across the grid's size from the middle of the floor, facing the middle of the models; its
+	/// emitter, sized across the grid too; and its brightness.
+	/// </summary>
+	public (Vector3 At, Borealis.AreaLightShape Shape, float Brightness)? Area { get; init; }
+
+	/// <summary>
 	/// Sun brightness while there are local lights, which carry the scene.
 	/// </summary>
 	public float Sun { get; init; } = 0.1f;
@@ -135,7 +141,7 @@ internal record LabPreset
 	/// </summary>
 	public float? CameraDistance { get; init; }
 
-	public bool HasLocalLights => Lights > 0 || Spot;
+	public bool HasLocalLights => Lights > 0 || Spot || Area is not null;
 }
 
 /// <summary>
@@ -163,6 +169,14 @@ internal static class LabPresets
 		new() { Name = "Point Lights", Group = "Lights", Grid = 4, Lights = 8 },
 		new() { Name = "Spot Light", Group = "Lights", Grid = 2, Spot = true, Sun = 0 },
 		new() { Name = "Point Lights and Spot", Group = "Lights", Grid = 4, Lights = 8, Spot = true },
+		// Rectangles: their own shape in glossy metal, a beam cut by barn doors, and shadows that soften away from what casts them,
+		// from a cube map without doors and one projection with them
+		new() { Name = "Area Light", Group = "Lights", Models = ["models/dev/sphere.vmdl"], Grid = 4, Material = "materials/dev/dev_metal_rough10.vmat", Sun = 0,
+			Area = (new Vector3( 0.6f, 0.45f, 0.4f ), new() { Size = new Vector2( 0.5f, 0.25f ) }, 6) },
+		new() { Name = "Area Light Barn Doors", Group = "Lights", Grid = 3, LightShadows = true, Sun = 0,
+			Area = (new Vector3( 0, 0.01f, 0.8f ), new() { Size = new Vector2( 0.15f, 0.15f ), DoorLength = 0.15f, DoorAngles = new Vector4( 10, 35, 10, 0 ) }, 8) },
+		new() { Name = "Area Shadow", Group = "Shadows", Grid = 3, LightShadows = true, Sun = 0,
+			Area = (new Vector3( 0.7f, 0.5f, 0.6f ), new() { Size = new Vector2( 0.25f, 0.25f ) }, 8) },
 		new() { Name = "256 Lights", Group = "Lights", Grid = 10, Lights = 256, LightRadius = 0.08f, Sun = 0 },
 		new() { Name = "256 Overlapping Lights", Group = "Lights", Grid = 10, Lights = 256, Sun = 0 },
 

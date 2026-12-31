@@ -22,12 +22,12 @@ PlatformRoot
 		font-family: "Material Symbols Outlined";
 	}
 
-	&.hidden
+	&.hidden, .settings-slot.hidden
 	{
 		display: none;
 	}
 
-	.backdrops
+	.backdrops, .settings-slot
 	{
 		position: absolute;
 		left: 0;

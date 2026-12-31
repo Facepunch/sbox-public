@@ -19,7 +19,7 @@ internal sealed partial record NodeDefinition
 		outputTips ??= new string[Outputs.Length];
 		if ( outputTips[index] != null ) return outputTips[index];
 
-		var hint = RequiresPixel( port ) ? "Pixel stage only. " + PreviewHint : PreviewHint;
+		var hint = LightingInput != null ? LightingError : RequiresPixel( port ) ? "Pixel stage only. " + PreviewHint : PreviewHint;
 		var help = PortDescription( port, true );
 		return outputTips[index] = help == null ? hint : $"{help}\n{hint}";
 	}
@@ -30,7 +30,7 @@ internal sealed partial record NodeDefinition
 		"CommentNode" => "notes",
 		"Reroute" => "route",
 		"Time" => "schedule",
-		"TextureCoord" or "UV0" or "ScreenCoordinate" => "grid_on",
+		"TextureCoord" or "UV0" or "UV2" or "UV3" or "ScreenCoordinate" => "grid_on",
 		"ColorRamp" or "GradientTexture" => "gradient",
 		"Boolean" => "toggle_on",
 		"LayerBlend" or "Texture2DArray" => "layers",
@@ -91,7 +91,7 @@ internal sealed partial record NodeDefinition
 		if ( input )
 		{
 			var target = document.FindNode( node );
-			if ( document.Describe( target )?.Parameter( socket )?.TextureKind is {} texture )
+			if ( document.InputTextureKind( target, socket ) is {} texture )
 			{
 				port = "Texture";
 				return TextureOutput( port ) == texture;
@@ -101,15 +101,22 @@ internal sealed partial record NodeDefinition
 			return FindPort( declaredWidth, true, out port, limit, vertex );
 		}
 
-		if ( socket == "Texture" && document.Describe( document.FindNode( node ) )?.TextureOutput( socket ) != null )
+		if ( document.SourceTextureKind( document.FindNode( node ), socket ) is {} resource )
 		{
-			port = null;
-			return false;
+			port = Name == "Reroute" ? "Input" : null;
+			if ( Parameters != null )
+				foreach ( var parameter in Parameters )
+					if ( parameter.TextureKind == resource )
+					{
+						port = parameter.Name;
+						break;
+					}
+			return port != null;
 		}
 		// With uniform input widths the first port wins regardless of the source type.
 		if ( WidthRule != WidthRule.Append && (Inputs.Length < 2 || InputWidths == null) )
 		{
-			port = Inputs.Length > 0 ? Inputs[0] : null;
+			port = Inputs.Length > 0 && Parameter( Inputs[0] )?.TextureKind == null ? Inputs[0] : null;
 			return port != null;
 		}
 		var width = document.ConnectionWidth( node, socket, declaredWidth );
@@ -139,7 +146,7 @@ internal sealed partial record NodeDefinition
 		port = null;
 		foreach ( var candidate in output ? Outputs : Inputs )
 		{
-			if ( output && TextureOutput( candidate ) != null ) continue;
+			if ( (output ? TextureOutput( candidate ) : Parameter( candidate )?.TextureKind) != null ) continue;
 			if ( vertex && RequiresPixel( candidate ) ) continue;
 			if ( limit < 4 && DefaultOutputWidth( candidate ) > limit ) continue;
 			port ??= candidate;

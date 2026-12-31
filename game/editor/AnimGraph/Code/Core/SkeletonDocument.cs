@@ -70,14 +70,14 @@ public sealed class SkeletonDocument : IAnimationDocument
 
 	private ResourceId _previewModel;
 
-	[Property, WideMode, FilePath( Extension = "fbx,dmx,smd" ), Title( "Additional Skeleton Files" )]
+	[Property, Group( "Import" ), WideMode, Editor( "animgraph.source" ), FilePath( Extension = "fbx,dmx,smd" ), Title( "Additional Skeleton Files" )]
 	public List<string> AdditionalSourceFilenames { get; set; } = [];
 
 	/// <summary>
 	/// The bone to use as the skeleton's root, or empty for the whole skeleton. Naming a bone part
 	/// way down a hierarchy compiles only that part.
 	/// </summary>
-	[Property, WideMode, Editor( "animgraph.bone" )]
+	[Property, Group( "Import" ), Editor( "animgraph.bone" )]
 	public string RootBone { get; set; }
 
 	/// <summary>
@@ -85,7 +85,7 @@ public sealed class SkeletonDocument : IAnimationDocument
 	/// at a different size to its art needs the same scale here, or animations drive it at the
 	/// wrong size.
 	/// </summary>
-	[Property, WideMode, Editor( "importscale" )]
+	[Property, Group( "Import" ), Editor( "importscale" )]
 	public float Scale
 	{
 		get => _scale;
@@ -105,7 +105,7 @@ public sealed class SkeletonDocument : IAnimationDocument
 	/// Bones only worth sampling up close. Naming a bone covers everything under it, and the graph
 	/// stops evaluating them entirely once the model drops off its top LOD.
 	/// </summary>
-	[Property, WideMode, Editor( "animgraph.bone" ), Title( "High LOD Bones" )]
+	[Property, Group( "Import" ), WideMode, Editor( "animgraph.bone" ), Title( "High LOD Bones" )]
 	public List<string> HighLODBones { get; set; } = new();
 
 	public List<FloatChannelSet> FloatChannelSets { get; set; } = [];

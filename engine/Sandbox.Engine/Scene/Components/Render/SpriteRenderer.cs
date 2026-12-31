@@ -8,7 +8,7 @@ namespace Sandbox;
 [Expose]
 [Title( "Sprite Renderer" )]
 [Category( "Rendering" )]
-[Icon( "favorite" )]
+[Icon( "image" )]
 public sealed partial class SpriteRenderer : Renderer, Component.ExecuteInEditor, ISpriteRenderGroup
 {
 	public enum BillboardMode

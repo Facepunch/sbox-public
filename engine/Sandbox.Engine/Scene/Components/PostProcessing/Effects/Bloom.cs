@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 /// </summary>
 [Title( "Bloom" )]
 [Category( "Post Processing" )]
-[Icon( "exposure" )]
+[Icon( "flare" )]
 public class Bloom : BasePostProcess<Bloom>
 {
 	[ConVar( "r_bloom", ConVarFlags.Saved, Help = "Enable or disable bloom effect." )]

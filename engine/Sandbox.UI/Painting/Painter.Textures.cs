@@ -38,6 +38,7 @@ public readonly ref partial struct Painter
 			BackgroundTint = tint.WithAlphaMultiplied( ActiveContext.InheritedOpacity ),
 			BackgroundRepeat = BackgroundRepeat.Clamp,
 			FilterMode = filterMode,
+			HardEdges = ActiveContext.State.HardEdges,
 		} );
 	}
 
@@ -58,6 +59,34 @@ public readonly ref partial struct Painter
 		context.Batcher.AddText( glyphs, legacy ? context.InitialBlendMode : context.State.OverrideBlendMode, default,
 			legacy ? Matrix.Identity : DrawingTransform( context ), legacy ? -1 : context.State.ClipIndex,
 			opacity );
+	}
+
+	/// <summary>
+	/// Draws text its caller laid out, with the block's origin at position. The caller decides placement and rounding;
+	/// the current opacity, blend mode, transform and clip apply, but TextStyle and ScaleToScreen don't.
+	/// </summary>
+	/// <param name="layout">The laid out text.</param>
+	/// <param name="position">Where the block's origin goes.</param>
+	/// <param name="color">What colour it all is. Null leaves each run its own.</param>
+	/// <param name="aliased">Don't smooth the edges.</param>
+	/// <param name="selectionStart">Code point where the selection starts, or -1 for none.</param>
+	/// <param name="selectionEnd">Code point where the selection ends.</param>
+	/// <param name="selectionColor">What's drawn behind the selection.</param>
+	internal void TextLayout( Topten.RichTextKit.TextBlock layout, Vector2 position, Color? color, bool aliased = false, int selectionStart = -1, int selectionEnd = -1, Color selectionColor = default )
+	{
+		var context = ActiveContext;
+		var opacity = (color?.a ?? 1) * context.InheritedOpacity * context.State.Opacity;
+		if ( opacity == 0 || !context.State.HasArea ) return;
+		var glyphs = context.TextInstances;
+		glyphs.Clear();
+		var options = GpuFontText.Options.Default;
+		options.Aliased = aliased;
+		options.TextColor = color?.WithAlpha( 1 );
+		options.SelectionStart = selectionStart;
+		options.SelectionEnd = selectionEnd;
+		options.SelectionColor = selectionColor;
+		GpuFontText.Build( layout, position, options, glyphs );
+		context.Batcher.AddText( glyphs, context.State.OverrideBlendMode, default, DrawingTransform( context ), context.State.ClipIndex, opacity );
 	}
 
 	/// <summary>

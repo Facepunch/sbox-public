@@ -1,8 +1,13 @@
 # ShaderGraph
 
-Double-click a graph or function in the Asset Browser, or choose **Tools > ShaderGraph**. The start screen offers blank graphs, reusable functions and four editable templates. Recent files show project-relative paths so you can distinguish graphs with the same name. You can also drop one or more `.shdrgrph` or `.shdrfunc` files onto the canvas. Each file opens in its own tab. Dropping an open file selects its existing tab and preserves unsaved edits.
+Double-click a graph or function in the Asset Browser, or choose **Tools > ShaderGraph**. The start screen offers blank graphs, reusable functions and six editable templates. Recent files show project-relative paths so you can distinguish graphs with the same name. You can also drop one or more `.shdrgrph` or `.shdrfunc` files onto the canvas. Each file opens in its own tab. Dropping an open file selects its existing tab and preserves unsaved edits.
 
-**File > New From Template** creates an editable Textured Surface, Rim Light, Weathered Metal or Screen Tint graph. MCP clients can pass the same names to `shadergraph_create_from_template`.
+**File > New From Template** creates an editable Textured Surface, Rim Light, Weathered Metal, Line, Sprite or Screen Tint graph. MCP clients can pass the same names to `shadergraph_create_from_template`.
+
+- **Line** uses the Line Renderer's color and alpha gradient. Set **Line Texture** on the material and assign it under **Texturing** on the Line Renderer. Use **Texturing > Scroll** to move the texture along the line.
+- **Sprite** draws a texture on a quad using the model tint and texture alpha. For a sprite sheet, set **Columns** and **Rows** on Flipbook and choose a zero-based **Frame** on the material. The Sprite Renderer component uses its own shader.
+
+Right-click empty space to open the node picker. With nodes selected, right-click empty space to see actions for the selection. **Shift+A** opens the picker either way.
 
 Right-click a node to add its type to **Favourites**. Open the node picker with an empty search to see favourites and the five most recent types. **Edit > Arrange Selection** lays out, aligns or distributes selected cards in one undo step. **Straighten Wires** aligns the sockets along the first selected incoming wire of each visible card.
 
@@ -30,6 +35,8 @@ Open [Weathered Copper](Examples/weathered-copper.shdrgrph) and adjust **Weather
 
 Double-click the title in Properties or press **F2** to rename a node. Press **Enter** to accept or **Escape** to cancel. Saving or switching tabs also accepts the edit. The colored badge beside a custom name identifies the underlying operation. Clear the title to restore automatic naming. A title never renames a material parameter. For example, **Break up the edges** is the Lerp node that mixes the two scales of noise. MCP clients can use `shadergraph_set_title`.
 
+Local groups share their name and **Description** across all linked instances. Edit either field in Properties on any instance. Hover over a group or shader function to read its description. For a shader function, click empty space in its graph to edit **Description**. The Add Node tooltip shows it below the function name.
+
 Nodes grow and shrink with their titles, sockets and values. Hover over a shortened title to read the full name and operation. Hover over an inline value to see the full precision. Click to open the control, then drag a number or click it to type.
 
 The Edit menu and toolbar tooltips name the next **Undo** or **Redo** action in the active tab. A continuous drag creates one history step.
@@ -38,15 +45,17 @@ Search for **Color** to add an opaque white HDR color. Click its swatch to open 
 
 Click the value beside the first output on **Float**, **Float 2**, **Float 3** or **Float 4** to edit it on the canvas. You can also edit these values in Properties. Changes update the preview without recompiling.
 
+Use **Int**, **Int2** or **Int3** for signed counts and indices. Name the node or add it from the Blackboard to expose an integer material parameter. Values and slider bounds use whole numbers. Graph arithmetic still uses floating point, so divide two counts to get a fraction.
+
 Drop one or more image assets onto the canvas to create texture samplers in a single undo step. ShaderGraph detects cubemaps automatically. Select a texture node to browse mounted images, paste a texture path or set the fallback color in Properties. Right-click the image field to copy its path or clear it. Enter a parameter name and press Enter to expose material settings. Escape cancels the text edit.
 
 Early shader functions used named constants as inputs. ShaderGraph restores these inputs and keeps their defaults and connections. If a graph uses individual channels of an input, they share a **Split Vector** node.
 
-**File > Save and Open Shader** saves the graph and opens the sibling shader in your configured code editor. This uses the saved versions of referenced functions. Use **File > Copy Shader Source** to inspect the generated code with unsaved function edits, without changing any files. Both actions are available for surface and post-process graphs.
+**File > Save and Open Shader** saves the graph and opens the sibling shader in the default application for `.shader` files. This uses the saved versions of referenced functions. Use **File > Copy Shader Source** to inspect the generated code with unsaved function edits, without changing any files. Both actions are available for surface and post-process graphs.
 
-**Ctrl+Tab** and **Ctrl+Shift+Tab** cycle through open documents. **Ctrl+W** closes the active tab. **Ctrl+G** groups the selection. Double-click a group or press **Alt+Down** to enter it. **Alt+Up** returns to its parent. **Ctrl+Shift+G** ungroups the selection. **Edit > Extract Selection to Function** creates a reusable `.shdrfunc` and connects a call in the original graph. Extraction keeps the group's pin names, order and shared inputs. An unplugged input can become a function argument when all its destinations have the same numeric default. Connect it first if they need different defaults or implicit coordinates.
+**Ctrl+Tab** and **Ctrl+Shift+Tab** cycle through open documents. **Ctrl+W** closes the active tab. **Ctrl+G** groups the selection. Double-click a group or press **Alt+Down** to enter it. **Alt+Up** returns to its parent. **Ctrl+Shift+G** ungroups the selection. **Edit > Extract Selection to Function** creates a reusable `.shdrfunc` and connects a call in the original graph. To replace an existing function, select its file and confirm replacement. Save or discard any unsaved edits to that function first. Extraction keeps the group's pin names, order and shared inputs. An unplugged input can become a function argument when all its destinations have the same numeric default. Connect it first if they need different defaults or implicit coordinates.
 
-**File > Recover Unsaved Graph** lists local copies from interrupted sessions, newest first. The first save of a recovered tab asks where to keep it, including when saving all tabs or closing the tab. The tab keeps its undo history and the original recovery file stays untouched. Every five seconds, ShaderGraph snapshots tabs with completed, unsaved edits under the project's `.sbox/ShaderGraph/Recovery` folder. Saving, undoing to the saved state or explicitly discarding a tab clears its current session checkpoint. If the folder is temporarily unavailable, the next checkpoint retries the write. A recovery copy preserves the graph, including groups and wiring. Undo history belongs to the editing session.
+**File > Recover Unsaved Graph** lists local copies from interrupted sessions, newest first. **Clear Unsaved Graphs...** permanently deletes the listed copies after confirmation. Open tabs and their current checkpoints are unaffected. The first save of a recovered tab asks where to keep it, including when saving all tabs or closing the tab. The tab keeps its undo history and the original recovery file stays untouched. Every five seconds, ShaderGraph snapshots tabs with completed, unsaved edits under the project's `.sbox/ShaderGraph/Recovery` folder. Saving, undoing to the saved state or explicitly discarding a tab clears its current session checkpoint. If the folder is temporarily unavailable, the next checkpoint retries the write. A recovery copy preserves the graph, including groups and wiring. Undo history belongs to the editing session.
 
 Press **Ctrl+F** to find a node by title, type, group path or parameter key. **Tab** switches between all nodes and parameters. Use **Up** and **Down** to choose a result, **Enter** to focus it and **Escape** to cancel. Click an ancestor in the toolbar to jump back. Each group remembers its own view and selection while the tab is open. Reopening an unchanged graph restores the last group and canvas view, along with the preview camera.
 
@@ -56,11 +65,13 @@ Press **Ctrl+F** to find a node by title, type, group path or parameter key. **T
 
 Vector constants show each number beside its output socket. Click a number to edit that channel or select the node to edit the whole vector in Properties. With the Color control selected, click the swatch in the header to open the color picker.
 
-Press **F** to frame the selection or the whole graph when nothing is selected. When you zoom out too far to read the labels, the canvas shows an overview. Hover a card to see its name, drag to move or select cards, or double-click one to zoom in. In the overview, grab a comment by its colored header. Zoom in to read the note or resize its frame.
+Press **F** to frame the selection or the whole graph when nothing is selected. When you zoom out too far to read the labels, the canvas shows an overview. Hover a card to see its name, drag to move or select cards, or double-click one to zoom in. Drag an empty part of a comment to move it and its contents. Zoom in to read the note or resize its frame.
 
 Drag between sockets to connect nodes. The status bar explains incompatible connections. **Alt+click** a connected input to disconnect it.
 
-Select nodes and press **Shift+C** or choose **Edit > Comment Selection** to frame them with a note. Use **Add Node > Comment** to place an empty note. Drag the header to move the comment, press **F2** to rename it and drag the lower-right corner to resize. **Escape** cancels a resize. Edit the color and multiline description in Properties. The nodes inside remain independent. Drag a selection box through the body to select them, or include the header to select the comment too.
+Select nodes and press **Shift+C** or choose **Edit > Comment Selection** to frame them. Drag the frame to move everything inside, including nested comments. Click a node or wire to edit it as usual, or **Shift+drag** inside a frame to box-select nodes. Right-click the heading for the comment menu. Press **Shift+A** inside a frame to add a node. Press **F2** to rename a comment. Edit its color and multiline description in Properties.
+
+**Shrink** fits a new frame to the selected nodes as you move them. Growing a frame over another node leaves that node independent. To detach nodes without moving them, select them and choose **Remove from Comment** from the right-click menu or press **Alt+P**. A selected frame keeps its contents. Drag a detached node outside and back in to reattach it. With **Shrink** off, drag the lower-right corner to resize manually. **Escape** cancels the drag. Empty notes created with **Add Node > Comment** and older comments without a Shrink setting use manual sizing.
 
 Right-click a wire to preview its source, disconnect it or **Insert Reroute**. Drag the middle of the reroute to guide the wire around other nodes. Press **F2** to name it or add a comment in Properties. Right-click the reroute and choose **Dissolve Reroute** to keep every destination connected to the original source. **Delete** removes the connections too.
 
@@ -107,7 +118,7 @@ Images, cube maps, triplanar textures and color ramps share the same preview bud
 
 Reusable functions with supported numeric inputs and outputs share the live preview shader, including nested calls. Transmission, bent normals and both second-specular inputs also update on the shared shader. Wrapped subsurface scattering, Custom Slang, project-defined nodes and unsupported resource layouts use a dedicated preview shader. So do graphs that need more than 126 operation and value slots. These graphs can take longer to update when their structure changes. The editor keeps the last valid preview while compiling. Saving and **Check graph** always use the regular compiler.
 
-Use the model menu in Preview to compare the material on a sphere, cube, plane, cylinder, capsule or torus. Choose **Custom Model...** or drop a project or mounted model onto Preview to check your own geometry and UVs. ShaderGraph saves the relative model path in the graph. Changing the model is undoable and leaves shader code unchanged. Drag to orbit, scroll to zoom or double-click the model to frame it. The settings button opens scene controls under the toolbar and leaves the Properties selection alone.
+Use the model menu in Preview to compare the material on a sphere, cube, plane, cylinder, capsule or torus. Choose **Custom Model...** to browse local, mounted or cloud models. You can also drop a model onto Preview to check its geometry and UVs. ShaderGraph saves the relative model path in the graph. Changing the model is undoable and leaves shader code unchanged. Drag to orbit, scroll to zoom or double-click the model to frame it. **Ctrl-drag horizontally** to turn the model under the lights while keeping the same face in view. **Reset model rotation** in the preview toolbar restores its orientation and keeps your orbit and zoom. The settings button opens scene controls under the toolbar and leaves the Properties selection alone.
 
 Use **Compare** to make a 0 or 1 mask, or **Branch** to choose between two values. Both let you adjust A, B and the comparison live. Combine masks with **AND**, **OR**, **XOR**, **NAND**, **NOR** and **NOT**. Zero is false and every nonzero value is true.
 
@@ -121,13 +132,21 @@ Read `gradient` with `shadergraph_inspect_node` and pass it to `shadergraph_set_
 
 In a function, press **Shift+A** and choose **Function Input** to add an argument. Drag from an input socket into empty space and choose **Function Input** to match the socket width and connect it. Drag from an output into empty space and choose **Function Output** to return its value. These actions are available at the top level of a function.
 
+Choose **Float** through **Float4**, **Bool**, **Int**, **Int2** or **Int3** on function inputs and outputs. Integer ports truncate fractions toward zero. Boolean ports treat any nonzero value as true. Arithmetic uses floating-point values between nodes.
+
+Set **Step** on a floating-point function input to control the increment for its default and each caller. Zero uses the default precision.
+
+Select a **Function Input** and set **Section** in Properties to group it on the calling node. Give related inputs the same section name. Leave it empty for inputs that should always be visible. MCP clients can use `shadergraph_set_function_input_section`.
+
 Select an input to edit its name, type and shared default in Properties. Select Function Result or clear the selection to rename, resize, map or remove outputs. Renaming preserves existing connections in callers.
 
 A function output can preview as Albedo, Roughness or another material channel. If no connected output is mapped, the preview uses the first connected output in priority order as Albedo.
 
 MCP clients can use `shadergraph_set_function_preview_channel` with the stable output key and a channel from `availablePreviewChannels`. Omit the channel to clear the assignment.
 
-To resize a socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both take a width from 1 through 4.
+To resize a numeric socket through MCP, use `shadergraph_set_function_input_width` with the input node ID or `shadergraph_set_function_output_width` with the stable output key. Both keep the existing numeric type unless you pass `kind`. Use `Float` with width 1-4, `Int` with width 1-3 or `Bool` with width 1. For example, `kind: "Int", width: 2` gives Int2. Converting a texture port to a numeric type requires an explicit `kind`.
+
+The MCP creation and add-input tools accept numeric types and default to Float. Declare texture inputs in the editor. The `shadergraph_add_function_output` tool inherits the source type when you omit `width` and `kind`. Always omit both for texture sources.
 
 Editing a reusable function updates open caller previews before you save, including nested calls. Changing a texture's **Default color** updates previews without regenerating the shader. An assigned image still takes priority. Changing a public default updates calls that inherit it. Wires and explicit overrides keep their values.
 
@@ -147,13 +166,21 @@ Click a problem to jump to the affected node and socket, even inside a group. **
 
 Open **View > Blackboard** or click the sliders beside Find. The blackboard lists named parameters from the whole graph, including groups. Filter by name, binding key or group. Click a name to find its declaration and edit it in Properties. Use **Add** to create a parameter in the current group. In a function, create inputs at the root.
 
-Drag a parameter name onto the graph or click its link button to place another use. Double-click a reference to return to the declaration. References follow renames. Duplicating a declaration creates an independent parameter. Duplicate it together with its references to redirect the new copies. To remove a parameter, remove its references first or select them together. Function inputs use their existing wired sockets.
+Drag a parameter name onto the graph, click its link button or copy and paste the declaration in the same graph to place another use. Double-click a reference to return to the declaration. References follow renames. Use **Ctrl+D** to create an independent parameter. Duplicate it together with its references to redirect the new copies. To remove a parameter, remove its references first or select them together. Function inputs use their existing wired sockets.
 
 - A texture reference has its own coordinates, filter and wrap settings. For example, sample Detail at two UV scales and blend the results. Both reads share one image binding.
 - To receive an image in a reusable function, name its texture and set **Texture Source** to **Caller**. Give a texture of the same dimension in the top-level material the same binding name. All calls use that texture. The function keeps its own sampler and UVs. Its local image supplies the standalone preview and the fallback when the caller has no match. Renaming a binding across files requires updating both names.
 - A named surface Branch or Boolean with **Render attribute** off offers **Switch Mode**. **Dynamic** keeps the choice uniform. **Static** generates Borealis `[Specialize]` so the pixel pipeline can fold the unused branch. Use it for expensive alternatives with few combinations. Each combination can require another pipeline. The editing preview always uses a live switch.
 
 Click the chart in the status bar or choose **View > Shader Statistics** to check the current shader without saving. Function graphs report their preview. The **Switch combinations** count gives the upper bound for independent static switches per pixel pass. Each additional static switch doubles that bound. The counts describe generated source before GPU optimization. Material samples exclude scene buffers and count each site once per emitted function body. The Borealis timer includes queueing and cache lookup. It measures compilation, not GPU draw time.
+
+### Texture wires and function ports
+
+Drag **Texture** into empty space and choose **Reroute** to route the image without sampling it. **Result** carries the sampled color.
+
+In a shader function, drop a texture wire on empty space and choose **Function Output**. Drag from a texture input to create a **Function Input**, or choose **Texture2D**, **TextureCube**, **Texture3D** or **Texture2DArray** in Properties. Connect **Preview Input** to test a texture inside the function. Each caller supplies its own matching texture.
+
+Drag the handles on **Function Output** to reorder the sockets. Existing connections follow the socket names.
 
 ### Pass a different texture to each function call
 
@@ -176,15 +203,26 @@ MCP offers `shadergraph_mute`, `shadergraph_insert_on_wire`, `shadergraph_replac
 
 ## Surface materials
 
+**Ambient Light Color** reads the current view's flat ambient light, including **Color Ambient Light** and the Sun's legacy **Sky Color**. **Color** is linear RGB before probe lighting. **Blend** ranges from 0 for probes to 1 for flat ambient light. The Preview dock uses its own scene lighting.
+
 Choose **File > Create Material** to save the graph and create a new `.vmat` using its shader defaults. Existing materials keep their overrides. MCP provides `shadergraph_create_material`.
 
 Use **Boolean** for a material checkbox or constant mask. Connect it to **Select** to choose between two values. A zero condition selects False. **Blend Material Layers** instead fades multiple surface channels together using one mask. Connect only the channels you need.
 
-Choose **Advanced** under Shading Model for subsurface masking, RGB transmission, a tangent-space bent normal and a second specular lobe. Connect the channels you need. Unconnected extensions do not add lighting code.
+Choose **Advanced** under Shading Model for subsurface masking, RGB transmission, a tangent-space bent normal and a second specular lobe. Unconnected extensions do not add lighting code.
+
+Click **Subsurface**, **Lighting** or **Specular** to show or hide its inputs. Folded sections keep their connections and draw wires to the heading. Hold a wire over a heading to open it, then drop it on the input. **Blend Material Layers** uses the same controls for **Layer A** and **Layer B**.
+
+- **Per Light** adds RGB for each light to the standard shading. For example, multiply **Light Info → Color** by **Attenuation** and **Visibility** to include falloff and shadows. Use **Direction** for a world-space lighting calculation and **Sun** to distinguish the directional light from local lights.
+- **Composite Lighting** sets the final color after lighting. Start with **Shaded Color** to keep the lit result. An RGB wire preserves the shaded alpha. Connect RGBA to replace it too.
+
+The **Per Light** branch runs once per light affecting the pixel. Sharing a node with Albedo does not cache its result across passes. A shared texture is sampled again for every light, so keep expensive work in the surface or composite branch. This branch uses the surface UV gradients for 2D samples and mip zero for cubemaps. Nodes that need screen derivatives, including Bump, triplanar, volume, array and Scene Color samples, cannot feed **Per Light**.
+
+Use Graph output in the Preview dock to see these branches. You can use **Light Info** and **Shaded Color** inside shader functions, including nested calls. Connect a return that reads Light Info to **Per Light** and one that reads Shaded Color to **Composite Lighting**. Use separate returns if a function needs both passes.
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 
-Return `float`, `float2`, `float3` or `float4` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
+Return `float` through `float4` or `int` through `int3` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
 
 ```hlsl
 void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask )
@@ -201,6 +239,13 @@ Custom Slang reads the source texture in previews. Material image processors run
 
 **Texture Array** samples a 2D array using UV coordinates and a zero-based **Slice**. Each reference can choose its own coordinates and slice. Supply the array by its render attribute name at runtime.
 
+Connect the **Texture** output of a sampler or a Blackboard reference to a matching node to reuse its image.
+
+- **Texture LOD**, **Texture Cube LOD** and **Texture Array LOD** sample a specific **Mip Level**. Zero is full resolution. Each node has its own coordinates and sampler settings. You can use these nodes in Position Offset.
+- **Texture2D Size**, **Texture Cube Size** and **Texture Array Size** return the selected mip's dimensions in pixels, the size of one texel in UV units and the total number of levels. The array version also returns **Elements**. For a one-pixel horizontal offset, add **Texel Width** to U.
+
+Both operations use whole mip levels. A wired fraction rounds down and levels outside the available chain clamp to the closest level.
+
 **Volume Texture** samples a 3D texture at UVW coordinates. With no wire it samples halfway through the volume using the mesh UVs. Supply the named texture as a render attribute at runtime. The image and default color are for preview.
 
 The **Normal** socket takes a tangent-space normal. Connect a normal map through **Transform Normal** with decoding enabled, then adjust **Normal Strength**. A strength of 0 flattens the surface, 1 preserves the original and larger values exaggerate the relief.
@@ -209,7 +254,7 @@ For post-process effects such as lens distortion, use **Decode Normal** to unpac
 
 **Position Offset** moves vertices in world space. To animate a flag along its local axes, connect the displacement through **Transform Direction** with **Object** as the input space and **World** as the output space. The offset rotates with the model and follows skinning. Its length is in world units. Use **Tangent** to work along the mesh's UV axes and normal.
 
-Each material using the generated surface shader can enable **Render Backfaces**. Masked materials expose **Alpha Test Reference** (default 0.5), and translucent materials can enable **Additive Blend**. The viewport's **Render backfaces** toggle controls the editor preview independently.
+**Render Face** defaults to **Dynamic**, so each material can enable **Render Backfaces**. Choose **Front** or **Both** to fix the setting for every material using this shader. Masked materials expose **Alpha Test Reference** (default 0.5), and translucent materials can enable **Additive Blend**. In **Dynamic** mode the preview has its own **Backfaces** toggle.
 
 Enter a **Name** on a numeric constant or Branch to expose it. A named Branch becomes a switch. Clear its name to restore the comparison. Enable **Render attribute** to supply the value from code. Through MCP, read `material.name` and `material.attribute` with `shadergraph_inspect_node` and set both with `shadergraph_set_material_parameter`. Names must remain unique after shader prefixes are applied and spaces and punctuation are removed.
 
@@ -255,7 +300,7 @@ Use `shadergraph_set_parameter_control` with `Auto`, `Slider` or `Color`. A slid
 
 Use `shadergraph_set_parameter_step` with the graph path, edit revision, node ID and step. Zero restores the default increment. Drag increments and per-component limits apply in Shader Graph. The generated material exposes color pickers and ranges shared by all components.
 
-To add a comment through MCP, add a `CommentNode` and pass its ID to `shadergraph_set_comment`. Supply any combination of title, description, color and size. Each dimension can range from 64 to 10,000 canvas units. Omitted fields keep their current values.
+To add a comment through MCP, add a `CommentNode` and pass its ID to `shadergraph_set_comment`. Supply any combination of `title`, `description`, `color` and `shrink`. Set `size` only when Shrink is off. You can pass `shrink: false` in the same call. Each dimension can range from 64 to 10,000 canvas units. Omitted fields keep their current values.
 
 1. Call `shadergraph_create` with a project asset path such as `shaders/tint.shdrgrph`. Keep the returned `revision` and `output` node ID. For an existing graph, `shadergraph_inspect` with `includeNodes: false` returns both IDs in a compact response. Pass `output` to `shadergraph_inspect_node` for its sockets.
 2. For socket-aware discovery, call `shadergraph_node_types` with the graph path, node ID and an input or output name. Each match includes the socket to connect on the new node.
@@ -303,7 +348,7 @@ public static ShaderFunction MixColor() => new( 3,
 
 Use `ShaderInput.Uv()` for a coordinate input that defaults to the primary UVs. Use `ShaderInput.Description` to explain an input's units or expected range. Outputs use the node summary by default. For a node with several outputs, use `OutputDescriptions = new() { ["X"] = "Radius from the center.", ["Y"] = "Angle in turns." }` to describe each one. The canvas, group pins and MCP share these descriptions. See **Polar Coordinates** in [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
 
-Each socket declares its component count and unplugged default. A numeric default supplies the inspector control and its live preview value. Set `DragStep = 1` for whole steps when dragging a frame index or count. Typed values and wired expressions retain full precision. Use `new ShaderInput( "Axis", [0, 0, 1] )` to declare a three-component socket pointing along Z. A function socket can also use a Slang expression such as `i.Uv` for an unplugged coordinate input. The compiler emits one helper per reachable function type, even when several nodes use it. See [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
+Each socket declares its component count and unplugged default. A numeric default supplies the inspector control and its live preview value. Set `IsIndex = true` for non-negative whole numbers such as a frame index or cell count. Set `DragStep` for a drag increment that still permits fractional typed values. Both keep wired expressions at full precision. Use `new ShaderInput( "Axis", [0, 0, 1] )` to declare a three-component socket pointing along Z. A function socket can also use a Slang expression such as `i.Uv` for an unplugged coordinate input. The compiler emits one helper per reachable function type, even when several nodes use it. See [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
 
 Use `ShaderInput.Rgb( "Tint", "1" )` for a white RGB input with an HDR color picker. For a colored default, use `new ShaderInput( "Tint", [1, 0.5f, 0] ) { IsRgb = true }`. Both forms expose the color semantics to MCP.
 

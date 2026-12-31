@@ -356,6 +356,25 @@ internal sealed class PanelRecording
 	}
 
 	/// <summary>
+	/// Adds what replaying this draws to <paramref name="hash"/>: which recording it is, and what's in the textures it names.
+	/// False when that can change without it recording again, besides in the textures of <paramref name="except"/>.
+	/// </summary>
+	internal bool TryHash( PainterBatcher batcher, List<Texture> except, ref HashCode hash )
+	{
+		if ( _recordedAt < 0 || batcher is null ) return false;
+
+		hash.Add( _recordedAt );
+		if ( !batcher.TryHashTextures( except, ref hash ) ) return false;
+
+		foreach ( var kept in _retained )
+		{
+			if ( !kept.Context.Batcher.TryHashTextures( except, ref hash ) ) return false;
+		}
+
+		return true;
+	}
+
+	/// <summary>
 	/// Forgets the recording, so the next frame records. Called when the root's command list is reset outside a recording.
 	/// </summary>
 	internal void Clear()

@@ -294,6 +294,9 @@ public partial class Panel
 		return null;
 	}
 
+	/// <summary>Modifier keys held when the current <see cref="OnMouseWheel"/> input was received.</summary>
+	protected KeyboardModifiers WheelModifiers => UISystem?.Input.WheelModifiers ?? KeyboardModifiers.None;
+
 	/// <summary>
 	/// Called when the player scrolls their mouse wheel while hovering this panel.
 	/// </summary>
@@ -469,6 +472,9 @@ public partial class Panel
 	{
 		if ( b )
 		{
+			if ( MouseCapture == this ) return;
+			if ( UISystem?.Input is { } input )
+				input.CaptureButton = input.DispatchButton ?? input.MouseStates.FirstOrDefault( x => x.Pressed )?.MouseButton;
 			MouseCapture = this;
 			return;
 		}

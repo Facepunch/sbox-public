@@ -20,9 +20,14 @@ public partial class Model
 {
 	/// <summary>
 	/// The buffers of the meshes a model made in code (<see cref="ModelBuilder"/>) was built from, in the order Source 2's
-	/// model has them; they keep its vertices and indices, which are read back from them. Null for other models.
+	/// model has them; they keep its vertices and indices, which are read back from them, and its materials. Null for other models.
 	/// </summary>
 	internal MeshBuffers[] BuilderMeshes { get; set; }
+
+	/// <summary>
+	/// The materials of a model made in code's material groups, kept as its meshes' are (<see cref="MeshBuffers.Materials"/>).
+	/// </summary>
+	internal Material[] BuilderGroupMaterials { get; set; }
 
 	/// <summary>
 	/// Experimental!

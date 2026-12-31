@@ -936,6 +936,9 @@ native class CLookAtChainNode::Definition as NativeEngine.GraphLookAtChainNode :
 	short m_childNodeIdx;
 	float m_pitchLimit;
 	short m_pitchNodeIdx;
+	short m_targetNodeIdx;
+	short m_positionNodeIdx;
+	bool m_isWorldSpaceTarget;
 	inline void SetReferenceBoneID( uint value )
 	{
 		self->m_referenceBoneID.m_nHashCode = value;
@@ -1232,6 +1235,7 @@ native class CTargetInfoNode::Definition as NativeEngine.GraphTargetInfoNode : A
 		self->m_infoType = static_cast<decltype(self->m_infoType)>( value );
 	}
 	short m_inputValueNodeIdx;
+	short m_relativeToNodeIdx;
 	bool m_isWorldSpaceTarget;
 }
 

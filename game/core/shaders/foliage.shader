@@ -61,6 +61,7 @@ public struct Foliage : ISurface
 		o.Metalness = rma.g;
 		o.Roughness = max( rma.r, MinRoughness );
 		o.AmbientOcclusion = rma.b;
+		o.ThinSurface = UseAlphaTest;
 		o.TintMask = normal.a;
 
 		o.Normal = i.NormalFromMap( normal.xyz );

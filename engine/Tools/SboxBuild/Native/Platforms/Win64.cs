@@ -72,7 +72,7 @@ public sealed class Win64 : NativePlatform
 	/// The editors, which an incremental Retail build rebuilds on their own because their incremental
 	/// builds have come out corrupt. A clean build has nothing stale to rebuild, so it skips them.
 	/// </summary>
-	private static readonly string[] Tools = ["hammer", "modeldoc_service", "animgraph_editor"];
+	private static readonly string[] Tools = ["modeldoc_service"];
 
 	private string ToolsSolution => $"buildbot_tools_{Name}";
 
@@ -137,7 +137,7 @@ public sealed class Win64 : NativePlatform
 	public override void Generate( Module module, Options options )
 	{
 		// More at once for big projects. Eight each starved the largest ones, which the rest of the build
-		// tends to wait on: mapdoclib's 170 files held back hammer, toolframework2 and resourcecompiler.
+		// tends to wait on.
 		// Counted here, after unity batching, so it is the files that actually compile.
 		if ( module.Msvc.MultiProcessor )
 		{

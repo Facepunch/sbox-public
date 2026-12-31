@@ -332,10 +332,125 @@ void PrepareSunShadow( const FinalCombinerInput_t f, float3 vReceiverNormalWs, b
 		s_flSunShadow = LightShadow::Sun( f.vPositionWithOffsetWs, vReceiverNormalWs, f.vPositionSs );
 }
 
-/// One binned light (spot, point, the sun or an extra sun) added to the sums. bBaked: from the baked loop, which takes the
-/// light's range, cone and falloff as baked into the strength it scales the result by. bModulators: uniform, whether to
-/// evaluate light modulators.
-void ComputeDirectLightingForLight( const FinalCombinerInput_t f, float3 vReceiverNormalWs, const BinnedLight lightData, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive, bool bBaked = false, bool bModulators = false )
+/// An area light (sbox/classes/area_light.slangh) added to the sums. Diffuse, skin and transmission take it as a light from where
+/// most of what reaches the surface comes from, with N.L averaged over the emitter. The stock highlight is the emitter's own shape,
+/// by linearly transformed cosines; the others are lit from the emitter's nearest place to the reflection, as wide as it looks.
+void ComputeAreaLighting( const FinalCombinerInput_t f, float3 vReceiverNormalWs, const BinnedLight lightData, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive, bool bBaked, bool bModulators )
+{
+	const float3 vFromLight = f.vPositionWs - lightData.GetPosition();
+	if ( dot( vFromLight, vFromLight ) > lightData.RadiusSquared && !bBaked )
+		return;
+
+	const AreaLight area = AreaLight::From( lightData );
+	const float3 vPoint = AreaLight::ToLocal( lightData, vFromLight );
+
+	// Behind the emitter, or in the dark side of its doors
+	float2 vMin, vMax;
+	if ( !area.Visible( lightData, vPoint, vMin, vMax ) )
+		return;
+
+	const AreaIrradiance irradiance = area.Irradiance( lightData, vPoint, AreaLight::ToLocal( lightData, f.vNormalWs ), vMin, vMax );
+	const float3 vToLightDirWs = irradiance.Direction;
+	const float flNDotL = irradiance.NormalFactor;
+
+	bool bReject = irradiance.Amount <= 0.0;
+#if ( !S_TRANSMISSIVE && !S_SUBSURFACE_SCATTERING && !S_DIFFUSE_TWO_SIDED && !defined( SURFACE_LIGHT_HOOK ) )
+	if ( S_TRANSMISSIVE_BACKFACE_NDOTL == 0 )
+		bReject = bReject | ( ( flNDotL <= 0.0 ) & !g_bNonDirectionalDiffuseLighting );
+#endif
+	if ( bReject )
+		return;
+
+	const bool bLocalShadows = bBaked ? NoBakedLightShadows == 0 : NoClusteredLightShadows == 0;
+	float flShadow = 1.0;
+	[branch]
+	if ( bLocalShadows )
+		flShadow = AreaLightShadow::GetVisibility( lightData, f.vPositionWs, vReceiverNormalWs, f.vPositionSs.xy, vMin, vMax );
+
+	float3 vThickness = 0.1f;
+#if ( S_TRANSMISSIVE )
+	if ( lightData.HasDynamicShadows() && bLocalShadows )
+		vThickness = GetTransmissiveThickness( f, lightData );
+#endif
+
+#if ( !S_TRANSMISSIVE && !defined( SURFACE_LIGHT_HOOK ) )
+	if ( flShadow <= 0.0 && S_TRANSMISSIVE_BACKFACE_NDOTL == 0 )
+		return;
+#endif
+
+	const float3 vToLight = lightData.GetPosition() - f.vPositionWs;
+	float3 vLightColor = lightData.Color;
+	[branch]
+	if ( bModulators )
+	{
+		const float2 vPlace = AreaLight::Crossing( lightData, vToLight, vToLightDirWs, vMin, vMax );
+		vLightColor *= LightModulators::Evaluate( f.vPositionWs, vToLightDirWs, length( AreaLight::ToPlace( lightData, vToLight, vPlace ) ), lightData.LightModulatorOffset, lightData.LightModulatorCount );
+	}
+
+	const float3 vDiffuseColor = vLightColor * area.PictureTowards( lightData, vToLight, vToLightDirWs, vMin, vMax );
+	const float2 vDiffuseExponent = ( ( 1.0 - f.vRoughness ) * 0.8 ) + 0.6;
+	const float3 vToCameraDirWs = CalculatePositionToCameraDirWs( f.vPositionWs );
+
+	float3 vDiffuseTerm, vSpecularTerm, vTransmissiveTerm;
+	ComputeDiffuseAndSpecularTerms( vDiffuseTerm, vSpecularTerm, vTransmissiveTerm,
+		lightData.IsDiffuseEnabled(), false, lightData.IsTransmissiveEnabled(),
+		f, vToLightDirWs, vToCameraDirWs, vDiffuseExponent, flNDotL );
+
+	vDiffuse += vDiffuseTerm * flShadow * irradiance.Amount * vDiffuseColor;
+	vTransmissive += vTransmissiveTerm * f.vTransmissiveMask * vThickness * irradiance.Amount * vDiffuseColor;
+
+	[branch]
+	if ( lightData.IsSpecularEnabled() && !s_bSpecularDropped )
+	{
+		const float flRoughness = max( IsotropicRoughnessFromAnisotropicRoughness( f.vRoughness ), 0.045 );
+	#if ( S_ANISOTROPIC_GLOSS || S_TWO_LOBE_SPECULAR || S_RETRO_REFLECTIVE )
+		const bool bOwnLobe = true;
+	#else
+		const bool bOwnLobe = S_CLOTH_SHADING != 0;
+	#endif
+
+		// Where the reflection sees the emitter, and how much of it the highlight blurs together
+		float3 vSpecularColor = vLightColor;
+		float3 vToPlaceWs = 0.0;
+		float flDistance = 1.0;
+		[branch]
+		if ( bOwnLobe || AreaLight::HasPicture( lightData ) )
+		{
+			const float2 vPlace = AreaLight::Crossing( lightData, vToLight, reflect( -vToCameraDirWs, f.vNormalWs ), vMin, vMax );
+			vToPlaceWs = AreaLight::ToPlace( lightData, vToLight, vPlace );
+			flDistance = length( vToPlaceWs );
+			vToPlaceWs /= flDistance;
+			if ( AreaLight::HasPicture( lightData ) )
+				vSpecularColor *= area.Picture( lightData, vPlace, flDistance * 2.0 * flRoughness * flRoughness );
+		}
+
+		if ( bOwnLobe )
+		{
+			// The emitter's size as seen widens the lobe, which keeps the highlight's energy
+			FinalCombinerInput_t wide = f;
+			const float flWiden = 0.25 * sqrt( ( vMax.x - vMin.x ) * ( vMax.y - vMin.y ) ) / flDistance;
+			wide.vRoughness = sqrt( saturate( f.vRoughness * f.vRoughness + flWiden ) );
+
+			float3 vNoDiffuse, vNoTransmissive;
+			ComputeDiffuseAndSpecularTerms( vNoDiffuse, vSpecularTerm, vNoTransmissive, false, true, false,
+				wide, vToPlaceWs, vToCameraDirWs, vDiffuseExponent, ClampToPositive( dot( f.vNormalWs, vToPlaceWs ) ) );
+			vSpecular += vSpecularTerm * flShadow * irradiance.Amount * vSpecularColor;
+		}
+		else
+		{
+			const float flNdotV = saturate( dot( f.vNormalWs, vToCameraDirWs ) );
+			vSpecular += AreaSpecular( lightData, vToLight, f.vNormalWs, vToCameraDirWs, flRoughness, vMin, vMax ) * CalcBRDFReflectionFactor( flNdotV, flRoughness, f.vSpecularColor )
+				* flShadow * irradiance.Strength * vSpecularColor;
+		}
+	}
+
+#ifdef SURFACE_LIGHT_HOOK
+	SurfaceLightHook( vToLightDirWs, vDiffuseColor, irradiance.Amount, flShadow, false );
+#endif
+}
+
+/// One binned light that isn't an area light, added to the sums.
+void ComputePointLighting( const FinalCombinerInput_t f, float3 vReceiverNormalWs, const BinnedLight lightData, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive, bool bBaked, bool bModulators )
 {
 	// Reject lights before sampling shadows. Computing material terms after the shadow filter reduces peak register use.
 	float3 vLightColor = lightData.Color;
@@ -426,6 +541,19 @@ void ComputeDirectLightingForLight( const FinalCombinerInput_t f, float3 vReceiv
 	// The surface's own term (its Light hook, sbox/surface_passes.slangh), shadowed lights too
 	SurfaceLightHook( vToLightDirWs, vLightColor, flMask, flShadow, lightData.Type == LightType::LightTypeDirectional );
 #endif
+}
+
+/// One binned light (spot, point, area, the sun or an extra sun) added to the sums. bBaked: from the baked loop, which takes the
+/// light's range, cone and falloff as baked into the strength it scales the result by. bModulators: uniform, whether to
+/// evaluate light modulators.
+void ComputeDirectLightingForLight( const FinalCombinerInput_t f, float3 vReceiverNormalWs, const BinnedLight lightData, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive, bool bBaked = false, bool bModulators = false )
+{
+	// Nothing worked out for one kind is there while the other finds its shadow, which is what sets the registers a pixel needs
+	[branch]
+	if ( IsAreaLight( lightData ) )
+		ComputeAreaLighting( f, vReceiverNormalWs, lightData, vDiffuse, vSpecular, vTransmissive, bBaked, bModulators );
+	else
+		ComputePointLighting( f, vReceiverNormalWs, lightData, vDiffuse, vSpecular, vTransmissive, bBaked, bModulators );
 }
 
 /// The sun's fast path, for surfaces without baked lighting: its shadow from PrepareSunShadow.
@@ -693,6 +821,9 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 
 #if ( !S_TRANSLUCENT )
 	lightingTerms.flDynamicAmbientOcclusion = ScreenSpaceAmbientOcclusion::Sample( vPositionSs );
+	// Cap screen-space occlusion at 70% on thin surfaces before combining with baked and material AO.
+	if ( f.bThinSurface )
+		lightingTerms.flDynamicAmbientOcclusion = max( lightingTerms.flDynamicAmbientOcclusion, 0.30 );
 #endif
 
 	float flTargetLuminance = 0.0;

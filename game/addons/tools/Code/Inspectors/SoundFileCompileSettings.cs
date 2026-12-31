@@ -1,4 +1,4 @@
-﻿using static Editor.Inspectors.AssetInspector;
+using static Editor.Inspectors.AssetInspector;
 
 namespace Editor.Inspectors;
 
@@ -129,7 +129,7 @@ public class SoundFileCompileSettings : Widget, IAssetInspector
 	/// <summary>
 	/// Read an asset's compile metadata into a fresh Settings object.
 	/// </summary>
-	private static Settings Load( Asset asset )
+	internal static Settings Load( Asset asset )
 	{
 		var meta = asset.MetaData;
 
@@ -151,7 +151,7 @@ public class SoundFileCompileSettings : Widget, IAssetInspector
 	/// <summary>
 	/// Write a Settings object back to an asset's compile metadata.
 	/// </summary>
-	private static void Save( Asset asset, Settings settings )
+	internal static void Save( Asset asset, Settings settings )
 	{
 		var meta = asset.MetaData;
 		if ( meta is null )

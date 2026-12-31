@@ -92,17 +92,7 @@ internal class MenuCheckableOption : Button
 	{
 		Paint.ClearPen();
 
-		if ( Paint.HasMouseOver )
-		{
-			Paint.SetBrush( Theme.Primary );
-			Paint.DrawRect( LocalRect );
-		}
-		else
-		{
-			Paint.SetBrush( Color.Parse( "#444748" ) ?? default );
-			Paint.DrawRect( LocalRect );
-		}
-
+		Theme.DrawRow( LocalRect, Paint.HasMouseOver, false );
 
 		if ( IsChecked )
 		{
@@ -243,23 +233,6 @@ public partial class AssetList
 		ac.Menu.OpenAt( ac.ScreenPosition, false );
 	}
 
-	[Event( "asset.nativecontextmenu" )]
-	private protected static void OnNativeAssetContextMenu( Menu menu, Asset asset )
-	{
-		if ( asset is null )
-			return;
-
-		var ac = new AssetContextMenu
-		{
-			SelectedList = new List<AssetEntry>() { new AssetEntry( asset ) },
-			ScreenPosition = Application.CursorPosition,
-			Menu = menu,
-			AssetList = null
-		};
-
-		EditorEvent.Run( "asset.contextmenu", ac );
-	}
-
 	[Event( "asset.contextmenu", Priority = 1 )]
 	private protected static void OnAssetContextMenu_OpenSection( AssetContextMenu e )
 	{
@@ -376,7 +349,10 @@ public partial class AssetList
 
 	private static void ShowSceneMeshImport( SceneEditorSession session, Asset asset )
 	{
-		var options = new CreateModelFromMeshDialog.ImportOptions();
+		var options = new CreateModelFromMeshDialog.ImportOptions
+		{
+			ImportScale = EditorCookie.Get( "SceneMesh.ImportScale", 1f )
+		};
 		var dialog = new Dialog();
 		dialog.Window.Title = "Create Scene Mesh";
 		dialog.Window.Size = new( 400, 150 );
@@ -414,7 +390,8 @@ public partial class AssetList
 			return;
 		}
 
-		if ( scale > 0 && !scale.AlmostEqual( 1.0f ) )
+		if ( !float.IsFinite( scale ) || scale <= 0 ) scale = 1;
+		if ( !scale.AlmostEqual( 1.0f ) )
 		{
 			mesh.Scale( scale );
 			mesh.ComputeFaceTextureParametersFromCoordinates();
@@ -422,11 +399,12 @@ public partial class AssetList
 
 		using var sceneScope = session.Scene.Push();
 		using var undo = session.UndoScope( "Create Scene Mesh" ).WithGameObjectCreations().Push();
-		var go = new GameObject( true, Path.GetFileNameWithoutExtension( asset.Name ) );
+		var go = new GameObject( true, Path.GetFileNameWithoutExtension( asset.Name ) ) { IsStatic = true };
 		var component = go.Components.Create<MeshComponent>();
 		component.SmoothingAngle = 45;
 		component.Mesh = mesh;
 		session.Selection.Set( go );
+		EditorCookie.Set( "SceneMesh.ImportScale", scale );
 	}
 
 	static void RebuildTagMenu( Menu tag_menu, List<AssetEntry> entries )

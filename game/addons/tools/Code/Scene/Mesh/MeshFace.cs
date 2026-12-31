@@ -6,7 +6,7 @@ namespace Editor.MeshEditor;
 /// <summary>
 /// References a face handle and the mesh component it belongs to.
 /// </summary>
-public struct MeshFace : IMeshElement
+public struct MeshFace : IMeshElement, IEquatable<MeshFace>
 {
 	[Hide, JsonInclude] public MeshComponent Component { get; private set; }
 	[Hide, JsonIgnore] public readonly FaceHandle Handle => Component.IsValid() ? Component.Mesh.FaceHandleFromIndex( HandleIndex ) : default;
@@ -23,7 +23,9 @@ public struct MeshFace : IMeshElement
 		HandleIndex = handle.Index;
 	}
 
-	public readonly override int GetHashCode() => HashCode.Combine( Component, nameof( MeshFace ), Handle );
+	public readonly bool Equals( MeshFace other ) => Component == other.Component && HandleIndex == other.HandleIndex;
+	public readonly override bool Equals( object obj ) => obj is MeshFace other && Equals( other );
+	public readonly override int GetHashCode() => HashCode.Combine( Component, nameof( MeshFace ), HandleIndex );
 	public override readonly string ToString() => IsValid ? $"{Component.GameObject.Name} Face {Handle}" : "Invalid Face";
 
 	[JsonIgnore, Hide]
@@ -55,7 +57,9 @@ public struct MeshFace : IMeshElement
 	}
 
 	[Hide]
-	public readonly MeshVertex GetClosestVertex( Vector2 point, float maxDistance )
+	public readonly MeshVertex GetClosestVertex( Vector2 point, float maxDistance ) => GetClosestVertex( point, maxDistance, null );
+
+	internal readonly MeshVertex GetClosestVertex( Vector2 point, float maxDistance, SelectionTool moving )
 	{
 		if ( !IsValid )
 			return default;
@@ -64,17 +68,22 @@ public struct MeshFace : IMeshElement
 		var minDistance = maxDistance;
 		var closestVertex = VertexHandle.Invalid;
 
-		foreach ( var vertex in Component.Mesh.GetFaceVertices( Handle ) )
+		var first = Handle.Edge;
+		var edge = first;
+		do
 		{
+			var vertex = edge.Vertex;
+			edge = edge.NextEdge;
 			var vertexPosition = transform.PointToWorld( Component.Mesh.GetVertexPosition( vertex ) );
 			var vertexCoord = Gizmo.Camera.ToScreen( vertexPosition );
 			var distance = vertexCoord.Distance( point );
-			if ( distance < minDistance )
+			if ( distance < minDistance && moving?.MovesVertex( new MeshVertex( Component, vertex ) ) != true )
 			{
 				minDistance = distance;
 				closestVertex = vertex;
 			}
 		}
+		while ( edge != first );
 
 		return new MeshVertex( Component, closestVertex );
 	}
@@ -85,14 +94,13 @@ public struct MeshFace : IMeshElement
 		if ( !IsValid )
 			return default;
 
-		if ( !Component.Mesh.GetFaceVerticesConnectedToFace( Handle, out var hEdges ) )
-			return default;
-
 		var transform = Transform;
 		var minDistance = maxDistance;
 		var hClosestEdge = HalfEdgeHandle.Invalid;
 
-		foreach ( var hEdge in hEdges )
+		var first = Handle.Edge;
+		var hEdge = first;
+		do
 		{
 			var line = Component.Mesh.GetEdgeLine( hEdge );
 			line = new Line( transform.PointToWorld( line.Start ), transform.PointToWorld( line.End ) );
@@ -104,19 +112,10 @@ public struct MeshFace : IMeshElement
 				minDistance = distance;
 				hClosestEdge = hEdge;
 			}
+			hEdge = hEdge.NextEdge;
 		}
+		while ( hEdge != first );
 
-		if ( !hClosestEdge.IsValid )
-			return default;
-
-		var hOppositeEdge = Component.Mesh.GetOppositeHalfEdge( hClosestEdge );
-		if ( hClosestEdge.Index < hOppositeEdge.Index )
-		{
-			return new MeshEdge( Component, hClosestEdge );
-		}
-		else
-		{
-			return new MeshEdge( Component, hOppositeEdge );
-		}
+		return hClosestEdge.IsValid ? new MeshEdge( Component, hClosestEdge ) : default;
 	}
 }

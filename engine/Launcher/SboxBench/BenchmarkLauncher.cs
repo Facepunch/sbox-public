@@ -18,10 +18,12 @@ public class GameAppSystem : AppSystem
 {
 	public override void Init()
 	{
+		// First, because crash reporting starts in Init and passes it on to CrashReporter
+		Environment.SetEnvironmentVariable( "SBOX_MODE", "BENCHMARK" );
+		Engine.CrashDialog.LaunchedUnattended = true;
+
 		LoadSteamDll();
 		base.Init();
-
-		Environment.SetEnvironmentVariable( "SBOX_MODE", "BENCHMARK" );
 
 		CreateGame();
 		CreateMenu();

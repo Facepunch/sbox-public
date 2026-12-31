@@ -8,6 +8,56 @@ public class TestAppSystem : AppSystem
 {
 	public override void Init()
 	{
+		// An exception during startup is logged and then ends the process (Bootstrap.PreInit). Of a host that has gone, vstest
+		// shows only the standard error, so say it there too: otherwise it's just "Test host process crashed".
+		Diagnostics.Logging.OnEmitted += ReportStartupError;
+		try
+		{
+			Start();
+		}
+		finally
+		{
+			Diagnostics.Logging.OnEmitted -= ReportStartupError;
+		}
+	}
+
+	static void ReportStartupError( LogEvent e )
+	{
+		if ( e.Level != LogLevel.Error ) return;
+
+		// Not Console.Error: MSTest replaces it while a test assembly initializes
+		using var error = new StreamWriter( Console.OpenStandardError() );
+		error.WriteLine( $"Startup error: {e.Message}\n{e.Exception}" );
+	}
+
+	/// <summary>The settings this host saves: video, convars, the menu's cookies.</summary>
+	static readonly MemoryFileSystem settings = new();
+
+	/// <summary>
+	/// Several test hosts boot at the same time from one game folder. On a clean checkout each saves its first settings into
+	/// game/config as it starts, and one that finds another's file open fails to boot.
+	/// </summary>
+	static void KeepSettingsPrivate( string gameFolder )
+	{
+		UI.UIHost.ConfigFileSystem = () => settings;
+
+		// Written during startup when it's missing (Mounting.Directory.LoadConfig)
+		var mounts = Path.Combine( gameFolder, "config", "mounts.json" );
+		if ( File.Exists( mounts ) ) return;
+
+		try
+		{
+			Directory.CreateDirectory( Path.GetDirectoryName( mounts ) );
+			File.WriteAllText( mounts, "{}" );
+		}
+		catch ( IOException )
+		{
+			// Another host is writing it
+		}
+	}
+
+	void Start()
+	{
 		// The latency mode the game sets (AppSystem.Init). Test hosts don't get the launchers' collector settings
 		// (Launcher/Shared/LaunchShared.projitems), so they collect with the runtime's defaults otherwise.
 		GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
@@ -24,7 +74,10 @@ public class TestAppSystem : AppSystem
 			throw new Exception( $"FACEPUNCH_ENGINE ({gameFolder}) doesn't contain {Path.GetRelativePath( gameFolder, engine2 )}" );
 		}
 
+		// InitGame sets this as well, but interop would have installed crash handling by then
+		Application.IsUnitTest = true;
 		NetCore.InitializeInterop( gameFolder );
+		KeepSettingsPrivate( gameFolder );
 
 		//
 		// Put our native dll path first so that when looking up native dlls we'll
@@ -59,8 +112,8 @@ public class TestAppSystem : AppSystem
 		}
 
 		// SBOX_TEST_TOOLS_MODE=1 gives resources the editor's identity: a reference's GUID finds its file and follows renames.
-		// The host boots as the game does and switches after, because booting with IsEditor loads the tool framework, which
-		// creates Qt and calls into Sandbox.Tools before anything here could bind it. Native reads tools mode per lookup and
+		// The host boots as the game does and switches after, because booting with IsEditor starts the
+		// editor, splash screen and all. Native reads tools mode per lookup and
 		// builds its GUID index on first use. Tests of the editor's behaviour ([TestCategory( "ToolsMode" )]) run in a host of
 		// their own; the default host keeps the game's path-authoritative behaviour.
 		if ( ToolsMode )

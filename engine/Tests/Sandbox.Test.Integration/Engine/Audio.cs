@@ -165,8 +165,8 @@ public class AudioTest
 		var full = SoundFile.FromPcm( $"repeated_{Guid.NewGuid():N}.vsnd", pcm,
 			new SoundFile.PcmOptions { Channels = 2 } );
 
-		using var sampled = new AudioSampler( loop.native.CreateMixer() );
-		using var reference = new AudioSampler( full.native.CreateMixer() );
+		using var sampled = new AudioSampler( loop.Pcm );
+		using var reference = new AudioSampler( full.Pcm );
 		Assert.IsTrue( sampled.IsReadyToMix && reference.IsReadyToMix );
 		for ( int i = 0; i < 4; i++ )
 		{
@@ -198,8 +198,8 @@ public class AudioTest
 		var sound = SoundFile.FromPcm( $"unmixed_test_{Guid.NewGuid():N}.vsnd", pcm,
 			new SoundFile.PcmOptions { Channels = channels, Rate = (uint)sampleRate, Bits = 16, Loop = true } );
 
-		using var reference = new AudioSampler( sound.native.CreateMixer() );
-		using var unmixed = new AudioSampler( sound.native.CreateMixer() );
+		using var reference = new AudioSampler( sound.Pcm );
+		using var unmixed = new AudioSampler( sound.Pcm );
 		Assert.IsTrue( reference.IsReadyToMix && unmixed.IsReadyToMix );
 		reference.DelayOrSkipSamples( 17 );
 		unmixed.DelayOrSkipSamples( 17 );

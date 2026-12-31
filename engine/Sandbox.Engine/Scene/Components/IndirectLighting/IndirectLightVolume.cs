@@ -14,6 +14,7 @@ using System.Threading;
 [Title( "Indirect Light Volume (DDGI)" )]
 [Category( "Light" )]
 [Icon( "grid_view" )]
+[Tint( EditorTint.Yellow )]
 [EditorHandle( "materials/gizmo/lpv.png" )]
 [Alias( "DDGIVolume" )]
 public sealed partial class IndirectLightVolume : Component, Component.ExecuteInEditor, Component.DontExecuteOnServer, ISceneCompile
@@ -540,15 +541,7 @@ public sealed partial class IndirectLightVolume : Component, Component.ExecuteIn
 		var filename = BakeFilename( name );
 
 		var vtexBytes = source.SaveToVtex( format );
-		var path = Resource.FixPath( sceneFolder.WriteFile( filename, vtexBytes ) );
-		NativeEngine.g_pResourceSystem.ReloadResource( path );
-
-		var saved = Texture.Load( path );
-		if ( !saved.IsValid() || saved.IsError )
-			throw new InvalidOperationException( $"Could not load saved {name} probe texture." );
-
-		saved.RefreshNativeDescription();
-		return saved;
+		return EngineTextureLoader.ReloadBakedTexture( sceneFolder.WriteFile( filename, vtexBytes ) );
 	}
 
 	//

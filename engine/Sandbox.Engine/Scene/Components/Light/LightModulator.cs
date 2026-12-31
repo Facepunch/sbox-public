@@ -7,6 +7,7 @@ namespace Sandbox;
 /// This changes lighting on receivers; add a separate renderer to display the glass itself.
 /// </summary>
 [Expose, Title( "Light Modulator" ), Category( "Light" ), Icon( "filter" )]
+[Tint( EditorTint.Yellow )]
 public sealed class LightModulator : Component, Component.ExecuteInEditor
 {
 	/// <summary>

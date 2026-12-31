@@ -172,12 +172,14 @@ public partial class Popup : BasePopup
 
 		if ( Host is not null )
 		{
+			AddClass( "measured-position" );
 			Host.ShowPopup( this, sourcePanel, position, offset );
-			return;
 		}
-
-		Parent = sourcePanel.FindPopupPanel();
-		PositionMe( true );
+		else
+		{
+			Parent = sourcePanel.FindPopupPanel();
+			PositionMe( true );
+		}
 
 		switch ( Position )
 		{
@@ -398,6 +400,7 @@ public partial class Popup : BasePopup
 
 	void PositionMe( bool isInitial )
 	{
+		SetClass( "measured-position", AnchorRect.HasValue );
 		if ( AnchorRect is { } anchor )
 		{
 			var scale = PopupSource.ScaleFromScreen;

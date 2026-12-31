@@ -104,7 +104,8 @@ public sealed class SelectionPivot( SelectionTool tool )
 
 		// The drag didn't change anything, so there's no entry of ours to fold into.
 		if ( entry is null || entry == _dragEntry ) return;
-		if ( before == _state ) return;
+		// A rotation can change the selection without moving its custom pivot.
+		if ( !before.Position.HasValue && !IsInstalled ) return;
 
 		var move = new Move( this, before, _state );
 
@@ -123,6 +124,8 @@ public sealed class SelectionPivot( SelectionTool tool )
 
 		SceneEditorSession.Active.AddUndo( title, move.Undo, move.Redo );
 	}
+
+	internal void Place( Vector3 position ) => SetCommand( position, 0, "Place Pivot" );
 
 	public void Previous() => Step( -1, "Cycle Pivot Previous" );
 

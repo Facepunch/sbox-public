@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -49,9 +48,9 @@ public class FloatSelectorNode : Node
 	[JsonIgnore]
 	public object Result => default;
 
-	private readonly List<IPlugIn> _optionPlugs = new();
+	private readonly List<AnimPlugIn> _optionPlugs = new();
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{
@@ -80,9 +79,9 @@ public class FloatSelectorNode : Node
 		return string.IsNullOrWhiteSpace( Options[i].Name ) ? $"Option {i + 1}" : Options[i].Name;
 	}
 
-	public override Menu CreateContextMenu( NodeUI node )
+	public override Sandbox.UI.Menu CreateContextMenu( Window editor )
 	{
-		var menu = new Menu( "Float Selector" );
+		var menu = new Sandbox.UI.Menu( "Float Selector" );
 		menu.AddOption( "Add Option", "add", () => { Options.Add( new Option() ); Update(); } );
 
 		if ( Options.Count > 0 )

@@ -60,7 +60,7 @@ public abstract partial class Connection
 	RealTimeUntil _timeUntilDirectRetry;
 
 	/// <summary>
-	/// An unanswered <see cref="DirectRouteMsg"/> (an older peer, or a host that left) falls back to relaying after this.
+	/// Fall back to relaying after this long without an acknowledgement for <see cref="DirectRouteMsg"/>.
 	/// </summary>
 	const float DirectRouteAckTimeout = 5;
 	const float DirectRouteRetryDelay = 30;

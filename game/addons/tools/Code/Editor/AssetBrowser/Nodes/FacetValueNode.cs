@@ -49,10 +49,11 @@ class FacetValueNode : TreeNode
 
 		if ( IsIncluded )
 		{
-			Paint.SetPen( Theme.Blue );
-			Paint.SetBrush( Theme.Blue.WithAlpha( 0.25f ) );
+			Paint.Antialiasing = true;
+			Paint.ClearPen();
+			Paint.SetBrush( Theme.Primary );
 			Paint.DrawRect( checkRect, 2 );
-			Paint.SetPen( Theme.Blue );
+			Paint.SetPen( Theme.TextDark );
 			Paint.DrawIcon( checkRect.Grow( 2 ), "check", 10, TextFlag.Center );
 		}
 		else if ( IsExcluded )

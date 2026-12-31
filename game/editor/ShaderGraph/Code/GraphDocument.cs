@@ -44,6 +44,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		model.DependencyVisit = 0;
 		dependencySource = null;
 		childrenByParent = null;
+		if ( kind == GroupType && model.GroupSource != model.Id ) History.UpdateInstances = UpdateInstances;
 		if ( kind == "SubgraphNode" ) hasFunctionCalls = true;
 		if ( kind == ChannelNodes.Append.Name ) (appends ??= new()).Add( model );
 		if ( model.IsOutput ) outputs.Add( model );
@@ -79,7 +80,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		Settings = asset;
 		importedOptions = Options = ReadOptions( asset );
-		postProcess = ReadOption<AssetDomain>( asset["Domain"] ) == AssetDomain.PostProcess;
+		assetDomain = ReadOption<AssetDomain>( asset["Domain"] ) ?? AssetDomain.Surface;
 		IsSubgraph = asset["IsSubgraph"]?.GetValue<bool>() == true;
 		UsesLegacyTextureKeys = asset["LegacyTextureKeys"]?.GetValue<bool>() == true;
 		var entries = asset["nodes"] as JsonArray ?? throw new InvalidDataException( "Graph has no node list." );
@@ -93,6 +94,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 			var node = entry?.AsObject() ?? throw new InvalidDataException( "Empty node." );
 			var model = GraphNode.Read( node );
 			if ( hasOriginals && source.MoveNext() ) model.FrozenFields = source.Current;
+			if ( model.Kind == "SubgraphNode" ) model.ResolveFunction();
 			Register( model, prepareLayout );
 			nodes.Add( model );
 			if ( prepareLayout && node[ParentKey] != null ) hasParents = true;
@@ -129,8 +131,13 @@ internal sealed partial class GraphDocument : IShaderGraph
 	// A live preview has no material controls, so callers need no new shader.
 	internal void MaterialChanged( GraphNode node )
 	{
-		ParameterRevision++;
 		node.SnapshotRevision = ++nextNodeRevision;
+		if ( node.Kind == "SubgraphInput" )
+		{
+			RefreshFunctionArgument( node );
+			return;
+		}
+		ParameterRevision++;
 		if ( History.PendingEdit is {} edit ) edit.AffectsShader = true;
 	}
 
@@ -184,13 +191,15 @@ internal sealed partial class GraphDocument : IShaderGraph
 		return new( asset, prepareLayout, originals );
 	}
 
-	public static GraphDocument Create( bool function = false ) => CreateDocument( function, postProcess: false );
+	public static GraphDocument Create( bool function = false ) => CreateDocument( function, AssetDomain.Surface );
 
-	private static GraphDocument CreateDocument( bool function, bool postProcess )
+	private static GraphDocument CreateDocument( bool function, AssetDomain domain )
 	{
 		var asset = new JsonObject { [VersionKey] = CurrentVersion, ["nodes"] = new JsonArray() };
 		if ( function ) asset["IsSubgraph"] = true;
-		if ( postProcess ) asset["Domain"] = "PostProcess";
+		if ( domain != AssetDomain.Surface ) asset["Domain"] = domain.ToString();
+		if ( domain != AssetDomain.Sky )
+			asset["PreviewSettings"] = new JsonObject { [nameof(PreviewState.ShowGround)] = true, [nameof(PreviewState.ShowSkybox)] = true };
 		var document = new GraphDocument( asset );
 		document.AddNode( function ? "FunctionResult" : "Result" );
 		return document;
@@ -203,9 +212,19 @@ internal sealed partial class GraphDocument : IShaderGraph
 		return AddNode( function ? "FunctionResult" : "Result", position: position ).Id;
 	}
 
+	public static GraphDocument CreateSky()
+	{
+		var doc = CreateDocument( false, AssetDomain.Sky );
+		var direction = doc.AddNode( "SkyDirection", position: new( -600, 0 ) );
+		var gradient = doc.AddNode( "SkyGradient", position: new( -300, 0 ) );
+		doc.Connect( gradient.Id, "Direction", direction.Id, "Result" );
+		doc.Connect( doc.MaterialOutput.Id, "Albedo", gradient.Id, "Result" );
+		return doc;
+	}
+
 	public static GraphDocument CreatePostProcess()
 	{
-		var doc = CreateDocument( function: false, postProcess: true );
+		var doc = CreateDocument( false, AssetDomain.PostProcess );
 		var scene = doc.AddNode( "SceneColor", position: new( -240, 0 ) );
 		doc.Connect( doc.MaterialOutput.Id, "Albedo", scene.Id, "Result" );
 		return doc;
@@ -216,6 +235,10 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		title = string.IsNullOrWhiteSpace( title ) ? null : title.Trim();
 		if ( node.Kind == "CommentNode" ) History.SetComment( node, node.Comment with { Title = title ?? "Untitled" } );
+		else if ( node.Kind == GroupType )
+		{
+			foreach ( var group in GroupInstances( node ) ) group.SetTitle( this, title );
+		}
 		else node.SetTitle( this, title );
 	}
 
@@ -232,8 +255,10 @@ internal sealed partial class GraphDocument : IShaderGraph
 		var model = GraphNode.Create( type );
 		var node = model.Data;
 		model.Position = position;
+		if ( type == "CustomSlang" ) node[GraphNode.NamedFunctionField] = true;
 		if ( type == "FunctionResult" ) node["FunctionOutputs"] = new JsonArray();
 		if ( type == "Color" ) SetColorDefaults( node );
+		if ( type == "CommentNode" ) node["Color"] = nameof( CommentColor.Neutral );
 		if ( group != null )
 		{
 			FindGroup( group );
@@ -260,7 +285,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		{
 			// Undo runs in reverse insertion order, including when a batch fails.
 			var index = nodes.Count - 1;
-			History.Record( () => Detach( model, index ), () => InsertNode( model ) );
+			History.Record( () => Detach( model, index ), () => InsertNode( model ), model );
 		}
 	}
 
@@ -280,25 +305,26 @@ internal sealed partial class GraphDocument : IShaderGraph
 			nodes.Insert( index, model );
 			Register( model, prepareLayout: false );
 			NotifyShaderNodeChanged( model );
-		}, () => Detach( model, index ) );
+		}, () => Detach( model, index ), model );
 	}
 
 	/// <summary>Validate the result of a command that can replace several connections at once.</summary>
 	internal void ApplyBatch( Action<GraphDocument> change )
 	{
 		change( this );
+		History.FlushInstances();
 		if ( DisconnectionError() is {} issue ) throw new InvalidDataException( $"{issue.Message} Affected node '{issue.Node}'." );
 	}
 
 	// A single-level removal can replay against the existing native canvas.
-	internal void RemoveSelection( string[] ids )
+	internal void RemoveSelection( string[] ids, bool dissolve = false )
 	{
 		if ( History.PendingEdit is {} edit && ids.All( id => FindNode( id ).GroupId == edit.Level ) )
 			edit.VisibleNodes = (edit.Level, ids, []);
-		Remove( ids.Select( FindNode ) );
+		Remove( ids.Select( FindNode ), dissolve );
 	}
 
-	public void Remove( IEnumerable<GraphNode> selection )
+	public void Remove( IEnumerable<GraphNode> selection, bool dissolve = false )
 	{
 		var removed = WithContents( selection ).ToHashSet();
 		if ( removed.Count == 0 ) throw new ArgumentException( "Select at least one node." );
@@ -312,8 +338,13 @@ internal sealed partial class GraphDocument : IShaderGraph
 			if ( model.ParameterSource is {} id && byId.TryGetValue( id, out var parameter ) && removed.Contains( parameter ) )
 				throw GraphCompileException.At( model.Id, null, "Remove this reference first or delete it with its parameter." );
 			foreach ( var (port, wire) in model.Inputs )
-				if ( wire.Output != null && byId.TryGetValue( wire.Node, out var source ) && removed.Contains( source ) )
+			{
+				if ( wire.Output == null || !byId.TryGetValue( wire.Node, out var source ) || !removed.Contains( source ) ) continue;
+				if ( dissolve && DissolveSource( source, wire.Output, removed ) is {} upstream )
+					RestoreConnection( model.Id, port, upstream.Node, upstream.Output );
+				else
 					SetWire( model, port, null );
+			}
 		}
 		for ( int i = nodes.Count - 1; i >= 0; i-- )
 			if ( removed.Contains( nodes[i] ) ) Detach( nodes[i], i );
@@ -343,6 +374,18 @@ internal sealed partial class GraphDocument : IShaderGraph
 		if ( model.Source( port ).HasValue ) throw new ArgumentException( $"Disconnect {port} before changing its default." );
 		if ( values.Length != input.Width || !GraphNumbers.AreFinite( values ) )
 			throw new ArgumentException( $"Supply {input.Width} finite components for {port}." );
+		if ( input.IsInteger && !ShaderInput.ValidIntegers( values, input.IsIndex ) )
+		{
+			// A vector edit can leave an older fractional component untouched.
+			Span<float> old = stackalloc float[input.Width];
+			model.ReadValues( input, old );
+			for ( int i = 0; i < values.Length; i++ )
+			{
+				if ( ShaderInput.ValidIntegers( values.Slice( i, 1 ), input.IsIndex ) ) continue;
+				if ( input.Width > 1 && input.IntegerDisplay?.Invoke( old[i] ) == values[i] ) continue;
+				throw new ArgumentException( $"Supply {(input.IsIndex ? "non-negative " : "")}integers for {port}." );
+			}
+		}
 		History.SetInput( this, model, input, values );
 	}
 
@@ -363,17 +406,24 @@ internal sealed partial class GraphDocument : IShaderGraph
 	internal bool CanEditChoice( GraphNode node, ShaderChoice choice )
 	{
 		if ( choice == SurfaceCompiler.SourceChoice ) return IsSubgraph && TextureKey( node.TextureName ) != null;
-		if ( choice == SurfaceCompiler.Switch ) return !IsSubgraph && Domain != NodeDomain.PostProcess && !node.UsesRenderAttribute && !string.IsNullOrWhiteSpace( node.ParameterName );
+		if ( choice == SurfaceCompiler.Switch ) return HasSurfaceSettings && !node.UsesRenderAttribute && !string.IsNullOrWhiteSpace( node.ParameterName );
 		return true;
 	}
 
 	public void SetChoice( GraphNode model, string name, string value )
 	{
-		var choice = Describe( model )?.FindChoice( name ) ?? throw new ArgumentException( $"This node has no choice named '{name}'." );
+		var definition = Describe( model );
+		var choice = definition?.FindChoice( name ) ?? throw new ArgumentException( $"This node has no choice named '{name}'." );
 		var index = choice.Index( value );
 		if ( index != choice.DefaultIndex && !CanEditChoice( model, choice ) )
 			throw GraphCompileException.At( model.Id, name, choice == SurfaceCompiler.SourceChoice
 				? "Choose a named texture in a function graph." : "Choose a named surface switch and disable Render attribute." );
+		if ( choice == ChannelNodes.Mask && index >= 0 && appends is { Count: > 0 } )
+		{
+			var current = definition.ResultWidth;
+			var width = choice.Options[index].Length;
+			if ( width > current ) Widths.CheckResize( model.Id, current, width );
+		}
 		model.SetChoice( this, choice, index );
 	}
 
@@ -381,8 +431,6 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		var toggle = Describe( model )?.Toggle;
 		if ( toggle == null || name != toggle.Name ) throw new ArgumentException( $"Unknown toggle '{name}'." );
-		if ( enabled && toggle.VertexRestriction is {} restriction && FeedsVertex( model.Id, name ) )
-			throw GraphCompileException.At( model.Id, name, restriction );
 		model.SetToggle( this, toggle, enabled );
 	}
 
@@ -414,6 +462,8 @@ internal sealed partial class GraphDocument : IShaderGraph
 	{
 		if ( values.Length != width || !GraphNumbers.AreFinite( values ) )
 			throw new ArgumentException( $"Supply {width} finite numeric component{(width == 1 ? "" : "s")} for Value." );
+		if ( node.IsIntegerConstant && !ShaderInput.ValidIntegers( values ) )
+			throw new ArgumentException( "Supply whole numbers for an integer parameter." );
 		History.SetConstant( this, node, values );
 	}
 

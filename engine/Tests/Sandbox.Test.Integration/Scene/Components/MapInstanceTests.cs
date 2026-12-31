@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using Sandbox.Internal;
 
 namespace SceneTests.Components;
 
@@ -311,6 +312,78 @@ public class MapInstanceTests
 	}
 
 	/// <summary>
+	/// A map instance still loads through OnLoad in an editor scene. Only OnLoad reads the launch map, and there's
+	/// no configured map for OnUpdate to load, so nothing else could have loaded it.
+	/// </summary>
+	[TestMethod]
+	public void EditorSceneMapInstanceStillLoadsThroughOnLoad()
+	{
+		const string launch = "maps/error.vpk";
+
+		var previousMap = LaunchArguments.Map;
+		var scene = Scene.CreateEditorScene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			LaunchArguments.Map = launch;
+
+			var instance = LoadSceneWithLaunchMap( scene, "", "___editor_map_instance_on_load.scene" );
+
+			// The editor has no loading phase to wait for
+			for ( int i = 0; i < 500 && !instance.IsLoaded; i++ )
+			{
+				Sandbox.Tasks.SyncContext.RunBlocking( Task.Delay( 10 ) );
+			}
+
+			Assert.IsTrue( instance.IsLoaded, "The editor map instance never loaded its map" );
+			Assert.AreEqual( launch, instance.LoadedVpkPath );
+		}
+		finally
+		{
+			scene.Destroy();
+			LaunchArguments.Map = previousMap;
+		}
+	}
+
+	/// <summary>
+	/// A realtime envmap probe, like the ones maps create, still loads in an editor scene: it stays loading until it's
+	/// rendered. Without graphics there's nothing to render, so its OnLoad finishes straight away.
+	/// </summary>
+	[TestMethod]
+	public void EditorSceneEnvmapProbeStillLoads()
+	{
+		SceneFile file;
+		var source = new Scene();
+		try
+		{
+			using var sourceScope = source.Push();
+			source.CreateObject().Components.Create<EnvmapProbe>().Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+			file = source.CreateSceneFile();
+		}
+		finally
+		{
+			source.Destroy();
+		}
+
+		var scene = Scene.CreateEditorScene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			Assert.IsTrue( scene.Load( file ) );
+
+			var probe = scene.GetAllComponents<EnvmapProbe>().Single();
+			Assert.IsInstanceOfType( probe, typeof( Component.ExecuteInEditor ) );
+			Assert.AreEqual( Graphics.IsAvailable, probe.Dirty );
+			Assert.AreEqual( Graphics.IsAvailable, probe.GameObject.Flags.Contains( GameObjectFlags.Loading ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// Load a scene holding a map that prefers the launch map, without the loading screen, the way a standalone
 	/// game's loading scene is. Returns while the map's OnLoad is still loading.
 	/// </summary>
@@ -415,6 +488,209 @@ public class MapInstanceTests
 		scene.Destroy();
 	}
 
+	/// <summary>
+	/// Ticks the scene, from inside its real update loop, until <paramref name="loading"/> has loaded, then a little more
+	/// so any other in-flight map load also finishes.
+	/// </summary>
+	static void TickUntilLoaded( Scene scene, MapInstance loading )
+	{
+		for ( int i = 0; i < 10 && !loading.IsLoaded; i++ )
+		{
+			scene.GameTick();
+			Sandbox.Tasks.SyncContext.RunBlocking( scene.WaitForLoading().WaitAsync( TimeSpan.FromSeconds( 10 ) ) );
+		}
+
+		for ( int i = 0; i < 2; i++ )
+		{
+			scene.GameTick();
+			Sandbox.Tasks.SyncContext.RunBlocking( scene.WaitForLoading().WaitAsync( TimeSpan.FromSeconds( 10 ) ) );
+		}
+
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// Physics traces right through a map's world bounds, along each axis. Any hit means collision is there.
+	/// </summary>
+	static bool HasCollision( Scene scene, BBox bounds )
+	{
+		var center = bounds.Center;
+		var reach = bounds.Size.Length + 64;
+
+		foreach ( var dir in new[] { Vector3.Up, Vector3.Forward, Vector3.Left } )
+		{
+			if ( scene.Trace.Ray( center + dir * reach, center - dir * reach ).Run().Hit )
+				return true;
+		}
+
+		return false;
+	}
+
+	static int UpdateIndex( Scene scene, Component component )
+	{
+		var i = 0;
+		foreach ( var c in scene.updateComponents.EnumerateLocked( true ) )
+		{
+			if ( c == component ) return i;
+			i++;
+		}
+
+		return -1;
+	}
+
+	/// <summary>
+	/// Swapping maps by toggling the GameObjects they're parented to, from a component's OnUpdate (issue #2440).
+	/// The outgoing map is later in that frame's update snapshot, so it used to get OnUpdate after OnDisabled had
+	/// unloaded it, and start loading again. Its own GameObject is still enabled under the disabled parent, so its
+	/// tasks aren't cancelled: that load finished, and left the map's geometry and collision in the scene.
+	/// </summary>
+	[TestMethod]
+	public void SwappingMapsFromGameCodeRemovesOutgoingCollision()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			// Registered first, so it updates before the maps every frame
+			var swapper = scene.CreateObject().Components.Create<MapSwapComponent>();
+
+			var firstObject = scene.CreateObject();
+			var first = new GameObject( firstObject, true, "First Map" ).Components.Create<MapInstance>();
+			first.MapName = "maps/error.vpk";
+
+			var secondObject = scene.CreateObject();
+			secondObject.WorldPosition = new Vector3( 16384, 0, 0 );
+			var second = new GameObject( secondObject, true, "Second Map" ).Components.Create<MapInstance>();
+			second.MapName = "maps/error.vpk";
+			secondObject.Enabled = false;
+
+			TickUntilLoaded( scene, first );
+			Assert.IsTrue( first.IsLoaded, "the first map didn't load" );
+			var firstBounds = first.Bounds;
+			Assert.IsTrue( HasCollision( scene, firstBounds ), "the first map has no collision to begin with" );
+
+			// Swap from inside the update loop, with the outgoing map scheduled after the swapper
+			var swapperIndex = UpdateIndex( scene, swapper );
+			Assert.IsTrue( swapperIndex >= 0 && swapperIndex < UpdateIndex( scene, first ), "the outgoing map must update after the swapper" );
+			swapper.Pending = (firstObject, secondObject);
+
+			TickUntilLoaded( scene, second );
+			Assert.AreEqual( 1, swapper.Swaps );
+			Assert.IsFalse( first.Active, "the outgoing map wasn't disabled" );
+			Assert.IsFalse( HasCollision( scene, firstBounds ), "the disabled map left collision behind" );
+			Assert.IsNull( first.GetNetworkMap(), "the disabled map left geometry behind" );
+			Assert.IsFalse( first.IsLoaded, "the disabled map was reloaded" );
+			Assert.IsTrue( second.IsLoaded, "the incoming map didn't load" );
+			var secondBounds = second.Bounds;
+			Assert.IsTrue( HasCollision( scene, secondBounds ), "the incoming map has no collision" );
+
+			// And back again
+			swapperIndex = UpdateIndex( scene, swapper );
+			Assert.IsTrue( swapperIndex >= 0 && swapperIndex < UpdateIndex( scene, second ), "the outgoing map must update after the swapper" );
+			swapper.Pending = (secondObject, firstObject);
+
+			TickUntilLoaded( scene, first );
+			Assert.AreEqual( 2, swapper.Swaps );
+			Assert.IsFalse( HasCollision( scene, secondBounds ), "the disabled map left collision behind" );
+			Assert.IsNull( second.GetNetworkMap(), "the disabled map left geometry behind" );
+			Assert.IsFalse( second.IsLoaded, "the disabled map was reloaded" );
+			Assert.IsTrue( first.IsLoaded, "the re-enabled map didn't load" );
+			Assert.IsTrue( HasCollision( scene, firstBounds ), "the re-enabled map has no collision" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// A map whose own GameObject is disabled from a component's OnUpdate loads again when it's re-enabled. Its
+	/// tasks are cancelled with the object, so the load its leftover OnUpdate started never finished, but the map
+	/// had already been noted as the one loaded, and nothing loaded it again.
+	/// </summary>
+	[TestMethod]
+	public void MapDisabledFromGameCodeLoadsAgainWhenEnabled()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			// Registered first, so it updates before the map every frame
+			var disable = false;
+			var mapObject = scene.CreateObject();
+			var disabler = scene.CreateObject().Components.Create<MapSwapComponent>();
+			disabler.OnComponentUpdate = () =>
+			{
+				if ( disable ) mapObject.Enabled = false;
+			};
+
+			var map = mapObject.Components.Create<MapInstance>();
+			map.MapName = "maps/error.vpk";
+
+			TickUntilLoaded( scene, map );
+			Assert.IsTrue( map.IsLoaded, "the map didn't load" );
+			var bounds = map.Bounds;
+
+			var disablerIndex = UpdateIndex( scene, disabler );
+			Assert.IsTrue( disablerIndex >= 0 && disablerIndex < UpdateIndex( scene, map ), "the map must update after the disabler" );
+			disable = true;
+			scene.GameTick();
+			Sandbox.Tasks.SyncContext.RunBlocking( scene.WaitForLoading().WaitAsync( TimeSpan.FromSeconds( 10 ) ) );
+			Assert.IsFalse( map.Active, "the map wasn't disabled" );
+			Assert.IsFalse( map.IsLoaded, "the disabled map is still loaded" );
+
+			disable = false;
+			mapObject.Enabled = true;
+			TickUntilLoaded( scene, map );
+			Assert.IsTrue( map.IsLoaded, "the re-enabled map didn't load" );
+			Assert.IsTrue( HasCollision( scene, bounds ), "the re-enabled map has no collision" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// A map whose GameObject is disabled by an earlier component's fixed update doesn't get that step's fixed
+	/// update after it has been unloaded.
+	/// </summary>
+	[TestMethod]
+	public void MapDisabledDuringFixedUpdateGetsNoFixedUpdate()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			// Subscribed first, so it runs before the map every step
+			var disable = false;
+			var mapObject = scene.CreateObject();
+			var disabler = scene.CreateObject().Components.Create<MapSwapComponent>();
+			disabler.OnComponentFixedUpdate = () =>
+			{
+				if ( disable ) mapObject.Enabled = false;
+			};
+
+			var fixedUpdates = 0;
+			var map = mapObject.Components.Create<MapInstance>();
+			map.OnComponentFixedUpdate = () => fixedUpdates++;
+
+			scene.GameTick();
+			Assert.IsTrue( fixedUpdates > 0, "the map never got a fixed update" );
+
+			var beforeDisable = fixedUpdates;
+			disable = true;
+			scene.GameTick();
+
+			Assert.IsFalse( map.Active, "the map wasn't disabled" );
+			Assert.AreEqual( beforeDisable, fixedUpdates, "the disabled map got a fixed update" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	static void OnLoad( MapInstance instance )
 	{
 		var method = typeof( MapInstance ).GetMethod( "OnLoad", BindingFlags.NonPublic | BindingFlags.Instance, [typeof( LoadingContext )] );
@@ -488,5 +764,104 @@ public class MapInstanceTests
 		{
 			scene.Destroy();
 		}
+	}
+
+	/// <summary>
+	/// A NetworkHelper pointed at a Hammer map's info_player_start in the editor spawns the player there in play. The map
+	/// makes its entities again when the scene plays, so the saved reference is missing: joining threw "Exception when
+	/// calling INetworkListener.OnActive" and nobody spawned (issue #10858).
+	/// </summary>
+	[TestMethod]
+	public void NetworkHelperSpawnsPlayerAtHammerSpawnPoint()
+	{
+		var sceneFile = SaveSceneWithHammerSpawnPoint( "maps/dev/preview_flat.vmap" );
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		using var peers = new ClientAndHost( Game.TypeLibrary );
+		peers.BecomeHost();
+
+		try
+		{
+			var options = new SceneLoadOptions { ShowLoadingScreen = false };
+			Assert.IsTrue( options.SetScene( sceneFile ) );
+			Assert.IsTrue( scene.Load( options ) );
+
+			// The host joins its own game as the scene finishes loading, once the map is in
+			var map = scene.GetComponentInChildren<MapInstance>();
+			WaitUntilLoaded( scene, map );
+			Assert.IsTrue( map.IsLoaded );
+
+			var spawnPoints = scene.GetAllComponents<SpawnPoint>().ToArray();
+			Assert.IsTrue( spawnPoints.Length > 0, "Precondition: the map made its info_player_start in play" );
+
+			var player = scene.Children.SingleOrDefault( x => x.Name.StartsWith( "Player - " ) );
+			Assert.IsNotNull( player, "The host joined but no player spawned" );
+			Assert.IsTrue( spawnPoints.Any( x => x.WorldPosition.AlmostEqual( player.WorldPosition ) ), $"The player spawned at {player.WorldPosition}, not at the map's spawn point" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// What the editor saves for a scene with a Hammer map and a NetworkHelper using the map's info_player_start.
+	/// </summary>
+	static SceneFile SaveSceneWithHammerSpawnPoint( string mapName )
+	{
+		var scene = Scene.CreateEditorScene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			var map = scene.CreateObject().Components.Create<MapInstance>();
+			map.MapName = mapName;
+
+			using ( CallbackBatch.Batch() )
+			{
+				map.OnLoadInternal();
+			}
+
+			WaitUntilLoaded( scene, map );
+
+			var spawnPoint = scene.GetAllComponents<SpawnPoint>().FirstOrDefault();
+			Assert.IsNotNull( spawnPoint, $"Precondition: {mapName} has an info_player_start" );
+
+			// Away from the map, so spawning at the helper itself isn't mistaken for the spawn point
+			var helper = scene.CreateObject().Components.Create<NetworkHelper>();
+			helper.WorldPosition = new Vector3( 5000, 5000, 5000 );
+			helper.PlayerPrefab = scene.CreateObject();
+			helper.SpawnPoints = [spawnPoint.GameObject];
+
+			return scene.CreateSceneFile();
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+}
+
+/// <summary>
+/// Swaps maps the way game code does: from its own OnUpdate, by toggling their GameObjects.
+/// </summary>
+public class MapSwapComponent : Component, IUpdateSubscriber
+{
+	/// <summary>
+	/// The map objects to turn off and on in the next OnUpdate.
+	/// </summary>
+	public (GameObject Outgoing, GameObject Incoming)? Pending;
+
+	public int Swaps;
+
+	protected override void OnUpdate()
+	{
+		if ( Pending is not { } swap ) return;
+
+		Pending = null;
+		swap.Outgoing.Enabled = false;
+		swap.Incoming.Enabled = true;
+		Swaps++;
 	}
 }

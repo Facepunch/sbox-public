@@ -459,10 +459,17 @@ file sealed class StructPacker<T> : Packer, IValuePacker<T> where T : struct
 
 	void WriteFields( ref ByteStream bs, ref T value )
 	{
+		var start = bs.Position;
+		if ( StructFields<T>.AppendOnly )
+			bs.Write( (byte)0 );
+
 		foreach ( var field in fields )
 		{
 			field.Write( this, ref bs, ref value );
 		}
+
+		if ( StructFields<T>.AppendOnly )
+			bs.FinishLengthPrefix( start );
 	}
 
 	public override object Read( ref ByteStream bs, int depth ) => ReadFields( ref bs, depth );
@@ -473,10 +480,23 @@ file sealed class StructPacker<T> : Packer, IValuePacker<T> where T : struct
 
 	T ReadFields( ref ByteStream bs, int depth )
 	{
+		if ( !StructFields<T>.AppendOnly )
+			return ReadBody( ref bs, depth );
+
+		// Taking the entire slice also skips any fields added by a newer sender.
+		var body = bs.ReadLengthPrefixedStream();
+		return ReadBody( ref body, depth );
+	}
+
+	T ReadBody( ref ByteStream bs, int depth )
+	{
 		var value = new T();
 
 		foreach ( var field in fields )
 		{
+			if ( StructFields<T>.AppendOnly && bs.ReadRemaining == 0 )
+				break;
+
 			field.Read( this, ref bs, ref value, depth + 1 );
 		}
 
@@ -489,11 +509,18 @@ file sealed class StructPacker<T> : Packer, IValuePacker<T> where T : struct
 /// </summary>
 file static class StructFields<T> where T : struct
 {
-	public static readonly StructField<T>[] All = typeof( T ).GetFields( StructPacker.Fields )
-		.OrderByDescending( x => x.Name )
-		.ThenBy( x => x.DeclaringType!.Name )
-		.Select( StructField<T>.Create )
-		.ToArray();
+	public static readonly bool AppendOnly = typeof( T ).IsDefined( typeof( AppendOnlyAttribute ), false );
+	public static readonly StructField<T>[] All = Create();
+
+	static StructField<T>[] Create()
+	{
+		var fields = typeof( T ).GetFields( StructPacker.Fields );
+		var ordered = AppendOnly
+			? fields.OrderBy( x => x.MetadataToken )
+			: fields.OrderByDescending( x => x.Name ).ThenBy( x => x.DeclaringType!.Name );
+
+		return ordered.Select( StructField<T>.Create ).ToArray();
+	}
 }
 
 file abstract class StructField<T> where T : struct

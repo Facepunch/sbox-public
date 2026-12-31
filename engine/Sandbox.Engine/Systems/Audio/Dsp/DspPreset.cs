@@ -8,13 +8,15 @@ class DspPreset
 {
 	public string Name { get; }
 
-	global::DspPreset _native;
-	bool isSealed = false;
+	// Native kernels take up to five processors with sixteen parameters each.
+	const int ParameterCount = 16;
+	readonly int[] types = new int[5];
+	readonly float[] parameters = new float[5 * ParameterCount];
+	int count;
 
 	public DspPreset( string name )
 	{
 		Name = name;
-		_native = global::DspPreset.Create( Name );
 
 		DspFactory.Register( this );
 	}
@@ -27,26 +29,25 @@ class DspPreset
 		return null;
 	}
 
-	internal DspInstance Instantiate( int channels )
+	internal unsafe DspInstance Instantiate( int channels )
 	{
-		if ( !isSealed )
+		fixed ( int* type = types )
+		fixed ( float* values = parameters )
 		{
-			isSealed = true;
-			_native.FinishBuilding();
+			var instance = global::DspInstance.Create( channels, count, (IntPtr)type, (IntPtr)values );
+			if ( instance.IsNull ) throw new ArgumentOutOfRangeException( nameof( channels ) );
+			return new DspInstance( instance );
 		}
-
-		Assert.True( _native.IsValid );
-		return new DspInstance( this, channels );
 	}
 
-	internal global::DspPreset GetNative() => _native;
-
-	internal unsafe void AddProcessor( int v, float[] values )
+	internal void AddProcessor( int type, ReadOnlySpan<float> values )
 	{
-		fixed ( float* ptr = values )
-		{
-			_native.AddProcessor( v, ptr, (uint)values.Length );
-		}
+		if ( count == types.Length || values.Length > ParameterCount )
+			throw new ArgumentException( "DSP preset exceeds processor or parameter limit" );
+
+		types[count] = type;
+		values.CopyTo( parameters.AsSpan( count * ParameterCount ) );
+		count++;
 	}
 
 	internal void AddReverb( float msDelayMax = 80, float msDelayMin = 30, float delayCount = 4, float feedack = 0.85f, float gain = 1.1f, float cutoffFreq = 4000, bool parallel = true, float modDepthMs = 0, float modRate = 0 )

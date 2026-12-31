@@ -60,17 +60,12 @@ public class CodegenRegressionTests
 	}
 
 	/// <summary>
-	/// Checks Qt, string token, and explicit cast conversions in generated calls.
+	/// Checks string token and explicit cast conversions in generated calls.
 	/// </summary>
 	[TestMethod]
-	public void QtAndStringTokenConversionsAreConsistent()
+	public void StringTokenAndCastConversionsAreConsistent()
 	{
-		var colorReturn = new ArgQColor().ReturnWrapCall( "self->GetColor()", Side.Native );
-		StringAssert.Contains( colorReturn, "Color( __r.red(), __r.green(), __r.blue(), __r.alpha() )" );
-
-		Assert.AreEqual( "Sandbox.Interop.GetString( value )", new ArgQIcon().FromInterop( Side.Managed, "value" ) );
 		Assert.AreEqual( "value", new ArgStringToken().FromInterop( Side.Managed, "value" ) );
-		Assert.AreEqual( "(IntPtr)_str_custom", new ArgQString { Name = "original" }.ToInterop( Side.Managed, "custom" ) );
 
 		var castReturn = Arg.Parse( "CastTo[int] int", ArgRole.Return );
 		Assert.AreEqual( "return /*CastTo*/ (int) (self->Get());", castReturn.ReturnWrapCall( "self->Get()", Side.Native ) );
@@ -165,34 +160,37 @@ public class CodegenRegressionTests
 		string varGetBody = cpp[varGetStart..varGetEnd];
 		StringAssert.Contains( varGetBody, "CALL_FROM_MANAGED_START();" );
 		StringAssert.Contains( varGetBody, "HThingStrong* __handle = (HThingStrong*)self;" );
-		StringAssert.Contains( varGetBody, "CALL_FROM_MANAGED_END();" );
+		StringAssert.Contains( varGetBody, "CALL_FROM_MANAGED_END_NOGC();" );
 	}
 
 	/// <summary>
-	/// Checks the disposal contract for wrappers around shared native pointers.
+	/// A crash in a function called without a GC transition must not call back into managed code, which ends the process
+	/// before the crash is reported.
 	/// </summary>
 	[TestMethod]
-	public void SharedDataPointerRequiresDisposeAndSuppressesFinalize()
+	public void OnlyFunctionsWithAGcTransitionAskForTheManagedStack()
 	{
-		Assert.ThrowsException<FormatException>( () => Parse( """
-			[SharedDataPointer]
-			native class BadPtr as Native.BadPtr
-			{
-				int Size();
-			}
-			""" ) );
-
 		var def = Parse( """
-			[SharedDataPointer]
-			native class GoodPtr as Native.GoodPtr
+			native static class Things as Native.Things
 			{
-				void Dispose(); [delete]
+				void Ordinary();
+				[nogc]
+				void Quick();
 			}
 			""" );
 
-		var writer = new ManagedWriter( def, def.SaveFileCs );
+		var writer = new NativeWriter( def, def.SaveFileCpp );
 		writer.Generate();
-		StringAssert.Contains( writer.ToString(), "GC.SuppressFinalize( this );" );
+		string cpp = writer.ToString();
+
+		Assert.AreEqual( "CALL_FROM_MANAGED_END();", EndOf( "Things_Ordinary(" ) );
+		Assert.AreEqual( "CALL_FROM_MANAGED_END_NOGC();", EndOf( "Things_Quick(" ) );
+
+		string EndOf( string function )
+		{
+			int start = cpp.IndexOf( "CALL_FROM_MANAGED_END", cpp.IndexOf( function, StringComparison.Ordinal ), StringComparison.Ordinal );
+			return cpp[start..(cpp.IndexOf( ';', start ) + 1)];
+		}
 	}
 
 	/// <summary>

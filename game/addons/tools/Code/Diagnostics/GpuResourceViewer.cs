@@ -151,7 +151,7 @@ public partial class GpuResourceViewer : Widget
 
 		Paint.Antialiasing = true;
 		Paint.ClearPen();
-		Paint.SetBrush( active ? Theme.Primary.WithAlpha( hover ? 0.9f : 0.8f ) : Theme.ControlBackground.Lighten( hover ? 0.15f : 0 ) );
+		Paint.SetBrush( active ? Theme.Active.Lighten( hover ? 0.1f : 0 ) : Theme.ControlBackground.Lighten( hover ? 0.15f : 0 ) );
 		Paint.DrawRect( r, 3 );
 
 		var fg = active ? Color.White : Theme.Text.WithAlpha( hover ? 0.9f : 0.55f );
@@ -306,7 +306,7 @@ public partial class GpuResourceViewer : Widget
 		// Background
 		Paint.ClearPen();
 		if ( Paint.HasSelected )
-			Paint.SetBrush( Theme.Primary.WithAlpha( 0.9f ) );
+			Paint.SetBrush( Theme.SelectedBackground );
 		else if ( Paint.HasMouseOver )
 			Paint.SetBrush( Color.White.WithAlpha( 0.05f ) );
 		else
@@ -791,7 +791,7 @@ public partial class GpuResourceViewer : Widget
 				return false;
 
 			var rect = _header.LocalRect;
-			var accent = DimColor( info.Dimension, Theme.Primary );
+			var accent = DimColor( info.Dimension, Theme.TextHighlight );
 
 			Paint.ClearPen();
 			Paint.SetBrush( Theme.SidebarBackground );

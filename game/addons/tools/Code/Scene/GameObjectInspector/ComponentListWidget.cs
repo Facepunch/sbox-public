@@ -18,6 +18,16 @@ public class ComponentListWidget : Widget
 
 	Dictionary<Component, ComponentSheet> current = new Dictionary<Component, ComponentSheet>();
 
+	/// <summary>
+	/// The components and their sheets, in order.
+	/// </summary>
+	internal IReadOnlyList<(Component Component, ComponentSheet Sheet)> Sheets { get; private set; } = [];
+
+	/// <summary>
+	/// Called when components have come or gone.
+	/// </summary>
+	internal Action Rebuilt;
+
 	int hotloadCount;
 
 	[EditorEvent.Hotload]
@@ -33,6 +43,7 @@ public class ComponentListWidget : Widget
 		if ( gobs.Length == 0 ) return;
 
 		var newLayout = Layout.Column();
+		var sheets = new List<(Component, ComponentSheet)>();
 
 		var old = current;
 		current = new();
@@ -81,6 +92,7 @@ public class ComponentListWidget : Widget
 			{
 				newLayout.Add( existingSheet );
 				current[component] = existingSheet;
+				sheets.Add( (component, existingSheet) );
 				old.Remove( component );
 				used.Add( component );
 
@@ -109,6 +121,7 @@ public class ComponentListWidget : Widget
 			newLayout.Add( sheet );
 
 			current[component] = sheet;
+			sheets.Add( (component, sheet) );
 		}
 
 		foreach ( var t in toRemove )
@@ -118,6 +131,9 @@ public class ComponentListWidget : Widget
 
 		Layout.Clear( true );
 		Layout.Add( newLayout );
+
+		Sheets = sheets;
+		Rebuilt?.Invoke();
 	}
 
 	// We unfortunatly need to store the full serialized component for undo

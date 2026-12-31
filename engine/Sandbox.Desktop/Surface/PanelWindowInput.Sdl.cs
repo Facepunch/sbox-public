@@ -124,7 +124,7 @@ internal static partial class PanelWindowInput
 				break;
 			case Sdl.EventType.KeyDown:
 			case Sdl.EventType.KeyUp:
-				OnKey( window, Sandbox.Engine.KeyTranslation.ScanCodeToButtonCode( e.Key.Scancode ), e.Type == Sdl.EventType.KeyDown, DesktopEvents.Modifiers( e.Key.Mod ) );
+				OnKey( window, Sandbox.Engine.KeyTranslation.ScanCodeToButtonCode( e.Key.Scancode ), e.Type == Sdl.EventType.KeyDown, DesktopEvents.Modifiers( e.Key.Mod ), e.Key.Repeat != 0, e.Key.Raw );
 				break;
 			case Sdl.EventType.TextInput: OnText( window, Marshal.PtrToStringUTF8( e.Text.Text ) ); break;
 			case Sdl.EventType.TextEditing: OnImeComposition( window, Marshal.PtrToStringUTF8( e.Edit.Text ) ); break;

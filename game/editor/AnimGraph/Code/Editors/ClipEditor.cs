@@ -1,17 +1,18 @@
+using Sandbox.UI;
+using UI = Sandbox.UI;
+
 namespace Editor.AnimGraph;
 
 /// <summary>
 /// An animation clip playing on the graph's preview model, with its own transport.
 /// </summary>
-internal class ClipEditor : PreviewSceneWidget
+internal class ClipEditor : ModelViewport
 {
 	private readonly ClipPreview _preview = new();
-	private readonly Widget _transport;
-	private readonly IconButton _playButton;
-	private readonly FloatSlider _scrubber;
-	private readonly Label _timeLabel;
-	private readonly Label _durationLabel;
-	private readonly Label _hint;
+	private readonly UI.Toolbar _transport;
+	private readonly UI.Button _playButton;
+	private readonly UI.SliderControl _scrubber;
+	private readonly UI.Label _timeLabel, _durationLabel, _hint;
 
 	private Model _model;
 	private string _animation;
@@ -21,7 +22,6 @@ internal class ClipEditor : PreviewSceneWidget
 	private bool _rebuild = true;
 	private bool _scrubbing;
 	private bool _resumeAfterScrub;
-	private bool _settingPlayButton;
 	private Model _previewModel;
 	private string _previewAnimation;
 	private bool _previewLoop;
@@ -34,7 +34,7 @@ internal class ClipEditor : PreviewSceneWidget
 	public float PlaybackPosition => _preview.TimeNormalized;
 	public bool IsPlaying
 	{
-		get => _playButton.IsActive;
+		get => _playButton.Active;
 		set => SetPlaying( value );
 	}
 
@@ -52,65 +52,51 @@ internal class ClipEditor : PreviewSceneWidget
 	/// </summary>
 	protected virtual Data PreviewSettings => null;
 
-	public ClipEditor( Widget parent, string sceneName ) : base( parent, sceneName )
+	public ClipEditor( string sceneName ) : base( sceneName )
 	{
 		// Root motion is what the treadmill under the model is already showing
-		Toolbar.Add( new PreviewOptions( this, AllowSkeletonPreview ? "clip-asset" : "clip",
-			PreviewOption.All & ~PreviewOption.RootMotion, AllowSkeletonPreview ).CreateBar( this ), 1 );
+		new PreviewOptions( this, AllowSkeletonPreview ? "clip-asset" : "clip",
+			PreviewOption.All & ~PreviewOption.RootMotion, AllowSkeletonPreview ).Build();
 
-		_hint = new Label( this )
+		_hint = AddChild<UI.Label>();
+		_hint.Style.TextAlign = TextAlign.Center;
+
+		_transport = AddChild<UI.Toolbar>();
+		_transport.AddButton( "", "first_page", Restart ).Tooltip = "Go to start";
+		_transport.AddButton( "", "skip_previous", () => StepFrame( -1 ) ).Tooltip = "Previous frame";
+		_playButton = _transport.AddToggle( "", "pause", true, OnPlayToggled );
+		_playButton.Tooltip = "Play or pause";
+		_transport.AddButton( "", "skip_next", () => StepFrame( 1 ) ).Tooltip = "Next frame";
+		_transport.AddButton( "", "last_page", GoToEnd ).Tooltip = "Go to end";
+
+		_timeLabel = _transport.AddChild<UI.Label>();
+		_scrubber = _transport.AddChild( new Scrubber( this ) );
+		_scrubber.Style.FlexGrow = 1;
+		_durationLabel = _transport.AddChild<UI.Label>();
+	}
+
+	private sealed class Scrubber : UI.SliderControl
+	{
+		private readonly ClipEditor _editor;
+
+		internal Scrubber( ClipEditor editor ) : base( 0, 1, 0 )
 		{
-			Alignment = TextFlag.Center,
-			WordWrap = true
-		};
-		Layout.Add( _hint );
+			_editor = editor;
+			Tooltip = "Animation timeline";
+			OnValueChanged = value => editor._preview.TimeNormalized = value;
+		}
 
-		_transport = new Widget( this )
+		protected override void OnMouseDown( MousePanelEvent e )
 		{
-			FixedHeight = Theme.RowHeight + 10
-		};
-		_transport.OnPaintOverride = () =>
+			_editor.BeginScrub();
+			base.OnMouseDown( e );
+		}
+
+		protected override void OnMouseUp( MousePanelEvent e )
 		{
-			Paint.ClearPen();
-			Paint.SetBrush( Theme.SidebarBackground );
-			Paint.DrawRect( _transport.LocalRect );
-			return true;
-		};
-
-		var row = _transport.Layout = Layout.Row();
-		row.Margin = new Sandbox.UI.Margin( 8, 5 );
-		row.Spacing = 6;
-
-		AddTransportButton( row, "first_page", "Go to start", Restart );
-		AddTransportButton( row, "skip_previous", "Previous frame", () => StepFrame( -1 ) );
-
-		_playButton = AddTransportButton( row, "play_arrow", "Play / pause", null );
-		_playButton.IsToggle = true;
-		_playButton.IsActive = true;
-		_playButton.OnToggled = OnPlayToggled;
-
-		AddTransportButton( row, "skip_next", "Next frame", () => StepFrame( 1 ) );
-		AddTransportButton( row, "last_page", "Go to end", GoToEnd );
-
-		_timeLabel = row.Add( CreateTimeLabel( TextFlag.RightCenter ) );
-
-		_scrubber = row.Add( new FloatSlider( this )
-		{
-			Minimum = 0f,
-			Maximum = 1f,
-			Step = 0f,
-			HighlightColor = Theme.Primary,
-			ToolTip = "Animation timeline",
-			HorizontalSizeMode = SizeMode.Flexible,
-			SliderPaint = PaintScrubber
-		}, 1 );
-		_scrubber.EditingStarted = BeginScrub;
-		_scrubber.EditingFinished = EndScrub;
-		_scrubber.OnValueEdited = Scrub;
-
-		_durationLabel = row.Add( CreateTimeLabel( TextFlag.LeftCenter ) );
-
-		Layout.Add( _transport );
+			base.OnMouseUp( e );
+			_editor.EndScrub();
+		}
 	}
 
 	/// <summary>
@@ -130,14 +116,9 @@ internal class ClipEditor : PreviewSceneWidget
 
 	protected void QueueRebuild() => _rebuild = true;
 
-	internal Widget MoveTransportTo( Widget parent )
+	internal Panel MoveTransportTo( Panel parent )
 	{
-		_scrubber.Visible = false;
-		_timeLabel.Visible = false;
-		_durationLabel.Visible = false;
-		_transport.OnPaintOverride = null;
-		_transport.FixedHeight = Theme.RowHeight + 4;
-		_transport.Layout.Margin = 2;
+		_scrubber.Style.Display = _timeLabel.Style.Display = _durationLabel.Style.Display = DisplayMode.None;
 		_transport.Parent = parent;
 		return _transport;
 	}
@@ -176,7 +157,7 @@ internal class ClipEditor : PreviewSceneWidget
 		{
 			_preview.Clear();
 			_hint.Text = NoModelHint;
-			_hint.Visible = true;
+			_hint.Style.Display = DisplayMode.Flex;
 			SetTransportEnabled( false );
 			return;
 		}
@@ -185,7 +166,7 @@ internal class ClipEditor : PreviewSceneWidget
 		{
 			_preview.Clear();
 			_hint.Text = NoAnimationHint;
-			_hint.Visible = true;
+			_hint.Style.Display = DisplayMode.Flex;
 			SetTransportEnabled( false );
 			return;
 		}
@@ -198,14 +179,14 @@ internal class ClipEditor : PreviewSceneWidget
 		if ( _preview.FrameCount == 0 )
 		{
 			_hint.Text = "This animation isn't compiled for the target skeleton.";
-			_hint.Visible = true;
+			_hint.Style.Display = DisplayMode.Flex;
 			SetTransportEnabled( false );
 			return;
 		}
 
-		_hint.Visible = false;
+		_hint.Style.Display = DisplayMode.None;
 		SetTransportEnabled( _preview.FrameCount > 1 );
-		SetPlaying( _playButton.IsActive );
+		SetPlaying( _playButton.Active );
 	}
 
 	/// <summary>
@@ -226,7 +207,7 @@ internal class ClipEditor : PreviewSceneWidget
 
 		ApplyPreviewSettings( PreviewSettings );
 
-		if ( _playButton.IsActive && !_scrubbing )
+		if ( _playButton.Active && !_scrubbing )
 			_preview.Advance( RealTime.Delta );
 
 		if ( PreviewSkeleton is { } skeleton && _preview.Clip is { } clip )
@@ -242,8 +223,8 @@ internal class ClipEditor : PreviewSceneWidget
 				: clip.TrackCount < _skeletonBones.Count ? "Recompile this clip against its current skeleton."
 				: null;
 			_hint.Text = problem ?? "";
-			_hint.Visible = problem is not null;
-			_transport.Enabled = problem is null && _preview.FrameCount > 1;
+			_hint.Style.Display = problem is not null ? DisplayMode.Flex : DisplayMode.None;
+			SetTransportEnabled( problem is null && _preview.FrameCount > 1 );
 
 			if ( problem is null && _sampledPosition != _preview.TimeNormalized )
 			{
@@ -259,87 +240,11 @@ internal class ClipEditor : PreviewSceneWidget
 		=> _skeletonPose is not null && ReferenceEquals( _skeletonBones, PreviewSkeleton.Bones )
 			? _skeletonPose[index] : base.GetSkeletonBoneTransform( index );
 
-	private static IconButton AddTransportButton( Layout row, string icon, string tooltip, Action action )
-	{
-		var button = new IconButton( icon, action )
-		{
-			ToolTip = tooltip,
-			IconSize = 16,
-			Background = Color.Transparent,
-			BackgroundActive = Color.Transparent,
-			ForegroundActive = Theme.Primary
-		};
-
-		row.Add( button );
-		return button;
-	}
-
-	private static Label CreateTimeLabel( TextFlag alignment ) => new()
-	{
-		Text = "0:00.000",
-		Color = Theme.TextControl.WithAlpha( 0.65f ),
-		FixedWidth = 68,
-		Margin = 5,
-		Alignment = alignment
-	};
-
-	private void PaintScrubber( Rect rect, float position )
-	{
-		const float thumbWidth = 6f;
-
-		var center = rect.Center.y;
-		var playhead = position + thumbWidth * 0.5f;
-		var track = new Rect( thumbWidth * 0.5f, center - 2f, rect.Width - thumbWidth, 4f );
-
-		Paint.Antialiasing = true;
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.ControlBackground );
-		Paint.DrawRect( rect, 3f );
-
-		Paint.SetBrush( Theme.WindowBackground.WithAlpha( 0.8f ) );
-		Paint.DrawRect( track, 2f );
-
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.Primary.WithAlpha( 0.9f ) );
-		Paint.DrawRect( new Rect( track.Left, track.Top, MathF.Max( playhead - track.Left, 0f ), track.Height ), 2f );
-
-		PaintFrameMarkers( track, center );
-
-		Paint.SetPen( Theme.Primary, 2f );
-		Paint.DrawLine( new Vector2( playhead, 4f ), new Vector2( playhead, rect.Bottom - 4f ) );
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.Primary );
-		Paint.DrawPolygon(
-			new Vector2( playhead - 4f, 3f ),
-			new Vector2( playhead + 4f, 3f ),
-			new Vector2( playhead, 8f ) );
-	}
-
-	private void PaintFrameMarkers( Rect track, float center )
-	{
-		var frameCount = _preview.FrameCount;
-		if ( frameCount < 1 || track.Width <= 0f )
-			return;
-
-		const float minimumSpacing = 10f;
-		var frameStep = Math.Max( 1, (int)MathF.Ceiling( frameCount * minimumSpacing / track.Width ) );
-
-		Paint.SetPen( Theme.WindowBackground.WithAlpha( 0.9f ), 1f );
-		Paint.SetBrush( Theme.TextLight.WithAlpha( 0.8f ) );
-		for ( var frame = frameStep; frame < frameCount; frame += frameStep )
-		{
-			var x = MathX.LerpTo( track.Left, track.Right, frame / (float)frameCount );
-			Paint.DrawPolygon(
-				new Vector2( x, center - 3f ),
-				new Vector2( x + 3f, center ),
-				new Vector2( x, center + 3f ),
-				new Vector2( x - 3f, center ) );
-		}
-	}
-
 	private void SetTransportEnabled( bool enabled )
 	{
-		_transport.Enabled = enabled;
+		_transport.Style.Opacity = enabled ? 1 : 0.5f;
+		_transport.Style.PointerEvents = enabled ? PointerEvents.All : PointerEvents.None;
+		_scrubber.TickStep = _preview.FrameCount > 1 ? 1f / _preview.FrameCount : 0f;
 
 		if ( enabled )
 			return;
@@ -366,21 +271,13 @@ internal class ClipEditor : PreviewSceneWidget
 
 	private void SetPlaying( bool playing )
 	{
-		if ( _playButton.IsActive != playing )
-		{
-			_settingPlayButton = true;
-			_playButton.IsActive = playing;
-			_settingPlayButton = false;
-		}
-
+		_playButton.Active = playing;
+		_playButton.Icon = playing ? "pause" : "play_arrow";
 		Scene.TimeScale = playing ? 1f : 0f;
 	}
 
 	private void OnPlayToggled( bool playing )
 	{
-		if ( _settingPlayButton )
-			return;
-
 		if ( playing && _preview.IsFinished )
 			_preview.TimeNormalized = 0f;
 
@@ -419,13 +316,8 @@ internal class ClipEditor : PreviewSceneWidget
 	private void BeginScrub()
 	{
 		_scrubbing = true;
-		_resumeAfterScrub = _playButton.IsActive;
+		_resumeAfterScrub = _playButton.Active;
 		SetPlaying( false );
-	}
-
-	private void Scrub()
-	{
-		_preview.TimeNormalized = _scrubber.Value;
 	}
 
 	private void EndScrub()
@@ -450,7 +342,7 @@ internal class ClipEditor : PreviewSceneWidget
 		_timeLabel.Text = FormatTime( time );
 		_durationLabel.Text = FormatTime( duration );
 
-		if ( _preview.IsFinished && _playButton.IsActive )
+		if ( _preview.IsFinished && _playButton.Active )
 			SetPlaying( false );
 	}
 
@@ -478,9 +370,9 @@ internal class ClipEditor : PreviewSceneWidget
 		Ground.SetFromRootMotion( clip.GetRootMotion( _preview.TimeNormalized ) );
 	}
 
-	public override void OnDestroyed()
+	public override void OnDeleted()
 	{
 		_preview.Dispose();
-		base.OnDestroyed();
+		base.OnDeleted();
 	}
 }

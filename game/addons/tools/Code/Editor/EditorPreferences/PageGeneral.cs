@@ -41,6 +41,7 @@ internal class PageGeneral : Widget
 			sheet.AddProperty( () => EditorPreferences.ClearConsoleOnPlay );
 			sheet.AddProperty( () => EditorPreferences.FullScreenOnPlay );
 			sheet.AddProperty( () => EditorPreferences.FastHotload );
+			sheet.AddProperty( () => EditorPreferences.Animations );
 
 			Layout.Add( sheet );
 			Layout.AddStretchCell();

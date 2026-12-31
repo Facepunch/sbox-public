@@ -14,7 +14,6 @@ public class IDBasedSelectorNode : Node, IParameterReference
 	IParameter IParameterReference.ResolveParameter()
 		=> Root is { } root ? ParameterReferences.Resolve( root.Parameters, ParameterIdentifier, ParameterName, AnimParameterType.ID ) : null;
 
-	public override void OnPaint( Rect rect ) => EntrySelectionHint.Draw( rect );
 
 	public class Option
 	{
@@ -52,9 +51,9 @@ public class IDBasedSelectorNode : Node, IParameterReference
 
 	public override Color PrimaryColor => Color.Parse( "#e5c07b" ).Value;
 
-	private readonly List<IPlugIn> _optionPlugs = new();
+	private readonly List<AnimPlugIn> _optionPlugs = new();
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{

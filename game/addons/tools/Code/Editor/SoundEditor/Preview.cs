@@ -1,149 +1,71 @@
-﻿namespace Editor.SoundEditor;
+namespace Editor.SoundEditor;
 
-public class Preview : Widget
+internal sealed class Preview : ScenePanel
 {
-	private readonly RenderingWidget Rendering;
+	private readonly SkinnedModelRenderer face;
+	private readonly CameraComponent camera;
+	private float elapsed;
 
-	public Preview( Widget parent ) : base( parent )
+	internal Preview()
 	{
-		Name = "Preview";
-		WindowTitle = "Preview";
-		SetWindowIcon( "photo" );
+		Style.FlexGrow = 1;
+		RenderScene = Scene.CreateEditorScene();
+		using var scope = RenderScene.Push();
 
-		Layout = Layout.Column();
+		camera = new GameObject( true, "Camera" ).AddComponent<CameraComponent>();
+		camera.ZNear = 0.1f;
+		camera.ZFar = 4000;
+		camera.WorldRotation = new Angles( 0, 180, 0 );
+		camera.FieldOfView = 10;
+		camera.BackgroundColor = Color.Transparent;
 
-		Rendering = new RenderingWidget( this );
-		Layout.Add( Rendering );
+		var world = RenderScene.SceneWorld;
+		new ScenePointLight( world, new Vector3( 100, 100, 100 ), 500, Color.White * 4 ).ShadowsEnabled = false;
+		new ScenePointLight( world, new Vector3( -100, -100, 100 ), 500, Color.White * 4 ).ShadowsEnabled = false;
+		face = new GameObject( true, "Speaker" ).AddComponent<SkinnedModelRenderer>();
+		face.Model = Model.Load( "models/citizen_human/human.vmdl" );
 	}
 
-	public void AddVisemes( List<VisemeFrame> visemes, float t, float dt )
+	internal void UpdatePose( List<VisemeFrame> frames, float time )
 	{
-		Rendering.AddVisemes( visemes, t, dt );
+		using var scope = RenderScene.Push();
+		RenderScene.EditorTick( elapsed += RealTime.Delta, RealTime.Delta );
+		var model = face.SceneModel;
+		if ( !model.IsValid() ) return;
+		var eyes = model.GetAttachment( "eyes" )?.Position ?? Vector3.Zero;
+		camera.WorldPosition = eyes + Vector3.Down * 0.5f + camera.WorldRotation.Backward * 120;
+		model.Morphs.ResetAll();
+		if ( frames.Count == 0 ) return;
+
+		// Blend across adjacent shapes, leaving gaps silent. The runtime applies the same morph table.
+		Span<float> weights = stackalloc float[LipSyncGenerator.Count];
+		weights.Clear();
+		float duration = 0.08f;
+		for ( int i = 0; i < frames.Count; i++ )
+		{
+			var frame = frames[i];
+			if ( (uint)frame.Viseme >= weights.Length ) continue;
+			if ( time > frame.StartTime && time < frame.EndTime )
+			{
+				var blend = frame.EndTime - frame.StartTime;
+				if ( i + 1 < frames.Count )
+				{
+					var next = frames[i + 1];
+					var until = next.StartTime == frame.EndTime ? next.EndTime : next.StartTime;
+					blend = MathF.Min( until - time, blend );
+				}
+				duration = MathF.Max( duration, blend );
+			}
+			float start = MathF.Max( 0, (frame.StartTime - time) / duration );
+			float end = MathF.Min( 1, (frame.EndTime - time) / duration );
+			weights[frame.Viseme] = MathF.Max( weights[frame.Viseme], end - start );
+		}
+		model.Morphs.ApplyVisemes( weights );
 	}
 
-	private class RenderingWidget : SceneRenderingWidget
+	public override void OnDeleted()
 	{
-		public SceneModel SceneObject { get; private set; }
-
-		public RenderingWidget( Widget parent ) : base( parent )
-		{
-			MouseTracking = true;
-			FocusMode = FocusMode.Click;
-
-			Scene = Scene.CreateEditorScene();
-
-			using ( Scene.Push() )
-			{
-				{
-					Camera = new GameObject( true, "camera" ).GetOrAddComponent<CameraComponent>( false );
-					Camera.ZNear = 0.1f;
-					Camera.ZFar = 4000;
-					Camera.LocalRotation = new Angles( 0, 180, 0 );
-					Camera.FieldOfView = 10;
-					Camera.BackgroundColor = Color.Transparent;
-					Camera.Enabled = true;
-				}
-			}
-
-			var world = Scene.SceneWorld;
-
-			new ScenePointLight( world, new Vector3( 100, 100, 100 ), 500, Color.White * 4 ).ShadowsEnabled = false;
-			new ScenePointLight( world, new Vector3( -100, -100, 100 ), 500, Color.White * 4 ).ShadowsEnabled = false;
-			SceneObject = new SceneModel( world, "models/citizen_human/human.vmdl", Transform.Zero.WithPosition( Vector3.Backward * 250 ) );
-		}
-
-		public void AddVisemes( List<VisemeFrame> visemes, float t, float dt )
-		{
-			if ( !SceneObject.IsValid() )
-				return;
-
-			SceneObject.Morphs.ResetAll();
-
-			if ( visemes == null || visemes.Count == 0 )
-				return;
-
-			// Accumulate a weight per viseme for the frames active around time t.
-			Span<float> visemeWeights = stackalloc float[LipSyncGenerator.Count];
-
-			int count = visemes.Count;
-			for ( int k = 0; k < count; k++ )
-			{
-				var frame = visemes[k];
-				float startTime = frame.StartTime;
-				float endTime = frame.EndTime;
-
-				if ( t > startTime && t < endTime )
-				{
-					if ( k < count - 1 )
-					{
-						var next = visemes[k + 1];
-						float nextStartTime = next.StartTime;
-						float nextEndTime = next.EndTime;
-
-						// Determine the blend length based on the current and next viseme
-						if ( nextStartTime == endTime )
-						{
-							// No gap, increase the blend length to the end of the next viseme
-							dt = MathF.Max( dt, MathF.Min( nextEndTime - t, endTime - startTime ) );
-						}
-						else
-						{
-							// Dead space, increase the blend length to the start of the next viseme
-							dt = MathF.Max( dt, MathF.Min( nextStartTime - t, endTime - startTime ) );
-						}
-					}
-					else
-					{
-						// Last viseme in list, increase the blend length to its own length
-						dt = MathF.Max( dt, endTime - startTime );
-					}
-				}
-
-				float t1 = (startTime - t) / dt;
-				float t2 = (endTime - t) / dt;
-
-				// Check for overlap of the current time t with the viseme duration
-				if ( t1 < 1.0f && t2 > 0.0f )
-				{
-					t1 = MathF.Max( t1, 0 );
-					t2 = MathF.Min( t2, 1 );
-
-					float scale = (t2 - t1);
-					visemeWeights[frame.Viseme] = MathF.Max( visemeWeights[frame.Viseme], scale );
-				}
-			}
-
-			ApplyVisemes( visemeWeights );
-		}
-
-		// Blend the model's morphs towards the accumulated viseme weights - the same
-		// blend the game uses, so the preview mouth matches in game.
-		private void ApplyVisemes( ReadOnlySpan<float> visemeWeights )
-		{
-			SceneObject.Morphs.ApplyVisemes( visemeWeights );
-		}
-
-		protected override void PreFrame()
-		{
-			if ( !SceneObject.IsValid() )
-				return;
-
-			SceneObject.Update( RealTime.Delta );
-
-			var position = Vector3.Zero;
-			var attachment = SceneObject.GetAttachment( "eyes" );
-			if ( attachment.HasValue )
-				position = attachment.Value.Position;
-
-			Camera.WorldPosition = position + Vector3.Down * 0.5f + Camera.WorldRotation.Backward * 120;
-		}
-
-		public override void OnDestroyed()
-		{
-			base.OnDestroyed();
-
-			Scene?.Destroy();
-			Scene = null;
-		}
+		RenderScene?.Destroy();
+		base.OnDeleted();
 	}
 }

@@ -169,6 +169,7 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 
 		AssetList = new AssetList( this );
 		AssetList.Browser = this;
+		AssetList.GetEmptyNote = () => RefreshTask is not { IsCompleted: true } ? null : Search.IsEmpty ? "Nothing in here" : "Nothing found";
 		AssetList.OnViewModeChanged += () => { UpdateViewModeIcon(); SaveSettings(); };
 		AssetList.OnHighlight = ( entries ) =>
 		{
@@ -197,11 +198,12 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 		body.Layout = Layout.Column();
 
 		var toolbar = body.Layout.AddRow();
-		body.Layout.AddSpacingCell( 2 );
+		var searchRow = body.Layout.AddRow();
 		body.Layout.Add( Chips );
 		body.Layout.AddSpacingCell( 2 );
 		body.Layout.Add( ListHeader );
 		body.Layout.Add( AssetList, 1 );
+		body.Layout.Add( new AssetListFooter( AssetList ) );
 
 		CreateLocations();
 
@@ -214,7 +216,7 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 
 		Layout.Add( splitter );
 
-		BuildToolbar( toolbar );
+		BuildToolbar( toolbar, searchRow );
 		UpdateToolbarOptions();
 
 		if ( FilterAssetTypes is not null )
@@ -299,7 +301,7 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 	private void RefreshCookies()
 	{
 		SettingsCookie = GetCookieKey();
-		ViewModeCookie = $"{SettingsCookie}.ViewMode";
+		ViewModeCookie = $"{SettingsCookie}.View";
 		History.StateCookie = SettingsCookie;
 
 		GlobalSettingsCookie = "AssetBrowser.Global";
@@ -732,7 +734,7 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 
 		SuppressSaveSettings = true;
 
-		ViewModeType = (AssetListViewMode)ProjectCookie.Get( ViewModeCookie, (int)AssetList.ViewMode );
+		ViewModeType = (AssetListViewMode)ProjectCookie.Get( ViewModeCookie, (int)AssetListViewMode.MediumIcons );
 		ShowJunkFiles = ProjectCookie.Get( $"{SettingsCookie}.ShowJunkFiles", ShowJunkFiles );
 		HideNonAssets = ProjectCookie.Get( $"{SettingsCookie}.HideNonAssets", HideNonAssets );
 		ShowRecursiveFiles = ProjectCookie.Get( $"{SettingsCookie}.ShowRecursiveFiles", ShowRecursiveFiles );

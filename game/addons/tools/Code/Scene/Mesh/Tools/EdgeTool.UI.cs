@@ -5,9 +5,56 @@ namespace Editor.MeshEditor;
 
 partial class EdgeTool
 {
+	static bool CanMerge( MeshEdge[] edges )
+	{
+		if ( edges.Length < 2 || edges.Any( edge => !edge.IsValid ) ) return false;
+		if ( edges.All( edge => edge.IsOpen ) ) return true;
+		return edges.Length == 2 && SharedQuadEdge( edges[0], edges[1] ).IsValid;
+	}
+
+	// Opposite edges of a quad can be joined by collapsing its two sides,
+	// even when one or both of the selected edges already have two faces.
+	static HalfEdgeHandle SharedQuadEdge( MeshEdge a, MeshEdge b )
+	{
+		if ( a.Component != b.Component ) return default;
+		var edge = a.Handle;
+		if ( Matches( edge ) ) return edge;
+		return Matches( edge.OppositeEdge ) ? edge.OppositeEdge : default;
+
+		bool Matches( HalfEdgeHandle side )
+		{
+			if ( !side.Face.IsValid ) return false;
+			var opposite = side.NextEdge.NextEdge;
+			return opposite.NextEdge.NextEdge == side && (opposite == b.Handle || opposite == b.Handle.OppositeEdge);
+		}
+	}
+
+	static void MergeAcrossQuad( MeshEdge source, MeshEdge target, bool toLast )
+	{
+		var edge = SharedQuadEdge( source, target );
+		if ( !edge.IsValid ) return;
+
+		// Only commit if both collapses preserve valid topology.
+		var component = source.Component;
+		var mesh = new PolygonMesh { Transform = component.Mesh.Transform };
+		mesh.MergeMesh( component.Mesh, Transform.Zero, out _, out var edges, out _ );
+		var first = edges[edge].NextEdge;
+		var second = first.NextEdge.NextEdge;
+		if ( !mesh.CollapseEdge( first, toLast ? 1 : 0.5f, out var a, out _ ) ||
+			!mesh.CollapseEdge( second, toLast ? 0 : 0.5f, out var b, out _ ) )
+			return;
+
+		var merged = mesh.FindEdgeConnectingVertices( a, b );
+		if ( !merged.IsValid ) return;
+
+		using var undo = SceneEditorSession.Active.UndoScope( "Merge Edges" ).WithComponentChanges( component ).Push();
+		component.Mesh = mesh;
+		SceneEditorSession.Active.Selection.Set( new MeshEdge( component, merged ) );
+	}
+
 	public override Widget CreateToolSidebar()
 	{
-		return new EdgeSelectionWidget( GetSerializedSelection(), this );
+		return new EdgeSelectionWidget( this );
 	}
 
 	public class EdgeSelectionWidget : ToolSidebarWidget
@@ -20,20 +67,13 @@ partial class EdgeTool
 		[Range( 0, 16 ), Step( 1 ), WideMode]
 		private int NumCuts = 1;
 
-		public EdgeSelectionWidget( SerializedObject selection, EdgeTool tool ) : base()
+		public EdgeSelectionWidget( EdgeTool tool ) : base()
 		{
 			AddTitle( "Edge Mode", "show_chart" );
 
-			{
-				var group = AddGroup( "Move Mode" );
-				var row = group.AddRow();
-				row.Spacing = 8;
-				tool.Tool.CreateMoveModeButtons( row );
-			}
-
 			_tool = tool.Tool;
 
-			_edges = selection.Targets
+			_edges = tool.Selection
 				.OfType<MeshEdge>()
 				.ToArray();
 
@@ -42,6 +82,23 @@ partial class EdgeTool
 
 			this.AddPivotGroup( tool );
 			this.AddPivotButtons( tool, _edges.Length > 0 );
+
+			var slideRow = AddGroup( "Edge Slide" ).AddRow();
+			var slide = slideRow.Add( new FloatSlider( this )
+			{
+				Minimum = -1,
+				Maximum = 1,
+				Value = 0,
+				Enabled = _edges.Length > 0,
+				ToolTip = "Slide an edge chain or loop along its neighboring faces"
+			}, 1 );
+			slide.EditingStarted = () => tool.BeginSlide( _edges );
+			slide.OnValueEdited = () => tool.UpdateSlide( slide.Value );
+			slide.EditingFinished = () =>
+			{
+				tool.EndSlide();
+				slide.Value = 0;
+			};
 
 			{
 				var group = AddGroup( "Modify" );
@@ -53,6 +110,8 @@ partial class EdgeTool
 				CreateButton( "Collapse", "meshtools/edge_tool_button/collapse.png", "mesh.collapse", Collapse, CanCollapse(), row.Layout );
 				CreateButton( "Connect", "meshtools/edge_tool_button/connect_1.png", "mesh.connect", Connect, CanConnect(), row.Layout );
 				CreateButton( "Extend", "meshtools/edge_tool_button/extend.png", "mesh.extend", Extend, CanExtend(), row.Layout );
+				CreateButton( "Snap Edge to Edge", "meshtools/edge_tool_button/snap_edge_to_edge.png", "mesh.snap-edge-to-edge", SnapEdgeToEdge, _edges.Length == 2, row.Layout );
+				CreateButton( "Snap Edges to Corner", "square_foot", "mesh.snap-edges-to-corner", SnapEdgesToCorner, CanSnapCorner, row.Layout );
 
 				row.Layout.AddStretchCell();
 
@@ -65,9 +124,9 @@ partial class EdgeTool
 				var row = new Widget { Layout = Layout.Row() };
 				row.Layout.Spacing = 4;
 
-				CreateButton( "Merge", "meshtools/edge_tool_button/merge_1.png", "mesh.merge", Merge, CanMerge(), row.Layout );
+				CreateButton( "Merge", "meshtools/edge_tool_button/merge_1.png", "mesh.merge", Merge, CanMerge( _edges ), row.Layout );
+				CreateButton( "Merge to Last Edge", "last_page", "mesh.merge-to-last", MergeToLast, _edges.Length == 2 && CanMerge( _edges ), row.Layout );
 				CreateButton( "Split", "meshtools/edge_tool_button/split.png", "mesh.split", Split, CanSplit(), row.Layout );
-				CreateButton( "Snap Edge to Edge", "meshtools/edge_tool_button/snap_edge_to_edge.png", "mesh.snap-edge-to-edge", SnapEdgeToEdge, _edges.Length == 2, row.Layout );
 				CreateButton( "Fill Hole", "meshtools/edge_tool_button/fill_hole.png", "mesh.fill-hole", FillHole, CanFillHole(), row.Layout );
 				CreateButton( "Bridge", "meshtools/edge_tool_button/bridge.png", "mesh.bridge-edges", BridgeEdges, CanBridgeEdges(), row.Layout );
 				row.Layout.AddStretchCell();
@@ -106,10 +165,12 @@ partial class EdgeTool
 				var row = new Widget { Layout = Layout.Row() };
 				row.Layout.Spacing = 4;
 
-				CreateButton( "Select Loop", "meshtools/edge_tool_button/select_loop.png", "mesh.select-loop", SelectLoop, CanSelectLoop(), row.Layout );
+				var loop = CreateButton( "Select Loop", "meshtools/edge_tool_button/select_loop.png", "mesh.select-loop", SelectLoop, CanSelectLoop(), row.Layout );
+				loop.ToolTip += "<br/><br/>Shift + double-click a non-adjacent edge on the same loop to select the shorter span. Shift + double-click another loop to add it.";
 				CreateButton( "Select Ring", "meshtools/edge_tool_button/select_ring.png", "mesh.select-ring", SelectRing, CanSelectRing(), row.Layout );
 				CreateButton( "Select Ribs", "meshtools/edge_tool_button/select_ribs.png", "mesh.select-ribs", SelectRibs, CanSelectRibs(), row.Layout );
-				CreateButton( "Select Path", "meshtools/edge_tool_button/select_path.png", "mesh.select-path", SelectPath, CanSelectPath(), row.Layout );
+				var path = CreateButton( "Select Path", "meshtools/edge_tool_button/select_path.png", "mesh.select-path", SelectPath, CanSelectPath(), row.Layout );
+				path.ToolTip += "<br/><br/>Select two edges on the same mesh to find the shortest path between them, even across different loops.";
 
 				row.Layout.AddStretchCell();
 
@@ -129,6 +190,7 @@ partial class EdgeTool
 					CreateButton( "Bridge", "meshtools/face_tool/bridge_1.png", "mesh.bridge-tool", OpenBridgeTool, CanBridgeEdges(), row.Layout );
 					var btn = CreateButton( "Extrude Along Path", "meshtools/texture_tool_buttons/justify_bottom.png", "mesh.path-extrude", PathExtrude, CanPathExtrude(), row.Layout );
 					btn.ToolTip += "<br/> <br/>Extrude the selected profile edges along a path defined by the selected path edges. Select the profile edges first, then the path edges.";
+					this.AddProjectMeshButton( tool, _edges.Length > 0, row.Layout );
 					row.Layout.AddStretchCell();
 
 					group.Add( row );
@@ -154,11 +216,13 @@ partial class EdgeTool
 			{
 				var group = AddGroup( "Visualization" );
 				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSelectionBounds ) ) ) );
+				group.Add( ControlSheetRow.Create( tool.GetSerialized().GetProperty( nameof( ShowSubdivisionGrid ) ) ) );
 			}
 
 			AddShortcuts(
-				("Loop Select", "Double Click"),
-				("Path Select", "Shift + Double Click"),
+				("Select Loop", "Double Click"),
+				("Add Loop or Span", "Shift + Double Click"),
+				("Select Path", EditorShortcuts.GetDisplayKeys( "mesh.select-path" )),
 				("Lasso Select", "Alt+Shift+Drag"),
 				("Lasso Deselect", "Alt+Ctrl+Drag"),
 				("Grow Selection", "Numpad +"),
@@ -292,46 +356,7 @@ partial class EdgeTool
 			if ( !CanBevel() )
 				return;
 
-			var bevelEdges = new List<BevelEdges>();
-
-			foreach ( var group in _edgeGroups )
-			{
-				var component = group.Key;
-				var mesh = component.Mesh;
-
-				var newMesh = new PolygonMesh();
-				newMesh.Transform = mesh.Transform;
-				newMesh.MergeMesh( mesh, Transform.Zero, out _, out var newEdges, out _ );
-				var edges = group.Select( x => newEdges[x.Handle].Index ).ToList();
-
-				bevelEdges.Add( new BevelEdges()
-				{
-					Component = component,
-					Mesh = newMesh,
-					Edges = edges,
-				} );
-			}
-
-			var tool = new BevelTool( [.. bevelEdges] );
-			tool.Manager = _tool.Manager;
-			_tool.CurrentTool = tool;
-		}
-
-		private bool CanMerge()
-		{
-			if ( _edges.Length < 2 )
-				return false;
-
-			foreach ( var edge in _edges )
-			{
-				if ( !edge.IsValid() )
-					return false;
-
-				if ( !edge.IsOpen )
-					return false;
-			}
-
-			return true;
+			_tool.CurrentTool = new BevelTool( _edgeGroups ) { Manager = _tool.Manager };
 		}
 
 		private static MeshEdge MergeMeshesOfEdges( MeshEdge edgeA, MeshEdge edgeB )
@@ -344,18 +369,22 @@ partial class EdgeTool
 				var transform = meshA.WorldTransform.ToLocal( meshB.WorldTransform );
 				meshA.Mesh.MergeMesh( meshB.Mesh, transform, out _, out var newHalfEdges, out _ );
 
-				meshB.DestroyGameObject();
-
 				edgeB = new MeshEdge( meshA, newHalfEdges[edgeB.Handle] );
+				meshB.DestroyGameObject();
 			}
 
 			return edgeB;
 		}
 
 		[Shortcut( "mesh.merge", "M", typeof( SceneViewWidget ) )]
-		private void Merge()
+		private void Merge() => MergeEdges( false );
+
+		[Shortcut( "mesh.merge-to-last", "Shift+M", typeof( SceneViewWidget ) )]
+		private void MergeToLast() => MergeEdges( true );
+
+		private void MergeEdges( bool toLast )
 		{
-			if ( !CanMerge() )
+			if ( !CanMerge( _edges ) || (toLast && _edges.Length != 2) )
 				return;
 
 			using var scope = SceneEditorSession.Scope();
@@ -365,16 +394,22 @@ partial class EdgeTool
 				var edgeA = _edges[0];
 				var edgeB = _edges[1];
 
-				var undoScope = SceneEditorSession.Active.UndoScope( "Merge Edges" );
+				if ( !edgeA.IsOpen || !edgeB.IsOpen )
+				{
+					// Preserve the boundary when merging an interior edge into it.
+					MergeAcrossQuad( edgeA, edgeB, toLast || edgeB.IsOpen );
+					return;
+				}
+
+				// Preserve the parent if one of the selected meshes owns the other.
+				var swap = edgeA.Component != edgeB.Component && edgeA.Component.GameObject.IsAncestor( edgeB.Component.GameObject );
+				if ( swap ) (edgeA, edgeB) = (edgeB, edgeA);
+
+				var undoScope = SceneEditorSession.Active.UndoScope( "Merge Edges" ).WithComponentChanges( edgeA.Component );
 
 				if ( edgeA.Component != edgeB.Component )
 				{
-					undoScope = undoScope.WithComponentChanges( edgeA.Component )
-						.WithGameObjectDestructions( edgeB.Component.GameObject );
-				}
-				else
-				{
-					undoScope = undoScope.WithComponentChanges( [edgeA.Component, edgeB.Component] );
+					undoScope = undoScope.WithGameObjectDestructions( edgeB.Component.GameObject );
 				}
 
 				using ( undoScope.Push() )
@@ -382,7 +417,8 @@ partial class EdgeTool
 					edgeB = MergeMeshesOfEdges( edgeA, edgeB );
 					var mesh = edgeA.Component.Mesh;
 
-					if ( mesh.MergeEdges( edgeA.Handle, edgeB.Handle, out var hEdge ) )
+					var fraction = toLast ? (swap ? 0f : 1f) : 0.5f;
+					if ( mesh.MergeEdges( edgeA.Handle, edgeB.Handle, fraction, out var hEdge ) )
 					{
 						var selection = SceneEditorSession.Active.Selection;
 						selection.Set( new MeshEdge( edgeA.Component, hEdge ) );
@@ -880,6 +916,19 @@ partial class EdgeTool
 			}
 		}
 
+		bool CanSnapCorner => _edges is [var a, var b] && a.IsOpen && b.IsOpen &&
+			BoundarySide( a ).Face.IsValid && BoundarySide( b ).Face.IsValid &&
+			BoundarySide( a ).Face != BoundarySide( b ).Face;
+
+		[Shortcut( "mesh.snap-edges-to-corner", "Alt+L", typeof( SceneViewWidget ) )]
+		void SnapEdgesToCorner()
+		{
+			if ( !CanSnapCorner ) return;
+
+			using var scope = SceneEditorSession.Scope();
+			SnapCorner( _edges[0], _edges[1] );
+		}
+
 		[Shortcut( "mesh.snap-edge-to-edge", "I", typeof( SceneViewWidget ) )]
 		private void SnapEdgeToEdge()
 		{
@@ -985,101 +1034,10 @@ partial class EdgeTool
 		}
 
 		[Shortcut( "mesh.grow-selection", "KP_ADD", typeof( SceneViewWidget ) )]
-		private void GrowSelection()
-		{
-			if ( _edges.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Grow Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var newEdges = new HashSet<MeshEdge>();
-
-				foreach ( var edge in _edges )
-				{
-					if ( !edge.IsValid() )
-						continue;
-
-					newEdges.Add( edge );
-				}
-
-				foreach ( var edge in _edges )
-				{
-					if ( !edge.IsValid() )
-						continue;
-
-					var mesh = edge.Component.Mesh;
-
-					mesh.GetEdgeVertices( edge.Handle, out var vertexA, out var vertexB );
-
-					mesh.GetEdgesConnectedToVertex( vertexA, out var edgesA );
-					mesh.GetEdgesConnectedToVertex( vertexB, out var edgesB );
-
-					foreach ( var adjacentEdge in edgesA.Concat( edgesB ) )
-					{
-						if ( adjacentEdge.IsValid )
-							newEdges.Add( new MeshEdge( edge.Component, adjacentEdge ) );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var edge in newEdges )
-				{
-					if ( edge.IsValid() )
-						selection.Add( edge );
-				}
-			}
-		}
+		private void GrowSelection() => MeshSelection.Grow( _edges, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.shrink-selection", "KP_MINUS", typeof( SceneViewWidget ) )]
-		private void ShrinkSelection()
-		{
-			if ( _edges.Length == 0 ) return;
-
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Shrink Selection" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				var edgesToKeep = new HashSet<MeshEdge>();
-
-				foreach ( var edge in _edges )
-				{
-					if ( !edge.IsValid() )
-						continue;
-
-					var mesh = edge.Component.Mesh;
-					mesh.GetEdgeVertices( edge.Handle, out var vertexA, out var vertexB );
-
-					mesh.GetEdgesConnectedToVertex( vertexA, out var edgesA );
-					bool allEdgesASelected = edgesA.All( e =>
-						_edges.Any( selectedEdge => selectedEdge.Component == edge.Component && selectedEdge.Handle == e )
-					);
-
-					mesh.GetEdgesConnectedToVertex( vertexB, out var edgesB );
-					bool allEdgesBSelected = edgesB.All( e =>
-						_edges.Any( selectedEdge => selectedEdge.Component == edge.Component && selectedEdge.Handle == e )
-					);
-
-					if ( allEdgesASelected && allEdgesBSelected )
-					{
-						edgesToKeep.Add( edge );
-					}
-				}
-
-				selection.Clear();
-				foreach ( var edge in edgesToKeep )
-				{
-					if ( edge.IsValid() )
-						selection.Add( edge );
-				}
-			}
-		}
+		private void ShrinkSelection() => MeshSelection.Shrink( _edges, MeshSelection.Neighbors );
 
 		[Shortcut( "mesh.snap-to-grid", "CTRL+B", typeof( SceneViewWidget ) )]
 		private void SnapToGrid()

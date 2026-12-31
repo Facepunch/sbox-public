@@ -455,6 +455,8 @@ internal sealed class WorkshopItems
 
 	async Task<WorkshopFileSystem> InstallItemAsync( Item item, ItemInfo requirement, CancellationToken token, Storage.AddonDownloads addons, Storage.QueryItem addon )
 	{
+		LoadingScreen.KeepDownloadOwner();
+
 		var id = requirement.Id;
 		WorkshopFileSystem mount = null;
 		try

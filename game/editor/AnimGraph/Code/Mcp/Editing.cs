@@ -1,6 +1,5 @@
 using Editor.AnimGraph.Nodes;
 using Editor.Mcp;
-using Editor.NodeEditor;
 using System.Collections;
 using System.Text.Json.Nodes;
 
@@ -284,32 +283,10 @@ public static partial class McpTools
 		var input = target.Inputs.FirstOrDefault( plug => string.Equals( plug.Identifier, inputName, StringComparison.OrdinalIgnoreCase ) )
 			?? throw new Exception( $"{target.GetType().Name} has no input '{operation.ToInput}'" );
 
-		var canConnect = source is IRerouteNode || target is IRerouteNode
-			? CanConnectReroute( graph, output, input )
-			: output.Type == input.Type;
-		if ( !canConnect )
+		if ( !input.CanConnect( output ) )
 			throw new Exception( $"Cannot connect {LinkType( output.Type )} to {LinkType( input.Type )}: incompatible pin types or reroute cycle" );
 
 		input.ConnectedOutput = output;
-	}
-
-	private static bool CanConnectReroute( Data graph, IPlugOut output, IPlugIn input )
-	{
-		var consumers = graph.Nodes.SelectMany( node => node.Inputs )
-			.Where( candidate => candidate != input && candidate.ConnectedOutput?.Node is IRerouteNode )
-			.ToLookup( candidate => candidate.ConnectedOutput.Node );
-
-		IEnumerable<IPlug> GetConnections( IPlug plug, IPlug replacingInput )
-		{
-			var upstream = plug.Node.Inputs.First();
-			if ( upstream != replacingInput && upstream.ConnectedOutput is { } source )
-				yield return source;
-
-			foreach ( var consumer in consumers[plug.Node] )
-				yield return consumer;
-		}
-
-		return IRerouteNode.CanConnect<IPlug>( output, input, plug => plug, GetConnections, ( a, b ) => a == b );
 	}
 
 	private static void Disconnect( Data root, EditOperation operation, IReadOnlyDictionary<string, string> aliases )

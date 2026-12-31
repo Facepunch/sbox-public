@@ -62,6 +62,14 @@ partial class GameObjectNode : TreeNode<GameObject>
 			hc.Add( Value.Network.IsOwner );
 			hc.Add( Value.IsProxy );
 			hc.Add( Value.Active );
+			hc.Add( Value.Tags.Has( "hidden" ) );
+
+			// Each row shows its components' icons, faded when they're off
+			foreach ( var component in Value.Components.GetAll( FindMode.EverythingInSelf ) )
+			{
+				hc.Add( component );
+				hc.Add( component.Enabled );
+			}
 
 			foreach ( var val in Value.Children )
 			{
@@ -73,6 +81,11 @@ partial class GameObjectNode : TreeNode<GameObject>
 			return hc.ToHashCode();
 		}
 	}
+
+	/// <summary>
+	/// The component whose icon the object has, if it has one's.
+	/// </summary>
+	internal Component IconComponent { get; private set; }
 
 	public override void OnPaint( VirtualWidget item )
 	{
@@ -200,6 +213,13 @@ partial class GameObjectNode : TreeNode<GameObject>
 			pen = Theme.Yellow.WithAlpha( 0.6f );
 		}
 
+		// There's nothing to say about it, so it can say what it is
+		IconComponent = icon == "layers" && Value is not Scene ? HierarchyTree.MainComponentOf( Value ) : null;
+		if ( IconComponent is not null )
+		{
+			(icon, iconColor) = HierarchyTree.IconOf( IconComponent );
+			if ( !IconComponent.Enabled ) iconColor = iconColor.WithAlpha( 0.4f );
+		}
 
 		//
 		// If there's a drag and drop happening, fade out nodes that aren't possible
@@ -219,7 +239,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 		if ( item.Dropping )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.Blue );
+			Paint.SetBrush( Theme.Primary );
 
 			if ( TreeView.CurrentItemDragEvent.DropEdge.HasFlag( ItemEdge.Top ) )
 			{
@@ -237,7 +257,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 			}
 			else
 			{
-				Paint.SetBrushAndPen( Theme.Blue.WithAlpha( 0.2f ), Theme.Blue );
+				Paint.SetBrushAndPen( Theme.Primary.WithAlpha( 0.12f ), Theme.Primary );
 				Paint.PenSize = 2;
 				Paint.DrawRect( item.Rect, 4 );
 			}
@@ -245,6 +265,10 @@ partial class GameObjectNode : TreeNode<GameObject>
 
 		if ( selected )
 		{
+			// Whatever they mean, colours are hard to read on the selection
+			pen = Theme.TextSelected;
+			iconColor = Color.Lerp( iconColor, Color.White, 0.8f );
+
 			//item.PaintBackground( Color.Transparent, 3 );
 			Paint.ClearPen();
 			Paint.SetBrush( Theme.SelectedBackground.WithAlpha( opacity ) );
@@ -253,20 +277,20 @@ partial class GameObjectNode : TreeNode<GameObject>
 		else if ( isHovered )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.SelectedBackground.WithAlpha( 0.25f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.05f ) );
 			Paint.DrawRect( fullSpanRect );
 		}
 		else if ( isEven )
 		{
 			Paint.ClearPen();
-			Paint.SetBrush( Theme.SurfaceLightBackground.WithAlpha( 0.1f ) );
+			Paint.SetBrush( Color.White.WithAlpha( 0.012f ) );
 			Paint.DrawRect( fullSpanRect );
 		}
 
 		var name = Value.Name;
 		if ( string.IsNullOrWhiteSpace( name ) ) name = "Untitled GameObject";
 
-		var r = item.Rect;
+		var r = HierarchyTree.PaintRight( item, this );
 		r.Left += 4;
 
 		var iconSize = 16;
@@ -291,7 +315,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 
 		Paint.Pen = pen.WithAlphaMultiplied( opacity );
 		Paint.SetDefaultFont();
-		r.Left += Paint.DrawText( r, name, TextFlag.LeftCenter ).Width + 4;
+		r.Left += Paint.DrawText( r, Paint.GetElidedText( name, MathF.Max( r.Width - 4, 0 ) ), TextFlag.LeftCenter ).Width + 4;
 
 		if ( isLoading )
 		{
@@ -317,16 +341,6 @@ partial class GameObjectNode : TreeNode<GameObject>
 			}
 
 
-		}
-
-		if ( Value.Tags.Has( "hidden" ) )
-		{
-			var eyeRect = item.Rect;
-			eyeRect.Right -= 4;
-			eyeRect.Left = eyeRect.Right - 18;
-
-			Paint.Pen = Theme.TextControl;
-			Paint.DrawIcon( eyeRect, "visibility_off", 14, TextFlag.Center );
 		}
 	}
 
@@ -367,7 +381,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 			drag.Data.Object = new[] { Value };
 		}
 
-		// Panel windows receive the OS text payload when dragging across from the Qt hierarchy.
+		// Other windows get the text when an object is dragged out of the hierarchy.
 		if ( drag.Data.Object is GameObject[] { Length: 1 } objects )
 			drag.Data.Text = objects[0].Id.ToString();
 
@@ -658,6 +672,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 					var prefabAsset = AssetSystem.FindByPath( prefabPath );
 					if ( prefabAsset is not null )
 					{
+						if ( selectedGos.Count() == 1 ) SceneViewWidget.AddPrefabContextOption( prefabMenu, gameObject );
 						prefabMenu.AddOption( "Open in Editor", "edit", () =>
 						{
 							if ( prefabAsset.TryLoadResource<PrefabFile>( out var prefab ) && prefab.IsValid )

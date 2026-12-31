@@ -1,3 +1,5 @@
+using Sandbox.Diagnostics;
+
 namespace SceneTests.Core;
 
 /// <summary>
@@ -17,6 +19,21 @@ public class FixedStepMover : Component, Sandbox.Internal.IFixedUpdateSubscriber
 
 		Moves++;
 		WorldPosition = Target;
+	}
+}
+
+/// <summary>
+/// Component that turns its object by a tiny yaw every fixed update.
+/// </summary>
+public class FixedStepRotator : Component, Sandbox.Internal.IFixedUpdateSubscriber
+{
+	public float YawPerStep;
+	public int Steps;
+
+	protected override void OnFixedUpdate()
+	{
+		Steps++;
+		LocalRotation *= Rotation.FromYaw( YawPerStep );
 	}
 }
 
@@ -136,6 +153,80 @@ public class TransformCoverageTest : SceneTest
 		scene.Destroy();
 	}
 
+	[TestMethod]
+	public void ZeroRotationKeepsPoseAndOnlyLocalWritesWarn()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var go = scene.CreateObject();
+		var pose = new Transform( Vector3.Up, Rotation.FromYaw( 45 ) );
+		go.LocalTransform = pose;
+
+		var warnings = 0;
+		void Capture( LogEvent entry )
+		{
+			if ( entry.Level == LogLevel.Warn && entry.Message.Contains( "Rotation.Identity" ) )
+				warnings++;
+		}
+
+		ExceptionThrottle.Clear();
+		Logging.OnEmitted += Capture;
+		try
+		{
+			go.Transform.FromNetwork( pose.WithRotation( default ), true, 1 );
+			Assert.AreEqual( 0, warnings );
+			for ( var i = 0; i < 100; i++ )
+				go.LocalRotation = default;
+
+			Assert.IsTrue( warnings > 0 && warnings < 100 );
+			Assert.AreEqual( pose, go.LocalTransform );
+			go.LocalRotation = Rotation.Identity;
+			Assert.AreEqual( Rotation.Identity, go.LocalRotation );
+		}
+		finally
+		{
+			Logging.OnEmitted -= Capture;
+			ExceptionThrottle.Clear();
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void InvalidTransformsKeepLastPose()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var go = scene.CreateObject();
+		var pose = new Transform( new Vector3( 10, 20, 30 ), Rotation.FromYaw( 45 ), new Vector3( -1, 0, 2 ) );
+		go.LocalTransform = pose;
+
+		var changes = 0;
+		go.Transform.OnTransformChanged += () => changes++;
+
+		foreach ( var f in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity } )
+		{
+			var vector = new Vector3( 1, f, 1 );
+			foreach ( var invalid in new[] { pose.WithPosition( vector ), pose.WithScale( vector ), pose.WithRotation( new Rotation( 0, 0, 0, f ) ) } )
+			{
+				Assert.IsFalse( invalid.IsValid );
+				go.LocalTransform = invalid;
+				go.WorldTransform = invalid;
+				go.Transform.SetLocalTransformExact( invalid );
+				Assert.IsFalse( go.Transform.SetLocalTransformFast( invalid ) );
+				go.Transform.FromNetwork( invalid, false, 1 );
+				go.Transform.FromNetwork( invalid, true, 2 );
+				Assert.AreEqual( pose, go.Transform.TargetLocal );
+				Assert.AreEqual( pose, go.Transform.InterpolatedLocal );
+			}
+		}
+
+		Assert.AreEqual( 0, changes );
+		go.Transform.FromNetwork( Transform.Zero, true, 3 );
+		Assert.AreEqual( Transform.Zero, go.LocalTransform );
+		Assert.AreEqual( 1, changes );
+		scene.Destroy();
+	}
+
 	/// <summary>
 	/// Outside of a fixed update a transform set is applied directly - the
 	/// interpolated local transform immediately matches the target.
@@ -178,6 +269,47 @@ public class TransformCoverageTest : SceneTest
 
 		Assert.IsTrue( go.WorldPosition.AlmostEqual( mover.Target ), $"{go.WorldPosition}" );
 		Assert.IsTrue( go.Transform.InterpolatedLocal.Position.AlmostEqual( mover.Target ) );
+
+		scene.Destroy();
+	}
+
+	/// <summary>
+	/// Rotating by a tiny angle every fixed update must add up through the
+	/// interpolated path, not get dropped as "no change".
+	/// </summary>
+	[TestMethod]
+	public void SmallFixedUpdateRotationsAccumulate()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+
+		// Fixed-step writes only interpolate once the object has a set position to move from
+		go.WorldPosition = new Vector3( 1, 0, 0 );
+
+		var rotator = go.Components.Create<FixedStepRotator>();
+		rotator.YawPerStep = 0.001f;
+
+		var interpolatedFrames = 0;
+
+		// Four frames per fixed update, so most frames land part way through a step
+		for ( int i = 0; i < 1200; i++ )
+		{
+			scene.GameTick( 0.005 );
+
+			if ( !go.Transform.InterpolatedLocal.Rotation.Equals( go.Transform.TargetLocal.Rotation ) )
+				interpolatedFrames++;
+		}
+
+		Assert.IsTrue( rotator.Steps > 100, $"Only {rotator.Steps} fixed updates ran" );
+
+		// The rendered rotation has to keep up by itself, before anything snaps it to the target
+		Assert.AreEqual( rotator.Steps * rotator.YawPerStep, go.Transform.InterpolatedLocal.Rotation.Yaw(), 0.02f, "Interpolated" );
+		Assert.IsTrue( interpolatedFrames > 100, $"Only {interpolatedFrames} frames were interpolated" );
+
+		go.Transform.ClearInterpolation();
+		Assert.AreEqual( rotator.Steps * rotator.YawPerStep, go.LocalRotation.Yaw(), 0.02f );
 
 		scene.Destroy();
 	}

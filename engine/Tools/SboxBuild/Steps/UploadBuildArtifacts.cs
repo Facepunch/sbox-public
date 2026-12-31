@@ -39,7 +39,6 @@ internal class UploadBuildArtifacts
 		// and the assets), and the Linux launchers in it, which look for .NET in bin/dotnet alone, don't start from it
 		"bin/dotnet/**",
 		"bin/assettypes.txt",
-		"bin/enginetools.txt",
 		"addons/**",
 		"core/**",
 		"config/**",

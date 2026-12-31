@@ -410,6 +410,260 @@ public class NetworkTest
 		}
 	}
 
+	private sealed class FixedStepSpinner : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public float YawPerStep;
+		public int Steps;
+
+		protected override void OnFixedUpdate()
+		{
+			Steps++;
+			LocalRotation *= Rotation.FromYaw( YawPerStep );
+		}
+	}
+
+	/// <summary>
+	/// A proxy that doesn't sync rotation can be turned locally. When each rendered frame turns it by less
+	/// than the tolerance of Rotation's == operator, its children must still follow it every frame.
+	/// </summary>
+	[TestMethod]
+	public void ProxyTinyLocalRotationsReachChildren()
+	{
+		WithFixedSteps( () =>
+		{
+			var scene = new Scene();
+			using var scope = scene.Push();
+			using var clientAndHost = new ClientAndHost( TypeLibrary );
+			clientAndHost.BecomeClient();
+
+			var parent = new GameObject();
+			parent.Network.Flags |= NetworkFlags.NoRotationSync;
+			parent.NetworkSpawn( clientAndHost.Host );
+			Assert.IsTrue( parent.IsProxy );
+
+			// Far enough out that a frame's turn moves it by most of a unit
+			var child = new GameObject( parent );
+			child.LocalPosition = Vector3.Forward * 100000f;
+
+			// A whole step is over the tolerance, but the quarter of it each frame renders is under
+			var spinner = parent.Components.Create<FixedStepSpinner>();
+			spinner.YawPerStep = 0.002f;
+
+			var interpolatedFrames = 0;
+
+			for ( var frame = 0; frame < 256; frame++ )
+			{
+				scene.GameTick( 1.0 / 256.0 );
+
+				if ( !parent.Transform.InterpolatedLocal.Rotation.Equals( parent.Transform.TargetLocal.Rotation ) )
+					interpolatedFrames++;
+
+				var expected = parent.WorldTransform.PointToWorld( child.LocalPosition );
+				Assert.IsTrue( child.WorldPosition.AlmostEqual( expected, 0.1f ), $"Child was left behind on frame {frame}: {child.WorldPosition} vs {expected}" );
+			}
+
+			Assert.IsTrue( interpolatedFrames > 100, $"Only {interpolatedFrames} frames were interpolated" );
+			Assert.AreEqual( spinner.Steps * spinner.YawPerStep, parent.WorldRotation.Yaw(), 0.005f );
+		} );
+	}
+
+	/// <summary>
+	/// Moves in fixed update, and makes many tiny turns in every frame between.
+	/// </summary>
+	private sealed class FrameSpinner : Component, Sandbox.Internal.IUpdateSubscriber, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public const float YawPerTurn = 0.001f;
+		public const int TurnsPerFrame = 100;
+
+		protected override void OnFixedUpdate() => LocalPosition += Vector3.Forward;
+
+		protected override void OnUpdate()
+		{
+			for ( var i = 0; i < TurnsPerFrame; i++ )
+				LocalRotation *= Rotation.FromYaw( YawPerTurn );
+		}
+	}
+
+	/// <summary>
+	/// An object owned by the host in one scene and its proxy on a client in another. Everything the client
+	/// knows of it arrives through the messages the host's scene tick sends.
+	/// </summary>
+	private sealed class OwnerAndClient : IDisposable
+	{
+		private const double FrameDelta = 1.0 / 256.0;
+
+		private readonly ClientAndHost _peers = new( TypeLibrary );
+		private readonly Scene _ownerScene = new();
+		private readonly Scene _clientScene = new();
+
+		public GameObject Owner { get; private set; }
+		public GameObject Proxy => _clientScene.Directory.FindByGuid( Owner.Id );
+
+		public OwnerAndClient( bool interpolation, NetworkFlags flags = NetworkFlags.None )
+		{
+			AsOwner( () =>
+			{
+				Owner = new GameObject();
+				Owner.Network.Flags |= flags;
+				Owner.Network.Interpolation = interpolation;
+				Owner.NetworkSpawn( _peers.Host );
+			} );
+		}
+
+		public void AsOwner( Action action )
+		{
+			using var scope = _ownerScene.Push();
+			_peers.BecomeHost();
+			action();
+		}
+
+		public void Run( int frames, Action onFrame = null )
+		{
+			for ( var i = 0; i < frames; i++ )
+			{
+				AsOwner( () =>
+				{
+					_peers.ProcessMessages();
+					_peers.Host.Messages.Clear();
+
+					// The rate limit is in real time, send every frame instead
+					_ownerScene._nextNetworkUpdate = double.NegativeInfinity;
+					_ownerScene.GameTick( FrameDelta );
+				} );
+
+				using ( _clientScene.Push() )
+				{
+					_peers.BecomeClient();
+					_peers.ProcessMessages();
+					_peers.Client.Messages.Clear();
+
+					// Sends the acknowledgements
+					SceneNetworkSystem.Instance.AfterIncomingMessages();
+
+					_clientScene.GameTick( FrameDelta );
+				}
+
+				onFrame?.Invoke();
+			}
+		}
+
+		public void Dispose() => _peers.Dispose();
+	}
+
+	/// <summary>
+	/// An idle object whose owner only turns it, by less per step than the tolerance of Rotation's == operator,
+	/// must wake up and replicate the accumulated rotation to its proxies.
+	/// </summary>
+	[TestMethod]
+	public void OwnerTinyRotationsReachClient()
+	{
+		WithFixedSteps( () =>
+		{
+			using var peers = new OwnerAndClient( interpolation: true );
+
+			// Let the spawn be acknowledged, so nothing but the rotation can make the owner send
+			peers.Run( 512 );
+			Assert.IsFalse( peers.Owner.IsProxy );
+			Assert.IsTrue( peers.Proxy.IsValid(), "Precondition: the client received the object" );
+			Assert.IsTrue( peers.Proxy.IsProxy );
+			Assert.AreEqual( NetworkFlags.None, peers.Proxy.Network.Flags & NetworkFlags.NoRotationSync );
+			Assert.IsFalse( peers.Owner._net.IsDirty, "Precondition: the owner has settled" );
+
+			// Added after the spawn, so the client doesn't have it and can't turn its proxy by itself
+			FixedStepSpinner spinner = null;
+			peers.AsOwner( () =>
+			{
+				spinner = peers.Owner.Components.Create<FixedStepSpinner>();
+				spinner.YawPerStep = 0.001f;
+			} );
+
+			peers.Run( 1024 );
+
+			// Stop, and let the client play back what it has buffered
+			peers.AsOwner( () => spinner.Enabled = false );
+			peers.Run( 128 );
+
+			Assert.IsTrue( spinner.Steps > 200, $"Only {spinner.Steps} fixed updates ran" );
+
+			var expected = spinner.Steps * spinner.YawPerStep;
+			Assert.AreEqual( expected, peers.Owner.WorldRotation.Yaw(), 0.02f, "Owner" );
+			Assert.AreEqual( expected, peers.Proxy.WorldRotation.Yaw(), 0.02f, "Client" );
+		} );
+	}
+
+	/// <summary>
+	/// Turning in frame updates while fixed updates move the object: the position is sampled between steps, but
+	/// the rotation isn't, so clients must get the owner's current one even when every turn was tiny.
+	/// </summary>
+	[TestMethod]
+	public void OwnerTinyFrameRotationsAreSentCurrentBetweenFixedSteps()
+	{
+		WithFixedSteps( () =>
+		{
+			// Without interpolation the proxy shows exactly what was last sent
+			using var peers = new OwnerAndClient( interpolation: false );
+
+			peers.Run( 16 );
+			Assert.IsTrue( peers.Proxy.IsValid(), "Precondition: the client received the object" );
+
+			peers.AsOwner( () => peers.Owner.Components.Create<FrameSpinner>() );
+
+			const int frames = 64;
+			peers.Run( frames, () =>
+				Assert.AreEqual( peers.Owner.LocalRotation.Yaw(), peers.Proxy.LocalRotation.Yaw(), 0.02f, "The client was sent an outdated rotation" ) );
+
+			Assert.AreEqual( frames * FrameSpinner.TurnsPerFrame * FrameSpinner.YawPerTurn, peers.Owner.LocalRotation.Yaw(), 0.25f );
+			Assert.IsTrue( peers.Proxy.LocalPosition.x > 1f, "Precondition: fixed updates moved the object" );
+		} );
+	}
+
+	/// <summary>
+	/// A proxy that syncs its position but not its rotation can be turned locally in fixed update. Positions
+	/// arriving without network interpolation must not snap that rotation to the end of its step.
+	/// </summary>
+	[TestMethod]
+	public void PositionSnapshotsKeepTinyLocalRotationsInterpolating()
+	{
+		WithFixedSteps( () =>
+		{
+			using var peers = new OwnerAndClient( interpolation: false, NetworkFlags.NoRotationSync );
+
+			peers.Run( 16 );
+
+			var proxy = peers.Proxy;
+			Assert.IsTrue( proxy.IsValid(), "Precondition: the client received the object" );
+			Assert.IsTrue( proxy.IsProxy );
+			Assert.IsFalse( proxy.Network.Interpolation );
+			Assert.AreEqual( NetworkFlags.NoRotationSync, proxy.Network.Flags & NetworkFlags.NoTransformSync );
+
+			// Only the client turns it
+			FixedStepSpinner spinner;
+			using ( proxy.Scene.Push() )
+			{
+				spinner = proxy.Components.Create<FixedStepSpinner>();
+				spinner.YawPerStep = 0.001f;
+			}
+
+			var previousYaw = 0f;
+
+			for ( var frame = 0; frame < 256; frame++ )
+			{
+				peers.AsOwner( () => peers.Owner.LocalPosition += Vector3.Forward );
+				peers.Run( 1 );
+
+				Assert.AreEqual( peers.Owner.LocalPosition.x, proxy.LocalPosition.x, 0.5f, $"Precondition: a position arrived on frame {frame}" );
+
+				// Four frames per step, so each should turn it by a quarter of one
+				var yaw = proxy.Transform.InterpolatedLocal.Rotation.Yaw();
+				Assert.IsTrue( MathF.Abs( yaw - previousYaw ) < spinner.YawPerStep * 0.5f, $"Rotation snapped from {previousYaw} to {yaw} on frame {frame}" );
+				previousYaw = yaw;
+			}
+
+			Assert.IsTrue( spinner.Steps > 50, $"Only {spinner.Steps} fixed updates ran" );
+			Assert.AreEqual( spinner.Steps * spinner.YawPerStep, previousYaw, 0.005f );
+		} );
+	}
+
 	/// <summary>
 	/// The turret from the issue: aims a non-networked child at a world point by converting the
 	/// aim into the tank's local space and smoothing towards it.
@@ -478,6 +732,220 @@ public class NetworkTest
 	public void ProxyTankTurretAimedFromOnFixedUpdateIsSmooth()
 	{
 		WithFixedSteps( () => AssertTurretAimsSmoothly( aimInFixedUpdate: true ) );
+	}
+
+	/// <summary>
+	/// When <see cref="FixedStepPlacer"/> spawns its object on the network. NetworkSpawn sends the create message before it
+	/// returns, unless a <see cref="Scene.BatchGroup"/> holds it until the group ends.
+	/// </summary>
+	private enum PlacerSpawn
+	{
+		BeforePlacing,
+		AfterPlacing,
+		BeforePlacingInBatch
+	}
+
+	/// <summary>
+	/// Spawns a networked object in one fixed step, placing it with a single write or with its position and rotation set one
+	/// after the other, then moves it with separate writes in every step after. Keeps the pose a create message built at the
+	/// end of each step would have. Those are never sent, they show how the pose is sampled between steps.
+	/// </summary>
+	private sealed class FixedStepPlacer : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public bool PlaceWithSeparateWrites;
+		public PlacerSpawn SpawnOrder;
+		public GameObject Spawned;
+		public double SpawnTime;
+		public readonly List<Transform> Sampled = new();
+
+		public static Transform PoseAt( float step ) => new( new Vector3( 100f + step * 10f, 0f, 0f ), Rotation.FromYaw( 90f + step * 8f ) );
+
+		protected override void OnFixedUpdate()
+		{
+			var pose = PoseAt( Sampled.Count );
+
+			if ( Spawned.IsValid() )
+				SetPose( pose, separateWrites: true );
+			else
+				Spawn( pose );
+
+			Sampled.Add( Spawned._net.GetCreateMessage().Transform );
+		}
+
+		void Spawn( Transform pose )
+		{
+			using var batch = SpawnOrder == PlacerSpawn.BeforePlacingInBatch ? Scene.BatchGroup() : null;
+
+			SpawnTime = Time.NowDouble;
+			Spawned = new GameObject();
+
+			if ( SpawnOrder != PlacerSpawn.AfterPlacing )
+				Spawned.NetworkSpawn();
+
+			SetPose( pose, PlaceWithSeparateWrites );
+
+			if ( SpawnOrder == PlacerSpawn.AfterPlacing )
+				Spawned.NetworkSpawn();
+		}
+
+		void SetPose( Transform pose, bool separateWrites )
+		{
+			if ( !separateWrites )
+			{
+				Spawned.WorldTransform = pose;
+				return;
+			}
+
+			Spawned.WorldPosition = pose.Position;
+			Spawned.WorldRotation = pose.Rotation;
+		}
+	}
+
+	/// <summary>
+	/// Issue #2352 on a networked object. Its position and rotation are set one after the other in the fixed step that
+	/// spawns it. The rotation is still placing it, so it's drawn already turned, not turning from the rotation it was
+	/// created with, and a create message built from then on has it turned too. The one NetworkSpawn sent left before the
+	/// object was placed, so this says nothing about it. The two tests after this one check what the client is sent.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedWithSeparateWritesInFixedUpdateIsDrawnAndSentTurned()
+	{
+		var result = RunFixedStepPlacer( separateWrites: true, PlacerSpawn.BeforePlacing );
+
+		// Drawn and sampled come from separate state, so a failure reports both
+		var placed = FixedStepPlacer.PoseAt( 0 ).Rotation;
+		var firstDrawn = result.Drawn[0].Pose.Rotation;
+		var firstSampled = result.Sampled[0].Rotation;
+		Assert.IsTrue( firstDrawn.Distance( placed ) < 0.25f && firstSampled.Distance( placed ) < 0.25f,
+			$"placed at yaw {placed.Yaw()}, drawn at yaw {firstDrawn.Yaw()}, sampled for a create message at yaw {firstSampled.Yaw()}" );
+
+		AssertOnlyInterpolatesAfterPlacing( result );
+	}
+
+	/// <summary>
+	/// Issue #2352 on an object that's placed first and then spawned on the network. The create message that goes out to
+	/// the client has the position and rotation it was placed at, and that's where the client puts it. The message was
+	/// right without the fix too, but the host drew the object turning from the rotation it was created with.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedBeforeNetworkSpawnIsSentAndDrawnTurned()
+	{
+		var result = RunFixedStepPlacer( separateWrites: true, PlacerSpawn.AfterPlacing );
+		AssertClientGetsPlacedPose( result );
+		AssertOnlyInterpolatesAfterPlacing( result );
+	}
+
+	/// <summary>
+	/// Issue #2352 on an object that's spawned on the network and then placed, all in one batch group. The create message
+	/// waits for the group to end, so it goes out to the client with the position and rotation set after the spawn. Without
+	/// the fix it goes out at the right position but not turned.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedInNetworkSpawnBatchIsSentAndDrawnTurned()
+	{
+		var result = RunFixedStepPlacer( separateWrites: true, PlacerSpawn.BeforePlacingInBatch );
+		AssertClientGetsPlacedPose( result );
+		AssertOnlyInterpolatesAfterPlacing( result );
+	}
+
+	/// <summary>
+	/// The fixed step that places an object doesn't interpolate it. Moves in the steps after that interpolate as usual,
+	/// from the pose before each step. A control for issue #2352, placing with a single write always worked. Expected to
+	/// pass with and without the fix.
+	/// </summary>
+	[TestMethod]
+	public void ObjectPlacedInFixedUpdateOnlyInterpolatesLaterSteps()
+	{
+		AssertOnlyInterpolatesAfterPlacing( RunFixedStepPlacer( separateWrites: false, PlacerSpawn.BeforePlacing ) );
+	}
+
+	/// <summary>
+	/// What came of running a <see cref="FixedStepPlacer"/>.
+	/// </summary>
+	/// <param name="Drawn">The pose drawn each frame from the one that placed the object, with how many fixed steps had passed since then.</param>
+	/// <param name="Sampled">The pose a create message built at the end of each step would have.</param>
+	/// <param name="Sent">The pose in the create message the client was sent when the object spawned.</param>
+	/// <param name="Received">Where the client puts the object, going by that message alone.</param>
+	private sealed record PlacerResult( List<(float Step, Transform Pose)> Drawn, List<Transform> Sampled, Transform Sent, Transform Received );
+
+	/// <summary>
+	/// Runs a placer on the host for a few fixed steps, then has a client spawn the object from the create message it was sent.
+	/// </summary>
+	PlacerResult RunFixedStepPlacer( bool separateWrites, PlacerSpawn spawnOrder )
+	{
+		PlacerResult result = null;
+
+		WithFixedSteps( () =>
+		{
+			var scene = new Scene();
+			using var scope = scene.Push();
+			using var clientAndHost = new ClientAndHost( TypeLibrary );
+			clientAndHost.BecomeHost();
+
+			var placer = scene.CreateObject().Components.Create<FixedStepPlacer>();
+			placer.PlaceWithSeparateWrites = separateWrites;
+			placer.SpawnOrder = spawnOrder;
+
+			for ( var i = 0; i < 16 && !placer.Spawned.IsValid(); i++ )
+				scene.GameTick( 1.0 / 256.0 );
+
+			var go = placer.Spawned;
+			Assert.IsTrue( go.IsValid(), "the object should have been spawned" );
+			Assert.IsFalse( go.IsProxy );
+
+			var drawn = new List<(float Step, Transform Pose)>();
+			for ( var frame = 0; frame < 16; frame++ )
+			{
+				drawn.Add( ((float)((scene.TimeNow - placer.SpawnTime) * 64.0), go.Transform.InterpolatedLocal) );
+				scene.GameTick( 1.0 / 256.0 );
+			}
+
+			// Decoded from what went over the wire, not built for the test
+			var creates = clientAndHost.Client.Messages.Where( m => m.Payload is ObjectCreateMsg create && create.Guid == go.Id ).ToList();
+			Assert.AreEqual( 1, creates.Count, "the client should have been sent one create message" );
+
+			// The snapshots sent since would move the object on, leave the client only the create
+			clientAndHost.Client.Messages.Clear();
+			clientAndHost.Client.Messages.Add( creates[0] );
+
+			var clientScene = new Scene();
+			using var clientScope = clientScene.Push();
+			clientAndHost.BecomeClient();
+			clientAndHost.ProcessMessages();
+
+			var received = clientScene.Directory.FindByGuid( go.Id );
+			Assert.IsTrue( received.IsValid(), "the client should have the object" );
+
+			result = new PlacerResult( drawn, placer.Sampled, ((ObjectCreateMsg)creates[0].Payload).Transform, received.WorldTransform );
+		} );
+
+		return result;
+	}
+
+	static void AssertClientGetsPlacedPose( PlacerResult result )
+	{
+		var placed = FixedStepPlacer.PoseAt( 0 );
+		AssertPose( placed, result.Sent, "sent to the client" );
+		AssertPose( placed, result.Received, "received by the client" );
+	}
+
+	static void AssertOnlyInterpolatesAfterPlacing( PlacerResult result )
+	{
+		// At rest through the step that placed it, then evenly towards the pose each step sets
+		var drawn = result.Drawn;
+		for ( var frame = 0; frame < drawn.Count; frame++ )
+			AssertPose( FixedStepPlacer.PoseAt( MathF.Max( 0f, drawn[frame].Step - 1f ) ), drawn[frame].Pose, $"drawn on frame {frame}" );
+
+		var sampled = result.Sampled;
+		Assert.IsTrue( sampled.Count > 3, $"only ran {sampled.Count} steps" );
+		for ( var step = 0; step < sampled.Count; step++ )
+			AssertPose( FixedStepPlacer.PoseAt( Math.Max( 0, step - 1 ) ), sampled[step], $"sampled in step {step}" );
+	}
+
+	static void AssertPose( Transform expected, Transform actual, string context )
+	{
+		Assert.IsTrue( actual.Position.Distance( expected.Position ) < 0.1f, $"{context}: at {actual.Position}, expected {expected.Position}" );
+		Assert.IsTrue( actual.Rotation.Distance( expected.Rotation ) < 0.25f, $"{context}: turned {actual.Rotation.Angles()}, expected {expected.Rotation.Angles()}" );
 	}
 
 	void WithFixedSteps( Action run )
@@ -1594,6 +2062,67 @@ public class NetworkTest
 		Assert.AreEqual( expectedFaces, clientMesh.Mesh.FaceHandles.Count(), "Mesh geometry did not survive the snapshot" );
 	}
 
+	/// <summary>
+	/// Nearly every fragment of a compiled scene has an identity transform, and writing them all out made up much of
+	/// a large scene's join snapshot. They're left out, and the client still gets the same fragments in the same
+	/// order, from this snapshot or from one with every transform written.
+	/// </summary>
+	[TestMethod]
+	public async Task JoinSnapshotLeavesOutIdentityFragmentTransforms()
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+
+		var fragments = Enumerable.Range( 0, 64 )
+			.Select( i => new AggregateFragmentInfo( new BBox( new Vector3( i, 0, 0 ), new Vector3( i + 32, 32, 32 ) ) ) )
+			.ToList();
+
+		// Moved, turned and scaled, close enough to identity for == to say it is, and zero scale
+		var transforms = new Dictionary<int, Transform>
+		{
+			[5] = new Transform( new Vector3( 100, -20, 3.5f ) ),
+			[20] = new Transform( Vector3.Zero, new Rotation( 0, 0, 1, 0 ), new Vector3( 1, 2, 3 ) ),
+			[41] = new Transform( new Vector3( 0.00001f, 0, 0 ) ),
+			[63] = default,
+		};
+		foreach ( var (i, transform) in transforms )
+			fragments[i] = fragments[i] with { LocalTransform = transform };
+
+		var go = new GameObject( "Compiled geometry" );
+		go.Components.Create<AggregateRenderer>().Fragments = fragments;
+		var id = go.Id;
+
+		var snapshot = SnapshotMsg.Create();
+		SceneNetworkSystem.Instance.GetSnapshot( peers.Client, ref snapshot );
+
+		var sceneJson = JsonNode.Parse( snapshot.SceneData );
+		var written = sceneJson["GameObjects"].AsArray().Single( x => (Guid)x["__guid"] == id )["Components"].AsArray().Single()["Fragments"].AsArray();
+		Assert.AreEqual( fragments.Count, written.Count );
+		for ( int i = 0; i < written.Count; i++ )
+			Assert.AreEqual( transforms.ContainsKey( i ), written[i].AsObject().ContainsKey( "LocalTransform" ), $"Fragment {i} has its transform written: {written[i].ToJsonString()}" );
+
+		// The same scene as it used to be written, and still is in scenes already compiled
+		foreach ( var fragment in written )
+		{
+			if ( !fragment.AsObject().ContainsKey( "LocalTransform" ) )
+				fragment["LocalTransform"] = JsonNode.Parse( """{"Position":"0,0,0","Scale":"1,1,1","Rotation":"0,0,0,1"}""" );
+		}
+		var oldSnapshot = snapshot;
+		oldSnapshot.SceneData = sceneJson.ToJsonString();
+		Assert.IsTrue( snapshot.SceneData.Length < oldSnapshot.SceneData.Length, $"{snapshot.SceneData.Length} characters, {oldSnapshot.SceneData.Length} with every transform" );
+
+		peers.BecomeClient();
+		foreach ( var received in new[] { snapshot, oldSnapshot } )
+		{
+			await SceneNetworkSystem.Instance.SetSnapshotAsync( received );
+
+			var renderer = Game.ActiveScene.Directory.FindByGuid( id )?.Components.Get<AggregateRenderer>();
+			Assert.IsNotNull( renderer, "The client has the compiled geometry" );
+			CollectionAssert.AreEqual( fragments, renderer.Fragments, "The client has the host's fragments" );
+		}
+	}
+
 	private static PolygonMesh CreateQuadMesh()
 	{
 		var mesh = new PolygonMesh();
@@ -2147,6 +2676,127 @@ public class NetworkTest
 
 	private static int CreateMsgCount( TestConnection connection )
 		=> connection.Messages.Count( m => m.Payload is ObjectCreateMsg );
+
+	/// <summary>
+	/// Cloning a prefab of props under a networked object builds their procedural components without
+	/// refreshing the network root for each one - each refresh snapshots the whole root (sbox-public #1304).
+	/// Changing a prop's model once it's cloned still networks the updated components.
+	/// </summary>
+	[TestMethod]
+	public void PropPrefabClonedUnderNetworkedObjectDoesNotRefreshRoot()
+	{
+		using var scope = new Scene().Push();
+		using var clientAndHost = new ClientAndHost( TypeLibrary );
+		clientAndHost.BecomeHost();
+
+		var arrow = Model.Load( "models/arrow.vmdl" );
+
+		// Disabled, so the props never build their procedural components and the prefab has none of them
+		var template = new GameObject( false );
+		for ( int i = 0; i < 4; i++ )
+			new GameObject( template ).Components.Create<Prop>().Model = arrow;
+
+		Assert.AreEqual( 0, template.GetComponentsInChildren<ModelRenderer>( true ).Count(), "The prefab shouldn't carry procedural components" );
+
+		using var prefab = Helpers.RegisterPrefabFromJson( "prop_refresh_1304.prefab", template.Serialize().ToJsonString() );
+		template.DestroyImmediate();
+
+		var root = new GameObject();
+		root.NetworkSpawn();
+		clientAndHost.Client.Messages.Clear();
+
+		var clone = GameObject.Clone( "prop_refresh_1304.prefab", global::Transform.Zero, root );
+
+		var props = clone.GetComponentsInChildren<Prop>().ToArray();
+		Assert.AreEqual( 4, props.Length );
+		foreach ( var prop in props )
+		{
+			Assert.AreEqual( arrow, prop.Components.Get<ModelRenderer>()?.Model, "Cloned prop should build its renderer" );
+			Assert.IsNotNull( prop.Components.Get<ModelCollider>(), "Cloned prop should build its collider" );
+			Assert.IsNotNull( prop.Components.Get<Rigidbody>(), "Cloned prop should build its rigidbody" );
+		}
+
+		Assert.AreEqual( 0, PropRefreshMsgCount( clientAndHost.Client ), "Cloning props under a networked object refreshed the root" );
+
+		// Once cloned, a prop that changes its components under the networked object still networks them
+		var changed = props[0];
+		changed.Model = Model.Load( "models/dev/box.vmdl" );
+
+		var rendererRefreshed = clientAndHost.Client.Messages
+			.Select( m => m.Payload )
+			.OfType<ObjectRefreshComponentMsg>()
+			.Where( m => m.GameObjectId == changed.GameObject.Id )
+			.Select( m => JsonNode.Parse( m.JsonData ) )
+			.Any( json => json?["__type"]?.ToString().EndsWith( "ModelRenderer" ) == true
+				&& json["Model"]?.ToString().Contains( "models/dev/box" ) == true );
+
+		Assert.IsTrue( rendererRefreshed, "The changed prop's renderer with its new model should reach the client" );
+	}
+
+	/// <summary>
+	/// A clone that spawns itself in OnAwake is sent before its prop has built anything, so the prop's
+	/// components have to follow.
+	/// </summary>
+	[TestMethod]
+	public void PropCloneSpawnedInOnAwakeNetworksItsComponents()
+	{
+		using var scope = new Scene().Push();
+		using var clientAndHost = new ClientAndHost( TypeLibrary );
+		clientAndHost.BecomeHost();
+
+		var template = new GameObject( false );
+		template.Components.Create<SpawnOnAwake>();
+		template.Components.Create<Prop>().Model = Model.Load( "models/arrow.vmdl" );
+		clientAndHost.Client.Messages.Clear();
+
+		var clone = template.Clone( global::Transform.Zero );
+
+		Assert.IsTrue( clone.IsNetworkRoot, "The clone should have spawned itself" );
+		Assert.AreEqual( 1, CreateMsgCount( clientAndHost.Client ) );
+		AssertRendererRefreshed( clientAndHost.Client, clone );
+	}
+
+	/// <summary>
+	/// A prop added to an object that's already networked sends its components when it's first enabled.
+	/// </summary>
+	[TestMethod]
+	public void PropEnabledOnNetworkedChildNetworksItsComponents()
+	{
+		using var scope = new Scene().Push();
+		using var clientAndHost = new ClientAndHost( TypeLibrary );
+		clientAndHost.BecomeHost();
+
+		var root = new GameObject();
+		var child = new GameObject( root );
+		root.NetworkSpawn();
+
+		var prop = child.Components.Create<Prop>( false );
+		prop.Model = Model.Load( "models/arrow.vmdl" );
+		clientAndHost.Client.Messages.Clear();
+
+		prop.Enabled = true;
+
+		AssertRendererRefreshed( clientAndHost.Client, child );
+	}
+
+	private static void AssertRendererRefreshed( TestConnection connection, GameObject go )
+	{
+		var refreshed = connection.Messages
+			.Select( m => m.Payload )
+			.OfType<ObjectRefreshComponentMsg>()
+			.Where( m => m.GameObjectId == go.Id )
+			.Any( m => JsonNode.Parse( m.JsonData )?["__type"]?.ToString().EndsWith( "ModelRenderer" ) == true );
+
+		Assert.IsTrue( refreshed, "The prop's renderer should reach the client" );
+	}
+
+	private class SpawnOnAwake : Component
+	{
+		protected override void OnAwake() => GameObject.NetworkSpawn();
+	}
+
+	private static int PropRefreshMsgCount( TestConnection connection )
+		=> connection.Messages.Count( m => m.Payload is ObjectRefreshComponentMsg or ObjectDestroyComponentMsg or ObjectRefreshMsg );
 
 	private class VisibilityController : Component, Component.INetworkVisible
 	{

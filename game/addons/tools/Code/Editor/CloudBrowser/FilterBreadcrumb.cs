@@ -72,7 +72,7 @@ class FilterBreadcrumb : Widget
 			if ( isCurrent )
 				color = Theme.Text;
 			else if ( isLink && i == _hoveredIndex )
-				color = Theme.Blue;
+				color = Theme.Text;
 			else
 				color = Theme.TextLight;
 

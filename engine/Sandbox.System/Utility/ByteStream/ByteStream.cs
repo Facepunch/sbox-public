@@ -155,6 +155,50 @@ public unsafe ref struct ByteStream
 	/// </summary>
 	public void EnsureCanWrite( int size ) => GetWriteBuffer( size );
 
+	/// <summary>
+	/// Backfill a 7-bit length at the reserved byte. Small bodies stay in place.
+	/// </summary>
+	internal void FinishLengthPrefix( int start )
+	{
+		var length = position - start - 1;
+		var extra = System.Numerics.BitOperations.Log2( (uint)length ) / 7;
+		var buffer = GetWriteBuffer( extra );
+		if ( extra > 0 )
+		{
+			Buffer.BlockCopy( buffer, start + 1, buffer, start + 1 + extra, length );
+			position += extra;
+			usedSize = Math.Max( usedSize, position );
+		}
+
+		while ( length >= 128 )
+		{
+			buffer[start++] = (byte)((length & 127) | 128);
+			length >>= 7;
+		}
+		buffer[start] = (byte)length;
+	}
+
+	internal ByteStream ReadLengthPrefixedStream()
+	{
+		int length = 0;
+		for ( int shift = 0; shift <= 28; shift += 7 )
+		{
+			if ( !TryRead<byte>( out var b ) || (shift == 28 && b > 7) )
+				break;
+
+			length |= (b & 127) << shift;
+			if ( b < 128 )
+			{
+				if ( length > ReadRemaining )
+					break;
+
+				return ReadByteStream( length );
+			}
+		}
+
+		throw new InvalidDataException( "Invalid BytePack struct length." );
+	}
+
 	// Validates the stream and returns the backing buffer, growing it first if it can't fit `size` more bytes.
 	byte[] GetWriteBuffer( int size )
 	{
@@ -800,13 +844,35 @@ public unsafe ref struct ByteStream
 		return CreateReader( compressedStream.ToArray() );
 	}
 
-	public ByteStream Decompress()
+	public ByteStream Decompress() => Decompress( int.MaxValue );
+
+	/// <summary>
+	/// Throws as soon as it unpacks to more than <paramref name="maxSize"/> bytes. For data that isn't ours: gzip can
+	/// make a thousand times its size of it, and doesn't say how much beforehand.
+	/// </summary>
+	internal ByteStream Decompress( int maxSize )
 	{
 		using var compressedStream = new MemoryStream( ToArray() );
 		using var decompressedStream = new MemoryStream();
 		using var gzipStream = new GZipStream( compressedStream, CompressionMode.Decompress );
 
-		gzipStream.CopyTo( decompressedStream );
+		var buffer = ArrayPool<byte>.Shared.Rent( 80 * 1024 );
+
+		try
+		{
+			int read;
+			while ( (read = gzipStream.Read( buffer )) > 0 )
+			{
+				if ( read > maxSize - decompressedStream.Length )
+					throw new InvalidDataException( $"Compressed data unpacks to more than {maxSize} bytes" );
+
+				decompressedStream.Write( buffer, 0, read );
+			}
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return( buffer );
+		}
 
 		return CreateReader( decompressedStream.ToArray() );
 	}

@@ -51,13 +51,11 @@ internal static class TypeResolver
 								=> new ArgSnapshotOutput( new ArgString { IsNativeReturn = true } ) { Name = parameter.Name },
 							(true, ArgFlagsWrapper { Base: ArgString text } ) when text.GetType() == typeof( ArgString ) && text.HasFlag( "out" )
 								=> throw new FormatException( $"Additional modifiers on out string {parameter.Name} are unsupported." ),
-							(_, ArgFlagsWrapper { Base: ArgString or ArgQString } text ) when text.HasFlag( "out" )
+							(_, ArgFlagsWrapper { Base: ArgString } text ) when text.HasFlag( "out" )
 								=> throw new FormatException( $"Use a native out string for output parameter {parameter.Name}." ),
 							(true, ArgArray { Base: var element } ) when element.Flags is ["out"] && element is ArgScalar or ArgDefinedStruct { Type.IsPointer: false }
 								=> new ArgSnapshotOutput( new ArgArrayReturn( element ) ) { Name = parameter.Name },
 							(true, ArgArray { Base: ArgScalar { ManagedType: "byte", Flags: null } } ) => new ArgSpanInput( "byte" ) { Name = parameter.Name },
-							(true, ArgArray { Base: ArgQPointF point } ) when point.GetType() == typeof( ArgQPointF ) && point.Flags == null
-								=> new ArgSpanInput( "Vector2", "WidgetUtil::ToQPolygonF" ) { Name = parameter.Name },
 							(_, ArgArray { Base.Flags: not null } ) => throw new FormatException( $"Unsupported modifiers on array {parameter.Name}." ),
 							_ => parameter
 						};
@@ -114,14 +112,6 @@ internal static class TypeResolver
 
 		foreach ( Class c in d.Classes )
 			Inherit( c );
-
-		foreach ( Class c in d.NativeClasses )
-		{
-			if ( c.HasAttribute( "SharedDataPointer" ) && !c.Functions.Any( f => f.Name == "Dispose" ) )
-			{
-				throw new FormatException( $"[SharedDataPointer] class {c.ManagedNameWithNamespace} must declare a Dispose() method." );
-			}
-		}
 	}
 
 	private static Arg ResolveNativeReturn( Definition d, Arg arg, bool field = false )
@@ -132,11 +122,7 @@ internal static class TypeResolver
 		}
 
 		var element = arg is ArgFlagsWrapper wrapper ? wrapper.Base : arg;
-		if ( element is ArgQString )
-		{
-			arg = arg.Wrap( new ArgString { Name = arg.Name, Flags = arg.Flags, IsNativeReturn = true } );
-		}
-		else if ( element.GetType() == typeof( ArgString ) )
+		if ( element.GetType() == typeof( ArgString ) )
 		{
 			((ArgString)element).IsNativeReturn = true;
 		}
@@ -182,8 +168,6 @@ internal static class TypeResolver
 
 	private static Arg ClassArgument( ArgUnknown au, Class c )
 	{
-		return c.HasAttribute( "SharedDataPointer" )
-			? au.Wrap( new ArgSharedDataPointer( c, au.Name, au.Flags ) )
-			: au.Wrap( new ArgDefinedClass( c, au.Name, au.Flags ) );
+		return au.Wrap( new ArgDefinedClass( c, au.Name, au.Flags ) );
 	}
 }

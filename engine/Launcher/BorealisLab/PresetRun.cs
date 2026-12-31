@@ -75,7 +75,7 @@ internal static class PresetRun
 		// Validation with -vulkan_enable_validation, as the render tests ask for it, or -validation; synchronisation validation
 		// too with -sync-validation, as map runs take it
 		var validation = Args.Has( "-vulkan_enable_validation" ) || Args.Has( "-validation" ) || Args.Has( "-sync-validation" );
-		using var gpu = GpuDevice.Create( new DeviceOptions { ApplicationName = "Borealis Lab", Validation = validation, SynchronizationValidation = Args.Has( "-sync-validation" ), Presentation = false, Message = Message } );
+		using var gpu = GpuDevice.Create( new DeviceOptions { ApplicationName = "Borealis Lab", Validation = validation, SynchronizationValidation = Args.Has( "-sync-validation" ), Presentation = false, PreferredAdapter = Args.String( "-adapter" ), ShaderStatistics = Args.Has( "-shader-stats" ), Message = Message } );
 		using var device = new BackendDevice( gpu );
 		GoldenTruthRun.Adapter = gpu.Adapter.Name;
 
@@ -135,6 +135,7 @@ internal static class PresetRun
 
 		gpu.WaitIdle();
 		RenderHost.Current = previousHost;
+		if ( gpu.ShaderStatistics.Count > 0 ) System.IO.File.WriteAllText( System.IO.Path.Combine( folder, "shader-stats.csv" ), Maps.MapRealRun.ShaderStatisticsCsv( gpu.ShaderStatistics ) );
 
 		// Validation messages from the last preset's teardown
 		if ( GoldenTruthRun.Enabled && !GoldenTruthRun.Finish() ) results.Add( ("(teardown)", false, "validation messages after the last check") );
@@ -191,6 +192,7 @@ internal static class PresetRun
 			Source2Backend.SavePng( ModelParity.ReadBack( device, target, width, height ), width, height, path );
 			backend.Phase( $"{preset.Name}: {captureFrame} frames, captured to {path}" );
 			Log.Info( $"Borealis Lab: {preset.Name}: {renderer.Stats}" );
+			if ( Args.Has( "-passes" ) || device.Gpu.Counters is not null ) Time( backend, device, preset, () => renderer.Render( lab.World, view, target ), width * height );
 		}
 		finally
 		{
@@ -198,6 +200,49 @@ internal static class PresetRun
 			device.Gpu.WaitIdle();
 			target.Dispose();
 			renderer.Dispose();
+		}
+	}
+
+	/// <summary>
+	/// <c>-passes</c>: the captured frame drawn <c>-frames N</c> (300) more times with the GPU's time in each pass, printed as
+	/// a table. <c>-gpucounters</c> samples the hardware's counters after them.
+	/// </summary>
+	static void Time( Source2Backend backend, BackendDevice device, LabPreset preset, Action render, int pixels )
+	{
+		var statistics = Args.Has( "-pass-stats" );
+		using var timer = new PassTimer( device.Gpu, statistics );
+		var passes = new Maps.PassTotals();
+		var timings = new List<PassTimer.Timing>();
+		long frame = 0;
+		device.PassTimer = timer;
+
+		void Frame()
+		{
+			backend.BeginFrame();
+			device.BeginFrame();
+			timer.BeginFrame( frame );
+			RenderHost.Current.NextFrame();
+			render();
+			backend.EndFrame();
+			if ( frame >= 3 && timer.TryRead( frame - 3, timings ) ) passes.Add( timings );
+			frame++;
+		}
+
+		try
+		{
+			var frames = Math.Max( Args.Int( "-frames", 300 ), 10 );
+
+			// The clocks come up over the first ones
+			for ( var i = 0; i < frames / 3; i++ ) Frame();
+			passes.Clear();
+			for ( var i = 0; i < frames; i++ ) Frame();
+			Console.WriteLine( passes.Describe( preset.Name, pixels, statistics ) );
+			if ( device.Gpu.Counters is { } counters ) Console.WriteLine( Maps.GpuCounterRun.Run( counters, passes, preset.Name, Frame, new() ) );
+		}
+		finally
+		{
+			device.PassTimer = null;
+			device.Gpu.WaitIdle();
 		}
 	}
 

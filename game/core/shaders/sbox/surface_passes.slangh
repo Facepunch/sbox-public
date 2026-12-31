@@ -544,6 +544,7 @@ float4 SurfaceShadeCombiner( PixelInput i, SurfaceOutput s, uint opacityTexture,
 	s_bSpecularDropped = !s.Specular;
 	s_bScreenReflectionsDropped = !s.ScreenReflections;
 	CombinerInput f = ShadingModelStandard::MaterialToCombinerInput( m );
+	f.bThinSurface = s.ThinSurface;
 	f.vRoughness = m.Roughness.xx;   // the final combiner adjusts it by the geometric normal itself
 	SurfaceKeepNormals( f.vNormalWs.xyz, f.vRoughness.x );
 	f.flAmbientOcclusionDirectDiffuse = s.AmbientOcclusionDirectDiffuse;
@@ -719,6 +720,7 @@ struct SurfaceLighting : ISurfaceLighting
 	SurfaceLight Lit( SurfaceOutput s, bool ownSpecular, float3 specularColor )
 	{
 		CombinerInput f = ShadingModelStandard::MaterialToCombinerInput( ToClassicMaterial( Pixel, s ) );
+		f.bThinSurface = s.ThinSurface;
 		if ( ownSpecular ) f.vSpecularColor = specularColor;
 		LightingTerms_t terms = InitLightingTerms();
 		ComputeDirectLighting( terms, f );

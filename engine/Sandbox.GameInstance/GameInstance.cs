@@ -117,6 +117,10 @@ internal class GameInstance : IGameInstance
 		// Tear down the active scene while content is still mounted so native handles remain valid during cleanup
 		Game.Shutdown();
 
+		// Again, because every game shares this. Joining a server or loading another game gets here without Close, and
+		// after Close the scene can still set it until it's gone.
+		Mouse.Visibility = MouseVisibility.Auto;
+
 		GlobalContext.Current.UISystem.Clear();
 
 		// Destroy resource manifests before unmounting their package or network-backed files.

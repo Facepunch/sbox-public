@@ -27,6 +27,13 @@ partial class Gizmo
 		public static bool This => (IsLeftMouseDown || Active.HasReleaseInput) && Active.current.PressedPath == Path;
 
 		/// <summary>
+		/// True if a handle inside this scope owns the press, including the release frame.
+		/// </summary>
+		public static bool IsChild => (IsLeftMouseDown || Active.HasReleaseInput)
+			&& Active.current.PressedPath is { } pressed && pressed.Length > Path.Length
+			&& pressed[Path.Length] == '/' && pressed.StartsWith( Path, StringComparison.Ordinal );
+
+		/// <summary>
 		/// True if any object is currently pressed
 		/// </summary>
 		public static bool Any => Instance.HasActivePress;

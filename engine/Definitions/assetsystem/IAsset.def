@@ -1,6 +1,5 @@
 ﻿
 #include "assetsystem/iassetsystem.h"
-#include "toolframework2/itoolframework2.h"
 
 native enum AssetLocation_t;
 native enum AssetRelatedPathType_t;
@@ -25,20 +24,6 @@ native class IAsset
 	bool CanReload();
 	bool CanRecompile();
 	uint GetAssetIndexInt();
-	bool OpenInTool();
-
-	inline bool OpenInSecondaryTool( string tool )
-	{
-		EngineToolID_t nEditorTool = g_pToolFramework2->FindEngineTool( tool );
-		if ( nEditorTool == ENGINE_TOOL_INVALID )
-			return false;
-
-		CUtlVector< IAsset* > assetFiles;
-		assetFiles.AddToTail( self );
-		g_pToolFramework2->GetEngineToolByID( nEditorTool )->OpenInTool( assetFiles );
-
-		return true;
-	}
 
 	void GetAssetsIDependOn( CUtlVectorAsset pOutAssetsIDependOn, bool bDeep );
 	void GetAssetsIParent(  CUtlVectorAsset pOutChildren, bool bDeep );

@@ -5,7 +5,7 @@ namespace SceneTests;
 [TestClass, DoNotParallelize]
 public class GizmoInputTests
 {
-	sealed class View : IDisposable
+	internal sealed class View : IDisposable
 	{
 		internal readonly SceneCamera Camera = new()
 		{
@@ -76,7 +76,7 @@ public class GizmoInputTests
 		using var view = new View();
 		view.Frame( 200, false );
 		view.Pointer( 0, true );
-		// The widget renders before the editor copies Qt's buttons into Input
+		// The widget renders before the editor copies the buttons into Input
 		view.Frame( 0, false );
 		Assert.IsTrue( view.Frame( 50, true ) );
 		Assert.AreEqual( 50f, view.Position.y, 0.001f );
@@ -104,6 +104,28 @@ public class GizmoInputTests
 		}
 		Assert.IsFalse( view.Frame( 200, false ) );
 		Assert.AreEqual( Vector3.Zero, view.Position );
+	}
+
+	[TestMethod]
+	public void PressedChildBelongsOnlyToItsParentScopeThroughRelease()
+	{
+		using var view = new View();
+		view.Frame( 0, false );
+		view.Pointer( 0, true );
+		view.Pointer( 0, false );
+		view.Gizmo.Input = view.Input( 200, false );
+		using var instance = view.Gizmo.PushScope();
+		using ( Gizmo.Scope( "too" ) )
+			Assert.IsFalse( Gizmo.Pressed.IsChild );
+		using var tool = Gizmo.Scope( "tool" );
+		Assert.IsTrue( Gizmo.Pressed.IsChild );
+		using ( Gizmo.Scope( "handle" ) )
+		{
+			Assert.IsTrue( Gizmo.Pressed.This );
+			Assert.IsFalse( Gizmo.Pressed.IsChild );
+		}
+		Gizmo.Pressed.ClearPath();
+		Assert.IsFalse( Gizmo.Pressed.IsChild );
 	}
 
 	[TestMethod]

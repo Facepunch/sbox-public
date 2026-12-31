@@ -43,7 +43,7 @@ internal class MountAsset : Asset
 	internal override int FindIntEditInfo( string name ) => 0;
 	public override string FindStringEditInfo( string name ) => null;
 
-	public override void OpenInEditor( string nativeEditor = null )
+	public override void OpenInEditor()
 	{
 		var opened = file.Type switch
 		{

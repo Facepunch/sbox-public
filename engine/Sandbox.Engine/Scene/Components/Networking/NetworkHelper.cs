@@ -69,11 +69,13 @@ public sealed class NetworkHelper : Component, Component.INetworkListener
 	Transform FindSpawnLocation()
 	{
 		//
-		// If they have spawn point set then use those
+		// If they have spawn point set then use those. A Hammer map's entities are missing here: the map makes
+		// them after the scene's references are read, with new ids each time.
 		//
-		if ( SpawnPoints is not null && SpawnPoints.Count > 0 )
+		var chosen = SpawnPoints?.Where( x => x.IsValid() ).ToList();
+		if ( chosen is not null && chosen.Count > 0 )
 		{
-			return Random.Shared.FromList( SpawnPoints, default ).WorldTransform;
+			return Random.Shared.FromList( chosen, default ).WorldTransform;
 		}
 
 		//

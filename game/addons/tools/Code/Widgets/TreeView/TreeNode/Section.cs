@@ -35,20 +35,20 @@ public partial class TreeNode
 
 			if ( item.Selected )
 			{
-				Paint.SetPen( Theme.Primary.WithAlpha( 0.9f ) );
-				Paint.SetBrush( Theme.Primary.WithAlpha( 0.1f ) );
-				Paint.DrawRect( backgroundRect.Shrink( 2 ) );
+				Paint.ClearPen();
+				Paint.SetBrush( Theme.SelectedBackground );
+				Paint.DrawRect( backgroundRect );
 			}
 			else if ( item.Hovered )
 			{
-				Paint.SetPen( Theme.Primary.WithAlpha( 0.9f ) );
-				Paint.SetBrush( Color.Black.WithAlpha( open ? 0.7f : 0.6f ) );
-				Paint.DrawRect( backgroundRect.Shrink( 1 ) );
+				Paint.ClearPen();
+				Paint.SetBrush( Theme.Highlight );
+				Paint.DrawRect( backgroundRect );
 			}
 			else
 			{
 				Paint.ClearPen();
-				Paint.SetBrush( Color.Black.WithAlpha( open ? 0.7f : 0.6f ) );
+				Paint.SetBrush( Theme.SurfaceBackground );
 				Paint.DrawRect( backgroundRect );
 			}
 

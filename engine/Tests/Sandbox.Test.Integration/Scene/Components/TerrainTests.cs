@@ -401,8 +401,7 @@ public class TerrainComponentTest
 		Assert.IsNull( terrain.Storage );
 		Assert.IsTrue( terrain.EnableCollision );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.Off, terrain.RenderType, "Terrain defaults to not casting shadows" );
-		Assert.AreEqual( 6, terrain.ClipMapLodLevels );
-		Assert.AreEqual( 256, terrain.ClipMapLodExtentTexels );
+		Assert.AreEqual( 1.0f, terrain.LodPixelError );
 		Assert.AreEqual( 1, terrain.SubdivisionFactor );
 
 		Assert.AreEqual( 0.0f, terrain.TerrainSize, "Size reads zero with no storage" );
@@ -410,15 +409,10 @@ public class TerrainComponentTest
 		terrain.TerrainSize = 5000.0f;
 		Assert.AreEqual( 0.0f, terrain.TerrainSize, "Size writes are ignored with no storage" );
 
-		terrain.ClipMapLodLevels = 0;
-		Assert.AreEqual( 1, terrain.ClipMapLodLevels, "LOD levels clamp to a minimum of 1" );
-		terrain.ClipMapLodLevels = 12;
-		Assert.AreEqual( 8, terrain.ClipMapLodLevels, "LOD levels clamp to a maximum of 8" );
-
-		terrain.ClipMapLodExtentTexels = 8;
-		Assert.AreEqual( 16, terrain.ClipMapLodExtentTexels, "Extent texels clamp to a minimum of 16" );
-		terrain.ClipMapLodExtentTexels = 4096;
-		Assert.AreEqual( 2048, terrain.ClipMapLodExtentTexels, "Extent texels clamp to a maximum of 2048" );
+		terrain.LodPixelError = 0.0f;
+		Assert.AreEqual( 0.25f, terrain.LodPixelError, "LOD pixel error clamps to a minimum of 0.25" );
+		terrain.LodPixelError = 100.0f;
+		Assert.AreEqual( 8.0f, terrain.LodPixelError, "LOD pixel error clamps to a maximum of 8" );
 
 		terrain.SubdivisionFactor = 0;
 		Assert.AreEqual( 1, terrain.SubdivisionFactor, "Subdivision factor clamps to 1..4" );
@@ -458,19 +452,17 @@ public class TerrainComponentTest
 		Assert.IsTrue( terrain.Active );
 		Assert.IsNull( terrain.Storage );
 
-		terrain.ClipMapLodLevels = 4;
-		terrain.ClipMapLodExtentTexels = 128;
+		terrain.LodPixelError = 2.0f;
 		terrain.SubdivisionFactor = 2;
 
-		Assert.AreEqual( 4, terrain.ClipMapLodLevels );
-		Assert.AreEqual( 128, terrain.ClipMapLodExtentTexels );
+		Assert.AreEqual( 2.0f, terrain.LodPixelError );
 		Assert.AreEqual( 2, terrain.SubdivisionFactor );
 		Assert.AreEqual( baseline, scene.SceneWorld.SceneObjects.Count(), "no clipmap without storage" );
 
 		terrain.Storage = CreateSmallStorage();
 		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "the clipmap, once there's storage" );
 
-		terrain.ClipMapLodLevels = 5;
+		terrain.SubdivisionFactor = 3;
 		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "a setting rebuilds the one clipmap" );
 
 		go.Destroy();
@@ -496,8 +488,7 @@ public class TerrainComponentTest
 		var terrain = go.Components.Create<Terrain>( false );
 		terrain.Storage = CreateSmallStorage();
 		terrain.EnableCollision = false;
-		terrain.ClipMapLodLevels = 4;
-		terrain.ClipMapLodExtentTexels = 128;
+		terrain.LodPixelError = 2.0f;
 		terrain.SubdivisionFactor = 2;
 		terrain.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
 		terrain.MaterialOverride = mat;
@@ -510,8 +501,7 @@ public class TerrainComponentTest
 		Assert.IsFalse( loaded.Enabled, "The disabled state should round trip" );
 		Assert.IsNull( loaded.Storage, "A pathless programmatic storage serializes as null and does not survive" );
 		Assert.IsFalse( loaded.EnableCollision );
-		Assert.AreEqual( 4, loaded.ClipMapLodLevels );
-		Assert.AreEqual( 128, loaded.ClipMapLodExtentTexels );
+		Assert.AreEqual( 2.0f, loaded.LodPixelError );
 		Assert.AreEqual( 2, loaded.SubdivisionFactor );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.ShadowsOnly, loaded.RenderType );
 		Assert.AreEqual( mat.Name, loaded.MaterialOverride?.Name, "Material override should round trip by path" );
@@ -697,6 +687,85 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
+	/// True if adding a heightfield gets as far as asking Box3D for the shape. A destroyed collider has no
+	/// GameObject to read tags from, so describing the shape throws just before Box3D is asked. A moving
+	/// body that isn't turned away is caught there, rather than by the access violation that follows.
+	/// </summary>
+	static bool AsksForHeightfield( PhysicsBody body, Collider destroyed, PhysicsGroupDescription cooked = null )
+	{
+		var body3d = (PhysicsBody3d)body._body;
+		using var creation = body3d.BeginShapeCreation( destroyed );
+
+		try
+		{
+			var shape = cooked is null
+				? body.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 )
+				: body3d.AddHeightFieldShape( cooked, 2, 1, 1, default );
+
+			Assert.IsNull( shape );
+			return false;
+		}
+		catch ( NullReferenceException )
+		{
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Box3D only creates heightfields on static bodies and returns a null shape id for any other,
+	/// which the native shape was built from. A moving body gets no heightfield, from samples or
+	/// cooked, while a static one still does, and a terrain on a Rigidbody builds no collider on it.
+	/// </summary>
+	[TestMethod]
+	public void HeightfieldNeedsStaticBody()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var destroyed = scene.CreateObject().Components.Create<BoxCollider>( false );
+		destroyed.Destroy();
+		Assert.IsNull( destroyed.GameObject );
+
+		// Holds no heightfield, but every call below stops before the cooked data is read
+		var cooked = PhysicsGroupDescription.Create( $"terrain_tests/{Guid.NewGuid():N}.vphys", [new PhysicsBodyBuilder().AddBox( new Vector3( 8 ) )] );
+
+		var ground = new PhysicsBody( scene.PhysicsWorld ) { BodyType = PhysicsBodyType.Static };
+		Assert.IsTrue( AsksForHeightfield( ground, destroyed ), "A static body can hold a heightfield" );
+		Assert.IsTrue( AsksForHeightfield( ground, destroyed, cooked ), "A static body can hold a cooked heightfield" );
+
+		foreach ( var type in new[] { PhysicsBodyType.Dynamic, PhysicsBodyType.Keyframed } )
+		{
+			var moving = new PhysicsBody( scene.PhysicsWorld ) { BodyType = type };
+			Assert.IsFalse( AsksForHeightfield( moving, destroyed ), $"Box3D has no heightfield to give a {type} body" );
+			Assert.IsFalse( AsksForHeightfield( moving, destroyed, cooked ), $"Box3D has no cooked heightfield to give a {type} body" );
+
+			Assert.IsNull( moving.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 ) );
+			Assert.AreEqual( 0, moving.ShapeCount );
+		}
+
+		var shape = ground.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 );
+		Assert.IsTrue( shape.IsValid() );
+		Assert.IsTrue( shape.IsHeightfieldShape );
+		Assert.AreSame( ground, shape.Body );
+		Assert.AreEqual( 1, ground.ShapeCount );
+
+		var go = scene.CreateObject();
+		var rigidbody = go.Components.Create<Rigidbody>();
+		rigidbody.Gravity = false;
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = CreateSmallStorage();
+		terrain.Enabled = true;
+
+		Assert.AreSame( rigidbody, terrain.Rigidbody );
+		Assert.AreNotEqual( PhysicsBodyType.Static, rigidbody.PhysicsBody.BodyType );
+		Assert.AreEqual( 0, terrain.Shapes.Count, "No heightfield on the moving body" );
+		Assert.AreEqual( 0, rigidbody.PhysicsBody.ShapeCount );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
 	/// CPU height edits reach the collider in place: UpdateCollision pushes the new heights
 	/// into the live heightfield shape and expands its cached local AABB so raised terrain is
 	/// no longer culled by the broadphase or the height field's narrowphase early-out. The
@@ -790,6 +859,125 @@ public class TerrainComponentTest
 		Assert.AreEqual( 1000.0f, colliderHeightAtNotification, 1.0f, "Storage changes reach the live collider before notification" );
 
 		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	static Terrain CreateDrawnTerrain( Scene scene )
+	{
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = CreateSmallStorage();
+		terrain.Enabled = true;
+
+		// Creating the texture maps does this, on a machine with a GPU
+		terrain.BuildHeightData();
+		return terrain;
+	}
+
+	static ushort HighestBound( Terrain terrain )
+	{
+		Assert.IsTrue( terrain._heightBounds.Query( 0, 0, 64, 64, out _, out var high ) );
+		return high;
+	}
+
+	/// <summary>
+	/// Editing heights refreshes what culling and detail go by, however the edit gets to the GPU. Left stale, raised ground is
+	/// culled while it's on screen, and new relief is drawn as the flat ground it was.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void HeightEditsRefreshBoundsAndErrors( bool syncWholeTexture )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var terrain = CreateDrawnTerrain( scene );
+		var region = new RectInt( 40, 40, 8, 8 );
+
+		Assert.IsTrue( HighestBound( terrain ) < ushort.MaxValue );
+		var before = terrain._lodTree.Error( 1, 1, 1 );
+
+		terrain.Storage.HeightMap[44 * 64 + 45] = ushort.MaxValue;
+		if ( syncWholeTexture ) terrain.SyncGPUTexture();
+		else terrain.ApplyStorageChanges( Terrain.SyncFlags.Height, region );
+
+		Assert.AreEqual( ushort.MaxValue, HighestBound( terrain ), "Culling knows the new height at once" );
+		Assert.AreEqual( syncWholeTexture ? new RectInt( 0, 0, 64, 64 ) : region, terrain._staleErrors, "Its errors aren't known yet" );
+
+		terrain._lodTreeBuild.Wait();
+		terrain.ApplyLodTree();
+		Assert.IsNull( terrain._staleErrors );
+		Assert.IsTrue( terrain._lodTree.Error( 1, 1, 1 ) > before, "The spike is an error to draw coarse" );
+
+		var bounds = terrain._heightBounds;
+		terrain.Storage.ControlMap[10 * 64 + 10] = new CompactTerrainMaterial( 0 ) { IsHole = true }.Packed;
+		terrain.ApplyStorageChanges( Terrain.SyncFlags.Control, new RectInt( 10, 10, 1, 1 ) );
+		Assert.AreSame( bounds, terrain._heightBounds, "Painting doesn't change heights" );
+		Assert.AreEqual( 1, terrain._holes.Count );
+		Assert.IsTrue( terrain._holes.HasEdge( 0, 0, 0 ) );
+
+		terrain.GameObject.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// A region sculpted on the GPU stays at full detail until that region is read back, whatever else is read back or built
+	/// meanwhile, and its errors stay unknown until a build that started after it was.
+	/// </summary>
+	[TestMethod]
+	public void SculptedRegionsWaitForTheirOwnReadBack()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var terrain = CreateDrawnTerrain( scene );
+
+		var a = new RectInt( 0, 0, 8, 8 );
+		var b = new RectInt( 30, 30, 8, 8 );
+
+		terrain.HeightsChangedOnGpu( a );
+		terrain.HeightsChangedOnGpu( new RectInt( 4, 0, 8, 8 ) );
+		Assert.AreEqual( 1, terrain._unread.Count, "A stroke's dabs are one region" );
+		terrain.HeightsChangedOnGpu( b );
+
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, a );
+		Assert.AreEqual( 2, terrain._unread.Count, "Only part of the first stroke was read" );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Control, new RectInt( 0, 0, 64, 64 ) );
+		Assert.AreEqual( 2, terrain._unread.Count, "Heights weren't read" );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, new RectInt( 0, 0, 12, 8 ) );
+		Assert.AreEqual( (b, Terrain.SyncFlags.Height), terrain._unread.Single() );
+
+		// The first read back's build finishes having started before the second: its result is used, but not trusted there
+		var first = terrain._lodTreeBuild;
+		first.Wait();
+		if ( terrain._lodTreeBuild == first )
+		{
+			terrain.HeightsChanged( a );
+			terrain._lodTreeBuild = first;
+			terrain.ApplyLodTree();
+		}
+
+		// Builds finish until they've caught up. The unread stroke is still unread
+		while ( terrain._lodTreeBuild is { } build )
+		{
+			Assert.IsNotNull( terrain._staleErrors );
+			build.Wait();
+			terrain.ApplyLodTree();
+		}
+
+		Assert.IsNull( terrain._staleErrors );
+		Assert.AreEqual( 1, terrain._unread.Count, "No build stands in for a read back" );
+
+		// Up to the map's last row and column, though the brush goes past them
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, b );
+		terrain.HeightsChangedOnGpu( new RectInt( 60, 60, 20, 20 ) );
+		terrain.ReadBackFromGpu( Terrain.SyncFlags.Height, new RectInt( 60, 60, 4, 4 ) );
+		Assert.AreEqual( 0, terrain._unread.Count );
+
+		terrain.ControlChangedOnGpu( b );
+		terrain.SyncGPUTexture();
+		Assert.AreEqual( 0, terrain._unread.Count, "Uploading the CPU's maps overwrites what wasn't read" );
+
+		terrain.GameObject.Destroy();
 		scene.ProcessDeletes();
 	}
 
@@ -981,7 +1169,7 @@ public class TerrainComponentTest
 		var localPlanes = new Plane[6];
 		foreach ( var transform in CullTransforms )
 		{
-			TerrainClipmapCuller.ToLocalPlanes( frustum, transform, localPlanes );
+			TerrainLodSelection.ToLocalPlanes( frustum, transform, localPlanes );
 			var local = new Frustum( localPlanes[1], localPlanes[0], localPlanes[2], localPlanes[3], localPlanes[4], localPlanes[5] );
 
 			for ( int i = 0; i < 4000; i++ )

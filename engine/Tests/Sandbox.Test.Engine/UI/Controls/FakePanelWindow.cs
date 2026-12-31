@@ -12,6 +12,7 @@ namespace UITests.Controls;
 sealed class FakePanelWindow : IPanelWindow, IPopupHost
 {
 	public bool CloseRequested;
+	public Action OnCloseRequested;
 
 	public IntPtr Handle { get; init; }
 	public UISurface Surface { get; set; }
@@ -22,7 +23,11 @@ sealed class FakePanelWindow : IPanelWindow, IPopupHost
 	public Vector2 ToSurface( Vector2 windowPosition ) => windowPosition;
 	public bool Frame() => false;
 	public Sdl.HitTestResult HitTest( Vector2 position ) => Sdl.HitTestResult.Normal;
-	public void RequestClose() => CloseRequested = true;
+	public void RequestClose()
+	{
+		CloseRequested = true;
+		OnCloseRequested?.Invoke();
+	}
 	public void Moved() { }
 	public void Resized() { }
 	public int WindowState { get; private set; }

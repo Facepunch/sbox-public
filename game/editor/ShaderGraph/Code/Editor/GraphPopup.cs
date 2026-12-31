@@ -11,21 +11,7 @@ namespace Editor.ShaderGraph;
 	.shadergraph-popup .textentry { flex-shrink: 0; }
 	.shadergraph-popup .colorpickercontrol .buttongroup > .button.active { color: white; }
 	.shadergraph-popup.dropdown { background-color: #292d2e; transition: none; }
-	.graph-search .buttongroup .button { flex-grow: 1; flex-basis: 0; transition: none; }
-	.graph-search .empty { flex-grow: 1; align-items: center; text-align: center; color: #b3bab7; }
-	.graph-search .row { overflow: hidden; transition: none; }
-	.graph-search .row.chosen:not(:hover) { background-color: #304c69; }
-	.graph-search .button-right-column { flex-shrink: 1; min-width: 0; }
-	.graph-search .row .button-right-column { flex-direction: row; flex-grow: 1; align-items: center; }
-	.graph-search .button-text, .graph-search .button-help { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-	.graph-search .button-help { margin-left: auto; padding-left: 8px; font-size: 10px; opacity: 0.72; max-width: 44%; }
 	.shadergraph-popup.embedded { border-radius: 7px; background-color: #292d2e; box-shadow: 0 5px 16px #0008; }
-	.shadergraph-popup.embedded > .caption { font-size: 11px; font-weight: 600; margin-bottom: 6px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-	.shadergraph-popup.embedded VectorControl { gap: 4px; }
-	.shadergraph-popup.embedded NumberEntry { background-color: #171a1b; border-radius: 5px; }
-	.shadergraph-popup.embedded NumberEntry:hover { border-color: #82baff; }
-	.shadergraph-popup.embedded NumberEntry > .prefix-label { opacity: 1; width: 19px; margin-right: 5px; }
-	.shadergraph-popup.embedded NumberEntry.z > .prefix-label { color: #80b7ff; }
 	""" )]
 internal sealed class GraphPopup : UI.Popup
 {
@@ -45,8 +31,6 @@ internal sealed class GraphPopup : UI.Popup
 		AnchorRect = anchor;
 		if ( embedded )
 		{
-			// Numeric drags can leave the popup. Keep input on the canvas surface so
-			// crossing the popup edge doesn't stop movement or lose the release.
 			PopupSource = source;
 			Position = UI.Popup.PositionMode.BelowLeft;
 			PopupSourceOffset = 4;

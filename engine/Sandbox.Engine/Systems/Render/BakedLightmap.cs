@@ -107,6 +107,14 @@ public sealed partial class BakedLightmap
 	[Property, Hide]
 	public float LuxelSize { get; set { field = value; Refresh(); } }
 
+	// The place this session's bake gave each mesh and model, by id: undo can bring back one from before it
+	readonly Dictionary<Guid, Vector2> placements = new();
+
+	/// <summary>
+	/// The component's place is the one this bake gave it, or the bake was loaded and no other is known.
+	/// </summary>
+	internal bool Holds( Component component, Vector2 offset ) => placements.Count == 0 || placements.TryGetValue( component.Id, out var placed ) && placed == offset;
+
 	/// <summary>
 	/// The textures the last bake made. Every mesh and model with a place in the lightmap is lit from them.
 	/// </summary>

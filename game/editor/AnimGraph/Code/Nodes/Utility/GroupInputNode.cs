@@ -60,7 +60,7 @@ public sealed class GroupInputNode : Node
 
 	private AnimPlugOut _output;
 
-	protected override IEnumerable<IPlugOut> DynamicOutputs
+	protected override IEnumerable<AnimPlugOut> DynamicOutputs
 	{
 		get
 		{

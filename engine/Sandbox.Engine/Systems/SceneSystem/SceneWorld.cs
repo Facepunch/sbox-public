@@ -27,13 +27,6 @@ public sealed partial class SceneWorld : IHandle
 	/// </summary>
 	internal Rendering.ISceneWorldRender Render { get; set; }
 
-	/// <summary>
-	/// Whether this is a native tool's world (Hammer's, ModelDoc's), polled and written by the views that draw it on the main
-	/// thread, while native keeps its objects alive: never at the sync point (<see cref="Rendering.RenderSync.Run"/>), at some
-	/// other moment in the frame, when native may have destroyed objects whose changes wait.
-	/// </summary>
-	internal bool WrittenByItsViews { get; set; }
-
 	internal event Action<SceneWorld> Destroyed;
 
 	/// <summary>
@@ -153,7 +146,7 @@ public sealed partial class SceneWorld : IHandle
 
 	#region IHandle
 	//
-	// No native world stands behind it: a native tool's world is found by the index it was registered under (ToolHandle)
+	// No native world stands behind it
 	//
 	void IHandle.HandleInit( IntPtr ptr ) { }
 	void IHandle.HandleDestroy() => Destroy();
@@ -162,9 +155,6 @@ public sealed partial class SceneWorld : IHandle
 
 	/// <summary>From made until deleted.</summary>
 	bool _alive;
-
-	/// <summary>The index a native tool keeps this world by (<see cref="ForTool"/>), else 0.</summary>
-	internal int ToolHandle { get; private set; }
 
 	/// <summary>
 	/// If a world is transient, it means it was created by game code, and should
@@ -179,17 +169,6 @@ public sealed partial class SceneWorld : IHandle
 		IsTransient = true;
 		_alive = true;
 		All.Add( this );
-	}
-
-	/// <summary>
-	/// A native tool's world (<c>IToolSceneHost::CreateWorld</c>), kept by the index native code holds
-	/// (<see cref="ToolHandle"/>) until the tool destroys it (<see cref="Destroy"/>).
-	/// </summary>
-	internal static SceneWorld ForTool()
-	{
-		var world = new SceneWorld { IsTransient = false };
-		world.ToolHandle = HandleIndex.Register( world );
-		return world;
 	}
 
 	/// <summary>
@@ -226,8 +205,6 @@ public sealed partial class SceneWorld : IHandle
 
 		Rendering.SceneRenderer.Forget( this );
 		_alive = false;
-		if ( ToolHandle != 0 ) HandleIndex.Unregister( ToolHandle );
-		ToolHandle = 0;
 		All.Remove( this );
 		NotifyDestroyed();
 	}

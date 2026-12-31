@@ -13,10 +13,10 @@ internal static class ClipEventTypes
 
 	public static Color TrackColor( string eventClass ) => eventClass switch
 	{
-		Generic => Theme.Blue,
-		ID => Theme.Pink,
-		Foot => Theme.Green,
-		_ => Theme.TextControl
+		Generic => GraphColors.Blue,
+		ID => GraphColors.Pink,
+		Foot => GraphColors.Green,
+		_ => Color.White
 	};
 
 	public static string Icon( string eventClass ) => eventClass switch

@@ -1,5 +1,7 @@
 ﻿
+#include "appframework/iapplication.h"
 #include "assetsystem/iassetsystem.h"
+#include "tier0/singletons.h"
 
 native static accessor g_pAssetSystem as IAssetSystem
 {
@@ -9,6 +11,15 @@ native static accessor g_pAssetSystem as IAssetSystem
 	IAsset FindAssetByFilename( string pFilename );
 	IAsset FindAssetByAssetRelativePath( string pFilename );
 	IAsset RegisterAssetFile( string pFilename );
+
+	// Finds the assets, and starts watching them for changes
+	inline void InitializeAssetSystem( bool loadDependencies, bool keepResourcesUpToDate )
+	{
+		AssetSystemInitializationParameters_t params = {};
+		params.m_bLoadDependencyInformation = loadDependencies;
+		params.m_bKeepLoadedResourcesUpToDate = keepResourcesUpToDate;
+		g_pAssetSystem->InitializeAssetSystem( &params );
+	}
 
 	void RunFrame();
 
@@ -31,4 +42,13 @@ native static accessor g_pAssetSystem as IAssetSystem
 	void SetContentRootLocks( string lockFiles );
 
 	void LoadWorkingSetsAndTags();
+
+	// Reads the FGD files into the game data the editor's tools share
+	CGameData LoadGameData();
+
+	// Loading the service registers the ModelDoc node types, which the ModelDoc bindings need
+	inline bool LoadModelDocService()
+	{
+		return g_pApplication->AddSystem( "tools/modeldoc_service.dll", MODELDOC_SERVICE_INTERFACE_VERSION ) != nullptr;
+	}
 }

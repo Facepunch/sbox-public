@@ -77,6 +77,9 @@ internal static partial class PanelWindowInput
 		// A popup window can go with them - a click on nothing in it, say
 		if ( !target.IsOpen ) return;
 
+		if ( target.Surface.InputHandler?.MouseButton( button, down, clicks, modifiers ) == true ) return;
+		if ( !target.IsOpen ) return;
+
 		DispatchMouseButton( target.Surface, button, down, clicks, modifiers );
 	}
 
@@ -98,23 +101,29 @@ internal static partial class PanelWindowInput
 	{
 		if ( Target( window ) is not { } target ) return;
 
-		target.Surface.SetMouseWheel( new Vector2( x, y ), modifiers );
+		if ( target.Surface.InputHandler?.MouseWheel( new Vector2( x, y ), modifiers ) == true ) return;
+
+		target.Surface?.SetMouseWheel( new Vector2( x, y ), modifiers );
 	}
 
-	internal static void OnKey( IntPtr window, ButtonCode button, bool down, KeyboardModifiers modifiers )
+	internal static void OnKey( IntPtr window, ButtonCode button, bool down, KeyboardModifiers modifiers, bool repeat = false, uint scanCode = 0 )
 	{
 		if ( PanelWindows.DragSession?.OnKey( window, button, down ) == true ) return;
 
 		if ( KeyboardTarget( window ) is not { } target ) return;
 
-		target.Surface.SetKey( button, down, modifiers );
+		if ( target.Surface.InputHandler?.Key( new SurfaceKey( button, down, modifiers, repeat, scanCode ) ) == true ) return;
+
+		target.Surface?.SetKey( button, down, modifiers );
 	}
 
 	internal static void OnText( IntPtr window, string text )
 	{
 		if ( KeyboardTarget( window ) is not { } target ) return;
 
-		target.Surface.TypeText( text );
+		if ( target.Surface.InputHandler?.Text( text ) == true ) return;
+
+		target.Surface?.TypeText( text );
 	}
 
 	/// <summary>
@@ -133,8 +142,12 @@ internal static partial class PanelWindowInput
 	/// </summary>
 	internal static void OnDragEnter( IntPtr window, string files, string text )
 	{
-		PanelWindows.Find( window )?.Surface.DragEnter(
-			files?.Split( '\n', StringSplitOptions.RemoveEmptyEntries ), text );
+		if ( PanelWindows.Find( window ) is not { } target ) return;
+
+		var paths = files?.Split( '\n', StringSplitOptions.RemoveEmptyEntries );
+		if ( target.Surface.InputHandler?.DragEnter( paths, text ) == true ) return;
+
+		target.Surface.DragEnter( paths, text );
 	}
 
 	/// <summary>
@@ -144,7 +157,8 @@ internal static partial class PanelWindowInput
 	{
 		if ( PanelWindows.Find( window ) is not { } target ) return (int)DropAction.None;
 
-		return (int)target.Surface.DragOver( target.ToSurface( new Vector2( x, y ) ) );
+		var position = target.ToSurface( new Vector2( x, y ) );
+		return (int)(target.Surface.InputHandler?.DragOver( position ) ?? target.Surface.DragOver( position ));
 	}
 
 	/// <summary>
@@ -152,7 +166,10 @@ internal static partial class PanelWindowInput
 	/// </summary>
 	internal static void OnDragLeave( IntPtr window )
 	{
-		PanelWindows.Find( window )?.Surface.DragLeave();
+		if ( PanelWindows.Find( window ) is not { } target ) return;
+
+		target.Surface.InputHandler?.DragLeave();
+		target.Surface?.DragLeave();
 	}
 
 	/// <summary>
@@ -162,7 +179,8 @@ internal static partial class PanelWindowInput
 	{
 		if ( PanelWindows.Find( window ) is not { } target ) return (int)DropAction.None;
 
-		return (int)target.Surface.Drop( target.ToSurface( new Vector2( x, y ) ) );
+		var position = target.ToSurface( new Vector2( x, y ) );
+		return (int)(target.Surface.InputHandler?.Drop( position ) ?? target.Surface.Drop( position ));
 	}
 
 	/// <summary>
@@ -200,7 +218,17 @@ internal static partial class PanelWindowInput
 	{
 		if ( PanelWindows.Find( window ) is not { } target ) return;
 
-		target.Surface.DropComplete( target.ToSurface( new Vector2( x, y ) ) );
+		var surface = target.Surface;
+		var position = target.ToSurface( new Vector2( x, y ) );
+
+		if ( surface.InputHandler?.DragEnter( surface.DraggedFiles, surface.DraggedText ) == true )
+		{
+			surface.DragLeave();
+			surface.InputHandler.Drop( position );
+			return;
+		}
+
+		surface.DropComplete( position );
 	}
 
 	// Windows with an IME composition in flight
@@ -214,6 +242,7 @@ internal static partial class PanelWindowInput
 	internal static void OnImeComposition( IntPtr window, string text )
 	{
 		if ( PanelWindows.Find( window ) is not { } target ) return;
+		if ( target.Surface.InputHandler?.Composition( text ) == true ) return;
 
 		if ( ImeComposition.Update( target.Surface.Focus, _composing.Contains( window ), text ) )
 			_composing.Add( window );
@@ -228,6 +257,7 @@ internal static partial class PanelWindowInput
 		if ( PanelWindows.Find( window ) is not { } target ) return;
 
 		target.FocusChanged( focused );
+		target.Surface?.InputHandler?.FocusChanged( focused );
 
 		if ( !focused )
 		{

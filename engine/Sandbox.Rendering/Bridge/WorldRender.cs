@@ -338,9 +338,6 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 	/// </summary>
 	public void Sync()
 	{
-		// A native tool's world is written by the views drawing it (SceneWorld.WrittenByItsViews)
-		if ( source.WrittenByItsViews ) return;
-
 		// With a render thread the frame's views don't prepare their worlds (they'd read the game's objects on it), so every
 		// world drawn is prepared here: its changes, and models and textures that finished loading
 		var prepare = RenderSync.Overlapping ? HasPrepared || Waiting : HasPrepared && Waiting;
@@ -729,7 +726,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		const SceneObjectChange Draws = SceneObjectChange.Model | SceneObjectChange.Material | SceneObjectChange.Visibility;
 		if ( (change & Draws) != 0 )
 		{
-			var drawnModel = sceneObject.Model ?? sceneObject.BufferObjectModel;
+			var drawnModel = sceneObject.Model;
 			var drawn = sceneObject.RenderingEnabled ? VariantFor( sceneObject, ModelFor( drawnModel ) ) : null;
 			var waiting = drawn is null && drawnModel is not null && sceneObject.RenderingEnabled;
 			if ( waiting ) WaitFor( drawnModel, sceneObject );

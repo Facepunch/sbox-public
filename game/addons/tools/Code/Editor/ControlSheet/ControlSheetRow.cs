@@ -9,9 +9,14 @@ namespace Editor;
 class ControlSheetRow : Widget
 {
 	/// <summary>
-	/// Minimum label width shared with the aligned group header divider.
+	/// How wide the names are. They get their share of the row, so that the values aren't squashed in a narrow panel.
 	/// </summary>
-	internal const int LabelColumnWidth = 140;
+	float LabelWidth => InSidebar && ControlWidget is BoolControlWidget ? Width - Theme.ControlHeight - 4 : (Width * 0.4f).Clamp( 116, 180 );
+
+	/// <summary>
+	/// In a tool's sidebar rows line up with everything else that's there, have no lines, and have their checkboxes at the right.
+	/// </summary>
+	bool InSidebar { get; set; }
 
 	public ControlWidget ControlWidget { get; private set; }
 
@@ -70,7 +75,7 @@ class ControlSheetRow : Widget
 
 		var row = new ControlSheetRow( property, editor );
 		row.includeExtraInfo = includeExtraInfo;
-		row.ContentMargins = new Margin( 6, 2, 0, 0 );
+		row.ContentMargins = new Margin( 6, 2, 0, 2 );
 
 		row.Rebuild();
 
@@ -87,16 +92,51 @@ class ControlSheetRow : Widget
 		return true;
 	}
 
+	protected override void OnResize()
+	{
+		base.OnResize();
+
+		var inSidebar = GetAncestor<ToolSidebarWidget>() is not null;
+		if ( InSidebar != inSidebar )
+		{
+			InSidebar = inSidebar;
+			ContentMargins = new Margin( inSidebar ? 0 : 6, 2, 0, 2 );
+			gridLayout.Margin = gridLayout.Margin with { Right = inSidebar ? 0 : 4 };
+		}
+
+		gridLayout.SetMinimumColumnWidth( 2, (int)LabelWidth );
+	}
+
 	protected override void OnPaint()
 	{
 		base.OnPaint();
+
+		Paint.ClearPen();
+
+		if ( IsUnderMouse )
+		{
+			Paint.SetBrush( Color.White.WithAlpha( 0.03f ) );
+			Paint.DrawRect( LocalRect );
+		}
+
+		// Lines between the rows, and between the name and the value
+		if ( !InSidebar )
+		{
+			Paint.SetBrush( Color.Black.WithAlpha( 0.3f ) );
+			Paint.DrawRect( new Rect( 0, Height - 1, Width, 1 ) );
+
+			if ( label.IsValid() && label.Visible && ControlWidget.IsValid() && ControlWidget.Position.x > label.Position.x )
+			{
+				Paint.DrawRect( new Rect( ControlWidget.Position.x - 5, 0, 1, Height - 1 ) );
+			}
+		}
 
 		var isPropertyOverridden = EditorUtility.Prefabs.IsPropertyOverridden( property ) || EditorUtility.Prefabs.IsComponentAddedToInstance( property.Parent?.Targets?.OfType<Component>().FirstOrDefault() );
 		if ( isPropertyOverridden )
 		{
 			var overrideIndicatorRect = LocalRect;
 			overrideIndicatorRect.Width = 2f;
-			Paint.SetBrush( Theme.Blue.Darken( 0.25f ) );
+			Paint.SetBrush( Theme.Primary );
 			Paint.ClearPen();
 			Paint.DrawRect( overrideIndicatorRect );
 		}
@@ -142,7 +182,7 @@ class ControlSheetRow : Widget
 		}
 
 		ToolTip = ControlSheetFormatter.GetPropertyToolTip( property, includeExtraInfo );
-		HorizontalSizeMode = SizeMode.CanShrink;
+		HorizontalSizeMode = SizeMode.Flexible;
 
 		label = new ControlSheetLabel( property );
 
@@ -157,8 +197,13 @@ class ControlSheetRow : Widget
 		if ( hasLabel )
 		{
 			label.ContentMargins = isExpanded ? new( 0, 0, 0, 4 ) : new( 0, 0, 4, 0 );
-			gridLayout.AddCell( 2, 5, label, xSpan: (isExpanded ? 2 : 1), alignment: TextFlag.LeftTop );
+			gridLayout.AddCell( 2, 5, label, xSpan: (isExpanded ? 2 : 1) );
 			gridLayout.AddCell( 3 - (isExpanded ? 1 : 0), 5 + (isExpanded ? 1 : 0), ControlWidget, alignment: TextFlag.LeftTop );
+		}
+		else if ( ControlWidget is ButtonControlWidget )
+		{
+			// Buttons line up with the values
+			gridLayout.AddCell( 3, 5, ControlWidget );
 		}
 		else
 		{
@@ -178,7 +223,7 @@ class ControlSheetRow : Widget
 		gridLayout.SetColumnStretch( 0, 0, 0, 1 );
 		gridLayout.SetMinimumColumnWidth( 0, 0 );
 		gridLayout.SetMinimumColumnWidth( 1, 0 );
-		gridLayout.SetMinimumColumnWidth( 2, LabelColumnWidth );
+		gridLayout.SetMinimumColumnWidth( 2, (int)LabelWidth );
 
 		UpdateValidation();
 	}
@@ -420,7 +465,7 @@ file class PropertyButton : Widget
 		{
 			icon = "circle";
 			size = 10;
-			color = isMultiple ? Theme.MultipleValues : Theme.Blue;
+			color = isMultiple ? Theme.MultipleValues : Theme.Text;
 			color = color.WithAlpha( 0.3f );
 		}
 

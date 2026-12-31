@@ -1,67 +1,58 @@
-﻿namespace Sandbox.Audio;
+namespace Sandbox.Audio;
 
 [Expose]
 public sealed class DelayProcessor : AudioProcessor<DelayProcessor.State>
 {
 	[Range( 0, 1 )]
-	public float Delay { get; set; }
+	public float Delay { get; set; } = 0.2f;
 
 	[Range( 0, 1 )]
-	public float Volume { get; set; }
+	public float Volume { get; set; } = 0.5f;
 
 	public class State : ListenerState
 	{
-		internal CAudioProcessor _native;
+		float[] history = [];
+		int position;
 
-		private float _delay;
-		internal float Delay
+		internal void Process( MultiChannelBuffer input, MultiChannelBuffer output, float delay, float volume )
 		{
-			get => _delay;
-			set
+			int channels = Math.Min( input.ChannelCount, output.ChannelCount );
+			int frames = (int)MathF.Ceiling( Math.Clamp( delay, 0, 3 ) * AudioEngine.SamplingRate );
+			if ( history.Length != frames * channels )
 			{
-				if ( value > 3.0f )
-					value = 3.0f;
-
-				if ( _delay == value ) return;
-				_delay = value;
-				_native.SetControlParameter( "delay", value * 1000.0f );
+				history = new float[frames * channels];
+				position = 0;
 			}
-		}
 
-		private float _volume;
-		internal float Volume
-		{
-			get => _volume;
-			set
+			// The same gain applies to the mix and the delayed feedback.
+			float gain = MathF.Pow( 10, Math.Clamp( volume, 0, 1 ) - 1 );
+			for ( int c = 0; c < channels; ++c )
 			{
-				if ( _volume == value ) return;
-				_volume = value;
-				_native.SetControlParameter( "gain", _volume.Remap( 0, 1, -20, 0 ) );
+				var src = input.Get( c ).Buffer;
+				var dst = output.Get( c ).Buffer;
+				if ( frames == 0 )
+				{
+					// The zero-delay tap is the current input, with no feedback history.
+					for ( int i = 0; i < src.Length; ++i )
+						dst[i] = src[i] * (2 * gain);
+					continue;
+				}
+
+				var line = history.AsSpan( c * frames, frames );
+				int cursor = position;
+				for ( int i = 0; i < src.Length; ++i )
+				{
+					float sample = src[i];
+					float echo = line[cursor] * gain;
+					line[cursor] = sample + echo;
+					dst[i] = sample * gain + echo;
+					if ( ++cursor == frames ) cursor = 0;
+				}
 			}
-		}
-
-		public State()
-		{
-			_native = CAudioProcessor.CreateDelay( AudioEngine.ChannelCount );
-
-			Delay = 0.2f;
-			Volume = 0.5f;
-		}
-
-		protected override void OnDestroy()
-		{
-			MainThread.QueueDispose( _native );
-			_native = default;
-		}
-
-		internal void Process( MultiChannelBuffer input, MultiChannelBuffer output )
-		{
-			_native.Process( input._native, output._native, Math.Min( input.ChannelCount, output.ChannelCount ) );
+			if ( frames > 0 ) position = (position + AudioEngine.MixBufferSize) % frames;
 		}
 	}
 
 	internal override void Process( MultiChannelBuffer input, MultiChannelBuffer output )
-	{
-		CurrentState.Process( input, output );
-	}
+		=> CurrentState.Process( input, output, Delay, Volume );
 }

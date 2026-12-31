@@ -1,0 +1,14 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/sky.shader"
+
+	//---- Format ----
+	F_TEXTURE_FORMAT2 6 // BC6H (HDR compressed - recommended)
+
+	//---- Texture ----
+	g_flBrightnessExposureBias "0.000"
+	g_flRenderOnlyExposureBias "0.000"
+	SkyTexture "materials/skybox/skybox_gradient_01.exr"
+}

@@ -40,44 +40,21 @@ public class NativeReturnTests
 	}
 
 	/// <summary>
-	/// Qt string arguments use UTF-16 while returned Qt strings use the common string result.
-	/// </summary>
-	[TestMethod]
-	public void QStringArgumentsAndReturnsUseTheirOwnWireTypes()
-	{
-		var definition = new Definition();
-		var native = Class.Parse( true, false, "class", "QtObject" );
-		var method = Function.Parse( "QString Translate( QString text );" );
-		var field = Variable.Parse( "QString title;" );
-		native.Functions.Add( method );
-		native.Variables.Add( field );
-		definition.Classes.Add( native );
-
-		TypeResolver.Resolve( definition );
-
-		Assert.AreEqual( "const QChar *", method.Parameters[0].DelegateType( Side.Native, Dir.Incoming ) );
-		Assert.AreEqual( "InteropString", method.Return.DelegateType( Side.Native, Dir.Outgoing ) );
-		Assert.AreEqual( "InteropString", field.Return.DelegateType( Side.Native, Dir.Outgoing ) );
-	}
-
-	/// <summary>
 	/// Native span inputs carry the byte length of the pinned slice.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "byte", "byte" )]
-	[DataRow( "QPointF", "Vector2" )]
-	public void SpanInputsCarryTheirByteLength( string element, string managedElement )
+	public void SpanInputsCarryTheirByteLength()
 	{
 		var definition = new Definition();
 		var native = Class.Parse( true, true, "class", "NativeBuffers" );
-		var method = Function.Parse( $"void Consume( {element}[] state );" );
+		var method = Function.Parse( "void Consume( byte[] state );" );
 		native.Functions.Add( method );
 		definition.Classes.Add( native );
 
 		TypeResolver.Resolve( definition );
 
 		var array = method.Parameters[0];
-		Assert.AreEqual( $"ReadOnlySpan<{managedElement}>", array.ManagedType );
+		Assert.AreEqual( "ReadOnlySpan<byte>", array.ManagedType );
 		Assert.AreEqual( "InteropBytes", array.DelegateType( Side.Native, Dir.Incoming ) );
 		Assert.AreEqual( "global::Sandbox.InteropData", array.DelegateType( Side.Managed, Dir.Outgoing ) );
 		StringAssert.Contains( array.WrapFunctionCall( "Consume();", Side.Managed ), "MemoryMarshal.AsBytes( state )" );

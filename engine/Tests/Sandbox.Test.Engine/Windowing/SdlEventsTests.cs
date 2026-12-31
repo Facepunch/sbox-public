@@ -14,6 +14,7 @@ namespace EngineTests;
 public unsafe class SdlEventsTests
 {
 	static int polls;
+	static Sdl.EventType firstEvent;
 
 	[TestMethod]
 	public void MenuActivityIgnoresWindowEventsAndControllerDrift()
@@ -50,7 +51,7 @@ public unsafe class SdlEventsTests
 		}
 		Assert.IsFalse( PanelWindowInput.IsPanelWindow( window.Handle ) );
 		SdlEvents.Dispatch( new Sdl.Event { Type = Sdl.EventType.WindowCloseRequested } );
-		Assert.IsFalse( Application.WantsExit, "Closing a Qt window must not quit the game." );
+		Assert.IsFalse( Application.WantsExit, "Closing another window must not quit the game." );
 	} );
 
 	[TestMethod]
@@ -59,6 +60,39 @@ public unsafe class SdlEventsTests
 		SdlEvents.Poll();
 		Assert.IsTrue( Application.WantsExit );
 		Assert.AreEqual( 1, polls );
+	} );
+
+	[TestMethod]
+	public void EventHandlerCanWaitForMoreEvents() => WithEvents( () =>
+	{
+		firstEvent = Sdl.EventType.WindowCloseRequested;
+
+		var pollsAfterPoll = 0;
+		var pollsAfterNested = 0;
+		var window = new FakePanelWindow { Handle = 1234 };
+		window.OnCloseRequested = () =>
+		{
+			SdlEvents.Poll();
+			pollsAfterPoll = polls;
+			SdlEvents.PollNested();
+			pollsAfterNested = polls;
+		};
+
+		PanelWindowInput.SetupWindow( window.Handle );
+		PanelWindows.Register( window );
+		try
+		{
+			SdlEvents.Poll();
+		}
+		finally
+		{
+			PanelWindows.Unregister( window );
+			PanelWindowInput.DetachWindow( window.Handle );
+		}
+
+		Assert.AreEqual( 1, pollsAfterPoll );
+		Assert.AreEqual( 2, pollsAfterNested );
+		Assert.AreEqual( 3, polls, "The poll that was interrupted carries on" );
 	} );
 
 	[TestMethod]
@@ -97,6 +131,67 @@ public unsafe class SdlEventsTests
 			relative.SetValue( null, wasRelative );
 		}
 	} );
+
+	[TestMethod]
+	public void AGameInAPanelWindowTakesWhatsTypedAndTheCapturedMouse() => WithEvents( () =>
+	{
+		var focused = typeof( WindowInput ).GetField( "focused", BindingFlags.NonPublic | BindingFlags.Static );
+		var relative = typeof( WindowInput ).GetField( "relative", BindingFlags.NonPublic | BindingFlags.Static );
+		var before = (focused.GetValue( null ), relative.GetValue( null ));
+		using var surface = new UISurface();
+		var window = new FakePanelWindow { Handle = 1234, Surface = surface };
+		PanelWindowInput.SetupWindow( window.Handle );
+		PanelWindows.Register( window );
+		WindowInput.SetHostSurface( new HostInWindow() );
+
+		void Key( bool down ) => SdlEvents.Dispatch( new Sdl.Event { Type = down ? Sdl.EventType.KeyDown : Sdl.EventType.KeyUp, Key = { Scancode = 26, Key = (uint)'w' } } );
+		void Button( bool down ) => SdlEvents.Dispatch( new Sdl.Event { Type = down ? Sdl.EventType.MouseButtonDown : Sdl.EventType.MouseButtonUp, Button = { Button = 1, Clicks = 1 } } );
+
+		try
+		{
+			focused.SetValue( null, false );
+			relative.SetValue( null, false );
+			Key( true );
+			Assert.IsFalse( InputRouter.IsButtonDown( ButtonCode.KEY_W ), "The editor has the keyboard." );
+
+			focused.SetValue( null, true );
+			Key( true );
+			Assert.IsTrue( InputRouter.IsButtonDown( ButtonCode.KEY_W ) );
+			Key( false );
+			Assert.IsFalse( InputRouter.IsButtonDown( ButtonCode.KEY_W ) );
+
+			Button( true );
+			Assert.IsFalse( InputRouter.IsButtonDown( ButtonCode.MouseLeft ), "The window has the mouse, and passes it on itself." );
+
+			relative.SetValue( null, true );
+			Button( true );
+			Assert.IsTrue( InputRouter.IsButtonDown( ButtonCode.MouseLeft ) );
+
+			for ( var i = 0; i < 2; i++ ) SdlEvents.Dispatch( new Sdl.Event { Type = Sdl.EventType.MouseMotion, Motion = { XRel = 200, YRel = 100 } } );
+			relative.SetValue( null, false );
+			var delta = InputRouter.MouseCursorDelta;
+			HostSurfaceInput.OnMousePosition( new Vector2( 10, 10 ) );
+			Assert.AreEqual( delta, InputRouter.MouseCursorDelta, "Where the cursor is after a capture isn't a move from where the capture got to." );
+
+			Button( false );
+			Assert.IsFalse( InputRouter.IsButtonDown( ButtonCode.MouseLeft ), "Let go in the window after the capture ended." );
+		}
+		finally
+		{
+			focused.SetValue( null, before.Item1 );
+			relative.SetValue( null, before.Item2 );
+			WindowInput.SetHostSurface( null );
+			PanelWindows.Unregister( window );
+			PanelWindowInput.DetachWindow( window.Handle );
+		}
+	} );
+
+	sealed class HostInWindow : IHostInputSurface
+	{
+		public IntPtr Window => 1234;
+		public bool SetMouseCapture( bool capture ) => capture;
+		public void WarpCursor( Vector2 position ) { }
+	}
 
 	[TestMethod]
 	public void TheGameGetsTheWheelAsItTurned()
@@ -175,6 +270,7 @@ public unsafe class SdlEventsTests
 			Sdl.Extensions.SetWindowExternalDropTarget = &Accept;
 			Application.WantsExit = false;
 			polls = 0;
+			firstEvent = Sdl.EventType.Quit;
 			test();
 		}
 		finally
@@ -197,7 +293,8 @@ public unsafe class SdlEventsTests
 		polls++;
 		if ( polls > 1 ) return 0;
 		SdlEvents.Poll();
-		*e = new Sdl.Event { Type = Sdl.EventType.Quit };
+		SdlEvents.PollNested();
+		*e = new Sdl.Event { Type = firstEvent };
 		return 1;
 	}
 

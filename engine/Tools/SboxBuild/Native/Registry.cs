@@ -29,7 +29,6 @@ public static class Registry
 			Resolve( module, byName );
 			Conventions.Schema( module );
 			SchemaCompiler.Apply( module, options );
-			Qt.Apply( module );
 			Unity.Apply( module );
 		}
 

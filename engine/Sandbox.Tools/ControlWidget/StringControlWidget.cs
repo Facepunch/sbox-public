@@ -38,7 +38,7 @@ public class StringControlWidget : ControlWidget
 		LineEdit.EditingStarted += OnEditingStarted;
 		LineEdit.Focused += OnLineEditFocused;
 		LineEdit.MouseClick += OnLineEditClicked;
-		LineEdit.SetStyles( "background-color: transparent;" );
+		SetTextColor( Theme.TextControl );
 
 		if ( property.TryGetAttribute<PlaceholderAttribute>( out var placeholder ) )
 		{
@@ -122,14 +122,28 @@ public class StringControlWidget : ControlWidget
 	/// </summary>
 	protected override void OnMultipleDifferentValues( bool state )
 	{
-		if ( state )
+		SetTextColor( state ? Theme.MultipleValues : Theme.TextControl );
+	}
+
+	Color _textColor;
+	int _textPadding = 8;
+
+	/// <summary>
+	/// The room either side of the text.
+	/// </summary>
+	private protected int TextPadding
+	{
+		set
 		{
-			LineEdit.SetStyles( $"color: {Theme.MultipleValues.Hex}; background-color: transparent;" );
+			_textPadding = value;
+			SetTextColor( _textColor );
 		}
-		else
-		{
-			LineEdit.SetStyles( $"color: {Theme.TextControl.Hex}; background-color: transparent;" );
-		}
+	}
+
+	void SetTextColor( Color color )
+	{
+		_textColor = color;
+		LineEdit.SetStyles( $"color: {color.Hex}; background-color: transparent; padding: 0 {_textPadding}px;" );
 	}
 
 	protected virtual string ValueToString() => SerializedProperty.As.String;

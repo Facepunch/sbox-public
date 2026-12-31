@@ -37,7 +37,7 @@ public class VectorIntControlWidget : ControlWidget
 		var prop = Target.GetProperty( propertyName );
 		if ( prop is null ) return null;
 
-		var control = Layout.Add( new IntegerControlWidget( prop ) { HighlightColor = color, Label = text } );
+		var control = Layout.Add( new IntegerControlWidget( prop ) { HighlightColor = color, Label = text, HasStrip = true } );
 
 		control.MinimumWidth = Theme.RowHeight;
 		control.HorizontalSizeMode = SizeMode.CanGrow | SizeMode.Expand;

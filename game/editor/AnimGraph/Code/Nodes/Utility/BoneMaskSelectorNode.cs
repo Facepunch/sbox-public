@@ -1,4 +1,3 @@
-using Editor.NodeEditor;
 using System.Text.Json.Serialization;
 
 namespace Editor.AnimGraph.Nodes;
@@ -47,9 +46,9 @@ public class BoneMaskSelectorNode : Node
 
 	public override Color PrimaryColor => Color.Parse( "#d19a66" ).Value;
 
-	private readonly List<IPlugIn> _optionPlugs = new();
+	private readonly List<AnimPlugIn> _optionPlugs = new();
 
-	protected override IEnumerable<IPlugIn> DynamicInputs
+	protected override IEnumerable<AnimPlugIn> DynamicInputs
 	{
 		get
 		{
@@ -73,9 +72,9 @@ public class BoneMaskSelectorNode : Node
 	private string OptionTitle( int i ) =>
 		i < Options.Count && !string.IsNullOrWhiteSpace( Options[i].Id ) ? Options[i].Id : $"Mask {i + 1}";
 
-	public override Menu CreateContextMenu( NodeUI node )
+	public override Sandbox.UI.Menu CreateContextMenu( Window editor )
 	{
-		var menu = new Menu( "Bone Mask Selector" );
+		var menu = new Sandbox.UI.Menu( "Bone Mask Selector" );
 		menu.AddOption( "Add Mask", "add", () => { Options.Add( new Option() ); Update(); } );
 
 		if ( Options.Count > 0 )

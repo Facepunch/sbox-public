@@ -75,8 +75,26 @@ internal static partial class SteamNetwork
 			pollGroup = default;
 		}
 
+		readonly PendingConnections pending = new();
+
+		/// <summary>
+		/// We're about to accept this connection. It isn't anyone's until <see cref="OnConnected"/>.
+		/// </summary>
+		internal void OnConnecting( HSteamNetConnection connection, string address )
+		{
+			if ( pending.Add( connection, address ) is { } abandoned )
+				SteamNative.NetworkingSockets.CloseConnection( abandoned, 0, "Replaced by a newer attempt" );
+		}
+
 		internal void OnConnected( HSteamNetConnection connection )
 		{
+			// It can finish connecting just as a newer attempt replaces it
+			if ( !pending.Connected( connection ) )
+			{
+				SteamNative.NetworkingSockets.CloseConnection( connection, 0, "Replaced by a newer attempt" );
+				return;
+			}
+
 			Assert.False( Connections.ContainsKey( connection.Id ) );
 
 			var c = new SocketConnection( this, connection );
@@ -90,6 +108,7 @@ internal static partial class SteamNetwork
 		{
 			if ( !Connections.Remove( connection.Id, out var c ) )
 			{
+				pending.Failed( connection, why );
 				SteamNative.NetworkingSockets.CloseConnection( connection, 0, "Disconnect" );
 				return;
 			}

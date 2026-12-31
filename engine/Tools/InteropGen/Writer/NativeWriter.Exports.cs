@@ -149,7 +149,7 @@ internal partial class NativeWriter
 				}
 			}
 
-			WriteLine( $"CALL_FROM_MANAGED_END();" );
+			WriteLine( f.IsNoGC ? "CALL_FROM_MANAGED_END_NOGC();" : "CALL_FROM_MANAGED_END();" );
 		}
 		EndBlock();
 	}
@@ -196,7 +196,7 @@ internal partial class NativeWriter
 				WriteLine( $"{functionCall}" );
 			}
 
-			WriteLine( "CALL_FROM_MANAGED_END();" );
+			WriteLine( "CALL_FROM_MANAGED_END_NOGC();" );
 		}
 		EndBlock();
 
@@ -236,7 +236,7 @@ internal partial class NativeWriter
 				WriteLine( $"{functionCall};" );
 			}
 
-			WriteLine( "CALL_FROM_MANAGED_END();" );
+			WriteLine( "CALL_FROM_MANAGED_END_NOGC();" );
 		}
 		EndBlock();
 	}

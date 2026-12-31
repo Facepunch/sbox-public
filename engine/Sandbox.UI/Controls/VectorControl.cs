@@ -9,11 +9,12 @@ using System.Threading.Tasks;
 namespace Sandbox.UI;
 
 /// <summary>
-/// Like TextEntry, except just for numbers
+/// Edits vector components or pitch, yaw and roll in separate number fields.
 /// </summary>
 [CustomEditor( typeof( Vector2 ) )]
 [CustomEditor( typeof( Vector2Int ) )]
 [CustomEditor( typeof( Vector3 ) )]
+[CustomEditor( typeof( Vector3Int ) )]
 [CustomEditor( typeof( Vector4 ) )]
 [CustomEditor( typeof( Angles ) )]
 [StyleSheet.Inline( "vectorcontrol", Styles )]
@@ -76,7 +77,6 @@ public partial class VectorControl : BaseControl
 	{
 		if ( Property == null ) return;
 
-		// get the vector3 as a so
 		if ( Property.TryGetAsObject( out var so ) )
 		{
 			var angles = Property.PropertyType == typeof( Angles );

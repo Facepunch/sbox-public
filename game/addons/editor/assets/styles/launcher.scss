@@ -8,10 +8,6 @@ $ground: #0c0d0f;
 $surface: #131417;
 $raised: #1a1c21;
 $line: #26282e;
-$accent: $brand-blue;
-$accent-hover: #4c86f0;
-$accent-active: #2a62cf;
-$on-accent: #fff;
 
 LauncherWindow
 {
@@ -49,6 +45,7 @@ LauncherWindow .switchcontrol.active .switch-inner { background-color: $on-accen
 	width: 100%;
 	height: 100%;
 	pointer-events: none;
+	z-index: -1;
 	background-size: cover;
 	background-position: center;
 

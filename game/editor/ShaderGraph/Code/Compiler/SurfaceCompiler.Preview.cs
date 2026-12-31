@@ -17,6 +17,7 @@ internal sealed partial class SurfaceCompiler
 	/// fits the shared shader, only its input data changes between edits.</summary>
 	internal GraphShader BuildLivePreview( string node, string port )
 	{
+		if ( Sky ) return BuildPreview( node, port );
 		Program = new( NodeCatalog.Preview( PostProcess ).Value, node == null ? settings.Blend : BlendMode.Opaque );
 		return BuildPreview( node, port );
 	}
@@ -175,12 +176,16 @@ internal sealed partial class SurfaceCompiler
 		public void Parameter( Value parameter, ShaderInput argument ) =>
 			registers[parameter.Expression] = Local( new( null, argument.Width, [], argument ) );
 
-		public void Return( Value value, int width ) => returnSlot = Convert( value, width );
+		public void Return( Value value, int width, NumberKind kind ) => returnSlot = Convert( value, width, kind );
 
-		private int Convert( Value value, int width ) =>
-			value.Width == width ? Register( value ) : Emit( "Cast", width, [Register( value )] );
+		private int Convert( Value value, int width, NumberKind kind = NumberKind.Float )
+		{
+			if ( kind == NumberKind.Float && value.Width == width ) return Register( value );
+			var op = kind switch { NumberKind.Bool => "CastBool", NumberKind.Int => "CastInt", _ => "Cast" };
+			return Emit( op, width, [Register( value )] );
+		}
 
-		public void Cast( Value from, Value to ) => registers[to.Expression] = Convert( from, to.Width );
+		public void Cast( Value from, Value to, NumberKind kind ) => registers[to.Expression] = Convert( from, to.Width, kind );
 
 		private int Inline( PreviewProgram function, SurfaceCompiler compiler, GraphNode call )
 		{
@@ -192,7 +197,7 @@ internal sealed partial class SurfaceCompiler
 				var step = function.body[i];
 				if ( step.Argument is {} argument )
 				{
-					locals[i] = Convert( compiler.Operand( call, argument ), argument.Width );
+					locals[i] = Convert( compiler.Operand( call, argument ), argument.Width, argument.Kind );
 					continue;
 				}
 				for ( int j = 0; j < step.Inputs.Length; ++j )
@@ -265,13 +270,12 @@ internal sealed partial class SurfaceCompiler
 			public int Write( string output, int width )
 			{
 				var key = type.Name;
+				if ( type.IsContextInput ) return Emit( key + output, width );
 				if ( type.Operation != null || type.UnaryOperations != null ) return Call( width );
 				switch ( key )
 				{
 					case "CombineVector" or "TextureCoord" or "RemapValue" or "TileAndOffset" or "Compare" or "Blend" or "ScreenCoordinate" or "SwizzleVector":
 						return Call( width );
-					case "Camera" or "WorldTangent" or "ViewportNode" or "Sun":
-						return Emit( key + output, width );
 					case "VertexColor":
 						return Emit( width == 1 ? "VertexAlpha" : key, width );
 					case "Depth":
@@ -298,6 +302,18 @@ internal sealed partial class SurfaceCompiler
 						if ( compiler.vertexStage ) return -1;
 						if ( node.Source( "Input" ) == null ) return Emit( "DefaultNormal", 3, [Option( NormalTo.Name )] );
 						return Emit( key, 3, [Read( "Input" ), Option( Decode.Name ), Option( NormalFrom.Name ), Option( NormalTo.Name )] );
+					case "MultiSwitch" or "MultiSwitchReference":
+						var owner = node.ParameterSource == null ? node : compiler.graph.FindNodeOrDefault( node.ParameterSource );
+						var ports = owner.MultiSwitch.Inputs;
+						var selector = Option( "Default", owner.Id );
+						int selected = program.Convert( compiler.Input( node, ports[0] ), width );
+						for ( int i = 1; i < ports.Length; i++ )
+						{
+							int matches = Emit( "Compare", 1, [selector, program.Register( new( Number( i ) ) ), 0] );
+							int value = program.Convert( compiler.Input( node, ports[i] ), width );
+							selected = Emit( "Select", width, [value, selected, matches] );
+						}
+						return selected;
 					case "Branch" or "BranchReference" or "Select":
 						return Emit( "Select", width, [Read( "True" ), Read( "False" ), Predicate()] );
 					case "Fresnel":
@@ -307,16 +323,26 @@ internal sealed partial class SurfaceCompiler
 						return Emit( key, width, [Read( "In" )] );
 					case "Reroute":
 						return Read( "Input" );
+					case "ComponentMask":
+						var input = compiler.Input( node, "Input" );
+						var channels = ChannelNodes.ReadMask( node );
+						Span<int> parts = stackalloc int[4];
+						for ( int i = 0; i < width; i++ )
+							parts[i] = Component( input, "XYZW".IndexOf( channels[i] ) );
+						return width == 1 ? parts[0] : Emit( "CombineVector", width, parts[..width] );
 					case "SplitVector":
-						var source = compiler.Input( node, "Input" );
-						int lane = Array.IndexOf( type.Outputs, output );
-						if ( lane >= source.Width ) return 0;
-						return source.Width == 1 ? program.Register( source ) : Emit( "Component", 1, [program.Register( source ), 0, 0, lane] );
+						return Component( compiler.Input( node, "Input" ), Array.IndexOf( type.Outputs, output ) );
 					case "TextureTriplanar" or "NormapMapTriplanar" or "TextureSampler" or "TextureSamplerReference" or "TextureCube" or "TextureCubeReference":
 						return Sample( width );
 					default:
 						return type.Inputs.Length == 0 ? Emit( key, width ) : -1;
 				}
+			}
+
+			private int Component( Value source, int lane )
+			{
+				if ( lane >= source.Width ) return 0;
+				return source.Width == 1 ? program.Register( source ) : Emit( "Component", 1, [program.Register( source ), 0, 0, lane] );
 			}
 
 			private int Call( int width )
@@ -337,7 +363,7 @@ internal sealed partial class SurfaceCompiler
 					args[length++] = program.Register( operand );
 				}
 
-				if ( type.Toggle != null ) args[length++] = compiler.vertexStage && key == "TextureCoord" ? 0 : Option( type.Toggle.Name );
+				if ( type.Toggle != null ) args[length++] = Option( type.Toggle.Name );
 				foreach ( var choice in type.Choices ) args[length++] = Option( choice.Name );
 				return Emit( key, width, args[..length] );
 			}

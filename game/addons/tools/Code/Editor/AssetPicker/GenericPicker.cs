@@ -302,35 +302,20 @@ public class GenericPicker : AssetPicker
 	async void HighlightPackage( Package package )
 	{
 		ConfirmButton.Enabled = false;
+		package = await Package.FetchAsync( package.FullIdent, false ) ?? package;
+		if ( !IsValid ) return;
 
 		if ( AssetSystem.CanCloudInstall( package ) )
 		{
-			Asset a;
-			try
-			{
-				a = await AssetSystem.InstallAsync( package.FullIdent );
-			}
-			catch ( AggregateException ex )
-			{
-				Log.Error( ex, $"Failed to install package: {package.FullIdent}" );
-				return;
-			}
+			var a = await ResolvePackageAsset( package );
+			if ( !IsValid || a is null ) return;
 
-			if ( !IsValid ) return;
-
-			if ( a is not null )
-			{
-				EditorUtility.PlayAssetSound( a );
-
-				Assets = new List<Asset>() { a };
-				OnAssetHighlighted?.Invoke( Assets.ToArray() );
-			}
+			EditorUtility.PlayAssetSound( a );
+			Assets = new List<Asset>() { a };
+			OnAssetHighlighted?.Invoke( Assets.ToArray() );
 		}
 
-		package = await Package.FetchAsync( package.FullIdent, false );
-		if ( !IsValid ) return;
-
-		ConfirmButton.Enabled = IsSelectionValid( package );
+		if ( IsValid ) ConfirmButton.Enabled = IsSelectionValid( package );
 	}
 
 	protected override void OnKeyPress( KeyEvent e )
@@ -343,61 +328,4 @@ public class GenericPicker : AssetPicker
 		}
 	}
 
-	/// <summary>
-	/// Called from native to open an asset picker
-	/// </summary>
-	[Event( "assetsystem.openpicker" )]
-	static void OpenAssetPicker( AssetSystem.AssetPickerParameters parameters )
-	{
-		// TODO: Maybe should pass a parent widget which would be the callback listener?
-		AssetPicker picker = null;
-
-		var options = new PickerOptions()
-		{
-			EnableCloud = parameters.ShowCloudAssets,
-			AdditionalTypes = parameters.FilterAssetTypes
-		};
-
-		if ( parameters.FilterAssetTypes.Select( x => x.ResourceType ).Distinct().Where( x => x != null ).Count() == 1 )
-		{
-			picker = Create( parameters.ParentWidget, parameters.FilterAssetTypes[0], options );
-		}
-		else
-		{
-			picker = new GenericPicker( parameters.ParentWidget, parameters.FilterAssetTypes, options );
-		}
-
-		if ( picker is GenericPicker )
-		{
-			var gp = picker as GenericPicker;
-
-			// parameters.ViewMode is 0 for list, 1 for grid, try to preserve icon size from the asset browser cookie
-			if ( (parameters.ViewMode == 0 && gp.AssetBrowser.ViewModeType != AssetListViewMode.List) ||
-				(parameters.ViewMode == 1 && gp.AssetBrowser.ViewModeType == AssetListViewMode.List) )
-			{
-				gp.AssetBrowser.ViewModeType = (AssetListViewMode)parameters.ViewMode;
-			}
-
-		}
-
-		picker.OnAssetPicked = parameters.AssetSelectedCallback;
-
-		//
-		// Native can pass down a title which it also wants to use as a settings key
-		//
-		if ( !string.IsNullOrEmpty( parameters.Title ) )
-		{
-			picker.Title = parameters.Title;
-			// TODO: Use the title as the AssetBrowser cookie (does it make sense for the window StateCookie too?)
-		}
-
-		picker.Show();
-
-		//
-		// Focus on the initial asset if we have one ( e.g whatever the current asset already is )
-		// Do this after the window is shown so it can scroll properly
-		//
-		picker.SetSelection( parameters.InitialSelectedAsset );
-		picker.SetSearchText( parameters.InitialSearchText );
-	}
 }

@@ -11,7 +11,11 @@ namespace Borealis.Vulkan;
 internal static class PipelineCacheFile
 {
 	const uint Magic = 0x43505242; // "BRPC"
-	const uint Version = 2;
+	const uint Version = 3;
+
+	// Its checksum didn't fold, so flipped top bits still go unseen in one. Read all the same, so nobody's cache is
+	// rebuilt; the next save writes the current version
+	const uint UnfoldedVersion = 2;
 	const int HeaderSize = 24;
 
 	/// <summary>Maximum cache payload size in bytes.</summary>
@@ -30,7 +34,7 @@ internal static class PipelineCacheFile
 
 	/// <summary>
 	/// Pass the validated file contents directly to the driver while mapped. For a damaged or unreadable
-	/// one, <paramref name="problem"/> says how (<c>checksum mismatch</c>). A missing file, or one an older version wrote,
+	/// one, <paramref name="problem"/> says how (<c>checksum mismatch</c>). A missing file, or one of a version that isn't read,
 	/// isn't a problem: the cache is made anew.
 	/// </summary>
 	public static unsafe bool Load( string path, Action<ReadOnlySpan<byte>> use, out string problem, int generation = 0 )
@@ -45,7 +49,8 @@ internal static class PipelineCacheFile
 			Span<byte> header = stackalloc byte[HeaderSize];
 			if ( stream.ReadAtLeast( header, HeaderSize, throwOnEndOfStream: false ) != HeaderSize ) return Damaged( "truncated header", out problem );
 			if ( BinaryPrimitives.ReadUInt32LittleEndian( header ) != Magic ) return Damaged( "not a pipeline cache file", out problem );
-			if ( BinaryPrimitives.ReadUInt32LittleEndian( header[4..] ) != Version ) return false;
+			var version = BinaryPrimitives.ReadUInt32LittleEndian( header[4..] );
+			if ( version != Version && version != UnfoldedVersion ) return false;
 			if ( BinaryPrimitives.ReadInt32LittleEndian( header[20..] ) != generation ) return false;
 
 			var length = BinaryPrimitives.ReadUInt32LittleEndian( header[8..] );
@@ -58,7 +63,8 @@ internal static class PipelineCacheFile
 			try
 			{
 				var payload = new ReadOnlySpan<byte>( start + HeaderSize, (int)length );
-				if ( Checksum( payload ) != BinaryPrimitives.ReadUInt64LittleEndian( header[12..] ) ) return Damaged( "checksum mismatch", out problem );
+				var checksum = Checksum( payload, fold: version != UnfoldedVersion );
+				if ( checksum != BinaryPrimitives.ReadUInt64LittleEndian( header[12..] ) ) return Damaged( "checksum mismatch", out problem );
 
 				invoking = true;
 				use( payload );
@@ -122,13 +128,28 @@ internal static class PipelineCacheFile
 		}
 	}
 
-	/// <summary>64-bit FNV-1a, eight bytes at a time.</summary>
-	public static ulong Checksum( ReadOnlySpan<byte> data )
+	/// <summary>
+	/// 64-bit FNV-1a, eight bytes at a time, with the hash's top half folded into its bottom half at each step. The multiply
+	/// only carries a change to higher bits: with no <paramref name="fold"/>, as in version 2, flipping the top bit of any two
+	/// words cancels out and the damage goes unseen.
+	/// </summary>
+	public static ulong Checksum( ReadOnlySpan<byte> data, bool fold = true )
 	{
 		var hash = 0xcbf29ce484222325UL;
+		var folded = fold ? ulong.MaxValue : 0UL;
 		var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ulong>( data );
-		foreach ( var word in words ) hash = (hash ^ word) * 0x100000001b3UL;
-		for ( int i = words.Length * 8; i < data.Length; i++ ) hash = (hash ^ data[i]) * 0x100000001b3UL;
+		foreach ( var word in words )
+		{
+			hash = (hash ^ word) * 0x100000001b3UL;
+			hash ^= (hash >> 32) & folded;
+		}
+
+		for ( int i = words.Length * 8; i < data.Length; i++ )
+		{
+			hash = (hash ^ data[i]) * 0x100000001b3UL;
+			hash ^= (hash >> 32) & folded;
+		}
+
 		return hash;
 	}
 }

@@ -1,5 +1,6 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using System.Text.Json;
+using System.Threading;
 
 namespace Sandbox.Services;
 
@@ -9,10 +10,9 @@ namespace Sandbox.Services;
 public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandle
 {
 	SteamNative.ServerList serverlist;
-	readonly bool anyProtocol;
 
 	/// <summary>
-	/// Creates a server list filtered to protocols this client can join.
+	/// Creates a server list filtered to the current network protocol.
 	/// </summary>
 	public ServerList() : this( false )
 	{
@@ -25,8 +25,10 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	{
 		Sandbox.InteropSystem.AllocWeak( this );
 
-		this.anyProtocol = anyProtocol;
 		serverlist = SteamNative.ServerList.Create( this );
+
+		if ( !anyProtocol )
+			serverlist.AddFilter( "gametagsand", $"protocol:{Protocol.Network}" );
 	}
 
 	~ServerList()
@@ -74,9 +76,19 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 
 	internal void OnServerResponded( string json )
 	{
+		Add( ParseResponse( json ) );
+	}
+
+	internal static Entry ParseResponse( string json )
+	{
 		var entry = JsonSerializer.Deserialize<Entry>( json );
+
+		// Steam includes bots in both occupancy and capacity. Remove the same slots from each.
+		var bots = Math.Clamp( entry.BotPlayers, 0, Math.Max( entry.Players, 0 ) );
+		entry.Players -= bots;
+		entry.MaxPlayers = Math.Max( 0, entry.MaxPlayers - bots );
+
 		var tags = entry.Tags;
-		var protocol = 0;
 		int count = 0;
 		foreach ( var tag in tags )
 		{
@@ -86,9 +98,6 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 				var value = tag.AsSpan( separator + 1 );
 				switch ( tag.AsSpan( 0, separator ) )
 				{
-					case "protocol":
-						int.TryParse( value, out protocol );
-						break;
 					case "game":
 						entry.Game = value.ToString().ToLower();
 						continue;
@@ -106,18 +115,59 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 			tags[count++] = tag;
 		}
 
-		// Steam's tag filters are conjunctive. Match either supported protocol here.
-		if ( !anyProtocol && !Protocol.CanJoin( protocol ) )
-			return;
-
 		Array.Resize( ref tags, count );
 		entry.Tags = tags;
-		Add( entry );
+		return entry;
 	}
 
 	internal void OnFinished()
 	{
 		IsQuerying = false;
+	}
+
+	static readonly Dictionary<ulong, TaskCompletionSource<bool?>> playerRequests = new();
+	static ulong lastPlayerRequest;
+
+	// Only Steam's explicit failure callback counts against a server. Local failures are inconclusive.
+	internal static async Task<bool?> QueryPlayers( uint address, int queryPort, CancellationToken ct )
+	{
+		if ( !SteamApi.SteamClient.IsValid ) return null;
+
+		var id = ++lastPlayerRequest;
+		var request = new TaskCompletionSource<bool?>( TaskCreationOptions.RunContinuationsAsynchronously );
+		playerRequests.Add( id, request );
+		try
+		{
+			if ( !SteamNative.ServerList.RequestPlayers( address, queryPort, id ) )
+				return null;
+
+			return await request.Task.WaitAsync( TimeSpan.FromSeconds( 10 ), ct );
+		}
+		catch ( TimeoutException )
+		{
+			return null;
+		}
+		finally
+		{
+			if ( playerRequests.Remove( id ) )
+				SteamNative.ServerList.CancelPlayers( id );
+		}
+	}
+
+	internal static void OnPlayersReceived( ulong requestId, bool responded )
+	{
+		if ( playerRequests.Remove( requestId, out var request ) )
+			request.SetResult( responded );
+	}
+
+	internal static void CancelPlayerQueries()
+	{
+		foreach ( var (id, request) in playerRequests )
+		{
+			SteamNative.ServerList.CancelPlayers( id );
+			request.SetResult( null );
+		}
+		playerRequests.Clear();
 	}
 
 	static readonly Dictionary<ulong, TaskCompletionSource<Dictionary<string, string>>> rulesRequests = new();
@@ -169,13 +219,16 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 		// Where it answers queries, for QueryRules
 		[System.Text.Json.Serialization.JsonInclude] internal uint QueryAddress { get; set; }
 		[System.Text.Json.Serialization.JsonInclude] internal int QueryPort { get; set; }
+		[System.Text.Json.Serialization.JsonInclude] internal int BotPlayers { get; set; }
 		public ulong SteamId { get; set; }
 		public string Map { get; set; }
 		public string Game { get; set; }
 		public int GameVersion { get; set; }
 		public string Name { get; set; }
 		public string[] Tags { get; set; }
+		/// <summary>Reported players excluding bots declared to Steam.</summary>
 		public int Players { get; set; }
+		/// <summary>Reported capacity excluding the same bot slots as Players.</summary>
 		public int MaxPlayers { get; set; }
 		public int Ping { get; set; }
 		public int Tick { get; set; }

@@ -1,7 +1,41 @@
-﻿namespace Editor;
+﻿using System.Globalization;
+using Editor.MeshEditor;
+
+namespace Editor;
 
 public partial class SceneViewportWidget : Widget
 {
+	protected override void OnKeyPress( KeyEvent e )
+	{
+		if ( !e.HasCtrl && !e.HasShift && !e.HasAlt && e.Name.StartsWith( "KP_" )
+			&& e.Key is >= KeyCode.Num0 and <= KeyCode.Num9
+			&& Tools.CurrentSubTool is SelectionTool { Tool.MoveMode: { } mode } selection && mode.CanAdjust( selection ) )
+		{
+			e.Accepted = true;
+			var popup = new PopupWidget( this ) { FixedWidth = 170, Layout = Layout.Column() };
+			popup.Layout.Margin = 8;
+			popup.Layout.Spacing = 4;
+			popup.Layout.Add( new Label.Small( mode.AdjustmentLabel ) );
+			var input = popup.Layout.Add( new LineEdit( popup ) { Value = e.Text } );
+			input.ReturnPressed += () =>
+			{
+				var text = input.Value;
+				if ( !float.TryParse( text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value )
+					&& !float.TryParse( text, NumberStyles.Float, CultureInfo.InvariantCulture, out value ) ) return;
+				if ( !float.IsFinite( value ) || (mode is MeshEditor.ScaleMode && value <= 0) ) return;
+				mode.Repeat( selection, value );
+				popup.Close();
+				Renderer.Focus();
+			};
+			popup.OpenAtCursor();
+			input.Focus();
+			input.CursorPosition = input.Value.Length;
+			return;
+		}
+
+		base.OnKeyPress( e );
+	}
+
 	[Shortcut( "grid.toggle-grid", "CTRL+ALT+G" )]
 	void ToggleGrid()
 	{

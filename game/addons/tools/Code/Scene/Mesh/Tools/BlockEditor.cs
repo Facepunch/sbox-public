@@ -1,6 +1,4 @@
-﻿using System.Runtime.InteropServices;
-
-namespace Editor.MeshEditor;
+﻿namespace Editor.MeshEditor;
 
 /// <summary>
 /// Draw a primitive by dragging its bounds in the scene.
@@ -16,9 +14,8 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 
 	Vector3 _dragStartPos;
 	bool _dragStarted;
-	SceneObject _previewObject;
-	ToolRenderable _previewWireframe;
-	readonly List<Vector3> _previewPositions = [];
+	bool _flipped;
+	MeshComponent _preview;
 	bool _resizeDragging;
 	BBox _resizeBefore;
 	int _undoStartCount;
@@ -52,7 +49,9 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 
 		foreach ( var face in primitive.Faces )
 		{
-			var index = mesh.AddFace( [.. face.Indices.Select( x => vertices[x] )] );
+			var corners = face.Indices.Select( x => vertices[x] ).ToArray();
+			if ( _flipped ) Array.Reverse( corners );
+			var index = mesh.AddFace( corners );
 			mesh.SetFaceMaterial( index, material );
 		}
 
@@ -77,13 +76,14 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 		}
 
 		_box = null;
+		_flipped = false;
 		ConstructionFrame = Transform.Zero;
 	}
 
 	void StartStage( SceneTrace trace )
 	{
 		if ( !TryGetPlacement( trace, out var point, out var normal ) ) return;
-		point = SnapToSurface( point, normal );
+		point = SnapVertex() ?? SnapToSurface( point, normal );
 		var frame = ConstructionFrame;
 
 		if ( Gizmo.WasLeftMousePressed )
@@ -123,7 +123,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	{
 		var plane = new Plane( _dragStartPos, Vector3.Up );
 		if ( !plane.TryTrace( LocalRay, out var point, true ) ) return;
-		point = GridSnap( point, Vector3.Up );
+		point = SnapVertex() is { } vertex ? plane.SnapToPlane( vertex ) : GridSnap( point, Vector3.Up );
 
 		if ( !Gizmo.IsLeftMouseDown )
 		{
@@ -222,6 +222,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 		PopUndo();
 
 		_box = null;
+		_flipped = false;
 		_dragStarted = false;
 		_resizeDragging = false;
 		ConstructionFrame = Transform.Zero;
@@ -253,7 +254,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 				_startBox = box;
 			}
 
-			if ( Gizmo.Control.UpdateBoundingBox( "Resize", box, out var outBox, out var resizePressed, out _ ) )
+			if ( Gizmo.Control.UpdateBoundingBox( "Resize", box, out var outBox, out var resizePressed, out var axis ) )
 			{
 				if ( !_resizeDragging )
 				{
@@ -262,6 +263,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 				}
 
 				box = outBox;
+				if ( SnapVertex() is { } vertex ) ResizeMode.ApplyVertexSnap( ref box, axis, vertex );
 
 				if ( _primitive.Is2D )
 				{
@@ -324,55 +326,52 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 		return new BlockEditorWidget( this, BuildPreview );
 	}
 
+	void FlipFaces()
+	{
+		if ( !CanBuild ) return;
+
+		void Flip()
+		{
+			_flipped = !_flipped;
+			BuildPreview();
+		}
+
+		Flip();
+		PushUndo( "Flip Preview Faces", Flip, Flip );
+	}
+
+	internal override PolygonMesh BuildCentered() => _preview.IsValid() ? _preview.Mesh : base.BuildCentered();
+
 	void BuildPreview()
 	{
-		var mesh = Build();
-		var model = mesh?.Rebuild();
-		if ( !model.IsValid() || model.IsError )
+		var mesh = base.BuildCentered();
+		if ( mesh is null )
 		{
 			Dispose();
 			return;
 		}
 
-		var world = SceneEditorSession.Active.Scene.DebugSceneWorld;
-		if ( !_previewObject.IsValid() )
+		using var scope = SceneEditorSession.Scope();
+		if ( !_preview.IsValid() )
 		{
-			_previewObject = new SceneObject( world, model );
-			_previewObject.Tags.Add( "editor_mesh" );
-			_previewObject.Tags.Add( "editor_overlay" );
-			_previewObject.Flags.CastShadows = false;
+			var go = new GameObject( true, "Block Preview" ) { Flags = GameObjectFlags.NotSaved | GameObjectFlags.Hidden };
+			_preview = go.Components.Create<MeshComponent>( false );
+			_preview.Collision = MeshComponent.CollisionType.None;
+			_preview.RenderType = ModelRenderer.ShadowRenderType.Off;
+			_preview.SmoothingAngle = 40;
+			_preview.EditorRenderFlags = MeshComponent.MeshRenderFlags.Preview;
 		}
-		else
-		{
-			_previewObject.Model = model;
-		}
-		_previewObject.Transform = ConstructionFrame;
 
-		_previewPositions.Clear();
-		foreach ( var edge in mesh.GetVisibleEdges() )
-		{
-			_previewPositions.Add( ConstructionFrame.PointToWorld( edge.Start ) );
-			_previewPositions.Add( ConstructionFrame.PointToWorld( edge.End ) );
-		}
-		_previewWireframe ??= new ToolRenderable( RenderPreviewWireframe );
-		_previewWireframe.MarkDirty();
-		_previewWireframe.Update( world );
-	}
-
-	void RenderPreviewWireframe( ToolRenderContext context )
-	{
-		context.Tag = "editor_wireframe";
-		context.DrawLines( CollectionsMarshal.AsSpan( _previewPositions ) );
+		_preview.WorldTransform = mesh.Transform;
+		_preview.Mesh = mesh;
+		_preview.Enabled = true;
 	}
 
 	public override void Dispose()
 	{
-		if ( _previewObject.IsValid() )
-			_previewObject.Delete();
-		_previewObject = null;
-		_previewWireframe?.Dispose();
-		_previewWireframe = null;
-		_previewPositions.Clear();
+		if ( _preview.IsValid() )
+			_preview.GameObject.Destroy();
+		_preview = null;
 	}
 
 	/// <summary>
@@ -433,8 +432,7 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 			Layout.Margin = 0;
 
 			{
-				var group = AddGroup( "Shape Type" );
-				var picker = group.Add( new PrimitiveTypePicker( this, "Shape" ) );
+				var picker = AddLabeled( "Shape", new PrimitiveTypePicker( this, "Shape" ) );
 				picker.SetItems( GetBuilderTypes() );
 				picker.SelectType( _primitive?.GetType() );
 				picker.TypeSelected = type => OnPrimitiveSelected( type.TargetType );
@@ -444,9 +442,13 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 			BuildControlSheet();
 
 			AddShortcuts(
-				("Align to Surface", "Shift + Drag")
+				("Align to Surface", "Shift + Drag"),
+				("Flip Faces", EditorShortcuts.GetDisplayKeys( "mesh.primitive-flip-faces" ))
 			);
 		}
+
+		[Shortcut( "mesh.primitive-flip-faces", "F", typeof( SceneViewWidget ) )]
+		void FlipFaces() => _editor.FlipFaces();
 
 		void OnPrimitiveSelected( Type type )
 		{
@@ -464,12 +466,11 @@ public sealed class BlockEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 
 			if ( _primitive is null ) return;
 
-			var title = EditorTypeLibrary.GetType( _primitive.GetType() ).Title;
 			var w = new ToolSidebarWidget( this );
 			w.Layout.Margin = 0;
 			_controlLayout.Add( w );
 
-			var group = w.AddGroup( $"{title} Properties" );
+			var group = w.AddGroup( "Properties" );
 			var so = _primitive.GetSerialized();
 			so.OnPropertyChanged += ( e ) => _onEdited?.Invoke();
 

@@ -6,9 +6,9 @@ public partial class SceneViewportWidget
 	float? ForcedAspectRatio { get; set; }
 
 	//
-	// Qt constraint -- unsets FixedSize when set to this value
+	// Unsets FixedSize when set to this value
 	//
-	const float QT_MAX_SIZE = (1 << 24) - 1;
+	const float NoFixedSize = (1 << 24) - 1;
 
 	/// <summary>
 	/// Set the forced size to defaults (free size)
@@ -19,8 +19,8 @@ public partial class SceneViewportWidget
 		ForcedAspectRatio = null;
 
 		MinimumSize = Vector2.Zero;
-		MaximumSize = QT_MAX_SIZE;
-		FixedSize = QT_MAX_SIZE;
+		MaximumSize = NoFixedSize;
+		FixedSize = NoFixedSize;
 
 		SetSizeMode( SizeMode.CanGrow, SizeMode.CanGrow );
 	}
@@ -62,8 +62,8 @@ public partial class SceneViewportWidget
 		else
 		{
 			// For aspect ratio mode or free, don't lock the size - let it be dynamic
-			MaximumSize = new Vector2( QT_MAX_SIZE, QT_MAX_SIZE );
-			FixedSize = QT_MAX_SIZE;
+			MaximumSize = new Vector2( NoFixedSize, NoFixedSize );
+			FixedSize = NoFixedSize;
 		}
 
 		Layout.SizeConstraint = SizeConstraint.SetDefaultConstraint;

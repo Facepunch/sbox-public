@@ -862,11 +862,22 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		return null;
 	}
 
+	/// <summary>
+	/// The engine's content: in its own folder, where the rest of what it reads is, else found from <paramref name="start"/>
+	/// (the executable's folder unless given) or above it. It has no folders when neither has <c>core/shaders</c>.
+	/// </summary>
+	internal static ContentFiles FindGame( string start = null )
+	{
+		// Its own folder first: the search goes up to the drive's root, so it'd take any core/shaders above the executable
+		if ( EngineFileSystem.Root is { } root && root.DirectoryExists( "/core/shaders" ) ) start = root.GetFullPath( "/" );
+		return ContentFiles.FindGame( start );
+	}
+
 	BorealisVulkanRenderBackend( GpuDevice gpu, bool ownsDevice )
 	{
 		this.gpu = gpu;
 		this.ownsDevice = ownsDevice;
-		files = ContentFiles.FindGame();
+		files = FindGame();
 		// A mount change during lookup makes the result temporary.
 		var content = files;
 		files.Resolve = path =>
@@ -1846,15 +1857,18 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		TextureHandle handle;
 		if ( texture.IsRenderTarget )
 		{
-			// Its samples (a multisampled one is still sampled, as Texture2DMS) and an array's layers, as it was made
+			// Its samples (a multisampled one is still sampled, as Texture2DMS) and an array's layers or a cube's faces, as it was made
 			var samples = SamplesOf( texture.MultisampleType );
 			var info = TextureInfo.RenderTarget( texture.Width, texture.Height, FormatOf( texture.ImageFormat ), samples, $"Engine target {texture.Width}x{texture.Height}" );
 			info.Usage |= TextureUsage.Sampled;
 			info.Mips = samples > 1 ? 1 : Math.Max( texture.Mips, 1 );
-			if ( texture.Desc is { IsArray: true, IsCube: false } desc )
+			var desc = texture.Desc;
+			var cube = desc.IsCube && samples == 1;
+			var layered = cube || desc is { IsArray: true, IsCube: false };
+			if ( layered )
 			{
-				info.Layers = Math.Max( (int)desc.m_nDepth, 1 );
-				info.Dimension = TextureDimension.Texture2DArray;
+				info.Layers = desc.IsArray ? Math.Max( (int)desc.m_nDepth, 1 ) : 1;
+				info.Dimension = !cube ? TextureDimension.Texture2DArray : desc.IsArray ? TextureDimension.TextureCubeArray : TextureDimension.TextureCube;
 			}
 			var depth = info.Format.IsDepth();
 			// Mipmapped runtime images (Bitmap.ToTexture) carry TSPEC_RENDER_TARGET for mip generation
@@ -1863,13 +1877,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			handle = gpu.CreateTexture( info );
 
 			// A target made with pixels - an image whose mips Source 2 generates, or one made for compute - starts with them
-			if ( samples == 1 && info.Layers == 1 && (InitialPixels( texture, info.Format ) ?? (RawPixels( texture ) is { } raw && raw.Format == info.Format ? raw.Data : null)) is { } pixels )
+			if ( samples == 1 && !layered && (InitialPixels( texture, info.Format ) ?? (RawPixels( texture ) is { } raw && raw.Format == info.Format ? raw.Data : null)) is { } pixels )
 			{
 				Upload( handle, info, pixels, ImageLayout.Undefined );
 			}
-			else if ( samples == 1 && info.Layers > 1 && texture.InitialPixels is { } data && DataFormatOf( texture.ImageFormat ) == info.Format.Linear() && HoldsEveryMip( info, data ) is { } everyMip )
+			else if ( samples == 1 && layered && texture.InitialPixels is { } data && DataFormatOf( texture.ImageFormat ) == info.Format.Linear() && HoldsEveryMip( info, data ) is { } everyMip )
 			{
-				// An array's every layer
+				// An array's every layer, a cube's every face
 				Write( handle, info, data, everyMip );
 			}
 			else
@@ -3129,6 +3143,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	}
 
 	public override void SetViewport( Rect rect ) => context.Viewport = new Num.Vector4( rect.Left, rect.Top, rect.Width, rect.Height );
+
+	/// <summary>Keep draws into <paramref name="target"/> inside <paramref name="rect"/> until <see cref="Unclip"/>.</summary>
+	internal void ClipTo( Texture target, Rect rect )
+	{
+		_ = Recording;
+		context.ClipTo( TextureOf( target ), new Num.Vector4( rect.Left, rect.Top, rect.Width, rect.Height ) );
+	}
+
+	/// <summary>End what <see cref="ClipTo"/> began.</summary>
+	internal void Unclip() => context?.Unclip();
 
 	public override void BindRenderTarget( RenderTarget target ) => BindRenderTarget( target, false );
 

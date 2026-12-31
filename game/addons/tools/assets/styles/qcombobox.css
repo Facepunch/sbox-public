@@ -4,8 +4,12 @@ QComboBox {
 	color: $TextControl;
 	border-radius: 4px;
 	min-height: $RowHeight;
-	background: $ControlBackground;
+	background: $ButtonBackground;
 	min-width: 2em;
+}
+
+QComboBox:hover {
+	background: $SurfaceLightBackground;
 }
 
 QComboBox::drop-down {
@@ -23,7 +27,7 @@ QComboBox::down-arrow {
 }
 
 QComboBox QAbstractItemView {
-	background-color: $ControlBackground;
+	background-color: $MenuBackground;
 	border: 0px solid $Border;
 	margin: 0px;
 	padding: 0px;
@@ -39,8 +43,8 @@ QComboBox QAbstractItemView::item:selected {
 }
 
 QComboBox QAbstractItemView::item:selected {
-	background-color: $SurfaceBackground;
-	color: $Text;
+	background-color: $SelectedBackground;
+	color: $TextSelected;
 }
 
 QComboBox QAbstractItemView::icon {

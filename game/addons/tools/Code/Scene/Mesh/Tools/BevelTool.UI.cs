@@ -20,26 +20,26 @@ partial class BevelTool
 
 			var sheet = new ControlSheet();
 			var serialized = _tool.GetSerialized();
-			var property = serialized.GetProperty( nameof( BevelTool.Parameters ) ).GetCustomizable();
-			property.AddAttribute( new DefaultValueAttribute( new BevelParameters() ) );
+			var property = serialized.GetProperty( tool._vertices ? nameof( Width ) : nameof( Parameters ) ).GetCustomizable();
+			if ( !tool._vertices )
+				property.AddAttribute( new DefaultValueAttribute( new BevelParameters() ) );
 			serialized.OnPropertyStartEdit += _ => _tool.BeginParameterEdit();
 			serialized.OnPropertyFinishEdit += OnParametersFinished;
 
-			var control = sheet.AddRow( property );
-			control.OnChildValuesChanged += _ => _tool.UpdateBevel();
+			sheet.AddRow( property );
 			row.Add( sheet );
 
 			row = group.AddRow();
 			row.Spacing = 4;
 
-			var apply = new Button( "Apply", "done" );
+			var apply = new ToolActionButton( "Apply", "done", Theme.Green );
 			apply.Clicked = Apply;
-			apply.ToolTip = "[Apply " + EditorShortcuts.GetKeys( "mesh.edge-bevel-apply" ) + "]";
+			apply.ToolTip = ShortcutTip( "Apply", "mesh.edge-bevel-apply" );
 			row.Add( apply );
 
-			var cancel = new Button( "Cancel", "close" );
+			var cancel = new ToolActionButton( "Cancel", "close" );
 			cancel.Clicked = Cancel;
-			cancel.ToolTip = "[Cancel " + EditorShortcuts.GetKeys( "mesh.edge-bevel-cancel" ) + "]";
+			cancel.ToolTip = ShortcutTip( "Cancel", "mesh.edge-bevel-cancel" );
 			row.Add( cancel );
 
 			Layout.AddStretchCell();

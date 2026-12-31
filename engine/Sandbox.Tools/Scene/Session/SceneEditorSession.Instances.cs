@@ -1,7 +1,25 @@
+using System;
+
 namespace Editor;
 
 public partial class SceneEditorSession
 {
+	Guid _editingInstance;
+
+	/// <summary>The scene-local instance currently open for editing in the viewport.</summary>
+	public GameObject EditingInstance
+	{
+		get
+		{
+			if ( _editingInstance == Guid.Empty ) return null;
+			var root = Scene.Directory.FindByGuid( _editingInstance );
+			return IsInstance( root ) ? root : null;
+		}
+		set => _editingInstance = IsInstance( value ) ? value.Id : Guid.Empty;
+	}
+
+	GameObject Scene.ISceneEditorSession.EditingInstance => EditingInstance;
+
 	/// <summary>Whether an object is a scene-local instance root.</summary>
 	public bool IsInstance( GameObject gameObject ) =>
 		gameObject.IsValid() && !gameObject.IsDestroyed && gameObject.Scene == Scene &&
@@ -11,8 +29,7 @@ public partial class SceneEditorSession
 	public GameObject CreateInstance()
 	{
 		if ( IsPrefabSession || IsPlaying ) return null;
-		var selected = Selection.OfType<GameObject>().Where( x => x != Scene ).ToHashSet();
-		var objects = selected.Where( x => !selected.Any( other => other != x && x.IsAncestor( other ) ) ).ToArray();
+		var objects = SelectedRoots();
 		if ( objects.Length == 0 || (objects.Length == 1 && IsInstance( objects[0] )) ) return null;
 		if ( objects.Any( x => x.Parent.IsValid() && x.Parent.IsPrefabInstance ) )
 		{
@@ -25,6 +42,20 @@ public partial class SceneEditorSession
 			.WithGameObjectChanges( objects, GameObjectUndoFlags.Properties )
 			.WithGameObjectCreations().Push();
 
+		var root = CreateInstanceRoot( objects );
+		Selection.Clear();
+		Selection.Add( root );
+		return root;
+	}
+
+	GameObject[] SelectedRoots()
+	{
+		var selected = Selection.OfType<GameObject>().Where( x => x != Scene && x.IsValid() ).ToArray();
+		return selected.Where( x => !selected.Any( other => other != x && x.IsAncestor( other ) ) ).ToArray();
+	}
+
+	GameObject CreateInstanceRoot( GameObject[] objects )
+	{
 		var first = objects[0];
 		var root = new GameObject( first.Parent, true, "Instance" );
 		root.WorldTransform = objects.Length == 1
@@ -35,9 +66,60 @@ public partial class SceneEditorSession
 			gameObject.SetParent( root, true );
 		Scene.CreateInstance( root );
 		root.MakeNameUnique();
+		return root;
+	}
+
+	/// <summary>Replace the other selected objects with linked copies of the first, retaining each placement.</summary>
+	public void ReplaceObjectsWithInstances()
+	{
+		if ( IsPrefabSession || IsPlaying ) return;
+		var objects = SelectedRoots();
+		if ( objects.Length < 2 ) return;
+
+		if ( objects.Any( x => x.Parent.IsPrefabInstance || Scene.GetInstanceRoot( x.Parent ) is not null ) )
+		{
+			Log.Warning( "Cannot replace objects inside a prefab or instance. Select the containing root or unlink it first." );
+			return;
+		}
+
+		using var sceneScope = Scene.Push();
+		using var undo = UndoScope( "Replace Objects With Instances" )
+			.WithGameObjectDestructions( objects.Skip( 1 ) )
+			.WithGameObjectCreations().Push();
+
+		var root = IsInstance( objects[0] ) ? objects[0] : CreateInstanceRoot( [objects[0]] );
 		Selection.Clear();
 		Selection.Add( root );
-		return root;
+		foreach ( var target in objects.Skip( 1 ) )
+		{
+			var copy = root.Clone( target.WorldTransform, target.Parent, target.Enabled, target.Name );
+
+			// Clone inherits the source scale. Replacement keeps the target's exact placement.
+			copy.WorldTransform = target.WorldTransform;
+			target.AddSibling( copy, false );
+			target.Destroy();
+			Selection.Add( copy );
+		}
+	}
+
+	/// <summary>Move the shared origin in definition space without moving the contents of any copy.</summary>
+	public void SetInstanceOrigin( GameObject root, Vector3 position )
+	{
+		if ( !IsInstance( root ) || IsPlaying ) return;
+		var offset = root.WorldTransform.PointToLocal( position );
+		if ( offset.AlmostEqual( Vector3.Zero ) ) return;
+
+		var instances = Scene.InstanceState.Instances;
+		var source = instances[root.Id].Source;
+		var copies = instances.Where( pair => pair.Value.Source == source )
+			.Select( pair => Scene.Directory.FindByGuid( pair.Key ) ).Where( IsInstance ).ToArray();
+
+		using var undo = UndoScope( "Set Instance Origin" ).WithGameObjectChanges( copies, GameObjectUndoFlags.All ).Push();
+		foreach ( var copy in copies )
+		{
+			copy.WorldPosition = copy.WorldTransform.PointToWorld( offset );
+			foreach ( var child in copy.Children ) child.LocalPosition -= offset;
+		}
 	}
 
 	/// <summary>Gives one copy its own shared definition.</summary>

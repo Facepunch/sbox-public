@@ -73,7 +73,7 @@ public class ProcessorWidget : Widget
 		bool selected = EditorUtility.InspectorObject == processor;
 
 		Paint.SetBrushAndPen( Theme.ControlBackground.WithAlpha( selected ? 0.8f : 0.5f ) );
-		if ( selected ) Paint.SetBrushAndPen( Theme.Blue.WithAlpha( 0.5f ) );
+		if ( selected ) Paint.SetBrushAndPen( Theme.SelectedBackground );
 		Paint.DrawRect( LocalRect );
 
 		Paint.Pen = Theme.TextControl;

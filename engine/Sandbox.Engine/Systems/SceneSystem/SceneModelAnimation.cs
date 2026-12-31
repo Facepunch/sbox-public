@@ -4,8 +4,7 @@ using System.Runtime.InteropServices;
 namespace Sandbox;
 
 /// <summary>
-/// A scene model's animation: the <see cref="ModelAnimationInstance"/> every scene model animates on (a native tool's model
-/// object is posed through it too, <c>Editor.ToolModels</c>).
+/// A scene model's animation: the <see cref="ModelAnimationInstance"/> every scene model animates on.
 /// Deformation volumes are kept in managed code.
 /// </summary>
 internal readonly unsafe struct SceneModelAnimation

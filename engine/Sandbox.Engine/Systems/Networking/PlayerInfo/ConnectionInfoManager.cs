@@ -391,7 +391,7 @@ internal sealed class ConnectionInfo
 	/// </summary>
 	void UpdateLocal( ref int conVarsVersion )
 	{
-		var name = Utility.Steam.PersonaName;
+		var name = Utility.Steam.RawPersonaName;
 		Name = name?.Length > MaxNameLength ? name[..MaxNameLength] : name;
 		SteamId = Utility.Steam.SteamId;
 		PartyId = PartyRoom.Current?.Id ?? new( 0 );

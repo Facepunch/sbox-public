@@ -36,13 +36,19 @@ public sealed partial class ShaderGraphWindow
 		actions.Add.Label( "Get started", "heading" );
 		actions.AddChild( new UI.Button( "Open Graph...", "folder_open", "primarybutton", PickGraph ) ).Tooltip = "Open a shader graph or function (Ctrl+O).";
 		ActionButton( actions, "New Surface Graph...", "layers", NewSurface, "Create a lit or unlit material (Ctrl+N)." );
+		ActionButton( actions, "New Sky Graph...", "wb_twilight", NewSky, "Create a sky material for a 2D Skybox." );
 		ActionButton( actions, "New Post-Process Graph...", "filter", NewPostProcess, "Create an effect that processes the camera image." );
 		ActionButton( actions, "New Function...", "functions", NewFunction, "Create reusable logic with named inputs and outputs." );
 
 		var templates = choices.Add.Panel( "actions" );
 		templates.Add.Label( "New from template", "heading" );
 		foreach ( var name in GraphTemplates.Names )
-			ActionButton( templates, name + "...", "dashboard", () => NewTemplate( name ), $"Create an editable {name} graph." );
+			ActionButton( templates, name + "...", "dashboard", () => NewTemplate( name ), name switch
+			{
+				"Line" => "Create a textured material that follows the Line Renderer's color and alpha gradient.",
+				"Sprite" => "Create a tinted material for a textured quad or sprite sheet. Sprite Renderer uses its own shader.",
+				_ => $"Create an editable {name} graph."
+			} );
 
 		var recent = RecentFiles;
 		if ( recent.Count > 0 ) content.Add.Label( "Recent files", "heading recent" );

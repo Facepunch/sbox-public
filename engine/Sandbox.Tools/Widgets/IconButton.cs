@@ -42,10 +42,10 @@ public class IconButton : Widget
 	public IconButton( string icon, Action onClick = null, Widget parent = null ) : base( parent )
 	{
 		Background = Theme.ButtonBackground;
-		BackgroundActive = Theme.Primary;
+		BackgroundActive = Theme.Active;
 
 		Foreground = Theme.TextButton;
-		ForegroundActive = Theme.Text;
+		ForegroundActive = Theme.TextSelected;
 
 		this.Icon = icon;
 		this.OnClick = onClick;
@@ -84,13 +84,19 @@ public class IconButton : Widget
 		var bg = active ? BackgroundActive : Background;
 		var fg = active ? ForegroundActive : Foreground;
 
-		Paint.SetBrush( bg );
-		Paint.DrawRect( LocalRect, 2.0f );
+		if ( active ) Theme.DrawButtonBox( LocalRect, bg );
+		else
+		{
+			Paint.Antialiasing = true;
+			Paint.SetBrush( bg );
+			Paint.DrawRect( LocalRect, Theme.ControlRadius );
+			Theme.DrawHover( LocalRect );
+		}
 
 		Paint.ClearBrush();
 		Paint.ClearPen();
 
-		Paint.Pen = fg.WithAlphaMultiplied( Paint.HasMouseOver ? 1.0f : 0.7f );
+		Paint.Pen = fg.WithAlphaMultiplied( active ? 1 : 0.7f + 0.3f * Paint.HoverAmount );
 		if ( !Enabled ) Paint.Pen = fg.WithAlphaMultiplied( 0.25f );
 
 		Paint.DrawIcon( LocalRect, Icon, IconSize, TextFlag.Center );
@@ -112,25 +118,25 @@ public class IconButton : Widget
 			Paint.ClearBrush();
 			Paint.ClearPen();
 
-			float alpha = Paint.HasMouseOver ? 0.5f : 0.25f;
+			float alpha = 0.25f + 0.25f * Paint.HoverAmount;
 
 			if ( !Enabled )
 				alpha = 0.1f;
 
 			Paint.SetBrush( Background.WithAlphaMultiplied( alpha ) );
-			Paint.DrawRect( LocalRect, 2.0f );
+			Paint.DrawRect( LocalRect, Theme.ControlRadius );
 
 			Paint.ClearBrush();
 			Paint.ClearPen();
 
-			Paint.Pen = Foreground.WithAlphaMultiplied( Paint.HasMouseOver ? 1.0f : 0.7f );
+			Paint.Pen = Foreground.WithAlphaMultiplied( 0.7f + 0.3f * Paint.HoverAmount );
 			if ( !Enabled ) Paint.Pen = Foreground.WithAlphaMultiplied( 0.25f );
 
 			var contentRect = LocalRect.Shrink( 8, 0 );
 
 			Paint.DrawIcon( contentRect, Icon, IconSize, TextFlag.LeftCenter );
 
-			Paint.SetHeadingFont( 8, 500 );
+			Paint.SetDefaultFont( 8, 500 );
 			Paint.DrawText( contentRect, Number.ToString(), TextFlag.RightCenter );
 		}
 	}

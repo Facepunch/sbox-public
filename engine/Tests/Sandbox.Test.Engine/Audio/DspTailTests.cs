@@ -6,8 +6,102 @@ using System.Reflection;
 namespace EngineTests;
 
 [TestClass, DoNotParallelize]
-public unsafe class DspTailTests
+public class DspTailTests
 {
+	[TestMethod]
+	public void ZeroDelayHasNoFeedbackAndClearsHistory()
+	{
+		using var buffer = new MultiChannelBuffer( 1 );
+		var state = new DelayProcessor.State();
+		buffer.Silence();
+		buffer.Get( 0 ).Buffer[0] = 0.5f;
+		state.Process( buffer, buffer, 0.02f, 1 );
+		state.Process( buffer, buffer, 0, 1 );
+		Assert.AreEqual( 1f, buffer.Get( 0 ).Buffer[0] );
+		Assert.AreEqual( 0f, buffer.Get( 0 ).Buffer[1] );
+		buffer.Silence();
+		state.Process( buffer, buffer, 0, 1 );
+		Assert.AreEqual( 0f, buffer.Get( 0 ).LevelMax );
+		state.Process( buffer, buffer, 0.02f, 1 );
+		Assert.AreEqual( 0f, buffer.Get( 0 ).LevelMax );
+	}
+
+	[TestMethod]
+	public void DelayFollowsControlsAcrossBufferBoundaries()
+	{
+		using var buffer = new MultiChannelBuffer( 2 );
+		var effect = new DelayProcessor { Delay = 0.02f, Volume = 1 };
+		effect.SetListener( Listener.Local );
+		buffer.Silence();
+		buffer.Get( 0 ).Buffer[0] = 0.5f;
+		effect.Process( buffer, buffer );
+		Assert.AreEqual( 0.5f, buffer.Get( 0 ).Buffer[0] );
+		buffer.Silence();
+		effect.Process( buffer, buffer );
+		Assert.AreEqual( 0.5f, buffer.Get( 0 ).Buffer[882 - AudioEngine.MixBufferSize] );
+		Assert.AreEqual( 0f, buffer.Get( 1 ).LevelMax );
+	}
+
+	[TestMethod]
+	public void PitchShiftKeepsChannelsIndependent()
+	{
+		using var buffer = new MultiChannelBuffer( 2 );
+		var state = new PitchProcessor.State();
+		float peak = 0;
+		try
+		{
+			for ( int block = 0; block < 20; ++block )
+			{
+				buffer.Silence();
+				var left = buffer.Get( 0 ).Buffer;
+				for ( int i = 0; i < left.Length; ++i )
+					left[i] = MathF.Sin( i * MathF.PI / 32 );
+				state.Process( buffer, buffer, 1.5f );
+				Assert.AreEqual( 0f, buffer.Get( 1 ).LevelMax );
+				peak = Math.Max( peak, buffer.Get( 0 ).LevelMax );
+			}
+			Assert.IsTrue( peak > 0 && float.IsFinite( peak ) );
+		}
+		finally
+		{
+			state.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void DelayInstancesDoNotShareOrExhaustState()
+	{
+		var preset = new Sandbox.Audio.DspPreset( "test.independent-delays" );
+		preset.AddDelay( Sandbox.Audio.DspPreset.DelayType.Plain, 100, 0.5f, 1, Sandbox.Audio.DspPreset.FilterType.LowPass, 4000 );
+		// Exceed the previous shared pool of 128 delay lines.
+		var instances = new Sandbox.Audio.DspInstance[129];
+		using var input = new MixBuffer();
+		using var output = new MixBuffer();
+		try
+		{
+			for ( int i = 0; i < instances.Length; ++i )
+				instances[i] = preset.Instantiate( 1 );
+
+			input.Silence();
+			input.Buffer[0] = 0.5f;
+			instances[^1].Process( input, output, 0 );
+			input.Silence();
+			float peak = 0;
+			for ( int block = 0; block < 12; ++block )
+			{
+				instances[0].Process( input, output, 0 );
+				Assert.AreEqual( 0f, output.LevelMax );
+				instances[^1].Process( input, output, 0 );
+				peak = Math.Max( peak, output.LevelMax );
+			}
+			Assert.IsTrue( peak > 0 );
+		}
+		finally
+		{
+			foreach ( var instance in instances ) instance?.Dispose();
+		}
+	}
+
 	[TestMethod]
 	[DataRow( "reverb", 0.5f )]
 	[DataRow( "reverb", -0.5f )]
@@ -56,8 +150,7 @@ public unsafe class DspTailTests
 				{
 					for ( int channel = 0; channel < input.ChannelCount; channel++ )
 					{
-						using var pin = input.Get( channel ).DataPointer( out var ptr );
-						((float*)ptr)[0] = impulse;
+						input.Get( channel ).Buffer[0] = impulse;
 					}
 				}
 
@@ -136,8 +229,7 @@ public unsafe class DspTailTests
 		double energy = 0;
 		for ( int channel = 0; channel < buffer.ChannelCount; channel++ )
 		{
-			using var pin = buffer.Get( channel ).DataPointer( out var ptr );
-			var samples = new Span<float>( (float*)ptr, AudioEngine.MixBufferSize );
+			var samples = buffer.Get( channel ).Buffer;
 			foreach ( var sample in samples ) energy += sample * sample;
 		}
 		return energy;

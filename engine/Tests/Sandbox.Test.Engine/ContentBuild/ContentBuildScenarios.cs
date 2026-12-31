@@ -1171,12 +1171,12 @@ public class ManagedContentBuild : ContentBuildScenarios
 	}
 
 	[TestMethod]
-	public void MapsAreLeftToHammer()
+	public void MapsAreLeftAlone()
 	{
 		using var fx = new ContentFixture();
 		fx.CopyShipped( "core/maps/templates/empty_box.vmap", "maps/box.vmap" );
 		fx.CopyShipped( "core/maps/templates/empty_box.vmap.meta", "maps/box.vmap.meta" );
-		fx.Write( "maps/box.vpk", "built by hammer" );
+		fx.Write( "maps/box.vpk", "already compiled" );
 		fx.CopyShipped( Sources.ImageA, "textures/t.tga" );
 		fx.Write( "textures/t.vtex", Sources.Texture( "textures/t.tga" ) );
 
@@ -1184,7 +1184,7 @@ public class ManagedContentBuild : ContentBuildScenarios
 
 		AssertSucceeded( run );
 		CollectionAssert.AreEqual( new[] { "textures/t.vtex_c" }, run.Written, run.ToString() );
-		Assert.AreEqual( "built by hammer", File.ReadAllText( fx.Path( "maps/box.vpk" ) ) );
+		Assert.AreEqual( "already compiled", File.ReadAllText( fx.Path( "maps/box.vpk" ) ) );
 	}
 
 	[TestMethod]

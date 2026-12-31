@@ -179,7 +179,7 @@ class UndoList : Widget
 
 			if ( Paint.HasMouseOver )
 			{
-				Paint.SetBrush( Theme.WindowBackground.Lighten( 0.25f ) );
+				Paint.SetBrush( Color.White.WithAlpha( 0.06f ) );
 				Paint.DrawRect( item.Rect );
 			}
 
@@ -196,7 +196,7 @@ class UndoList : Widget
 			if ( item.Row == _history._undoLevel - 1 )
 			{
 				rect = item.Rect.Shrink( Theme.RowHeight, 0, 0, 0 );
-				Paint.SetPen( Theme.Blue, 3.0f );
+				Paint.SetPen( Theme.Text, 3.0f );
 				Paint.DrawIcon( new Rect( item.Rect.Position, Theme.RowHeight ), "arrow_right", Theme.RowHeight );
 			}
 

@@ -33,6 +33,9 @@ public struct SurfaceOutput
 	public float2 OpacityUvScale = 1;
 	public bool BackfaceTransmission = false;
 
+	/// Cap screen-space occlusion on thin surfaces such as leaves and grass. Can vary per pixel.
+	public bool ThinSurface = false;
+
 	// Factors on the diffuse and specular colours the lighting uses (generic.shader's specular switched off, and the share
 	// its self-illumination mask takes off both)
 	public float DiffuseScale = 1;

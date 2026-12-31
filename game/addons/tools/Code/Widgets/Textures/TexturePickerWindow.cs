@@ -12,7 +12,7 @@ namespace Editor;
 /// </summary>
 internal sealed class TexturePickerWindow : Panel
 {
-	readonly Widget owner;
+	readonly IValid owner;
 	readonly SerializedProperty property;
 	readonly PanelWindow window;
 	readonly Action restoreOriginalValues;
@@ -45,9 +45,9 @@ internal sealed class TexturePickerWindow : Panel
 	readonly Stopwatch previewTimer = new();
 	double previewIntervalSeconds;
 
-	internal static void Open( Widget owner, SerializedProperty property )
+	internal static void Open( IValid owner, SerializedProperty property )
 	{
-		if ( !property.IsValid || !property.IsEditable || owner.ReadOnly ) return;
+		if ( !property.IsValid || !property.IsEditable || owner is Widget { ReadOnly: true } ) return;
 
 		var existing = PanelWindow.All.SelectMany( w => w.Root.Children ).OfType<TexturePickerWindow>().FirstOrDefault( p => p.owner == owner );
 		if ( existing is not null )
@@ -64,7 +64,7 @@ internal sealed class TexturePickerWindow : Panel
 		{
 			window = new PanelWindow( $"Texture Picker ({property.DisplayName})", new Vector2( 1280, 740 ) );
 			window.MinSize = new( 920, 520 );
-			if ( owner.GetAncestor<StickyPopup>() is { } popup )
+			if ( owner is Widget widget && widget.GetAncestor<StickyPopup>() is { } popup )
 			{
 				window.KeepOnTop = true;
 				popup.AddChildWindow( window );
@@ -84,7 +84,7 @@ internal sealed class TexturePickerWindow : Panel
 		}
 	}
 
-	TexturePickerWindow( PanelWindow window, Widget owner, SerializedProperty property )
+	TexturePickerWindow( PanelWindow window, IValid owner, SerializedProperty property )
 	{
 		this.window = window;
 		this.property = property;
@@ -424,7 +424,7 @@ internal sealed class TexturePickerWindow : Panel
 		}
 	}
 
-	bool CanEdit => owner.IsValid && !owner.ReadOnly && property.IsValid && property.IsEditable;
+	bool CanEdit => owner.IsValid && owner is not Widget { ReadOnly: true } && property.IsValid && property.IsEditable;
 
 	void SetLiveTexture( Texture texture )
 	{
