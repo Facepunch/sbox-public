@@ -115,6 +115,24 @@ public class FontManagerTest
 	}
 
 	/// <summary>
+	/// These two files give the same weight, which only Windows corrects.
+	/// </summary>
+	[DataTestMethod]
+	[DataRow( "Inter-Thin.ttf", "Inter-ExtraLight.ttf" )]
+	[DataRow( "Inter-ExtraLight.ttf", "Inter-Thin.ttf" )]
+	public void ThinAndExtraLightAreToldApart( string firstFile, string secondFile )
+	{
+		var fonts = new FontManager();
+		fonts.LoadAll( FolderWithOnly( firstFile ) );
+		fonts.LoadAll( FolderWithOnly( secondFile ) );
+
+		AssertIsFile( "Inter-Thin.ttf", fonts.TypefaceFromStyle( new Style { FontFamily = "Inter", FontWeight = 100 }, false ) );
+		AssertIsFile( "Inter-ExtraLight.ttf", fonts.TypefaceFromStyle( new Style { FontFamily = "Inter", FontWeight = 200 }, false ) );
+
+		fonts.Clear( true );
+	}
+
+	/// <summary>
 	/// Superscript and subscript in an installed family are drawn 100 heavier, unless RichTextKit asks to ignore the
 	/// variant like it does for an ellipsis. Either way the face is the family's normal width, not its narrowest.
 	/// </summary>
