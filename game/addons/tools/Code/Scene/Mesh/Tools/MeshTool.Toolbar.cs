@@ -11,6 +11,8 @@ partial class MeshTool
 	public bool LassoPartialSelection { get; set; } = true;
 	public bool SelectionThrough { get; set; } = true;
 
+	internal static bool BackEdgeSelection { get; private set; }
+
 	internal bool AutoConvertSelection
 	{
 		get => EditorCookie.Get( "MeshTool.AutoConvertSelection", false );
@@ -119,8 +121,15 @@ partial class MeshTool
 		AddCheckboxOption( menu, "Selection Through Geometry", "select_all", "Allow selection of elements behind other geometry",
 			SelectionThrough, ( v ) => { SelectionThrough = v; SaveSelectionThrough(); } );
 
-		AddCheckboxOption( menu, "Backface Selection", "flip_to_back", "Allow selection of backfacing elements",
-			EditorPreferences.BackfaceSelection, ( v ) => { EditorPreferences.BackfaceSelection = v; } );
+		AddCheckboxOption( menu, "Backface Selection", "flip_to_back", "Allow picking faces and vertices from behind",
+			EditorPreferences.BackfaceSelection, v => EditorPreferences.BackfaceSelection = v );
+
+		AddCheckboxOption( menu, "Back Edge Selection", "flip_to_back", "Allow picking edges from behind",
+			BackEdgeSelection, v =>
+			{
+				BackEdgeSelection = v;
+				EditorCookie.Set( "MeshTool.BackEdgeSelection", v );
+			} );
 
 		menu.OpenAtCursor();
 	}
@@ -241,6 +250,13 @@ partial class MeshTool
 
 	private void LoadToolbarCookies()
 	{
+		if ( !EditorCookie.TryGet( "MeshTool.BackEdgeSelection", out bool backEdges ) )
+		{
+			backEdges = EditorPreferences.BackfaceSelection;
+			EditorCookie.Set( "MeshTool.BackEdgeSelection", backEdges );
+		}
+
+		BackEdgeSelection = backEdges;
 		OverlaySelection = EditorCookie.Get( "MeshTool.OverlaySelection", true );
 		VertexSnappingEnabled = EditorCookie.Get( "MeshTool.VertexSnapping", false );
 		LassoPartialSelection = EditorCookie.Get( "MeshTool.LassoPartialSelection", true );

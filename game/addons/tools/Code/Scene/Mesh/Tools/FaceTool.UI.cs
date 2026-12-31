@@ -207,6 +207,7 @@ partial class FaceTool
 				("Unhide All Faces", EditorShortcuts.GetDisplayKeys( "mesh.unhide-faces" )),
 				("Apply Material", "Shift+T"),
 				("Wrap Material", "Alt+RMB"),
+				("Wrap to Selection", "Alt+Shift+RMB"),
 				("Lift Material", "Shift+RMB")
 			);
 		}

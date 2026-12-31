@@ -11,6 +11,8 @@ partial class DisplacementTool
 	{
 		readonly Label _selectionCountLabel;
 		readonly Widget _flattenSubModeRow;
+		readonly Widget _noiseSettings;
+		readonly Widget _octaves;
 		readonly DisplacementTool _tool;
 
 		public DisplacementToolWidget( DisplacementTool tool ) : base()
@@ -39,6 +41,16 @@ partial class DisplacementTool
 
 				_flattenSubModeRow = ControlSheetRow.Create( so.GetProperty( nameof( tool.FlattenSubMode ) ) );
 				group.Add( _flattenSubModeRow );
+
+				_noiseSettings = new Widget( this ) { Layout = Layout.Column() };
+				_noiseSettings.Layout.Spacing = 2;
+				_noiseSettings.Layout.Add( ControlSheetRow.Create( so.GetProperty( nameof( tool.Pattern ) ) ) );
+				_noiseSettings.Layout.Add( ControlSheetRow.Create( so.GetProperty( nameof( tool.Wavelength ) ) ) );
+				_noiseSettings.Layout.Add( ControlSheetRow.Create( so.GetProperty( nameof( tool.Seed ) ) ) );
+				_octaves = ControlSheetRow.Create( so.GetProperty( nameof( tool.Octaves ) ) );
+				_noiseSettings.Layout.Add( _octaves );
+				group.Add( _noiseSettings );
+				UpdateModeSettings();
 			}
 			{
 				var group = AddGroup( "Brush" );
@@ -71,7 +83,7 @@ partial class DisplacementTool
 		void UpdateFrame()
 		{
 			UpdateSelectionCount();
-			UpdateFlattenSubModeVisibility();
+			UpdateModeSettings();
 		}
 
 		void UpdateSelectionCount()
@@ -103,10 +115,11 @@ partial class DisplacementTool
 			_selectionCountLabel.Text = $"{count} {name} selected";
 		}
 
-		void UpdateFlattenSubModeVisibility()
+		void UpdateModeSettings()
 		{
-			if ( _flattenSubModeRow is not null )
-				_flattenSubModeRow.Visible = _tool.Mode == DisplaceMode.Flatten;
+			_flattenSubModeRow.Visible = _tool.Mode == DisplaceMode.Flatten;
+			_noiseSettings.Visible = _tool.Mode == DisplaceMode.Noise;
+			_octaves.Visible = _tool.Pattern is NoisePattern.Fbm or NoisePattern.Clouds;
 		}
 	}
 }

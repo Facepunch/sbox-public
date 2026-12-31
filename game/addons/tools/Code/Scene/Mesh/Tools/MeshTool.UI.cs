@@ -59,6 +59,31 @@ partial class MeshTool
 
 file class MeshToolShortcutsWidget( MeshTool tool ) : Widget
 {
+	[Shortcut( "mesh.floating-asset-browser", "Ctrl+Shift+Space", typeof( SceneViewWidget ) )]
+	void ShowAssetBrowser()
+	{
+		var manager = EditorWindow.DockManager;
+		foreach ( var info in manager.DockTypes )
+		{
+			if ( manager.FindDockWidget( info.Title ) is not { IsFloating: true, IsClosed: false, Widget: MainAssetBrowser browser } dock ) continue;
+
+			dock.SetAsCurrentTab();
+			browser.Focus();
+			return;
+		}
+
+		var created = MainAssetBrowser.CreateFloating();
+		if ( !created.IsValid() ) return;
+
+		var window = created.GetWindow();
+		if ( window.IsValid() && window != EditorWindow )
+		{
+			window.Size = EditorWindow.Size * 0.75f;
+			window.Position = EditorWindow.Position + (EditorWindow.Size - window.Size) * 0.5f;
+		}
+		created.Focus();
+	}
+
 	[Shortcut( "mesh.apply-material", "SHIFT+T", typeof( SceneViewWidget ) )]
 	void ApplyMaterial() => tool.ApplyMaterial();
 

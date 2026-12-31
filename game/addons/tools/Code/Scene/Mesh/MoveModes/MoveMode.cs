@@ -1,4 +1,5 @@
-﻿
+﻿using Sandbox.Helpers;
+
 namespace Editor.MeshEditor;
 
 /// <summary>
@@ -20,13 +21,48 @@ public abstract class MoveMode
 	protected bool CanUseGizmo = true;
 	private Vector2 _lastCursorPos;
 
+	UndoSystem.Entry _lastEdit;
+	SelectionTool _lastTool;
+	int _lastSelection;
+
+	internal virtual string AdjustmentLabel => null;
+	internal virtual void ApplyAdjustment( SelectionTool tool, float? value ) { }
+
+	void FinishDrag( SelectionTool tool )
+	{
+		tool.EndDrag();
+		_lastTool = tool;
+		_lastSelection = tool.Selection.GetHashCode();
+		tool.Manager.CurrentSession.UndoSystem.Back.TryPeek( out _lastEdit );
+	}
+
+	internal bool CanAdjust( SelectionTool tool ) => tool == _lastTool && tool.Manager.CurrentSubTool == tool && !tool.DragStarted && AdjustmentLabel is not null
+		&& tool.Tool.MoveMode == this && tool.Selection.GetHashCode() == _lastSelection
+		&& tool.Manager.CurrentSession.UndoSystem.Back.TryPeek( out var entry ) && entry == _lastEdit;
+
+	internal void Repeat( SelectionTool tool, float? value = null )
+	{
+		if ( !CanAdjust( tool ) || tool.Manager.CurrentViewport?.GizmoInstance is not { } gizmo ) return;
+
+		using var scope = SceneEditorSession.Scope();
+		using var draw = gizmo.Push();
+		if ( Gizmo.Pressed.Any || Gizmo.IsShiftPressed ) return;
+
+		ApplyAdjustment( tool, value );
+		if ( !tool.DragStarted ) return;
+
+		tool.UpdateDrag();
+		FinishDrag( tool );
+		OnBegin( tool );
+	}
+
 	public void Update( SelectionTool tool )
 	{
 		if ( tool.DragStarted )
 		{
 			if ( Gizmo.Pressed.Any == false )
 			{
-				tool.EndDrag();
+				FinishDrag( tool );
 
 				_dirty = true;
 			}
@@ -57,7 +93,7 @@ public abstract class MoveMode
 		OnUpdate( tool );
 		if ( tool.DragStarted && Gizmo.WasLeftMouseReleased )
 		{
-			tool.EndDrag();
+			FinishDrag( tool );
 			_dirty = true;
 		}
 	}

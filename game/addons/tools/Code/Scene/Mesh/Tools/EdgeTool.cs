@@ -57,7 +57,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 		using var scope = Gizmo.Scope( "EdgeTool" );
 
 		var canHover = Manager.IsCurrentViewFocused && Gizmo.HasMouseFocus && !Gizmo.IsRightMouseDown;
-		var closestEdge = canHover ? MeshTrace.GetClosestEdge( 8 ) : default;
+		var closestEdge = canHover ? MeshTrace.UseRenderMeshes( true, MeshTool.BackEdgeSelection ).GetClosestEdge( 8 ) : default;
 		if ( closestEdge.IsValid() )
 		{
 			Gizmo.Hitbox.TrySetHovered( closestEdge.Transform.PointToWorld( closestEdge.Line.Center ) );

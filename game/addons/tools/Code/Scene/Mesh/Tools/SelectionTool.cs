@@ -164,7 +164,6 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 		// After OnEndDrag, so the transform's undo entry exists for the pivot move to fold into.
 		Pivot.EndDrag();
-		if ( Tool.MoveMode is PositionMode position ) position.RememberMove( this );
 	}
 
 	protected virtual void OnStartDrag()
@@ -311,10 +310,7 @@ file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 	void ProjectMesh() => ProjectMeshTool.Open( tool );
 
 	[Shortcut( "mesh.repeat-move", "Ctrl+R", typeof( SceneViewWidget ) )]
-	void RepeatMove()
-	{
-		if ( tool.Tool.MoveMode is PositionMode position ) position.Repeat( tool );
-	}
+	void RepeatTransform() => tool.Tool.MoveMode?.Repeat( tool );
 
 	[Shortcut( "mesh.move-to-furthest", "Alt+W", typeof( SceneViewWidget ) )]
 	public void MoveToFurthest() => tool.BeginMoveToFurthest();
@@ -798,6 +794,9 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 	/// </summary>
 	private void HandleGlobalMaterialOperations()
 	{
+		// Alt + RMB belongs to texture wrapping in Face mode.
+		if ( this is FaceTool && Gizmo.IsAltPressed ) return;
+
 		if ( Gizmo.WasRightMousePressed && Application.KeyboardModifiers.HasFlag( KeyboardModifiers.Shift ) )
 		{
 			LiftMaterialFromHoveredFace();
