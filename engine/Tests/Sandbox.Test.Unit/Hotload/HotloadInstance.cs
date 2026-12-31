@@ -4,6 +4,7 @@ using Sandbox.Upgraders;
 using System;
 using System.IO;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 
@@ -106,6 +107,50 @@ public class HotloadInstanceTest : HotloadFixtureTestBase
 		var deleg = fixture.OldAssembly.GetType( "StaticHandlerClass" )!.GetMethod( "Handler" )!.CreateDelegate<Action>();
 
 		Assert.IsFalse( hotload.GetUpgrader<DefaultUpgrader>().TryUpgradeInstance( deleg, deleg ) );
+	}
+
+	/// <summary>
+	/// A temporary script can be on the heap during a package hotload without being part of the swap.
+	/// Its type must be collectible afterwards, even when accessed through a framework generic.
+	/// </summary>
+	[TestMethod, DoNotParallelize]
+	[DataRow( TypeAttributes.Public )]
+	[DataRow( TypeAttributes.Public | TypeAttributes.Sealed )]
+	public async Task UnchangedCollectibleTypesUnload( TypeAttributes attributes )
+	{
+		using var fixture = await CreateFixtureAsync( EmptyFixture );
+		await fixture.BuildNewAsync();
+		var hotload = fixture.CreateHotload();
+		hotload.IncludeTypeTimings = false;
+
+		var type = WatchTemporaryInstance( hotload, attributes );
+		for ( var i = 0; type.IsAlive && i < 10; i++ )
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.IsFalse( type.IsAlive );
+		GC.KeepAlive( hotload );
+	}
+
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	private static WeakReference WatchTemporaryInstance( Sandbox.Hotload hotload, TypeAttributes attributes )
+	{
+		var assembly = AssemblyBuilder.DefineDynamicAssembly( new AssemblyName( "TemporaryScript" ), AssemblyBuilderAccess.RunAndCollect );
+		var builder = assembly.DefineDynamicModule( "Main" ).DefineType( "Script", attributes );
+		builder.DefineField( "Value", typeof( int ), FieldAttributes.Public );
+		var type = builder.CreateType();
+		var box = Activator.CreateInstance( typeof( StrongBox<> ).MakeGenericType( type ) );
+
+		hotload.WatchInstance( box );
+		var result = HotloadRunner.Run( hotload );
+		hotload.UnwatchInstance( box );
+
+		if ( type.IsSealed )
+			CollectionAssert.Contains( result.AutoSkippedTypes, type.Name );
+
+		return new WeakReference( type );
 	}
 
 	/// <summary>

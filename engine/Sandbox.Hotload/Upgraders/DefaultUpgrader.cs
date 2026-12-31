@@ -69,8 +69,9 @@ public class DefaultUpgrader : Hotload.InstanceUpgrader
 
 	protected override void OnClearCache()
 	{
+		// An unchanged type can still disappear between walks, e.g. a task wrapping a temporary script.
 		var toRemove = FieldCache.Keys
-			.Where( x => x.OldType != x.NewType )
+			.Where( x => x.OldType != x.NewType || x.NewType.IsCollectible )
 			.ToArray();
 
 		foreach ( var key in toRemove )
