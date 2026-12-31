@@ -134,6 +134,47 @@ public partial class PlayerControllerTest
 		Assert.IsTrue( pc.GameObject.Tags.Has( "viewer" ) );
 	}
 
+	[TestMethod]
+	public void RemotePlayerDropsViewerTagsFromNetworkRefresh()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		using var peers = new ClientAndHost( Game.TypeLibrary );
+		peers.BecomeClient();
+
+		var pc = CreatePlayer( scene, Vector3.Zero );
+		var body = new GameObject( pc.GameObject, true, "Body" ).Components.Create<SkinnedModelRenderer>();
+		body.Model = Model.Load( FirstPersonHumanModel );
+		body.CreateBoneObjects = true;
+		body.CreateAttachments = true;
+		pc.Renderer = body;
+
+		pc.GameObject.NetworkSpawn( peers.Host );
+		Assert.IsTrue( pc.IsProxy );
+
+		var bone = body.GetBoneObject( "hand_R" );
+		var attachment = body.GetAttachmentObject( body.Model.Attachments.All[0] );
+		GameObject[] owned = [bone, attachment];
+
+		foreach ( var go in owned ) go.Tags.Add( "viewer" );
+		var refresh = pc.GameObject.Serialize( new GameObject.SerializeOptions { SingleNetworkObject = true } );
+		pc.OnPreRenderInternal();
+		foreach ( var go in owned ) Assert.IsFalse( go.Tags.Has( "viewer" ), go.Name );
+
+		pc.GameObject.NetworkRefresh( refresh, true );
+		foreach ( var go in owned ) Assert.IsTrue( go.Tags.Has( "viewer", false ), go.Name );
+		pc.OnPreRenderInternal();
+		foreach ( var go in owned ) Assert.IsFalse( go.Tags.Has( "viewer" ), go.Name );
+
+		body.CreateBoneObjects = false;
+		bone.Tags.Add( "viewer" );
+		pc.OnPreRenderInternal();
+		body.CreateBoneObjects = true;
+		Assert.AreSame( bone, body.GetBoneObject( "hand_R" ) );
+		pc.OnPreRenderInternal();
+		Assert.IsFalse( bone.Tags.Has( "viewer" ), "A bone object picked up after the tag was added" );
+	}
+
 	/// <summary>
 	/// Game code changing RenderType while the player is in first person is respected: an Off renderer loses its shadow
 	/// copy, a ShadowsOnly one keeps it, and the renderer's own flags are never touched.
