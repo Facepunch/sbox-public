@@ -76,6 +76,16 @@ public class GenericControl : BaseControl
 			return;
 		}
 
-		AddChild( new ControlSheet { Target = serialized.ToList() } );
+		// Keep derived values out of math editors without hiding read-only properties on user types.
+		var properties = serialized.ToList();
+		var type = Property.PropertyType;
+		if ( type == typeof( BBox ) || type == typeof( Sphere ) || type == typeof( Plane ) || type == typeof( Transform ) )
+			properties.RemoveAll( p => !p.IsField );
+		else if ( type == typeof( Matrix ) )
+			properties.RemoveAll( p => !p.IsEditable );
+		else if ( type == typeof( Line ) )
+			properties.RemoveAll( p => p.Name is not (nameof( Line.Start ) or nameof( Line.End )) );
+
+		AddChild( new ControlSheet { Target = properties } );
 	}
 }
