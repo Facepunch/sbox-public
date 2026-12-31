@@ -15,7 +15,10 @@ public interface ICrashReporter
 	/// <summary>Group the next report by these parts rather than its stack; null parts are left out.</summary>
 	void SetFingerprint( string part1, string part2 = null, string part3 = null );
 
-	/// <summary>Sends a report with the current crash context. Waits for delivery when <paramref name="exiting"/> is true.</summary>
+	/// <summary>
+	/// Sends a report with the current crash context. Waits for delivery when <paramref name="exiting"/> is true.
+	/// It's a crash only with a <paramref name="report"/>, a lost device's; anything else is sent as a warning.
+	/// </summary>
 	void Send( string message, bool exiting = true, GpuCrashReport report = null );
 
 	/// <summary>
