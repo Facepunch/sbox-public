@@ -112,6 +112,19 @@ public abstract partial class Asset
 	}
 
 	/// <summary>
+	/// This asset ships with a mount, for that mount's own content. It doesn't have to be mounted.
+	/// </summary>
+	public bool IsFromMount => Sandbox.Mounting.Directory.IsMountAsset( AbsolutePath );
+
+	/// <summary>
+	/// This asset is a shader materials can be made with, going by what it declares. Compute shaders, post effects and the
+	/// engine's own passes aren't, nor is a surface marked <c>[Hide]</c>.
+	/// </summary>
+	public bool IsMaterialShader => AssetType == AssetType.Shader
+		&& (HasSourceFile ? GetSourceFile( true ) : GetCompiledFile( true )) is { Length: > 0 } file
+		&& Borealis.Slang.ShaderFormat.IsMaterialShaderFile( file );
+
+	/// <summary>
 	/// This asset is from the cloud, it's in the cloud folder
 	/// </summary>
 	public virtual bool IsCloud => AbsolutePath?.Contains( "/.sbox/cloud/" ) == true;

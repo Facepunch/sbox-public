@@ -12,19 +12,11 @@
 		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;CA1416</NoWarn>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<OutputPath>../../game/bin/managed</OutputPath>
 		<LangVersion>15</LangVersion>
 		<AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
 	</PropertyGroup>
-
-	<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-	  <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
-	</PropertyGroup>
-
-	<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-	  <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
-	</PropertyGroup>
-
 
 	<ItemGroup>
 		<ProjectReference Include="../Sandbox.Desktop/Sandbox.Desktop.csproj" />

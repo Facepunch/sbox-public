@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Borealis.Slang;
 
@@ -26,6 +27,68 @@ public static partial class ShaderFormat
 
 	/// <summary>What <paramref name="text"/>, a <c>.shader</c>'s content, is: <see cref="ShaderFileKind.Vfx"/> or <see cref="ShaderFileKind.Slang"/>.</summary>
 	public static ShaderFileKind ClassifyShaderText( string text ) => IsVfxSource( text ) ? ShaderFileKind.Vfx : ShaderFileKind.Slang;
+
+	/// <summary>
+	/// Whether a material can be made with the shader at <paramref name="path"/> whose text is <paramref name="text"/>, by what
+	/// it declares: a surface or raw material module not marked <c>[Hide]</c>, or a graphics pass with material values of its
+	/// own. Never a compute shader or post effect. A VFX shader or a module in the engine's dialect doesn't say what it's for,
+	/// so it is unless it's compute or its VFX header has <c>DevShader</c>; the engine's own also need a material editor view.
+	/// </summary>
+	public static bool IsMaterialShader( string path, string text )
+	{
+		if ( DevShaderHeader().IsMatch( text ) ) return false;
+		if ( IsVfxSource( text ) ) return !VfxComputeBlock().IsMatch( ShaderDeclaration.Masked( text ).Code );
+
+		var declaration = ShaderDeclaration.Parse( text );
+		switch ( declaration.Kind )
+		{
+			case ShaderModuleKind.Surface or ShaderModuleKind.Raw:
+				return !declaration.Materials.Any( m => m.Hidden );
+			case ShaderModuleKind.Pass when PassSyntax.KindOf( text ) is not null:
+				return PassSyntax.HasMaterialValues( text );
+			case ShaderModuleKind.Pass:
+				return !declaration.Entries.Any( e => e.Stage == "compute" )
+					&& (!IsEngineShader( path ) || MaterialEditorView().IsMatch( declaration.Code ));
+			default:
+				return false;
+		}
+	}
+
+	// A line of a VFX HEADER block, or the comment it's kept as once converted
+	[GeneratedRegex( @"^[ \t]*(?://[ \t]*HEADER:[ \t]*)?DevShader[ \t]*=[ \t]*true\b", RegexOptions.Multiline )]
+	private static partial Regex DevShaderHeader();
+
+	[GeneratedRegex( @"^[ \t]*CS\s*\{", RegexOptions.Multiline )]
+	private static partial Regex VfxComputeBlock();
+
+	// The block the material editor reads (borealis-standalone-modules.md, "Material editor")
+	[GeneratedRegex( @"\bMATERIAL_INPUTS\b" )]
+	private static partial Regex MaterialEditorView();
+
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Length, DateTime Written, bool Material)> materialFiles = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// <see cref="IsMaterialShader"/> of a shader file, read once while it's unchanged. A compiled one shipped without its
+	/// source is told by the module it embeds, and counts as a material shader when it embeds none.
+	/// </summary>
+	public static bool IsMaterialShaderFile( string path )
+	{
+		try
+		{
+			var info = new FileInfo( path );
+			if ( !info.Exists ) return false;
+			var (length, written) = (info.Length, info.LastWriteTimeUtc);
+			if ( materialFiles.TryGetValue( path, out var known ) && known.Length == length && known.Written == written ) return known.Material;
+			var text = path.EndsWith( SlangOutput.Suffix, StringComparison.OrdinalIgnoreCase ) ? SlangOutput.ModuleTextAt( path ) : File.ReadAllText( path );
+			var material = text is null || IsMaterialShader( path, text );
+			materialFiles[path] = (length, written, material);
+			return material;
+		}
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+		{
+			return true;
+		}
+	}
 
 	/// <summary>
 	/// Whether a content folder is the engine's own (<c>game/core</c>, with the engine's pass headers): its shaders are all

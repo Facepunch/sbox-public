@@ -2,6 +2,10 @@
 
 	<!-- Integration tests: boots the full native engine via TestAppSystem (see Assembly.cs). Needs FACEPUNCH_ENGINE. -->
 
+	<PropertyGroup>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<Using Include="Microsoft.AspNetCore.Components" />
 		<Using Include="Microsoft.AspNetCore.Components.Rendering" />

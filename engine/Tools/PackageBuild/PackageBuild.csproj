@@ -7,6 +7,7 @@
 		<OutputPath>..\..\..\game\bin\managed</OutputPath>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<NoWarn>1701;1702;1591</NoWarn>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	</PropertyGroup>
 
 	<ItemGroup>

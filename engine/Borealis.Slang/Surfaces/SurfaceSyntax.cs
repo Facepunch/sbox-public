@@ -408,7 +408,7 @@ internal sealed partial class SurfaceVocabulary
 
 	// The struct's vocabulary
 	static readonly string[] StructNames = ["Material", "Blend", "DepthWrite", "NoDepthWrite", "NoDepthTest", "DepthBias", "TwoSided", "AlphaTest", "Translucent", "ClipDistances",
-		"Features", "VertexLayout", "Stream", "StreamWhen", "Subsurface", "TwoLobeSpecular", "Transmissive", "AmbientOcclusionColorBleed", "DiffuseTwoSided", "ShaderFlag", "ShaderFlagIf", "ShaderFlagOf", "VertexPaint"];
+		"Features", "VertexLayout", "Stream", "StreamWhen", "Subsurface", "TwoLobeSpecular", "Transmissive", "AmbientOcclusionColorBleed", "DiffuseTwoSided", "ShaderFlag", "ShaderFlagIf", "ShaderFlagOf", "VertexPaint", "Hide"];
 	static readonly string[] LegacyStructNames = ["Combiner", "Lighting", "AttributeExpression", "Inputs", "Vertex"];
 
 	// A field's vocabulary
@@ -559,7 +559,8 @@ internal sealed partial class SurfaceVocabulary
 			if ( !Known( a, StructNames, LegacyStructNames, null ) ) continue;
 			switch ( a.Name )
 			{
-				case "Material":
+				// Hide: kept out of the editor's shader picker (MaterialDeclaration.Hidden), nothing to the material
+				case "Material" or "Hide":
 					Count( a, 0, 0, null );
 					break;
 				case "Blend":

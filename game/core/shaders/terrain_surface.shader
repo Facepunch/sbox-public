@@ -15,7 +15,7 @@ public struct TerrainVaryings
 	float3 LocalPosition;
 }
 
-[Features( FeatureSet.None ), ClipDistances( 1 )]
+[Hide, Features( FeatureSet.None ), ClipDistances( 1 )]
 public struct Terrain : ISurface
 {
 	[Attribute( "D_GRID" ), Specialized] int TerrainGrid = 0;

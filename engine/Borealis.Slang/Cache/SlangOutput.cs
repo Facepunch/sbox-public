@@ -194,6 +194,27 @@ public sealed class SlangOutput
 	/// <summary>The source it embeds: the module first, then the files beside it the compile read (relative paths); empty for none.</summary>
 	public IReadOnlyList<(string Name, string Text)> Sources => sources;
 
+	/// <summary>
+	/// The module text the compiled file at <paramref name="path"/> embeds, read from the file's start alone. Null when it
+	/// isn't an enveloped Slang compile or embeds none.
+	/// </summary>
+	public static string ModuleTextAt( string path )
+	{
+		using var r = new BinaryReader( File.OpenRead( path ) );
+		try
+		{
+			if ( r.ReadInt32() != Magic || r.ReadInt32() < Enveloped ) return null;
+			r.BaseStream.Position += 8; // the API level and the envelope's length
+			if ( r.ReadInt32() < 1 ) return null;
+			r.ReadString();
+			return r.ReadString();
+		}
+		catch ( Exception e ) when ( e is EndOfStreamException or FormatException )
+		{
+			return null;
+		}
+	}
+
 	/// <summary>Entries in it.</summary>
 	public int Count => entries.Count;
 

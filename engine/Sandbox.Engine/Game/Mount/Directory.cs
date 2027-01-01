@@ -306,6 +306,24 @@ public static partial class Directory
 	}
 
 	/// <summary>
+	/// Whether a file is one of the assets a mount ships with, whether it's mounted or not. The open project's own files
+	/// aren't, even when it is a mount.
+	/// </summary>
+	internal static bool IsMountAsset( string absolutePath )
+	{
+		if ( _system is null || string.IsNullOrEmpty( absolutePath ) ) return false;
+
+		// The asset's path and the file system's don't agree on slashes
+		static bool IsIn( string folder, string path ) => !string.IsNullOrEmpty( folder )
+			&& path.StartsWith( folder.Replace( '\\', '/' ).TrimEnd( '/' ) + '/', StringComparison.OrdinalIgnoreCase );
+
+		var path = absolutePath.Replace( '\\', '/' );
+		if ( IsIn( Project.Current?.GetAssetsPath(), path ) ) return false;
+
+		return _system.All.Any( x => IsIn( x.ProjectFileSystem?.GetFullPath( "Assets" ), path ) );
+	}
+
+	/// <summary>
 	/// The third-party notices a mount ships with, read from the <c>ThirdPartyNotices.txt</c> at the root of its folder.
 	/// Null if it has none.
 	/// </summary>

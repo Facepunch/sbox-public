@@ -13,6 +13,7 @@
 		<CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<LangVersion>15</LangVersion>
 		<OutputPath>..\..\..\game</OutputPath>
 		<OutputType>WinExe</OutputType>

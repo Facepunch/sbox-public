@@ -583,6 +583,10 @@ internal sealed unsafe partial class Box3dBody : PhysicsBodyInternal
 			return null;
 		}
 
+		// Box3D creates a sphere when the capsule endpoints are within its linear slop.
+		if ( type == PhysicsShapeType.SHAPE_CAPSULE && Box3d.b3Shape_GetType( id ) == b3ShapeType.b3_sphereShape )
+			type = PhysicsShapeType.SHAPE_SPHERE;
+
 		var shape = new Box3dShape( id, this, collisionClass, settings, type, geometry );
 		_shapes.Add( shape );
 		PhysicsWorld.OnShapeCreated( shape );

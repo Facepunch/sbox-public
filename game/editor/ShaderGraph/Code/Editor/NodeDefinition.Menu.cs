@@ -95,7 +95,7 @@ internal sealed partial record NodeDefinition
 			{
 				foreach ( var output in Outputs )
 				{
-					if ( TextureOutput( output ) != texture ) continue;
+					if ( Name != "Reroute" && TextureOutput( output ) != texture ) continue;
 					port = output;
 					return true;
 				}

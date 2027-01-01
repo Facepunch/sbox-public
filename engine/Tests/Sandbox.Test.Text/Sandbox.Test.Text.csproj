@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<!-- Shaping tests need Skia's CPU library, not engine interop or FACEPUNCH_ENGINE. -->
+	<PropertyGroup>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
+	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\ThirdParty\Topten.RichTextKit\Topten.RichTextKit.csproj" />
 	</ItemGroup>

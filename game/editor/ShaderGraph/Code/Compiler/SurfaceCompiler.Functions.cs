@@ -309,22 +309,22 @@ internal sealed partial class SurfaceCompiler
 	// Passing a resource never evaluates the source node's UVs or emits a redundant sample.
 	private BoundTexture TextureArgument( GraphNode call, ShaderInput input, SurfaceCompiler body )
 	{
-		if ( Link( call, input.Name ) is not {} source )
+		var link = Link( call, input.Name );
+		var (wire, node) = link is { } source ? TraceSource( graph, source, ReferencedNodes ) : default;
+		if ( node != null ) ReferencedNodes?.Add( node.Id );
+
+		if ( link == null || (node?.Kind == "Reroute" && wire.Source.Output == "Result") )
 		{
 			if ( input.TextureInput == null ) throw GraphCompileException.At( call.Id, input.Name, $"Connect a {input.SlangType} to '{input.Name}'." );
 			return body.BindTexture( input.TextureInput, fallback: true );
 		}
-		var (wire, node) = TraceSource( graph, source, ReferencedNodes );
+
 		if ( node?.Kind == "SubgraphNode" )
-		{
-			ReferencedNodes?.Add( node.Id );
 			return FunctionTexture( node, wire.Source.Output, input.TextureKind );
-		}
 
 		var type = node?.Kind == null ? null : FunctionGraph.Describe( node, node.Kind );
 		if ( type?.TextureOutput( wire.Source.Output ) != input.TextureKind )
 			throw GraphCompileException.At( call.Id, input.Name, $"Connect a {input.SlangType} to '{input.Label ?? input.Name}'." );
-		ReferencedNodes?.Add( node.Id );
 		if ( type.TexturePort( wire.Source.Output ) is { ForwardAs: not null } forwarded )
 			return FunctionTexture( node, wire.Source.Output, input.TextureKind, forwarded );
 		if ( node.Kind == "SubgraphInput" )
