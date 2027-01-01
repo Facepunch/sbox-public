@@ -108,7 +108,9 @@ Use `shadergraph_render` for an image response or `shadergraph_bake` for a new f
 
 The Preview toolbar shows the active output. Select a node and open the output menu to inspect a socket, including a disconnected output. Hover a socket to trace its wires and see the source type in the status bar. Constants also show the value of the selected channel. Double-click an output or a connected input to preview the source directly. Choose **Graph output** to return to the final result.
 
-Drag a wire into empty space to search for a compatible node. The picker checks the inputs that feed **Append Vector**, even through math nodes and reroutes. If only one channel fits, choosing a Float 3 connects X. Use **Split Vector** to choose a different channel.
+Drag a wire into empty space to search for a compatible node. From a texture input, choose **Reroute** to lay out the wire before connecting a source. The reroute accepts only the texture type required by that input. Connect the texture before adding a **Function Output** from the reroute or extracting a selection that turns the wire into a function input or output.
+
+The picker checks the inputs that feed **Append Vector**, even through math nodes and reroutes. If only one channel fits, choosing a Float 3 connects X. Use **Split Vector** to choose a different channel.
 
 Once a vector or texture preview is ready, switching between its channels updates the view without compiling another shader. This also works on Split Vector and through reroutes.
 

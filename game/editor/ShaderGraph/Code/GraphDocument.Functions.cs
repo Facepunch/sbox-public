@@ -285,12 +285,21 @@ internal sealed partial class GraphDocument
 
 	public void AddFunctionOutput( string name, int? width, string source, string socket, NumberKind? kind = null )
 	{
-		var result = FunctionResult();
-		if ( ResolveOutput( FindNode( source ), ref socket, allowDefault: true, out var definition ) is {} error )
+		var node = FindNode( source );
+		if ( ResolveOutput( node, ref socket, allowDefault: true, out var definition ) is { } error )
 			throw new ArgumentException( error );
-		var texture = SourceTextureKind( FindNode( source ), socket );
+		var texture = ConnectedTextureKind( node, socket, out var empty );
+		if ( empty != null && InputTextureKind( empty, "Input" ) != null )
+			throw new ArgumentException( "Connect a texture to the reroute before adding a function output." );
 		if ( texture != null && (width != null || kind != null) )
 			throw new ArgumentException( "Texture outputs inherit the source type. Omit width and kind." );
+		var type = FunctionGraph.TextureType( texture ) ?? OutputType( width ?? FunctionPortWidth( source, socket, definition ), kind ?? definition.PortKind( socket, true ) );
+		AddFunctionOutput( name, type, new( source, socket ) );
+	}
+
+	private void AddFunctionOutput( string name, string type, OutputSocket source )
+	{
+		var result = FunctionResult();
 		CheckPort( name );
 		var existing = result.Returns.Declared;
 		if ( existing.Any( p => p.DisplayName == name ) )
@@ -298,11 +307,10 @@ internal sealed partial class GraphDocument
 
 		var key = UniqueName( name, existing.Select( p => p.Name ).Concat( result.FieldNames ).ToHashSet() );
 		var priority = NextOrder( existing.Select( p => p.Priority ).DefaultIfEmpty( -1 ).Max() );
-		var type = FunctionGraph.TextureType( texture ) ?? OutputType( width ?? FunctionPortWidth( source, socket, definition ), kind ?? definition.PortKind( socket, true ) );
 		var port = new FunctionOutput( key, type, key == name ? null : name,
 			Channel: null, priority, Index: -1, NewId: Guid.NewGuid().ToString() );
 		History.SetOutputs( this, result, result.AddReturn( port ) );
-		Connect( result.Id, key, source, socket );
+		Connect( result.Id, key, source.Node, source.Output );
 	}
 
 	// A return is identified by its stable key. Imported duplicates describe the same wire.
