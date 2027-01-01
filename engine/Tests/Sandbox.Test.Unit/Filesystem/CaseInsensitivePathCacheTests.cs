@@ -191,4 +191,34 @@ public class CaseInsensitivePathCacheTests
 		fs.InvalidateCache();
 		Assert.AreEqual( Real( "Cfg/Game.cfg" ), fs.ResolvePathCasing( asked ) );
 	}
+
+	/// <summary>
+	/// The shared lookup follows files and folders renamed outside the engine, and never leaves a folder that exists for
+	/// one that differs only by case: a save would write to the wrong file.
+	/// </summary>
+	[TestMethod]
+	public void ResolveNativeCasingFollowsTheDisk()
+	{
+		void AssertResolves( string expected, string asked ) => Assert.AreEqual( Real( expected ), CaseInsensitivePhysicalFileSystem.ResolveNativeCasing( Real( asked ) ) );
+
+		Directory.CreateDirectory( Real( "Scenes" ) );
+		File.WriteAllText( Real( "Scenes/world.scene_d" ), "" );
+		AssertResolves( "Scenes/world.scene_d", "Scenes/World.scene_d" );
+
+		File.Move( Real( "Scenes/world.scene_d" ), Real( "Scenes/World.scene_d" ) );
+		AssertResolves( "Scenes/World.scene_d", "Scenes/World.scene_d" );
+
+		File.Move( Real( "Scenes/World.scene_d" ), Real( "Scenes/WORLD.scene_d" ) );
+		AssertResolves( "Scenes/WORLD.scene_d", "Scenes/World.scene_d" );
+		AssertResolves( "Scenes/New.scene_d", "scenes/New.scene_d" );
+
+		Directory.Move( Real( "Scenes" ), Real( "SCENES" ) );
+		AssertResolves( "SCENES/WORLD.scene_d", "Scenes/World.scene_d" );
+		AssertResolves( "SCENES/New.scene_d", "SCENES/New.scene_d" );
+
+		Directory.CreateDirectory( Real( "Scenes" ) );
+		AssertResolves( "Scenes/World.scene_d", "Scenes/World.scene_d" );
+
+		Assert.AreEqual( "Scenes/World.scene_d", CaseInsensitivePhysicalFileSystem.ResolveNativeCasing( "Scenes/World.scene_d" ) );
+	}
 }

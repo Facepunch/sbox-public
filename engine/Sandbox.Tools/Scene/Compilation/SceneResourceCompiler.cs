@@ -23,9 +23,10 @@ internal class SceneResourceCompiler : ResourceCompiler
 		var source = File.ReadAllText( sourcePath ).Replace( "\r\n", "\n" );
 		hash.AppendData( SHA256.HashData( Encoding.UTF8.GetBytes( source ) ) );
 
-		if ( File.Exists( sourcePath + "_d" ) )
+		var blobPath = Sandbox.CaseInsensitivePhysicalFileSystem.ResolveNativeCasing( sourcePath + "_d" );
+		if ( File.Exists( blobPath ) )
 		{
-			using var binary = File.OpenRead( sourcePath + "_d" );
+			using var binary = File.OpenRead( blobPath );
 			hash.AppendData( SHA256.HashData( binary ) );
 		}
 

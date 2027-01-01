@@ -530,4 +530,25 @@ public class ManagedCompilerTests
 		}
 		finally { reused.Finished(); }
 	}
+
+	/// <summary>
+	/// A scene compiles the binary data in its "_d" file, and again once that changes, when their names differ by case.
+	/// </summary>
+	[TestMethod]
+	public void GameResourceCompilesBlobSidecarWithDifferentCasing()
+	{
+		using var fx = new ContentFixture();
+		fx.Write( "Scenes/World.scene", """{ "__guid": "11111111-1111-1111-1111-111111111111", "GameObjects": [], "__version": 3 }""" );
+
+		foreach ( var blob in new[] { "first", "second" } )
+		{
+			fx.Write( "Scenes/world.scene_d", blob );
+			Built( fx, null );
+
+			var compiled = Directory.GetFiles( fx.Path( "Scenes" ), "*.scene_c" ).Single();
+			var block = Game.Resources.ReadCompiledResourceBlock( BlobDataSerializer.CompiledBlobName, File.ReadAllBytes( compiled ) );
+			Assert.IsNotNull( block, "compiled scene is missing its binary data" );
+			Assert.AreEqual( blob, Encoding.UTF8.GetString( block ) );
+		}
+	}
 }

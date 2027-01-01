@@ -61,10 +61,17 @@ internal sealed class CaseInsensitivePhysicalFileSystem : WatchedPhysicalFileSys
 	/// </summary>
 	internal static string ResolveNativeCasing( string path )
 	{
-		if ( !OperatingSystem.IsLinux() )
+		if ( !OperatingSystem.IsLinux() || !Path.IsPathRooted( path ) || Path.Exists( path ) )
 			return path;
 
-		return _shared.Value.ResolvePathCasing( path );
+		// Not ResolvePathCasing: the shared instance sees no writes, so the paths it remembers would outlive a rename
+		var folder = ResolveNativeCasing( Path.GetDirectoryName( path ) );
+		var name = Path.GetFileName( path.AsSpan() );
+
+		if ( _shared.Value.GetDirectoryEntries( folder, missed: true ) is { } entries && entries.TryResolve( name, out var realName ) )
+			name = realName;
+
+		return Path.Join( folder, name );
 	}
 
 	private static readonly Lazy<CaseInsensitivePhysicalFileSystem> _shared = new( () => new CaseInsensitivePhysicalFileSystem() );
