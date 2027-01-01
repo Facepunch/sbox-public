@@ -21,9 +21,13 @@ public sealed partial class NavQuery
 		float bestDistance = float.MaxValue;
 		int bestNode = -1;
 
-		// Only edges near the straight move are crossed.
-		var searchCentre = Vector3.Lerp( start, end, 0.5f );
-		float searchRadius = Vector3.Distance( start, end ) / 2f + epsilon * 0.01f;
+		// Work relative to the start so the midpoint can't round away from a portal.
+		// Snapping to a sloping edge can round the start itself just outside its polygon.
+		var travel = end - start;
+		var searchCentre = travel * 0.5f;
+		float scale = MathF.Max( MathF.Abs( start.X ), MathF.Abs( start.Y ) );
+		float tolerance = MathF.Max( epsilon * 0.01f, MathF.BitIncrement( scale ) - scale );
+		float searchRadius = travel.Length() / 2f + tolerance;
 		searchRadius *= searchRadius;
 
 		Span<Vector3> v = stackalloc Vector3[Poly.MaxVerts];
@@ -46,7 +50,9 @@ public sealed partial class NavQuery
 			{
 				ushort nei = current.Neis[j];
 				bool open = false;
-				bool near = Geo.DistanceToSegmentSquared( searchCentre, v[j], v[i], out _ ) <= searchRadius;
+				var a = v[j] - start;
+				var b = v[i] - start;
+				bool near = Geo.DistanceToSegmentSquared( searchCentre, a, b, out _ ) <= searchRadius;
 				if ( nei < Poly.Border )
 				{
 					if ( filter.Allows( tile.Polys[nei].Area ) )
@@ -68,7 +74,7 @@ public sealed partial class NavQuery
 				}
 				if ( open ) continue;
 
-				float distance = Geo.DistanceToSegmentSquared( end, v[j], v[i], out float t );
+				float distance = Geo.DistanceToSegmentSquared( travel, a, b, out float t );
 				if ( distance < bestDistance )
 				{
 					bestPoint = Vector3.Lerp( v[j], v[i], t );
