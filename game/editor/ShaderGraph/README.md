@@ -300,7 +300,7 @@ Use `shadergraph_set_material_group` with a graph path, edit revision and node I
 
 Use `shadergraph_set_parameter_control` with `Auto`, `Slider` or `Color`. A slider accepts `minimum` and `maximum`. Set `axis` to `X`, `Y`, `Z` or `W` to edit one component. Omit it to apply the supplied limits to all components. The same fields work on creation and updates in `shadergraph_build_nodes`. Read `constant.ranges` through `shadergraph_inspect_node` for the limits of each axis. Uniform sliders also report `constant.minimum` and `constant.maximum`.
 
-Use `shadergraph_set_parameter_step` with the graph path, edit revision, node ID and step. Zero restores the default increment. Drag increments and per-component limits apply in Shader Graph. The generated material exposes color pickers and ranges shared by all components.
+Use `shadergraph_set_parameter_step` with the graph path, edit revision, node ID and step. Zero restores the default increment. Exposed Float through Float4 parameters carry their step into the Material Editor. The generated material also exposes color pickers and ranges shared by all components.
 
 To add a comment through MCP, add a `CommentNode` and pass its ID to `shadergraph_set_comment`. Supply any combination of `title`, `description`, `color` and `shrink`. Set `size` only when Shrink is off. You can pass `shrink: false` in the same call. Each dimension can range from 64 to 10,000 canvas units. Omitted fields keep their current values.
 

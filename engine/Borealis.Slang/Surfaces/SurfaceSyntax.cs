@@ -412,7 +412,7 @@ internal sealed partial class SurfaceVocabulary
 	static readonly string[] LegacyStructNames = ["Combiner", "Lighting", "AttributeExpression", "Inputs", "Vertex"];
 
 	// A field's vocabulary
-	static readonly string[] FieldNames = ["Group", "Subgroup", "Order", "Range", "Color", "Srgb", "Opacity", "Specialize", "ParameterKey", "Feature", "Options", "ShowIf", "When",
+	static readonly string[] FieldNames = ["Group", "Subgroup", "Order", "Range", "Step", "Color", "Srgb", "Opacity", "Specialize", "ParameterKey", "Feature", "Options", "ShowIf", "When",
 		"AlphaTest", "TwoSided", "Translucent", "DepthWrite", "DepthBias", "Blend", "BlendMap", "AlphaTestMap", "Pack", "PackWhen", "Channel", "Input", "InputKey", "InputOrder", "Process", "Suffix", "InputDefault", "InputFile", "InputSpace", "TextureAttribute"];
 	static readonly string[] LegacyFieldNames = ["Source", "RenderState", "Rule", "Upgrade", "PackIf", "InputWith"];
 
@@ -731,6 +731,14 @@ internal sealed partial class SurfaceVocabulary
 					break;
 				case "Order":
 					if ( Count( a, 1, 1, field ) ) itemOrder = Number( a, 0, field );
+					break;
+				case "Step":
+					if ( Count( a, 1, 1, field ) && Number( a, 0, field ) is { } step )
+					{
+						if ( SurfaceSyntax.Shape( fieldType ) is not { Scalar: not "bool" } ) Problem( a.Index, $"{Where( field )}: [Step] requires a numeric field" );
+						else if ( step <= 0 || !float.IsFinite( step ) ) Problem( a.Index, $"{Where( field )}: [Step] takes a positive, finite number" );
+						else attributes.Add( new( "Step", [SurfaceSyntax.Format( step )] ) );
+					}
 					break;
 				case "Range":
 					if ( Count( a, 2, 2, field ) && Number( a, 0, field ) is { } min && Number( a, 1, field ) is { } max ) attributes.Add( new( "Range", [SurfaceSyntax.Format( min ), SurfaceSyntax.Format( max )] ) );

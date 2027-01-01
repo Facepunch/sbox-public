@@ -81,7 +81,7 @@ internal sealed partial class SurfaceCompiler
 		{
 			fields.Append( $"UiGroup( \"{Escape( model.MaterialGroup( "Parameters" ) )}\" ); " );
 			if ( model.ControlType == NumericControl.Color ) fields.Append( "UiType( Color ); " );
-			AppendParameterRange( model, width );
+			AppendParameterSettings( model, width, kind );
 		}
 		fields.AppendLine( ">;" );
 	}
