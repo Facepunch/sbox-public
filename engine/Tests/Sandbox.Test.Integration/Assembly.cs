@@ -15,7 +15,7 @@ public class TestInit
 		// Integration tier: boots the full native engine for the whole assembly, so tests
 		// here run serially against real engine state. Lighter tests belong in
 		// Sandbox.Test.Engine (interop only) or Sandbox.Test.Unit (pure managed).
-		var appSystem = new TestAppSystem();
+		var appSystem = System.OperatingSystem.IsMacOS() ? new MacTestAppSystem() : new TestAppSystem();
 		appSystem.Init();
 
 		// Only assign it if we managed to Init()
