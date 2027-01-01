@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Nodes;
 using Sandbox.Internal;
 
 namespace SceneTests.GameObjects;
@@ -47,6 +48,82 @@ public class SerializeRobustnessTest : SceneTest
 		var serialized = go.Serialize().ToJsonString();
 		StringAssert.Contains( serialized, "Totally.Unknown.ComponentType" );
 		StringAssert.Contains( serialized, "SomeSetting" );
+	}
+
+	/// <summary>
+	/// The binary data of a component whose type can't be resolved goes wherever it's saved, like
+	/// another scene file, without what it was loaded from. So does a clone's.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void UnknownComponentKeepsItsBinaryData( bool cloned )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var data = BlobDataSerializer.Pack( [(Guid.NewGuid(), [1, 0, 0, 0, 42])] );
+		var id = BlobDataSerializer.ParseFile( data ).Keys.Single();
+		var json = Json.ParseToJsonObject( $$"""
+			{
+				"__guid": "{{Guid.NewGuid()}}",
+				"Name": "Mystery",
+				"Components": [ { "__type": "Totally.Unknown.ComponentType", "__guid": "{{Guid.NewGuid()}}", "Painted": { "$blob": "{{id}}" } } ]
+			}
+			""" );
+		var loaded = json["Components"].ToJsonString();
+
+		var go = new GameObject();
+		using ( BlobDataSerializer.LoadFromMemory( data ) ) go.Deserialize( json );
+		Assert.AreEqual( loaded, json["Components"].ToJsonString(), "what it's loaded from isn't changed" );
+		if ( cloned ) go = go.Clone();
+
+		using ( var capture = BlobDataSerializer.Capture( forFile: true ) )
+		{
+			var saved = go.Serialize()["Components"][0]["Painted"].AsObject();
+			Assert.AreEqual( id, (Guid)saved["$blob"] );
+			Assert.AreEqual( 1, saved.Count, "the data isn't in the file's json" );
+			CollectionAssert.AreEqual( data, capture.ToByteArray() );
+		}
+
+		// On its own, like one that's copied, and back again
+		var copied = go.Serialize();
+		Assert.IsNotNull( copied["Components"][0]["Painted"]["$data"] );
+		var pasted = new GameObject();
+		pasted.Deserialize( (JsonObject)copied.DeepClone() );
+		using ( var capture = BlobDataSerializer.Capture( forFile: true ) )
+		{
+			Assert.AreEqual( 1, pasted.Serialize()["Components"][0]["Painted"].AsObject().Count );
+			CollectionAssert.AreEqual( data, capture.ToByteArray() );
+		}
+
+		// Clients are missing it too
+		using ( var capture = BlobDataSerializer.Capture() )
+		{
+			var sent = go.Serialize( new GameObject.SerializeOptions { SingleNetworkObject = true } );
+			StringAssert.Contains( sent.ToJsonString(), id.ToString() );
+			Assert.IsNull( capture.ToByteArray() );
+		}
+	}
+
+	/// <summary>Its data is found wherever it's referred to from, as it is when a file is saved.</summary>
+	[TestMethod]
+	[DataRow( """{ "AsText": "{ \"Storage\": { \"$blob\": \"ID\" } }" }""" )]
+	[DataRow( """{ "Painted": { "$blob": 5, "Inside": { "$blob": "ID" } } }""" )]
+	public void UnknownComponentFindsAllItsBinaryData( string properties )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var data = BlobDataSerializer.Pack( [(Guid.NewGuid(), [1, 0, 0, 0, 42])] );
+		var json = Json.ParseToJsonObject( properties.Replace( "ID", BlobDataSerializer.ParseFile( data ).Keys.Single().ToString() ) );
+		json["__type"] = "Totally.Unknown.ComponentType";
+		MissingComponent missing;
+		using ( BlobDataSerializer.LoadFromMemory( data ) ) missing = new MissingComponent( json );
+
+		using var capture = BlobDataSerializer.Capture( forFile: true );
+		Assert.AreEqual( json.ToJsonString(), missing.GetJsonWithData().ToJsonString() );
+		CollectionAssert.AreEqual( data, capture.ToByteArray() );
 	}
 
 	/// <summary>

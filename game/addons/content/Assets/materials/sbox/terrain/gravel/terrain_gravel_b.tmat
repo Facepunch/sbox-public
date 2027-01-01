@@ -1,0 +1,17 @@
+{
+  "AlbedoImage": "materials/sbox/terrain/gravel/floor_gravel_b_color.png",
+  "RoughnessImage": "materials/sbox/terrain/gravel/floor_gravel_b_rough.png",
+  "NormalImage": "materials/sbox/terrain/gravel/floor_gravel_b_normal.png",
+  "HeightImage": "materials/sbox/terrain/gravel/floor_gravel_b_height.png",
+  "AOImage": "materials/sbox/terrain/gravel/floor_gravel_b_ao.png",
+  "UVScale": 4,
+  "Metalness": 0,
+  "NormalStrength": 1,
+  "HeightBlendStrength": 1,
+  "DisplacementScale": 1,
+  "NoTiling": true,
+  "FarDetail": true,
+  "Surface": "surfaces/dirt.surface",
+  "__references": [],
+  "__version": 0
+}

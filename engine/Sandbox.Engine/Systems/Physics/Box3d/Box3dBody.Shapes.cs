@@ -180,11 +180,11 @@ unsafe partial class Box3dBody
 		return (nint)Box3d.b3FinalizeMesh( mesh );
 	}
 
-	internal override PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default )
+	internal override PhysicsShape AddHeightFieldShape( ReadOnlySpan<ushort> heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default )
 	{
 		if ( !float.IsFinite( sizeScale ) || !float.IsFinite( heightScale ) ) return null;
 
-		if ( heights == null )
+		if ( Unsafe.IsNullRef( ref MemoryMarshal.GetReference( heights ) ) )
 			throw new ArgumentException( "Height data is null" );
 
 		if ( sizeX <= 0 || sizeY <= 0 )
@@ -205,23 +205,15 @@ unsafe partial class Box3dBody
 			return null;
 		}
 
-		// Box3D's rows are our columns
-		var transposed = new float[count];
-		var cells = new byte[(sizeX - 1) * (sizeY - 1)];
-		for ( int x = 0; x < sizeX; x++ )
-		{
-			for ( int y = 0; y < sizeY; y++ )
-			{
-				transposed[y * sizeX + x] = heights[x * sizeY + y];
-				if ( hasMaterials && x < sizeX - 1 && y < sizeY - 1 )
-					cells[y * (sizeX - 1) + x] = materials[x * sizeY + y];
-			}
-		}
-
 		nint field;
-		fixed ( float* h = transposed )
-		fixed ( byte* m = cells )
+		float* h = null;
+		byte* m = null;
+		try
 		{
+			h = (float*)NativeMemory.Alloc( (nuint)count, sizeof( float ) );
+			m = (byte*)NativeMemory.AllocZeroed( (nuint)(sizeX - 1) * (nuint)(sizeY - 1) );
+			Transpose( heights, materials, sizeX, sizeY, (nint)h, (nint)m );
+
 			var fieldDef = new b3HeightFieldDef
 			{
 				heights = h,
@@ -234,6 +226,11 @@ unsafe partial class Box3dBody
 			};
 			field = Box3d.b3CreateHeightField( &fieldDef );
 		}
+		finally
+		{
+			NativeMemory.Free( h );
+			NativeMemory.Free( m );
+		}
 
 		if ( field == 0 )
 		{
@@ -242,6 +239,36 @@ unsafe partial class Box3dBody
 		}
 
 		return CreateHeightField( field, materialCount, surfaceIndices );
+	}
+
+	// Box3D's rows are our columns. A few of them at a time stay in cache
+	static void Transpose( ReadOnlySpan<ushort> heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, nint toHeights, nint toCells )
+	{
+		const int rows = 16;
+		fixed ( ushort* h = heights )
+		fixed ( byte* m = materials )
+		{
+			// A lambda can't have a fixed pointer
+			nint fromHeights = (nint)h, fromMaterials = (nint)m;
+			Parallel.For( 0, (sizeY + rows - 1) / rows, i =>
+			{
+				int first = i * rows, last = Math.Min( first + rows, sizeY );
+				for ( int x = 0; x < sizeX; x++ )
+				{
+					for ( int y = first; y < last; y++ )
+						((float*)toHeights)[y * sizeX + x] = ((ushort*)fromHeights)[x * sizeY + y];
+				}
+
+				if ( fromMaterials == 0 ) return;
+
+				last = Math.Min( last, sizeY - 1 );
+				for ( int x = 0; x < sizeX - 1; x++ )
+				{
+					for ( int y = first; y < last; y++ )
+						((byte*)toCells)[y * (sizeX - 1) + x] = ((byte*)fromMaterials)[x * sizeY + y];
+				}
+			} );
+		}
 	}
 
 	internal override PhysicsShape AddHeightFieldShape( PhysicsGroupDescription physics, int resolution, float sizeScale, float heightScale, ReadOnlySpan<int> surfaces )

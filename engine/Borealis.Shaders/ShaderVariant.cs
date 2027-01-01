@@ -472,6 +472,21 @@ public sealed class ShaderStage
 		MaterialBuffer = dynamic.ConstantBuffer.Slot >= 0 && combo.ConstantBufferSize > 0
 			? (dynamic.ConstantBuffer.Set, ShaderAbi.ConstantBuffer( dynamic.ConstantBuffer.Slot ), combo.ConstantBufferSize)
 			: (-1, -1, 0);
+		NoteBoundAttributes();
+	}
+
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> boundAttributes = new( StringComparer.Ordinal );
+
+	/// <summary>Whether a shader made so far reads the buffer or texture given by this attribute. One that only declares it doesn't.</summary>
+	public static bool AnyBinds( string attribute ) => boundAttributes.ContainsKey( attribute );
+
+	void NoteBoundAttributes()
+	{
+		foreach ( var binding in Reflection?.Bindings ?? [] )
+		{
+			if ( named.TryGetValue( (binding.Set, binding.Binding), out var index ) && variables[index].Source == VariableSource.Attribute && variables[index].Attribute is { Length: > 0 } name )
+				boundAttributes.TryAdd( name, true );
+		}
 	}
 
 	/// <summary>
@@ -523,6 +538,7 @@ public sealed class ShaderStage
 		gpuDrivenModule = stage.GpuDriven;
 		RecordTextures = stage.RecordTextures;
 		MaterialBuffer = stage.Globals.Set >= 0 && stage.Globals.Size > 0 ? stage.Globals : (-1, -1, 0);
+		NoteBoundAttributes();
 	}
 
 	/// <summary>

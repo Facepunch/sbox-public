@@ -681,19 +681,19 @@ public partial class Scene : GameObject
 	}
 
 	/// <summary>
-	/// Create a new SceneFile from this scene
+	/// Create a new SceneFile from this scene, to be written or, with <paramref name="forPlay"/>, only to be loaded.
 	/// </summary>
-	internal SceneFile CreateSceneFile()
+	internal SceneFile CreateSceneFile( bool forPlay = false )
 	{
 		var a = new SceneFile();
-		ToSceneFile( a );
+		ToSceneFile( a, forPlay );
 		return a;
 	}
 
 	/// <summary>
 	/// Save the contents of this scene to the SceneFile
 	/// </summary>
-	internal void ToSceneFile( SceneFile target )
+	internal void ToSceneFile( SceneFile target, bool forPlay = false )
 	{
 		Assert.IsValid( this );
 
@@ -701,7 +701,7 @@ public partial class Scene : GameObject
 
 		using var sceneScope = Push();
 		using var optionsScope = target.PushSerializationScope();
-		using var blobs = BlobDataSerializer.Capture( forFile: true );
+		using var blobs = BlobDataSerializer.Capture( forFile: true, keepStored: forPlay );
 
 		target.Id = Id;
 		// SceneFile consumers, including MapInstance, can deserialize these objects directly.

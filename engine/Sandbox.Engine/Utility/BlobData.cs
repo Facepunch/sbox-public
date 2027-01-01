@@ -56,6 +56,14 @@ public abstract class BlobData
 	protected virtual void ReadSummary( ref Reader reader ) { }
 
 	/// <summary>
+	/// Data back to this version waits like the current version's, and is kept for copies and snapshots as it was stored. Writing a file
+	/// brings it up to date, so <see cref="Serialize"/> must call <see cref="EnsureLoaded"/>. Older data is upgraded as it loads.
+	/// </summary>
+	private protected virtual int OldestKeptVersion => Version;
+
+	internal bool Keeps( int version ) => version >= OldestKeptVersion && version <= Version;
+
+	/// <summary>
 	/// False while a <see cref="LoadOnDemand"/> blob still holds its stored data undeserialized.
 	/// </summary>
 	protected bool IsLoaded => _pending is null;
@@ -74,11 +82,12 @@ public abstract class BlobData
 			if ( _pending is { } data )
 			{
 				BlobDataSerializer.LoadInto( this, data );
-				_pending = null;
 
-				// Kept as its stored bytes: what they hold is what it loaded
+				// Kept as its stored bytes: what they hold is what it loaded. Other threads can edit it once it isn't pending
 				if ( _kept is { Hash: null } kept && ReferenceEquals( kept.Data, data ) )
 					_kept = kept with { Hash = HashContent() };
+
+				_pending = null;
 			}
 		}
 	}
@@ -105,7 +114,32 @@ public abstract class BlobData
 	private protected Guid? StoredId => _kept?.Id;
 
 	/// <summary>
-	/// A hash of the data as it is now, for blobs that <see cref="HashesContent"/>. Called on loaded blobs only.
+	/// The data is where it is in the world, so a prefab can't have it for its instances, which are elsewhere.
+	/// </summary>
+	internal virtual bool InWorldSpace => false;
+
+	/// <summary>
+	/// There's nothing to save. It loads as null.
+	/// </summary>
+	internal virtual bool IsEmpty => false;
+
+	/// <summary>
+	/// The id of the data this should be, when that wasn't found. Whatever's written keeps referring to it, so it can still be put back.
+	/// </summary>
+	internal virtual Guid? MissingId => null;
+
+	/// <summary>The data of <see cref="MissingId"/>, if it was found but can't be used. It's written as it is.</summary>
+	internal virtual byte[] MissingData => null;
+
+	/// <summary>
+	/// Stored data that isn't what its id was made from doesn't load, for something that keeps its id instead. Others make what they can of it.
+	/// </summary>
+	private protected virtual bool RefusesDamaged => false;
+	internal bool Refuses( Guid id, byte[] data ) => RefusesDamaged && BlobDataSerializer.IsDamaged( id, data );
+
+	/// <summary>
+	/// A hash of the data as it is now, for blobs that <see cref="HashesContent"/>. Called once the data is there, but before
+	/// <see cref="IsLoaded"/> says so, so it mustn't call <see cref="EnsureLoaded"/>.
 	/// </summary>
 	private protected virtual ulong HashContent() => 0;
 
@@ -142,7 +176,7 @@ public abstract class BlobData
 
 	/// <summary>
 	/// Keeps <paramref name="data"/> (version prefix + payload) to deserialize on first use, if this blob
-	/// loads on demand and the data is current. Data that needs upgrading is loaded right away.
+	/// loads on demand and <see cref="Keeps"/> its version. Data that needs upgrading is loaded right away.
 	/// </summary>
 	internal bool TryDeferLoad( byte[] data )
 	{
@@ -153,8 +187,11 @@ public abstract class BlobData
 		try
 		{
 			int dataVersion = stream.Read<int>();
-			if ( dataVersion != Version )
+			if ( !Keeps( dataVersion ) )
 				return false;
+
+			_pendingLock = new object();
+			_pending = data;
 
 			var reader = new Reader { Stream = stream, DataVersion = dataVersion };
 			ReadSummary( ref reader );
@@ -164,8 +201,6 @@ public abstract class BlobData
 			stream.Dispose();
 		}
 
-		_pendingLock = new object();
-		_pending = data;
 		return true;
 	}
 

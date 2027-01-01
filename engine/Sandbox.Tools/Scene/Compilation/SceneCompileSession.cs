@@ -13,7 +13,7 @@ public sealed partial class SceneCompileSession : AssetSystem.IEventListener
 
 	static readonly ConditionalWeakTable<Asset, SourceStatus> SourceStatuses = new();
 	sealed record SourceStatus( string Path,
-		(long Length, DateTime Modified) Source, (long Length, DateTime Modified) Binary, (long Length, DateTime Modified) Bake,
+		(long Length, DateTime Modified) Source, int Binary, (long Length, DateTime Modified) Bake,
 		string OutputFolder, DateTime FolderModified, bool IsCompiled );
 
 	SceneCompiler.Sources _sources;
@@ -103,7 +103,9 @@ public sealed partial class SceneCompileSession : AssetSystem.IEventListener
 			return false;
 
 		var source = FileStamp( path );
-		var binary = FileStamp( path + "_d" );
+		var binaries = new HashCode();
+		foreach ( var file in SourceData.Files( path ) ) binaries.Add( (file, FileStamp( file )) );
+		var binary = binaries.ToHashCode();
 		var bakePath = SceneResourceCompiler.GetBakePath( path );
 		var bake = FileStamp( bakePath );
 		if ( SourceStatuses.TryGetValue( asset, out var cached ) && cached.Path == path

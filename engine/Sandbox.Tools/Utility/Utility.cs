@@ -159,22 +159,6 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Copies a file to a directory
-	/// </summary>
-	internal static void CopyFileToDirectory( string filePath, string directory, bool overwrite = true )
-	{
-		var destinationPath = GetDestinationPath( filePath, directory );
-
-		if ( !System.IO.File.Exists( filePath ) )
-			throw new FileNotFoundException( $"File '{filePath}' doesn't exist" );
-
-		if ( !System.IO.Directory.Exists( directory ) )
-			throw new DirectoryNotFoundException( $"Directory '{directory}' doesn't exist" );
-
-		System.IO.File.Copy( filePath, destinationPath, overwrite );
-	}
-
-	/// <summary>
 	/// Moves an asset's source and compiled files to a directory (if they exist)
 	/// </summary>
 	public static void MoveAssetToDirectory( Asset asset, string directory, bool overwrite = true )
@@ -308,21 +292,72 @@ public static partial class EditorUtility
 				Log.Error( $"Cannot move asset, '{path + ext}' already exists!" );
 				return false;
 			}
+
+			if ( HasSourceData( asset ) && SourceData.Files( path ).FirstOrDefault() is { } data )
+			{
+				Log.Error( $"Cannot move asset, '{data}' already exists!" );
+				return false;
+			}
 		}
 
 		// TODO: Remove this once we have FileSystem.DeferChanges()
 		FileWatch.SuppressWatchers = RealTime.Now + 999;
 
-		// move all our components: oldpath -> path
-		foreach ( var ext in Asset.RelatedFileExts )
+		try
 		{
-			var file = new FileInfo( oldPath + ext );
-			if ( file.Exists ) file.MoveTo( path + ext, overwrite );
+			Transfer( asset, oldPath, path, Asset.RelatedFileExts.Select( x => (oldPath + x, path + x) ), move: true );
+		}
+		finally
+		{
+			FileWatch.SuppressWatchers = RealTime.Now;
 		}
 
-		FileWatch.SuppressWatchers = RealTime.Now;
-
 		return true;
+	}
+
+	// Anything else's folder with a name like that is somebody's own
+	static bool HasSourceData( Asset asset ) => asset.AssetType?.IsGameResource == true;
+
+	// All of it, or none of it if it throws. The asset's own file is the first of the files, and goes last: wherever that is if the
+	// editor is stopped part way, all its data is there too
+	static void Transfer( Asset asset, string from, string to, IEnumerable<(string From, string To)> files, bool move )
+	{
+		if ( Path.GetDirectoryName( Path.GetFullPath( to ) ) is var directory && !Directory.Exists( directory ) )
+			throw new DirectoryNotFoundException( $"Directory '{directory}' doesn't exist" );
+
+		var hasData = HasSourceData( asset ) && !FileTransaction.IsSamePath( from, to );
+		try
+		{
+			using var changes = new FileTransaction();
+			if ( hasData )
+			{
+				foreach ( var file in SourceData.Files( to ).ToArray() ) changes.Remove( file );
+				foreach ( var (file, target) in SourceData.Files( from, to ).ToArray() )
+				{
+					Directory.CreateDirectory( Path.GetDirectoryName( target ) );
+					changes.Copy( file, target );
+					if ( move ) changes.Remove( file );
+				}
+			}
+
+			foreach ( var (file, target) in files.Reverse() )
+			{
+				if ( !File.Exists( file ) || hasData && file == from + "_d" ) continue;
+
+				if ( move ) changes.Move( file, target );
+				else changes.Copy( file, target );
+			}
+
+			changes.Keep();
+		}
+		finally
+		{
+			if ( hasData )
+			{
+				SourceData.RemoveEmptyFolders( from );
+				SourceData.RemoveEmptyFolders( to );
+			}
+		}
 	}
 
 	/// <summary>
@@ -343,6 +378,12 @@ public static partial class EditorUtility
 		if ( oldPath.EndsWith( "_c" ) ) oldPath = oldPath[..^2];
 		if ( path.EndsWith( "_c" ) ) path = path[..^2];
 
+		if ( FileTransaction.IsSamePath( oldPath, path ) )
+		{
+			Log.Error( $"Cannot copy asset, '{path}' is the same file!" );
+			return false;
+		}
+
 		if ( !overwrite )
 		{
 			// check if it's gunna succeed first so we don't end up with a half copied asset
@@ -353,6 +394,12 @@ public static partial class EditorUtility
 				Log.Error( $"Cannot copy asset, '{path + ext}' already exists!" );
 				return false;
 			}
+
+			if ( HasSourceData( asset ) && SourceData.Files( path ).FirstOrDefault() is { } data )
+			{
+				Log.Error( $"Cannot copy asset, '{data}' already exists!" );
+				return false;
+			}
 		}
 
 		// TODO: Remove this once we have FileSystem.DeferChanges()
@@ -361,17 +408,8 @@ public static partial class EditorUtility
 		try
 		{
 			var rebuild = rebuildFromSource && asset.HasSourceFile;
-			foreach ( var ext in Asset.RelatedFileExts )
-			{
-				if ( rebuild && ext == "_c" )
-				{
-					if ( overwrite ) File.Delete( path + ext );
-					continue;
-				}
-
-				var file = new FileInfo( oldPath + ext );
-				if ( file.Exists ) file.CopyTo( path + ext, overwrite );
-			}
+			Transfer( asset, oldPath, path, Asset.RelatedFileExts.Where( x => !rebuild || x != "_c" ).Select( x => (oldPath + x, path + x) ), move: false );
+			if ( rebuild ) FileTransaction.TryDelete( path + "_c" );
 		}
 		finally
 		{
@@ -382,18 +420,28 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Copies an asset's source and compiled files to a directory (if they exist)
+	/// Copies an asset's source, with its binary data, to a directory, or what's compiled if that's all there is
 	/// </summary>
 	public static void CopyAssetToDirectory( Asset asset, string directory, bool overwrite = true )
 	{
 		var absoluteSource = asset.GetSourceFile( true );
 		var absoluteCompiled = asset.GetCompiledFile( true );
 
-		if ( !string.IsNullOrEmpty( absoluteCompiled ) && System.IO.Path.Exists( absoluteCompiled ) )
-			CopyFileToDirectory( absoluteCompiled, directory, overwrite );
+		// What's compiled says it's from the original, so it would be taken as up to date whatever happened to the copy
+		var hasSource = System.IO.File.Exists( absoluteSource );
+		string[] related = hasSource ? [absoluteSource, absoluteSource + "_d"] : [absoluteCompiled];
+		var files = related.Where( System.IO.File.Exists ).Select( x => (From: x, To: GetDestinationPath( x, directory )) ).ToArray();
 
-		if ( !string.IsNullOrEmpty( absoluteSource ) && System.IO.Path.Exists( absoluteSource ) )
-			CopyFileToDirectory( absoluteSource, directory, overwrite );
+		// It's there already
+		if ( files.Length == 0 || FileTransaction.IsSamePath( files[0].From, files[0].To ) )
+			return;
+
+		var (from, to) = files[0];
+		if ( !overwrite && files.Select( x => x.To ).Concat( HasSourceData( asset ) ? SourceData.Files( to ) : [] ).FirstOrDefault( System.IO.File.Exists ) is { } existing )
+			throw new IOException( $"'{existing}' already exists" );
+
+		Transfer( asset, from, to, files, move: false );
+		if ( hasSource ) FileTransaction.TryDelete( to + "_c" );
 	}
 
 	public static Task<bool> PutAsync( Stream fileStream, string endpoint, Sandbox.Utility.DataProgress.Callback progress = null, CancellationToken token = default )

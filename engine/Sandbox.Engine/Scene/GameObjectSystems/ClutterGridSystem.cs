@@ -13,6 +13,7 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 
 	private const int MAX_JOBS_PER_FRAME = 8;
 	private const int MAX_PENDING_JOBS = 100;
+	private const int MAX_BODY_MS_PER_FRAME = 1;
 
 	/// <summary>
 	/// Clutter only has collision within this distance of the camera. 0 keeps collision everywhere.
@@ -23,7 +24,9 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 
 	private readonly List<ClutterGenerationJob> _pendingJobs = [];
 	private readonly HashSet<ClutterTile> _pendingTiles = [];
-	private readonly HashSet<Terrain> _subscribedTerrains = [];
+
+	// Where each one's ground is too: when that changes, what's on the old ground has to go
+	private readonly Dictionary<Terrain, (Action<Terrain.SyncFlags, RectInt> Handler, TerrainStorage Storage, Transform Transform, BBox Bounds)> _subscribedTerrains = [];
 	private readonly HashSet<MapInstance> _subscribedMaps = [];
 	private Vector3 _lastCameraPosition;
 	private BBox? _sceneBounds;
@@ -34,6 +37,8 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 	private readonly List<Terrain> _sceneTerrains = [];
 	private readonly List<MapInstance> _sceneMaps = [];
 	private readonly HashSet<ClutterLayer> _layersToRebuild = [];
+	private readonly List<ClutterLayer> _collisionLayers = [];
+	private int _firstCollisionLayer;
 
 	/// <summary>
 	/// Storage for painted clutter model instances.
@@ -45,7 +50,7 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 		get;
 		set
 		{
-			field = value;
+			field = value ?? new();
 			_dirty = true;
 		}
 	} = new();
@@ -68,8 +73,8 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 	{
 		base.Dispose();
 
-		foreach ( var terrain in _subscribedTerrains )
-			if ( terrain.IsValid() ) terrain.OnTerrainModified -= OnTerrainModified;
+		foreach ( var (terrain, (handler, _, _, _)) in _subscribedTerrains )
+			if ( terrain.IsValid() ) terrain.OnTerrainModified -= handler;
 		_subscribedTerrains.Clear();
 
 		foreach ( var map in _subscribedMaps )
@@ -119,9 +124,17 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 
 		// Collision follows the camera. Without one (dedicated server) every tile keeps its bodies.
 		Vector3? collisionCenter = camera is null ? null : _lastCameraPosition;
-		_painted?.UpdateCollision( collisionCenter, PhysicsRadius );
-		foreach ( var layer in _componentToLayer.Values )
-			layer.UpdateCollision( collisionCenter, PhysicsRadius );
+		var deadline = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency * MAX_BODY_MS_PER_FRAME / 1000;
+
+		_collisionLayers.Clear();
+		if ( _painted is not null )
+			_collisionLayers.Add( _painted );
+		_collisionLayers.AddRange( _componentToLayer.Values );
+
+		// Another one is first each time, so that one with a lot of bodies to make doesn't have the others wait for them all
+		_firstCollisionLayer++;
+		for ( int i = 0; i < _collisionLayers.Count; i++ )
+			_collisionLayers[(int)((uint)(_firstCollisionLayer + i) % _collisionLayers.Count)].UpdateCollision( collisionCenter, PhysicsRadius, deadline );
 	}
 
 	private void RestorePaintedLayer()
@@ -146,15 +159,36 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 
 		foreach ( var terrain in _sceneTerrains )
 		{
-			if ( _subscribedTerrains.Add( terrain ) )
+			if ( !terrain.Active ) continue;
+
+			var (transform, bounds) = (terrain.WorldTransform, GetWorldBounds( terrain ));
+			if ( _subscribedTerrains.TryGetValue( terrain, out var last ) )
 			{
-				terrain.OnTerrainModified += OnTerrainModified;
-				InvalidateSceneBounds();
+				if ( last.Storage == terrain.Storage && last.Transform == transform && last.Bounds == bounds ) continue;
+
+				InvalidateTilesInBounds( last.Bounds );
 			}
+			else
+			{
+				var modified = terrain;
+				last.Handler = ( _, region ) => OnTerrainModified( modified, region );
+				terrain.OnTerrainModified += last.Handler;
+			}
+
+			_subscribedTerrains[terrain] = (last.Handler, terrain.Storage, transform, bounds);
+			InvalidateSceneBounds();
+			InvalidateTilesInBounds( bounds );
 		}
 
-		if ( _subscribedTerrains.RemoveWhere( t => !t.IsValid() ) > 0 )
+		foreach ( var (terrain, (handler, _, _, bounds)) in _subscribedTerrains )
+		{
+			if ( terrain.IsValid() && terrain.Active ) continue;
+
+			_subscribedTerrains.Remove( terrain );
+			terrain.OnTerrainModified -= handler;
 			InvalidateSceneBounds();
+			InvalidateTilesInBounds( bounds );
+		}
 
 		// Maps load lazily, after the scene
 		_sceneMaps.Clear();
@@ -289,18 +323,25 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 		}
 	}
 
-	private void OnTerrainModified( Terrain.SyncFlags flags, RectInt region )
+	private void OnTerrainModified( Terrain terrain, RectInt region )
 	{
 		// Sculpting moves the terrain's height, which ground traces span
 		InvalidateSceneBounds();
 
-		var bounds = TerrainRegionToWorldBounds( _subscribedTerrains.First(), region );
-		InvalidateTilesInBounds( bounds );
+		InvalidateTilesInBounds( TerrainRegionToWorldBounds( terrain, region ) );
+	}
+
+	private static BBox GetWorldBounds( Terrain terrain )
+	{
+		if ( terrain.Storage is not { } storage )
+			return new BBox( terrain.WorldPosition, terrain.WorldPosition );
+
+		return TerrainRegionToWorldBounds( terrain, new RectInt( 0, 0, storage.Resolution, storage.Resolution ) );
 	}
 
 	private static BBox TerrainRegionToWorldBounds( Terrain terrain, RectInt region )
 	{
-		var terrainTransform = terrain.WorldTransform;
+		var terrainTransform = terrain.MapTransform;
 		var storage = terrain.Storage;
 
 		// Convert pixel coordinates to normalized (0-1) coordinates
@@ -314,13 +355,10 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 		);
 
 		var terrainSize = storage.TerrainSize;
-		var minLocal = new Vector3( minNorm.x * terrainSize, minNorm.y * terrainSize, -1000f );
-		var maxLocal = new Vector3( maxNorm.x * terrainSize, maxNorm.y * terrainSize, 1000f );
+		var minLocal = new Vector3( minNorm.x * terrainSize, minNorm.y * terrainSize, 0f );
+		var maxLocal = new Vector3( maxNorm.x * terrainSize, maxNorm.y * terrainSize, storage.TerrainHeight );
 
-		var minWorld = terrainTransform.PointToWorld( minLocal );
-		var maxWorld = terrainTransform.PointToWorld( maxLocal );
-
-		return new BBox( minWorld, maxWorld );
+		return new BBox( minLocal, maxLocal ).Transform( terrainTransform );
 	}
 
 	internal CameraComponent GetActiveCamera()
@@ -498,11 +536,6 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 	/// </summary>
 	private void RebuildPaintedLayer()
 	{
-		if ( Storage is null )
-		{
-			Storage = new ClutterStorage();
-		}
-
 		if ( Storage.TotalCount == 0 )
 		{
 			_painted?.ClearAllTiles();

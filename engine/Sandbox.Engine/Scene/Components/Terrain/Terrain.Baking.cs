@@ -10,7 +10,7 @@ public partial class Terrain : ISceneCompile, IHasPhysicsDescription
 	[Expose, Property, Hide]
 	private CollisionBake? BakedCollision;
 
-	private PhysicsGroupDescription Physics => BakedCollision is { } bake && bake.MapsId == Storage?.MapsContentId ? bake.Physics : null;
+	private PhysicsGroupDescription Physics => BakedCollision is { } bake && Storage?.IsMapsId( bake.MapsId ) == true ? bake.Physics : null;
 
 	PhysicsGroupDescription IHasPhysicsDescription.Physics => Physics;
 	void IHasPhysicsDescription.OnPhysicsReloaded() => Rebuild();

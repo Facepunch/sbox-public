@@ -1,0 +1,125 @@
+// Finds a texel of a terrain's maps on the GPU. A map is whole, in one texture, or a pool of tiles of it at different levels of
+// detail (Terrain.Streaming.cs, TerrainTilePool.cs), which its pages say where to find.
+#ifndef TERRAIN_MAPS_H
+#define TERRAIN_MAPS_H
+
+// Must match Terrain.GPUTerrainMaps (C#). The terrain's space here starts at the corner of its maps, wherever its object is.
+struct TerrainMaps
+{
+    float4x4 Transform;
+    float4x4 TransformInv;
+
+    // Bindless
+    int HeightTexture;
+    int ControlTexture;
+    int NormalTexture;
+    int Sampler;
+
+    float UnitsPerTexel;
+    float HeightScale;
+    int HeightBlending;
+    float HeightBlendSharpness;
+
+    int Resolution;         // The whole map's texels a side, however much of it is in the textures
+    int HeightTextureSize;
+    int SurfaceTextureSize; // The control map's and the normals'
+    int PagesPerSide;       // Of 128 texels each
+
+    // Where each one's pages start, or -1 when it's whole
+    int HeightPages;
+    int SurfacePages;
+
+    float2 TilingOrigin;    // Where the maps start from the terrain's object, which is what materials tile from
+};
+
+StructuredBuffer<TerrainMaps> g_TerrainMaps < Attribute( "TerrainMaps" ); >;
+
+// The finest tile loaded over each 128 texels a side: its level, then its first texel in the texture
+StructuredBuffer<uint> g_TerrainPages < Attribute( "TerrainPages" ); >;
+
+struct TerrainPage
+{
+    int Level;      // 2^Level of the map's texels between samples
+    int2 Offset;    // From a sample of the map at this level to its texel in the texture
+
+    // Where a position in the map is in the texture, both in texels with their centres on whole numbers
+    float2 ToTexture( float2 texel )
+    {
+        return texel / float( 1 << Level ) + float2( Offset );
+    }
+};
+
+TerrainPage Terrain_FindPage( int first, int2 texel )
+{
+    TerrainPage o;
+    o.Level = 0;
+    o.Offset = 0;
+
+    // The same way for every pixel, so a whole map doesn't pay for a lookup
+    [branch]
+    if ( first >= 0 )
+    {
+        int side = g_TerrainMaps[0].PagesPerSide;
+        int2 page = clamp( texel >> 7, 0, side - 1 );
+        uint packed = g_TerrainPages[ first + page.y * side + page.x ];
+        o.Level = int( packed & 15u );
+        o.Offset = int2( ( packed >> 4 ) & 16383u, packed >> 18 ) - ( ( page >> o.Level ) << 7 );
+    }
+
+    return o;
+}
+
+TerrainPage Terrain_HeightPage( int2 texel )
+{
+    return Terrain_FindPage( g_TerrainMaps[0].HeightPages, texel );
+}
+
+TerrainPage Terrain_SurfacePage( int2 texel )
+{
+    return Terrain_FindPage( g_TerrainMaps[0].SurfacePages, texel );
+}
+
+// A 0-1 uv of the map in texels, with their centres on whole numbers, kept on the map
+float2 Terrain_MapTexel( float2 uv )
+{
+    int size = g_TerrainMaps[0].Resolution;
+    return clamp( uv * size - 0.5f, 0.0f, float( size - 1 ) );
+}
+
+// The uv in the surface's textures of a uv in the map, for filtering
+float2 Terrain_SurfaceUv( float2 uv )
+{
+    float2 texel = Terrain_MapTexel( uv );
+    return ( Terrain_SurfacePage( int2( texel ) ).ToTexture( texel ) + 0.5f ) / g_TerrainMaps[0].SurfaceTextureSize;
+}
+
+// The uv in the height texture of a uv in the map, for filtering
+float2 Terrain_HeightUv( float2 uv )
+{
+    float2 texel = Terrain_MapTexel( uv );
+    return ( Terrain_HeightPage( int2( texel ) ).ToTexture( texel ) + 0.5f ) / g_TerrainMaps[0].HeightTextureSize;
+}
+
+// The corner in the control texture between the four texels around a uv in the map, and their bilinear weights: (0,0), (1,0), (0,1),
+// (1,1). The corner comes from the same floor as the weights, so fixed-point rounding can't gather another four.
+float2 Terrain_ControlCorner( float2 uv, out float4 weights )
+{
+    float2 map = Terrain_MapTexel( uv );
+    float2 texel = Terrain_SurfacePage( int2( map ) ).ToTexture( map );
+    float2 first = floor( texel );
+    float2 f = texel - first;
+
+    weights = float4( ( 1.0f - f.x ) * ( 1.0f - f.y ), f.x * ( 1.0f - f.y ), ( 1.0f - f.x ) * f.y, f.x * f.y );
+    return ( first + 1.0f ) / g_TerrainMaps[0].SurfaceTextureSize;
+}
+
+// The texel in the control texture for the texel of the map a uv is in
+int2 Terrain_ControlTexel( float2 uv )
+{
+    int size = g_TerrainMaps[0].Resolution;
+    int2 texel = clamp( int2( floor( uv * size ) ), 0, size - 1 );
+    TerrainPage page = Terrain_SurfacePage( texel );
+    return ( texel >> page.Level ) + page.Offset;
+}
+
+#endif

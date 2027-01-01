@@ -200,7 +200,8 @@ public class CompiledPhysicsBoundsTests
 			using ( BlobDataSerializer.Capture() )
 			{
 				var json = terrain.Serialize();
-				savedId = Guid.Parse( (string)json["Storage"]["data"]["Maps"]["$blob"] );
+				Assert.AreNotEqual( Guid.Empty, Guid.Parse( (string)json["Storage"]["data"]["Maps"]["x0_y0"]["$blob"] ) );
+				savedId = storage.MapsContentId;
 			}
 
 			// Editor inspection also serializes components, without capturing scene blobs.

@@ -11,7 +11,7 @@ public abstract partial class Asset
 	{
 		"",			// .scene
 		"_c",		// .scene_c
-		"_d",		// .scene_d
+		"_d",		// .scene_d, from before resources had a data folder
 		".meta",	// .scene.meta
 	};
 
@@ -151,13 +151,28 @@ public abstract partial class Asset
 			// TODO: Remove this once we have FileSystem.DeferChanges()
 			FileWatch.SuppressWatchers = RealTime.Now + 999;
 
-			// remove all components
-			foreach ( var ext in RelatedFileExts )
+			try
 			{
-				EditorUtility.SendToRecycleBin( AbsolutePath + ext );
-			}
+				// remove all components
+				foreach ( var ext in RelatedFileExts )
+				{
+					EditorUtility.SendToRecycleBin( AbsolutePath + ext );
+				}
 
-			FileWatch.SuppressWatchers = RealTime.Now;
+				// The whole folder, so there's one thing to restore
+				var folder = SourceData.FolderOf( path );
+				if ( AssetType?.IsGameResource == true && Directory.Exists( folder ) )
+				{
+					if ( OperatingSystem.IsWindows() ) EditorUtility.SendToRecycleBin( folder );
+					else Directory.Delete( folder, recursive: true );
+
+					SourceData.RemoveEmptyFolders( path );
+				}
+			}
+			finally
+			{
+				FileWatch.SuppressWatchers = RealTime.Now;
+			}
 		}
 
 		IsDeleted = true;
@@ -569,7 +584,7 @@ public abstract partial class Asset
 
 		RecordOpened();
 
-		var json = obj.Serialize();
+		var json = obj.SerializeForFile();
 		var jsonString = json.ToJsonString( Json.options );
 
 		for ( int retry = 0; retry < 10; retry++ )
@@ -591,6 +606,7 @@ public abstract partial class Asset
 				if ( retry == 9 )
 				{
 					Log.Warning( "Aborting - couldn't write." );
+					obj.BinaryData = null;
 				}
 
 				System.Threading.Thread.Sleep( 200 );

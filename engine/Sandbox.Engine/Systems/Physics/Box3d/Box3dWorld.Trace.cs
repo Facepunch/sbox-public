@@ -212,19 +212,19 @@ unsafe partial class Box3dWorld
 	/// <summary>
 	/// Cast a ray against a square of heights, which doesn't need a shape.
 	/// </summary>
-	internal static bool CastHeightField( Vector3 start, Vector3 end, ReadOnlySpan<ushort> heights, int resolution, float sizeScale, float heightScale,
+	internal static bool CastHeightField( Vector3 start, Vector3 end, ReadOnlySpan<ushort> heights, int columns, int rows, float sizeScale, float heightScale,
 		out Vector3 position, out Vector3 normal, out float fraction )
 	{
-		ArgumentOutOfRangeException.ThrowIfNotEqual( heights.Length, resolution * resolution );
+		ArgumentOutOfRangeException.ThrowIfNotEqual( heights.Length, columns * rows );
 
 		var scale = new Vector3( sizeScale, heightScale, sizeScale );
 		var field = new b3HeightFieldData
 		{
 			heightScale = 1,
 			scale = scale,
-			columnCount = resolution,
-			rowCount = resolution,
-			aabb = new b3AABB { upperBound = scale * new Vector3( resolution - 1, ushort.MaxValue, resolution - 1 ) }
+			columnCount = columns,
+			rowCount = rows,
+			aabb = new b3AABB { upperBound = scale * new Vector3( columns - 1, ushort.MaxValue, rows - 1 ) }
 		};
 
 		// Rows go along -z

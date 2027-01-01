@@ -63,30 +63,27 @@ struct PixelInput
 
         TerrainMeshlet meshlet = g_TerrainMeshlets[i.InstanceID];
 
-        Texture2D tHeightMap = Bindless::GetTexture2D( Terrain::Get().HeightMapTexture );
-        float flLodLevel;
-        o.LocalPosition = Terrain_ClipmapMeshlet( i.PositionAndLod.xy, meshlet, tHeightMap, Terrain::Get().UnitsPerTexel, flLodLevel );
-
-        o.LocalPosition.z *= Terrain::Get().HeightScale;
+        int2 twelfths = Terrain_MeshletTwelfths( i.PositionAndLod.xy, meshlet );
+        o.LocalPosition.xy = Terrain_TwelfthsToTexel( twelfths ) * Terrain::Maps().UnitsPerTexel;
+        o.LocalPosition.z = Terrain_LoadedSurfaceHeight( Bindless::GetTexture2D( Terrain::Maps().HeightTexture ), twelfths ) * Terrain::Maps().HeightScale;
 
     #if ( D_GRID == 0 )
-        if ( g_bVertexDisplacement && !g_bTerrainShadowPass && Terrain::Get().ControlMapTexture != 0 )
+        if ( g_bVertexDisplacement && !g_bTerrainShadowPass && Terrain::Maps().ControlTexture != 0 )
         {
             // At a fixed terrain position, the displacement fade stays constant between camera grid snaps.
-            float2 dispCenter = roundToIncrement( g_vClipCameraLocal, Terrain::Get().UnitsPerTexel * 2.0f );
+            float2 dispCenter = roundToIncrement( g_vClipCameraLocal, Terrain::Maps().UnitsPerTexel * 2.0f );
             float camDist = max( abs( o.LocalPosition.x - dispCenter.x ), abs( o.LocalPosition.y - dispCenter.y ) );
             float t = saturate( camDist / g_flDisplacementFadeDist );
             float displacementFade = 1.0 - t * t;
 
             if ( displacementFade > 0 )
             {
-                float2 texSize = TextureDimensions2D( tHeightMap, 0 );
-                float2 uv = o.LocalPosition.xy / ( texSize * Terrain::Get().UnitsPerTexel );
+                float2 uv = Terrain::LocalToUV( o.LocalPosition.xy );
                 CompactTerrainMaterial controlMat = CompactTerrainMaterial::Decode( Terrain::LoadControl( uv ) );
 
                 TerrainMaterial baseMat = g_TerrainMaterials[controlMat.BaseTextureId];
-                SamplerState materialSampler = Bindless::GetSampler( Terrain::Get().samplerindex );
-                float2 baseLayerUV = ( o.LocalPosition.xy / 32.0f ) * baseMat.uvscale;
+                SamplerState materialSampler = Bindless::GetSampler( Terrain::Maps().Sampler );
+                float2 baseLayerUV = ( ( o.LocalPosition.xy + Terrain::Maps().TilingOrigin ) / 32.0f ) * baseMat.uvscale;
 
                 if( baseMat.HasFlag( TerrainFlags::NoTile ) )
                     baseLayerUV = Terrain_SampleSeamlessUV( baseLayerUV );
@@ -97,10 +94,10 @@ struct PixelInput
                 float blend = controlMat.GetNormalizedBlend();
                 float totalDisplacement = baseDisplacement;
 
-                if ( blend > 0.0f || Terrain::Get().HeightBlending )
+                if ( blend > 0.0f )
                 {
                     TerrainMaterial overlayMat = g_TerrainMaterials[controlMat.OverlayTextureId];
-                    float2 overlayLayerUV = ( o.LocalPosition.xy / 32.0f ) * overlayMat.uvscale;
+                    float2 overlayLayerUV = ( ( o.LocalPosition.xy + Terrain::Maps().TilingOrigin ) / 32.0f ) * overlayMat.uvscale;
 
                     if( overlayMat.HasFlag( TerrainFlags::NoTile ) )
                         overlayLayerUV = Terrain_SampleSeamlessUV( overlayLayerUV );
@@ -109,11 +106,11 @@ struct PixelInput
                     float overlayDisplacement = ( overlayNho.b - 0.5f ) * 2.0f * overlayMat.displacementscale;
 
                     // Height-aware blend, matching the surface color/normal blend
-                    if ( Terrain::Get().HeightBlending && baseMat.nho_texid > 0 && overlayMat.nho_texid > 0 )
+                    if ( Terrain::Maps().HeightBlending != 0 && baseMat.nho_texid > 0 && overlayMat.nho_texid > 0 )
                     {
                         float baseHeight = baseNho.b * baseMat.heightstrength;
                         float overlayHeight = overlayNho.b * overlayMat.heightstrength;
-                        blend = Terrain_HeightBlendWeight( blend, baseHeight, overlayHeight, Terrain::Get().HeightBlendSharpness );
+                        blend = Terrain_HeightBlendWeight( blend, baseHeight, overlayHeight, Terrain::Maps().HeightBlendSharpness );
                     }
 
                     totalDisplacement = lerp( baseDisplacement, overlayDisplacement, blend );
@@ -130,7 +127,7 @@ struct PixelInput
         float flKeep = min( min( uv.x, 1.0 - uv.x ), min( uv.y, 1.0 - uv.y ) );
 
     #if ( D_GRID == 0 )
-        if ( g_bTerrainHasHoles && Terrain::Get().ControlMapTexture != 0 && flKeep >= 0.0 )
+        if ( g_bTerrainHasHoles && Terrain::Maps().ControlTexture != 0 && flKeep >= 0.0 )
         {
             float4 holeWeights;
             uint4 holeBits = Terrain::GatherControlQuad( uv, holeWeights );
@@ -143,10 +140,10 @@ struct PixelInput
         }
     #endif
 
-        o.WorldPosition = mul( Terrain::Get().Transform, float4( o.LocalPosition, 1.0 ) ).xyz;
+        o.WorldPosition = mul( Terrain::Maps().Transform, float4( o.LocalPosition, 1.0 ) ).xyz;
         o.PixelPosition = Position3WsToPs( o.WorldPosition.xyz );
         ClipDistance = flKeep;
-        o.LodLevel = (uint)flLodLevel;
+        o.LodLevel = (uint)meshlet.Level;
 
 		return o;
 	}
@@ -166,7 +163,7 @@ struct PixelInput
         float2 uv = Terrain::LocalToUV( i.LocalPosition.xy );
 
     #if ( D_GRID == 0 )
-        bool bHasControlMap = Terrain::Get().ControlMapTexture != 0;
+        bool bHasControlMap = Terrain::Maps().ControlTexture != 0;
         uint4 controlBits = 0;
         float4 quadWeights = 0;
 
@@ -178,7 +175,7 @@ struct PixelInput
         p.TextureCoords = uv;
 
     #if D_GRID
-        Terrain_ProcGrid( i.LocalPosition.xy, p.Albedo, p.Roughness );
+        Terrain_ProcGrid( i.LocalPosition.xy + Terrain::Maps().TilingOrigin, p.Albedo, p.Roughness );
     #else
         if ( bHasControlMap )
             p = Terrain::Sample( i.LocalPosition.xy, ddx( i.LocalPosition.xy ), ddy( i.LocalPosition.xy ), controlBits, quadWeights );

@@ -6,14 +6,12 @@ namespace Sandbox;
 
 public partial class Terrain
 {
-	// I think I've made all of these public for the editor... Feels shitty
-	public Texture HeightMap { get; private set; }
-	public Texture ControlMap { get; private set; }
-
-	// Baked geometric normal map, updated by a compute pass whenever the heightmap changes
+	// Baked geometric normal map, updated by a compute pass whenever the heightmap changes. Null while the maps stream: tiles have theirs
 	internal Texture NormalMap { get; private set; }
 	ComputeShader _normalBakeCs;
-	bool _normalBakeDirty;
+
+	// Texels whose normals are out of date, baked together next frame
+	RectInt? _normalBakeRegion;
 
 	private TerrainClipmapSceneObject _so { get; set; }
 
@@ -45,7 +43,7 @@ public partial class Terrain
 		return (height / (2.0f * tanHalf), false);
 	}
 
-	// The camera nodes are picked for in shadow passes, terrain-local. The last one while there's none.
+	// The camera nodes are picked for in shadow passes, in the maps' space. The last one while there's none.
 	Vector3 _clipCameraLocal;
 
 	// How far out the scene object's shader displaces vertices
@@ -67,7 +65,7 @@ public partial class Terrain
 
 		var cam = ClipCamera;
 		if ( cam.IsValid() )
-			_clipCameraLocal = WorldTransform.PointToLocal( cam.WorldPosition );
+			_clipCameraLocal = MapTransform.PointToLocal( cam.WorldPosition );
 
 		var (scale, orthographic) = ProjectionScale();
 		return new()
@@ -77,7 +75,7 @@ public partial class Terrain
 			Holes = _holes,
 			Dirty = dirty,
 			Stale = _staleErrors,
-			Transform = WorldTransform,
+			Transform = MapTransform,
 			UnitsPerTexel = UnitsPerTexel,
 			HeightScale = Storage.TerrainHeight,
 			HeightMargin = displacement,
@@ -86,6 +84,7 @@ public partial class Terrain
 			ProjectionScale = scale,
 			Orthographic = orthographic,
 			PixelError = LodPixelError,
+			MaxNodes = TriangleBudget / (TerrainLodSelection.Cells * TerrainLodSelection.Cells * 2),
 		};
 	}
 
@@ -102,6 +101,7 @@ public partial class Terrain
 
 		TerrainBuffer = new( 1 );
 		MaterialsBuffer = new( 64 );
+		_mapsBuffer = new( 1 );
 
 		// GPU allocation can fail (e.g. test runners without a render device)
 		if ( !TerrainBuffer.IsValid || !MaterialsBuffer.IsValid )
@@ -153,18 +153,16 @@ public partial class Terrain
 
 		// A bake queued on the old scene object, not run yet, goes with it: bake again on the new one
 		if ( _so is not null && _normalBakeCs is not null )
-			_normalBakeDirty = true;
+			_normalBakeRegion = WholeMap;
 
 		_so?.Delete();
 		_so = null;
 
-		var material = MaterialOverride ?? Material.Load( "materials/core/terrain.vmat" );
+		var material = DrawnMaterial;
 
 		_so = new TerrainClipmapSceneObject( Scene.SceneWorld );
 
-		// How many of the finest LOD levels carry the subdivided (displaceable) mesh
-		int displacedLevels = SubdivisionFactor > 1 ? SubdivisionLodCount : 0;
-		_so.Build( SubdivisionFactor, displacedLevels, material );
+		_so.Build( SubdivisionFactor, DisplacedLevels, material );
 
 		_so.Tags.SetFrom( GameObject.Tags );
 		_so.Transform = WorldTransform;
@@ -186,21 +184,52 @@ public partial class Terrain
 		_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
 		_so.Attributes.Set( "Terrain", TerrainBuffer );
 		_so.Attributes.Set( "TerrainMaterials", MaterialsBuffer );
+		SetMapAttributes();
 
 		// Shaders compiled against the camera's rings place a node right around a centre of zero, without the rings' morph
 		_so.Attributes.Set( "ClipCameraLocal", Vector2.Zero );
 		_so.Attributes.Set( "ClipMorphStartCells", 1e9f );
 		_so.Attributes.Set( "ClipMorphEndCells", 2e9f );
 
-		// Displacement fades to zero at this distance; nodes nearer count it as error, so they're fine enough to show it
-		_displacementFadeDist = TerrainLodSelection.DisplacementTexels * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
-		_so.Attributes.Set( "DisplacementFadeDist", _displacementFadeDist );
+		UpdateDisplacementFade();
 		_so.Lod = GetLodInputs();
+	}
 
-		// We want these accessible globally too, probably
+	// How many of the finest LOD levels can carry the subdivided (displaceable) mesh
+	int DisplacedLevels => SubdivisionFactor > 1 ? SubdivisionLodCount : 0;
+
+	// Displacement fades to zero at this distance; nodes nearer count it as error, so they're fine enough to show it
+	void UpdateDisplacementFade()
+	{
+		_displacementFadeDist = TerrainLodSelection.DisplacementTexels * UnitsPerTexel * (1 << (Math.Max( DisplacedLevels, 1 ) - 1));
+		_so.Attributes.Set( "DisplacementFadeDist", _displacementFadeDist );
+	}
+
+	/// <summary>Give this terrain's buffers to shaders outside it, which blend with a terrain.</summary>
+	void SetSceneAttributes()
+	{
 		Scene.RenderAttributes.Set( "Terrain", TerrainBuffer );
 		Scene.RenderAttributes.Set( "TerrainMaterials", MaterialsBuffer );
+		Scene.RenderAttributes.Set( "TerrainMaps", _mapsBuffer );
+		Scene.RenderAttributes.Set( "TerrainPages", _pagesBuffer );
 		Scene.RenderAttributes.Set( "TerrainCount", 1 );
+	}
+
+	// The terrain's size or height changed: the collider, the slopes its normals are baked from and what's spaced in texels follow
+	void SizeChanged()
+	{
+		Rebuild();
+
+		if ( _so.IsValid() )
+		{
+			UpdateDisplacementFade();
+			if ( _stream is not null ) CreateMaps();
+			else RebakeNormalMap( WholeMap );
+		}
+
+		UpdateTerrainBuffer();
+		TellOthers( SyncFlags.Height, null );
+		OnTerrainModified?.Invoke( SyncFlags.Height, WholeMap );
 	}
 
 	[StructLayout( LayoutKind.Sequential, Pack = 0 )]
@@ -253,14 +282,14 @@ public partial class Terrain
 		if ( TerrainBuffer is not { IsValid: true } )
 			return;
 
-		var transform = Matrix.FromTransform( WorldTransform );
+		var transform = Matrix.FromTransform( MapTransform );
 
 		var gpuTerrain = new GPUTerrain()
 		{
 			Transform = transform,
 			TransformInv = transform.Inverted,
-			HeightMapTextureID = HeightMap?.Index ?? 0,
-			ControlMapTextureID = ControlMap?.Index ?? 0,
+			HeightMapTextureID = _heightMap?.Index ?? 0,
+			ControlMapTextureID = _controlMap?.Index ?? 0,
 			UnitsPerTexel = UnitsPerTexel,
 			HeightScale = Storage.TerrainHeight,
 			HeightBlending = Storage.MaterialSettings.HeightBlendEnabled,
@@ -271,6 +300,7 @@ public partial class Terrain
 
 		// Upload to the GPU buffer
 		TerrainBuffer.SetData( MemoryMarshal.CreateReadOnlySpan( ref gpuTerrain, 1 ) );
+		UpdateMapsBuffer( gpuTerrain );
 
 		if ( _so.IsValid() )
 		{
@@ -301,11 +331,13 @@ public partial class Terrain
 	/// <summary>Build the height data of new maps.</summary>
 	internal void BuildHeightData()
 	{
-		_heightBounds = TerrainHeightBounds.Build( Storage.HeightMap, Storage.Resolution );
-		_lodTree = TerrainLodTree.Build( Storage.HeightMap, Storage.Resolution );
+		var heights = Storage.Source.Heights;
+		_heightBounds = TerrainHeightBounds.Build( heights );
+		_lodTree = TerrainLodTree.Build( heights );
 		_lodTreeBuild = null;
 		_staleErrors = null;
 		_unread.Clear();
+		_edit?.Clear();
 	}
 
 	/// <summary>The CPU heights changed in <paramref name="region"/> (texels, on the map).</summary>
@@ -315,7 +347,7 @@ public partial class Terrain
 		if ( _heightBounds is null )
 			return;
 
-		_heightBounds = TerrainHeightBounds.Build( Storage.HeightMap, Storage.Resolution );
+		_heightBounds = TerrainHeightBounds.Build( Storage.Source.Heights, _heightBounds, region );
 		_staleErrors = Union( _staleErrors, region );
 		_heightVersion++;
 		RebuildLodTree();
@@ -333,10 +365,10 @@ public partial class Terrain
 		if ( _lodTreeBuild is { IsCompleted: false } )
 			return;
 
-		var heights = Storage.HeightMap;
-		int resolution = Storage.Resolution;
+		var heights = Storage.Source.Heights;
+		var (previous, stale) = (_staleErrors is null ? null : _lodTree, _staleErrors ?? default);
 		_lodTreeBuildVersion = _heightVersion;
-		_lodTreeBuild = System.Threading.Tasks.Task.Run( () => TerrainLodTree.Build( heights, resolution ) );
+		_lodTreeBuild = System.Threading.Tasks.Task.Run( () => TerrainLodTree.Build( heights, previous, stale ) );
 	}
 
 	// Take a finished error build
@@ -349,7 +381,7 @@ public partial class Terrain
 		bool current = _lodTreeBuildVersion == _heightVersion;
 		if ( build.IsFaulted )
 			Log.Warning( build.Exception, "Terrain LOD errors failed to build" );
-		else if ( build.Result.Source == Storage?.HeightMap )
+		else if ( build.Result.Resolution == Storage?.Resolution )
 		{
 			// Heights changed since it started are still in _staleErrors
 			_lodTree = build.Result;
@@ -367,21 +399,30 @@ public partial class Terrain
 	/// </summary>
 	internal void HeightsChangedOnGpu( RectInt? region )
 	{
-		if ( region is { } r )
-			AddUnread( r, SyncFlags.Height );
+		if ( Storage is null )
+			return;
 
-		RebakeNormalMap();
+		var edited = ClampToResolution( region ?? WholeMap );
+		ChangedOnGpu( SyncFlags.Height, edited );
+		if ( region is not null )
+			AddUnread( edited, SyncFlags.Height );
+
+		RebakeNormalMap( edited );
 	}
 
 	/// <summary>The control map was edited on the GPU in <paramref name="region"/> (texels): draw it in full detail until it's read back, for its holes.</summary>
-	internal void ControlChangedOnGpu( RectInt region ) => AddUnread( region, SyncFlags.Control );
-
-	void AddUnread( RectInt region, SyncFlags flags )
+	internal void ControlChangedOnGpu( RectInt region )
 	{
 		if ( Storage is null )
 			return;
 
 		region = ClampToResolution( region );
+		ChangedOnGpu( SyncFlags.Control, region );
+		AddUnread( region, SyncFlags.Control );
+	}
+
+	void AddUnread( RectInt region, SyncFlags flags )
+	{
 		if ( region.Width <= 0 || region.Height <= 0 )
 			return;
 
@@ -402,25 +443,33 @@ public partial class Terrain
 	/// <summary>The CPU has read back <paramref name="region"/> (texels, on the map).</summary>
 	internal void ReadBackFromGpu( SyncFlags flags, RectInt region )
 	{
-		_unread.RemoveAll( u => flags.HasFlag( u.Flags )
-			&& u.Region.Left >= region.Left && u.Region.Right <= region.Right && u.Region.Top >= region.Top && u.Region.Bottom <= region.Bottom );
+		ForgetUnread( flags, region );
 
 		if ( flags.HasFlag( SyncFlags.Height ) )
 			HeightsChanged( region );
 	}
 
-	/// <summary>
-	/// Rebuild the baked normal map after height edits.
-	/// </summary>
-	internal void RebakeNormalMap()
+	// The CPU and GPU agree in a region (texels, on the map): forget the edits wholly inside it
+	void ForgetUnread( SyncFlags flags, RectInt region )
 	{
-		if ( !Graphics.IsAvailable || Storage is null )
+		_unread.RemoveAll( u => flags.HasFlag( u.Flags ) && TerrainEdit.Contains( region, u.Region ) );
+		if ( _unread.Count == 0 ) _edit?.Clear();
+	}
+
+	/// <summary>
+	/// Rebuild the baked normal map where heights changed, in <paramref name="region"/> (texels).
+	/// </summary>
+	internal void RebakeNormalMap( RectInt region )
+	{
+		// Tiles have their own
+		if ( !Graphics.IsAvailable || Storage is null || _stream?.Surface is not null )
 			return;
 
 		// Persistent UAV target, reused across bakes so the bindless index stays stable
 		int res = Storage.Resolution;
 		if ( NormalMap is null || NormalMap.Width != res )
 		{
+			region = WholeMap;
 			NormalMap?.Dispose();
 
 			NormalMap = Texture.Create( res, res, ImageFormat.RG1616 )
@@ -430,28 +479,49 @@ public partial class Terrain
 		}
 
 		// OnPreRender records the bake and the scene object runs it on the render thread.
-		// The dirty flag coalesces rapid edits into one bake per frame.
+		// Rapid edits are one bake a frame, of the region around them all. A texel's normal comes from its neighbours' heights.
 		_normalBakeCs ??= new ComputeShader( "terrain/cs_terrain_normal" );
-		_normalBakeDirty = true;
+		region = ClampToResolution( new RectInt( region.Left - 1, region.Top - 1, region.Width + 2, region.Height + 2 ) );
+		if ( region.Width > 0 && region.Height > 0 )
+			_normalBakeRegion = Union( _normalBakeRegion, region );
 
 		// Resync the buffer's texture index (only changes if the texture was recreated)
 		UpdateTerrainBuffer();
 	}
 
-	CommandList RecordNormalBake()
+	CommandList RecordNormalBake( RectInt region )
 	{
 		var cmd = new CommandList( "TerrainNormalBake" );
-		cmd.Attributes.Set( "Heightmap", HeightMap );
+		cmd.Attributes.Set( "Heightmap", _heightMap );
 		cmd.Attributes.Set( "OutputMap", NormalMap );
 		cmd.Attributes.Set( "HeightScale", Storage.TerrainHeight );
 		cmd.Attributes.Set( "UnitsPerTexel", UnitsPerTexel );
+		cmd.Attributes.Set( "RegionX", region.Left );
+		cmd.Attributes.Set( "RegionY", region.Top );
 
-		cmd.DispatchCompute( _normalBakeCs, Storage.Resolution, Storage.Resolution, 1 );
+		cmd.DispatchCompute( _normalBakeCs, region.Width, region.Height, 1 );
 
 		// Make the compute writes visible to the terrain shader sampling the texture
 		cmd.UavBarrier( NormalMap );
 
 		return cmd;
+	}
+
+	int _materialTextures;
+
+	/// <summary>
+	/// Changes with the indices of the materials' textures, which the materials buffer holds and a reloaded texture doesn't keep.
+	/// </summary>
+	int MaterialTextures()
+	{
+		var hash = new HashCode();
+		foreach ( var material in Storage.Materials )
+		{
+			hash.Add( material?.BCRTexture?.Index ?? 0 );
+			hash.Add( material?.NHOTexture?.Index ?? 0 );
+		}
+
+		return hash.ToHashCode();
 	}
 
 	/// <summary>
@@ -492,6 +562,7 @@ public partial class Terrain
 		}
 
 		MaterialsBuffer.SetData( gpuMaterials );
+		_materialTextures = MaterialTextures();
 
 		// If we have no textures, push a grid texture (SUCKS)
 		_so.Attributes.SetCombo( "D_GRID", Storage.Materials.Count == 0 );

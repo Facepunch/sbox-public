@@ -41,7 +41,8 @@ public partial class PrefabScene : Scene, IJsonConvert
 		using var sceneScope = Push();
 		using var blobs = BlobDataSerializer.Load( file.BinaryData, file.ResourcePath );
 
-		// Clear cached binary data now that we've loaded it
+		// The object keeps its data from here on
+		if ( file.BinaryData is not null ) BlobDataSerializer.MakeInline( file.RootObject );
 		file.BinaryData = null;
 
 		if ( file.RootObject is null )

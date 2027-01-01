@@ -328,7 +328,7 @@ public sealed partial class PhysicsBody : IValid
 	/// Creates a heightfield from the supplied material entries, excluding any unused buffer capacity.
 	/// The shape copies the buffers before returning.
 	/// </summary>
-	internal PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default ) => Owned().AddHeightFieldShape( heights, materials, sizeX, sizeY, sizeScale, heightScale, materialCount, surfaceIndices );
+	internal PhysicsShape AddHeightFieldShape( ReadOnlySpan<ushort> heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default ) => Owned().AddHeightFieldShape( heights, materials, sizeX, sizeY, sizeScale, heightScale, materialCount, surfaceIndices );
 
 	[Obsolete]
 	public PhysicsShape AddCloneShape( PhysicsShape shape ) => null;

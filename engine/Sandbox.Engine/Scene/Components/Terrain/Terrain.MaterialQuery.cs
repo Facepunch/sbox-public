@@ -50,15 +50,15 @@ public partial class Terrain
 
 	/// <summary>
 	/// Gets terrain material information at a world position.
-	/// Returns null if the position is outside terrain bounds.
+	/// Returns null if the position is outside terrain bounds, or where it has no region.
 	/// </summary>
 	public TerrainMaterialInfo? GetMaterialAtWorldPosition( Vector3 worldPosition )
 	{
-		if ( Storage is null || Storage.ControlMap is null )
+		if ( Storage is null || (Storage.Tiles is null && Storage.WholeMaps.Control is null) )
 			return null;
 
 		// Convert world position to local terrain space
-		var localPosition = WorldTransform.PointToLocal( worldPosition );
+		var localPosition = WorldTransform.PointToLocal( worldPosition ) - MapOrigin;
 
 		// Convert local position to UV
 		var uv = new Vector2(
@@ -71,13 +71,15 @@ public partial class Terrain
 			return null;
 
 		// Convert texture coordinates
-		var x = (int)(uv.x * Storage.Resolution);
-		var y = (int)(uv.y * Storage.Resolution);
+		// The far edges are in the last texel
+		var x = Math.Min( (int)(uv.x * Storage.Resolution), Storage.Resolution - 1 );
+		var y = Math.Min( (int)(uv.y * Storage.Resolution), Storage.Resolution - 1 );
+
+		if ( !Storage.IsGround( x, y ) )
+			return null;
 
 		// Get the packed material
-		var index = y * Storage.Resolution + x;
-		var packedMaterial = Storage.ControlMap[index];
-		var material = new CompactTerrainMaterial( packedMaterial );
+		var material = Storage.ControlAt( x, y );
 
 		// Create the result
 		var result = new TerrainMaterialInfo

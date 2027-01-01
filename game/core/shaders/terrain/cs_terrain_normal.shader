@@ -16,30 +16,29 @@ RWTexture2D<float2> OutputMap < Attribute( "OutputMap" ); >;   // RG = normal.xy
 float HeightScale   < Attribute( "HeightScale" ); >;   // world units for full [0,1] height
 float UnitsPerTexel < Attribute( "UnitsPerTexel" ); >; // world units between texels
 
-float LoadHeight( int2 c, int w, int h )
-{
-	return Heightmap.Load( clamp( c, int2( 0, 0 ), int2( w - 1, h - 1 ) ) ).x;
-}
+// The first texel to bake. The dispatch is the size of the region, so an edit bakes only its own.
+int RegionX < Attribute( "RegionX" ); >;
+int RegionY < Attribute( "RegionY" ); >;
 
 [numthreads( 16, 16, 1 )]
 [shader( "compute" )] void MainCs( uint3 vThreadId : SV_DispatchThreadID )
 {
-	uint uw, uh;
-	Heightmap.GetDimensions( uw, uh );
-	int w = (int)uw, h = (int)uh;
+	uint w, h;
+	Heightmap.GetDimensions( w, h );
+	int2 last = int2( w, h ) - 1;
 
-	int2 p = int2( vThreadId.xy );
-	if ( p.x >= w || p.y >= h )
+	int2 p = int2( vThreadId.xy ) + int2( RegionX, RegionY );
+	if ( any( p > last ) )
 		return;
 
-	// Geometric normal from central differences (edges clamped).
-	float hl = LoadHeight( int2( p.x - 1, p.y ), w, h );
-	float hr = LoadHeight( int2( p.x + 1, p.y ), w, h );
-	float ht = LoadHeight( int2( p.x, p.y - 1 ), w, h );
-	float hb = LoadHeight( int2( p.x, p.y + 1 ), w, h );
+	// The slope between the texels either side, or to the one there is at the map's edges
+	int2 before = max( p - 1, 0 ), after = min( p + 1, last );
+	float2 drop = float2(
+		Heightmap.Load( int2( before.x, p.y ) ).x - Heightmap.Load( int2( after.x, p.y ) ).x,
+		Heightmap.Load( int2( p.x, before.y ) ).x - Heightmap.Load( int2( p.x, after.y ) ).x );
+	float2 apart = max( after - before, 1 ) * max( UnitsPerTexel, 1e-4f );
 
-	float zScale = UnitsPerTexel / max( HeightScale, 1e-4f );
-	float3 n = normalize( float3( hl - hr, ht - hb, zScale ) );
+	float3 n = normalize( float3( drop * HeightScale / apart, 1 ) );
 
 	OutputMap[p] = n.xy * 0.5f + 0.5f;
 }

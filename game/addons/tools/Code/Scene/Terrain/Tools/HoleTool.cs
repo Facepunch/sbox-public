@@ -1,4 +1,4 @@
-﻿namespace Editor.TerrainEditor;
+namespace Editor.TerrainEditor;
 
 /// <summary>
 /// Puts a hole in the terrain.<br/> <br/>
@@ -12,6 +12,8 @@
 [Order( 0 )]
 public class HoleTool : BaseBrushTool
 {
+	public override string CtrlAction => "Fill the hole";
+
 	public HoleTool( TerrainEditorTool terrainEditorTool ) : base( terrainEditorTool )
 	{
 		Mode = SculptMode.Hole;

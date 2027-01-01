@@ -22,36 +22,22 @@ int2 TerrainTextureSize( Texture2D texture, int level )
 #undef g_sBilinearClamp
 #undef TextureDimensions2D
 
-// TerrainCommon.hlsl's buffers: the terrain (its transform, maps and settings) and its layers
-struct TerrainData
-{
-	float4x4 Transform;
-	float4x4 TransformInv;
-	int HeightMapTexture;
-	int ControlMapTexture;
-	float UnitsPerTexel;
-	float HeightScale;
-	bool HeightBlending;
-	float HeightBlendSharpness;
-	int SamplerIndex;
-	int NormalMapTexture;
-};
-
+// TerrainCommon.hlsl's layers
 struct TerrainLayerData
 {
 	int ColorTexture;       // bcr: colour, roughness
 	int NormalTexture;      // nho: normal, height, occlusion
 	float UvScale;
-	uint Flags;             // 1: no tiling
+	uint Flags;             // 1: no tiling, 2: far detail
 	float Metalness;
 	float HeightStrength;
 	float NormalStrength;
 	float DisplacementScale;
 
 	bool NoTile() { return ( Flags & 1u ) != 0; }
+	bool FarDetail() { return ( Flags & 2u ) != 0; }
 };
 
-[Attribute( "Terrain" )] StructuredBuffer<TerrainData> TerrainBuffer;
 [Attribute( "TerrainMaterials" )] StructuredBuffer<TerrainLayerData> TerrainLayers;
 [Attribute( "VertexDisplacement" )] bool TerrainVertexDisplacement = false;
 [Attribute( "DisplacementFadeDist" )] float TerrainDisplacementFadeDist;
@@ -66,30 +52,29 @@ struct TerrainLayerData
 
 static const float TerrainTileUnits = 32.0f;
 
-TerrainData TerrainInfo() { return TerrainBuffer[0]; }
+TerrainMaps TerrainInfo() { return g_TerrainMaps[0]; }
 Texture2D TerrainTexture( int slot ) { return BindlessTexture2D( uint( slot ) ).Get(); }
 
 // The bindless table read as unsigned integers (bindless.slangh's g_bindless_Texture2DUint), for the R32_UINT control map: a
 // float view of it isn't valid and can flush its bits
 Texture2D<uint> TerrainBitsTextures[] : register( t16, space4 );
 Texture2D<uint> TerrainControlBits( int slot ) { return TerrainBitsTextures[NonUniformResourceIndex( uint( slot ) )]; }
-int2 TerrainControlSize( Texture2D<uint> control ) { uint w, h; control.GetDimensions( w, h ); return int2( w, h ); }
-SamplerState TerrainLayerSampler() { return BindlessSampler( uint( TerrainInfo().SamplerIndex ) ); }
+SamplerState TerrainLayerSampler() { return BindlessSampler( uint( TerrainInfo().Sampler ) ); }
 
 /// The 0-1 heightmap and control map uv of a terrain-local position.
 float2 TerrainLocalToUv( float2 local )
 {
-	TerrainData terrain = TerrainInfo();
-	return local / ( TerrainTextureSize( TerrainTexture( terrain.HeightMapTexture ), 0 ) * terrain.UnitsPerTexel );
+	TerrainMaps terrain = TerrainInfo();
+	return local / ( terrain.Resolution * terrain.UnitsPerTexel );
 }
 
 /// The baked terrain-local geometric normal: flat up where it isn't built.
 float3 TerrainSampleNormal( float2 uv )
 {
-	TerrainData terrain = TerrainInfo();
-	if ( terrain.NormalMapTexture == 0 ) return float3( 0, 0, 1 );
+	TerrainMaps terrain = TerrainInfo();
+	if ( terrain.NormalTexture == 0 ) return float3( 0, 0, 1 );
 	float3 n;
-	n.xy = TerrainTexture( terrain.NormalMapTexture ).SampleLevel( TerrainBilinearClamp, uv, 0 ).xy * 2.0 - 1.0;
+	n.xy = TerrainTexture( terrain.NormalTexture ).SampleLevel( TerrainBilinearClamp, Terrain_SurfaceUv( uv ), 0 ).xy * 2.0 - 1.0;
 	n.z = sqrt( saturate( 1.0 - dot( n.xy, n.xy ) ) );
 	return n;
 }
@@ -97,7 +82,7 @@ float3 TerrainSampleNormal( float2 uv )
 /// The geometric normal and tangents in world space at a uv (Terrain::ApplyGeometricNormals).
 float3 TerrainWorldNormal( float2 uv, out float3 tangentU, out float3 tangentV )
 {
-	TerrainData terrain = TerrainInfo();
+	TerrainMaps terrain = TerrainInfo();
 	float3 local = TerrainSampleNormal( uv );
 	float3 u = normalize( cross( local, float3( 0, -1, 0 ) ) );
 
@@ -113,31 +98,39 @@ float3 TerrainWorldNormal( float2 uv, out float3 tangentU, out float3 tangentV )
 /// Terrain::GatherControlQuad returns raw control bits in bilinear weight order: (0,0), (1,0), (0,1), (1,1).
 uint4 TerrainGatherControlQuad( float2 uv, out float4 weights )
 {
-	Texture2D<uint> control = TerrainControlBits( TerrainInfo().ControlMapTexture );
-	float2 size = TerrainControlSize( control );
-	float2 pixel = uv * size - 0.5;
-	float2 f = frac( pixel );
-	weights = float4( ( 1.0 - f.x ) * ( 1.0 - f.y ), f.x * ( 1.0 - f.y ), ( 1.0 - f.x ) * f.y, f.x * f.y );
+	float2 corner = Terrain_ControlCorner( uv, weights );
 
 	// Gather returns w=(0,0) z=(1,0) x=(0,1) y=(1,1); reordered to match the weights
-	float2 gatherUv = ( floor( pixel ) + 1.0 ) / size;
-	return control.GatherRed( TerrainPointClamp, gatherUv ).wzxy;
+	return TerrainControlBits( TerrainInfo().ControlTexture ).GatherRed( TerrainPointClamp, corner ).wzxy;
 }
 
-/// Terrain_HeightBlendWeight: the overlay's share of a height-aware blend.
-float TerrainHeightBlendWeight( float t, float baseHeight, float overlayHeight, float sharpness )
+/// Terrain_Footprint: how much of a tile a pixel covers.
+float TerrainFootprint( float2 tileDdx, float2 tileDdy )
 {
-	float hmax = max( max( baseHeight, overlayHeight ), 1e-4 );
-	baseHeight /= hmax;
-	overlayHeight /= hmax;
+	return sqrt( abs( tileDdx.x * tileDdy.y - tileDdx.y * tileDdy.x ) );
+}
 
-	float depth = lerp( 0.3, 0.02, saturate( sharpness ) );
-	float a = baseHeight + ( 1.0 - t );
-	float b = overlayHeight + t;
-	float ma = max( a, b ) - depth;
-	float wb = max( a - ma, 0.0 );
-	float wo = max( b - ma, 0.0 );
-	return wo / ( wb + wo + 1e-6 );
+/// Terrain_FarTile: how much bigger a layer's tile is for a pixel that covers this much of it, with how much of the next size up,
+/// four times bigger, is over it. A tile that's less than 64 pixels across is just noise.
+float TerrainFarTile( float footprint, out float next )
+{
+	float level = max( log2( max( footprint, 1e-6 ) * 64.0 ) * 0.5, 0.0 );
+	float whole = floor( level );
+	next = saturate( ( level - whole ) * 3.0 );
+	return exp2( whole * 2.0 );
+}
+
+/// Terrain_HeightBlendWeight: the overlay's share of a height-aware blend. The higher layer takes less paint to show. No
+/// paint is all base and full paint is all overlay, whatever their heights.
+float TerrainHeightBlendWeight( float t, float baseHeight, float overlayHeight, float sharpness, float footprint )
+{
+	// The paint that shows half of each, and how far either side of it they blend: everywhere when it isn't sharp at all.
+	// Mips flatten the heights far away, so it reaches further there, about as far as the heights spread it up close.
+	float middle = 0.5 + 0.5 * ( baseHeight - overlayHeight ) / max( max( baseHeight, overlayHeight ), 1e-4 );
+	float reach = lerp( 1.0, 0.01, saturate( sharpness ) ) + 0.15 * saturate( footprint * 5.0 );
+	float from = max( middle - reach, 0.0 );
+	float to = min( middle + reach, 1.0 );
+	return saturate( ( t - from ) / ( to - from ) );
 }
 
 /// Terrain_SampleSeamlessUV: a per-tile rotation and offset against visible tiling.
@@ -206,23 +199,22 @@ struct TerrainSample
 	}
 };
 
-/// Terrain_SampleLayer: one layer at the tile uv, with its gradients.
-TerrainSample TerrainSampleLayer( TerrainLayerData layer, float2 tileUv, float2 tileDdx, float2 tileDdy, out float height )
+/// Terrain_SampleTile: one layer at one size of tile.
+TerrainSample TerrainSampleTile( TerrainLayerData layer, float2 layerUv, float2 layerDdx, float2 layerDdy, out float height )
 {
-	float2 layerUv = tileUv * layer.UvScale;
 	float2x2 rotation = float2x2( 1, 0, 0, 1 );
 	if ( layer.NoTile() ) layerUv = TerrainSeamlessUv( layerUv, rotation );
 
 	SamplerState filtering = TerrainLayerSampler();
-	float2 layerDdx = mul( rotation, tileDdx * layer.UvScale );
-	float2 layerDdy = mul( rotation, tileDdy * layer.UvScale );
+	layerDdx = mul( rotation, layerDdx );
+	layerDdy = mul( rotation, layerDdy );
 
 	float4 bcr = TerrainTexture( layer.ColorTexture ).SampleGrad( filtering, layerUv, layerDdx, layerDdy );
 	float4 nho = TerrainTexture( layer.NormalTexture ).SampleGrad( filtering, layerUv, layerDdx, layerDdy );
 
 	float3 normal = ComputeNormalFromRGTexture( nho.rg );
 	normal.xy = mul( rotation, normal.xy );
-	normal.xz *= layer.NormalStrength;
+	normal.z *= layer.NormalStrength; // 1 / strength: flattening z steepens both slopes
 	normal = normalize( normal );
 
 	TerrainSample o = TerrainSample::Init();
@@ -232,6 +224,33 @@ TerrainSample TerrainSampleLayer( TerrainLayerData layer, float2 tileUv, float2 
 	o.AmbientOcclusion = nho.a;
 	o.Metalness = layer.Metalness;
 	height = nho.b * layer.HeightStrength;
+	return o;
+}
+
+/// Terrain_SampleLayer: one layer at the tile uv, with its gradients. Its footprint is how much of its tile the pixel covers.
+TerrainSample TerrainSampleLayer( TerrainLayerData layer, float2 tileUv, float2 tileDdx, float2 tileDdy, out float height, out float footprint )
+{
+	float scale = layer.UvScale;
+	footprint = TerrainFootprint( tileDdx, tileDdy ) * scale;
+	if ( !layer.FarDetail() ) return TerrainSampleTile( layer, tileUv * scale, tileDdx * scale, tileDdy * scale, height );
+
+	float next;
+	float bigger = TerrainFarTile( footprint, next );
+	if ( next >= 1.0 ) bigger *= 4.0;
+	scale /= bigger;
+	footprint /= bigger;
+	TerrainSample o = TerrainSampleTile( layer, tileUv * scale, tileDdx * scale, tileDdy * scale, height );
+	if ( next > 0.0 && next < 1.0 )
+	{
+		float nextHeight;
+		scale *= 0.25;
+		TerrainSample over = TerrainSampleTile( layer, tileUv * scale, tileDdx * scale, tileDdy * scale, nextHeight );
+		o.Albedo = lerp( o.Albedo, over.Albedo, next );
+		o.Normal = lerp( o.Normal, over.Normal, next );
+		o.Roughness = lerp( o.Roughness, over.Roughness, next );
+		o.AmbientOcclusion = lerp( o.AmbientOcclusion, over.AmbientOcclusion, next );
+		height = lerp( height, nextHeight, next );
+	}
 	return o;
 }
 
@@ -245,27 +264,28 @@ TerrainSample TerrainSplatCompact( float2 local, float2 localDdx, float2 localDd
 	float2 tileUv = local / TerrainTileUnits;
 	float2 tileDdx = localDdx / TerrainTileUnits;
 	float2 tileDdy = localDdy / TerrainTileUnits;
-	TerrainData terrain = TerrainInfo();
+	TerrainMaps terrain = TerrainInfo();
 
-	float baseHeight;
-	TerrainSample base = TerrainSampleLayer( TerrainLayers[material.BaseTextureId], tileUv, tileDdx, tileDdy, baseHeight );
+	float baseHeight, baseFootprint;
+	TerrainSample base = TerrainSampleLayer( TerrainLayers[material.BaseTextureId], tileUv, tileDdx, tileDdy, baseHeight, baseFootprint );
 	float blend = material.GetNormalizedBlend();
-	if ( blend <= 0.0f && !terrain.HeightBlending ) return base;
+	if ( packed == 0 ) return base;
 
-	float overlayHeight;
-	TerrainSample overlay = TerrainSampleLayer( TerrainLayers[material.OverlayTextureId], tileUv, tileDdx, tileDdy, overlayHeight );
-	if ( terrain.HeightBlending )
+	float overlayHeight, overlayFootprint;
+	TerrainSample overlay = TerrainSampleLayer( TerrainLayers[material.OverlayTextureId], tileUv, tileDdx, tileDdy, overlayHeight, overlayFootprint );
+	if ( terrain.HeightBlending != 0 )
 	{
 		float s = terrain.HeightBlendSharpness;
-		blend = TerrainHeightBlendWeight( blend, baseHeight, overlayHeight, s );
+		float footprint = ( baseFootprint + overlayFootprint ) * 0.5;
+		blend = TerrainHeightBlendWeight( blend, baseHeight, overlayHeight, s, footprint );
 		if ( packed != ( packed & 0xffu ) * 0x01010101u )
 		{
 			// Height blending is nonlinear. Interpolate the results, not the inputs.
 			float3 other = float3( ( packed >> uint3( 8, 16, 24 ) ) & 0xffu ) / 255.0;
 			blend = dot( weights, float4( blend,
-				TerrainHeightBlendWeight( other.x, baseHeight, overlayHeight, s ),
-				TerrainHeightBlendWeight( other.y, baseHeight, overlayHeight, s ),
-				TerrainHeightBlendWeight( other.z, baseHeight, overlayHeight, s ) ) );
+				TerrainHeightBlendWeight( other.x, baseHeight, overlayHeight, s, footprint ),
+				TerrainHeightBlendWeight( other.y, baseHeight, overlayHeight, s, footprint ),
+				TerrainHeightBlendWeight( other.z, baseHeight, overlayHeight, s, footprint ) ) );
 		}
 	}
 
@@ -306,7 +326,7 @@ TerrainSample TerrainSplatStack( float2 local, float2 localDdx, float2 localDdy,
 	float2 tileUv = local / TerrainTileUnits;
 	float2 tileDdx = localDdx / TerrainTileUnits;
 	float2 tileDdy = localDdy / TerrainTileUnits;
-	TerrainData terrain = TerrainInfo();
+	TerrainMaps terrain = TerrainInfo();
 
 	float sum = weights[0] + weights[1] + weights[2] + weights[3];
 	float scale = sum > 0 && sum != 1.0 ? 1.0 / sum : 1.0;
@@ -326,9 +346,9 @@ TerrainSample TerrainSplatStack( float2 local, float2 localDdx, float2 localDdy,
 		float weight = slotWeights.x * scale;
 		if ( slotWeights.x <= 0.0f ) continue;
 
-		float height;
-		TerrainSample layer = TerrainSampleLayer( TerrainLayers[slotIndices.x], tileUv, tileDdx, tileDdy, height );
-		if ( terrain.HeightBlending )
+		float height, footprint;
+		TerrainSample layer = TerrainSampleLayer( TerrainLayers[slotIndices.x], tileUv, tileDdx, tileDdy, height, footprint );
+		if ( terrain.HeightBlending != 0 )
 		{
 			float sharpHeight = height * sharpness;
 			if ( first ) reference = sharpHeight;
@@ -340,7 +360,7 @@ TerrainSample TerrainSplatStack( float2 local, float2 localDdx, float2 localDdy,
 		o.Add( layer, weight );
 	}
 
-	if ( terrain.HeightBlending && total > 0.0 )
+	if ( terrain.HeightBlending != 0 && total > 0.0 )
 	{
 		float inverse = 1.0 / total;
 		o.Albedo *= inverse;
@@ -362,10 +382,10 @@ TerrainSample TerrainSplatControlQuad( float2 local, float2 localDdx, float2 loc
 	CompactTerrainMaterial mat11 = CompactTerrainMaterial::Decode( bits.w );
 
 	uint changes = ( bits.x ^ bits.y ) | ( bits.x ^ bits.z ) | ( bits.x ^ bits.w );
-	if ( changes == 0 || ( TerrainInfo().HeightBlending && ( changes & 0x3ffu ) == 0 ) )
+	if ( changes == 0 || ( TerrainInfo().HeightBlending != 0 && ( changes & 0x3ffu ) == 0 ) )
 		return TerrainSplatCompact( local, localDdx, localDdy, bits, quadWeights );
 
-	if ( TerrainInfo().HeightBlending )
+	if ( TerrainInfo().HeightBlending != 0 )
 	{
 		// Merge weights for identical control texels before sampling each distinct stack.
 		float4 cornerWeights = quadWeights;
@@ -435,7 +455,7 @@ void TerrainProcGrid( float2 local, float2 localDdx, float2 localDdy, out float3
 }
 
 /// The layers' displacement at a terrain-local position, along the baked normal (terrain.shader's vertex stage).
-float3 TerrainDisplacement( float3 local, TerrainData terrain, Texture2D heightMap )
+float3 TerrainDisplacement( float3 local, TerrainMaps terrain )
 {
 	// At a fixed terrain position, the displacement fade stays constant between camera grid snaps.
 	float2 centre = roundToIncrement( g_vClipCameraLocal, terrain.UnitsPerTexel * 2.0f );
@@ -444,32 +464,29 @@ float3 TerrainDisplacement( float3 local, TerrainData terrain, Texture2D heightM
 	float fade = 1.0 - t * t;
 	if ( fade <= 0 ) return 0;
 
-	float2 size = TerrainTextureSize( heightMap, 0 );
-	float2 uv = local.xy / ( size * terrain.UnitsPerTexel );
-	Texture2D<uint> controlBits = TerrainControlBits( terrain.ControlMapTexture );
-	int2 controlSize = TerrainControlSize( controlBits );
-	CompactTerrainMaterial control = CompactTerrainMaterial::Decode( controlBits.Load( int3( clamp( int2( floor( uv * controlSize ) ), 0, controlSize - 1 ), 0 ) ) );
+	float2 uv = TerrainLocalToUv( local.xy );
+	CompactTerrainMaterial control = CompactTerrainMaterial::Decode( TerrainControlBits( terrain.ControlTexture ).Load( int3( Terrain_ControlTexel( uv ), 0 ) ) );
 
 	TerrainLayerData base = TerrainLayers[control.BaseTextureId];
 	SamplerState filtering = TerrainLayerSampler();
-	float2 baseUv = ( local.xy / 32.0f ) * base.UvScale;
+	float2 baseUv = ( ( local.xy + terrain.TilingOrigin ) / 32.0f ) * base.UvScale;
 	if ( base.NoTile() ) baseUv = TerrainSeamlessUv( baseUv );
 	float4 baseNho = TerrainTexture( base.NormalTexture ).SampleLevel( filtering, baseUv, 0 );
 	float baseDisplacement = ( baseNho.b - 0.5f ) * 2.0f * base.DisplacementScale;
 
 	float blend = control.GetNormalizedBlend();
 	float total = baseDisplacement;
-	if ( blend > 0.0f || terrain.HeightBlending )
+	if ( blend > 0.0f )
 	{
 		TerrainLayerData overlay = TerrainLayers[control.OverlayTextureId];
-		float2 overlayUv = ( local.xy / 32.0f ) * overlay.UvScale;
+		float2 overlayUv = ( ( local.xy + terrain.TilingOrigin ) / 32.0f ) * overlay.UvScale;
 		if ( overlay.NoTile() ) overlayUv = TerrainSeamlessUv( overlayUv );
 		float4 overlayNho = TerrainTexture( overlay.NormalTexture ).SampleLevel( filtering, overlayUv, 0 );
 		float overlayDisplacement = ( overlayNho.b - 0.5f ) * 2.0f * overlay.DisplacementScale;
 
 		// Height-aware, as the colour and normal blend
-		if ( terrain.HeightBlending && base.NormalTexture > 0 && overlay.NormalTexture > 0 )
-			blend = TerrainHeightBlendWeight( blend, baseNho.b * base.HeightStrength, overlayNho.b * overlay.HeightStrength, terrain.HeightBlendSharpness );
+		if ( terrain.HeightBlending != 0 && base.NormalTexture > 0 && overlay.NormalTexture > 0 )
+			blend = TerrainHeightBlendWeight( blend, baseNho.b * base.HeightStrength, overlayNho.b * overlay.HeightStrength, terrain.HeightBlendSharpness, 0 );
 
 		total = lerp( baseDisplacement, overlayDisplacement, blend );
 	}

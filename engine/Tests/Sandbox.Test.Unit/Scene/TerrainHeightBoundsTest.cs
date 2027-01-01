@@ -17,7 +17,7 @@ public class TerrainHeightBoundsTest
 		var heights = new ushort[resolution * resolution];
 		for ( int i = 0; i < heights.Length; i++ ) heights[i] = (ushort)random.Next( 65536 );
 
-		var bounds = Sandbox.TerrainHeightBounds.Build( heights, resolution );
+		var bounds = Sandbox.TerrainHeightBounds.Build( new( heights, resolution ) );
 
 		for ( int i = 0; i < 500; i++ )
 		{
@@ -39,5 +39,40 @@ public class TerrainHeightBoundsTest
 		}
 
 		Assert.IsFalse( bounds.Query( resolution + 1, 0, resolution + 5, 4, out _, out _ ), "Off the map" );
+	}
+
+	/// <summary>
+	/// Rebuilding only an edited region gives the bounds a whole build would. A tile it missed would be culled on screen.
+	/// </summary>
+	[TestMethod]
+	public void RebuildingARegionMatchesAWholeBuild()
+	{
+		const int resolution = 200;
+		var random = new Random( 3 );
+		var heights = new ushort[resolution * resolution];
+		for ( int i = 0; i < heights.Length; i++ ) heights[i] = (ushort)random.Next( 20000, 40000 );
+
+		var bounds = TerrainHeightBounds.Build( new( heights, resolution ) );
+		foreach ( var region in new RectInt[] { new( 15, 15, 2, 2 ), new( 190, 0, 10, 200 ), new( 40, 120, 70, 33 ), new( 0, 0, 1, 1 ) } )
+		{
+			for ( int y = region.Top; y < region.Bottom; y++ )
+				for ( int x = region.Left; x < region.Right; x++ )
+					heights[y * resolution + x] = (ushort)random.Next( 0, 65536 );
+
+			var before = bounds;
+			before.Query( 0, 0, resolution, resolution, out var lowBefore, out var highBefore );
+			bounds = TerrainHeightBounds.Build( new( heights, resolution ), bounds, region );
+			var whole = TerrainHeightBounds.Build( new( heights, resolution ) );
+
+			for ( int i = 0; i < 300; i++ )
+			{
+				int x = random.Next( resolution ), y = random.Next( resolution ), size = random.Next( 1, resolution );
+				Assert.AreEqual( whole.Query( x, y, x + size, y + size, out var low, out var high ), bounds.Query( x, y, x + size, y + size, out var l, out var h ) );
+				Assert.AreEqual( (low, high), (l, h), $"{x},{y} size {size} after an edit in {region}" );
+			}
+
+			before.Query( 0, 0, resolution, resolution, out var lowAfter, out var highAfter );
+			Assert.AreEqual( (lowBefore, highBefore), (lowAfter, highAfter), "A frame drawing with the old bounds doesn't see them change" );
+		}
 	}
 }

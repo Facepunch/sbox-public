@@ -130,6 +130,9 @@ internal static partial class SceneCompiler
 		}
 	}
 
+	// It's written as text with the rest of the scene, and there's a limit to how long that can be
+	const int MaxBinaryData = 700 << 20;
+
 	static void WriteScene( Asset asset, string sourcePath, SceneEditorSession editor, SourceRevision sourceRevision, SceneFile file, SceneCompilerSettings settings,
 		int aggregates, int meshes, int collisions )
 	{
@@ -140,7 +143,10 @@ internal static partial class SceneCompiler
 			throw new InvalidOperationException( "The source scene changed during compilation. Save it and compile again." );
 
 		var json = file.Serialize();
-		json["__blobdata"] = System.Convert.ToBase64String( file.BinaryData ?? [] );
+		if ( file.BinaryData?.Length > MaxBinaryData )
+			throw new InvalidOperationException( $"'{asset.Path}' has {file.BinaryData.Length >> 20} MB of binary data, like terrain and meshes. A scene can only be compiled with {MaxBinaryData >> 20} MB. Save its terrain as a .terrain file, which has its own." );
+
+		json["__blobdata"] = BinaryConvert.WriteInline( file.BinaryData ?? [] );
 		var jsonText = json.ToJsonString( new JsonSerializerOptions( JsonSerializerOptions.Default ) { MaxDepth = 512 } );
 		var bakePath = SceneResourceCompiler.GetBakePath( sourcePath );
 		var previousBake = File.Exists( bakePath ) ? File.ReadAllBytes( bakePath ) : null;

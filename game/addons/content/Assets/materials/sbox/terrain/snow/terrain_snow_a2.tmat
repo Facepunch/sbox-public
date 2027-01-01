@@ -1,0 +1,17 @@
+{
+  "AlbedoImage": "materials/sbox/terrain/snow/snow_a2_color.png",
+  "RoughnessImage": "materials/sbox/terrain/snow/snow_a2_rough.png",
+  "NormalImage": "materials/sbox/terrain/snow/snow_a2_normal.png",
+  "HeightImage": "materials/sbox/terrain/snow/snow_a2_height.png",
+  "AOImage": "materials/sbox/terrain/snow/snow_a2_ao.png",
+  "UVScale": 4,
+  "Metalness": 0,
+  "NormalStrength": 1,
+  "HeightBlendStrength": 1,
+  "DisplacementScale": 1,
+  "NoTiling": true,
+  "FarDetail": true,
+  "Surface": "surfaces/dirt.surface",
+  "__references": [],
+  "__version": 0
+}

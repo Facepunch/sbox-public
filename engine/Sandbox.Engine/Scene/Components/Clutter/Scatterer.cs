@@ -21,6 +21,11 @@ public abstract class Scatterer
 	[Hide]
 	protected Random Random { get; private set; }
 
+	/// <summary>
+	/// What has the clutter that's being scattered, or null when a tool places it.
+	/// </summary>
+	private protected GameObject Parent { get; private set; }
+
 	BBox? _sceneBounds;
 
 	/// <summary>
@@ -48,6 +53,23 @@ public abstract class Scatterer
 		_sceneBounds = sceneBounds;
 
 		return Generate( bounds, clutter, scene );
+	}
+
+	/// <summary>
+	/// Scatter what goes under <paramref name="parent"/>.
+	/// </summary>
+	internal List<ClutterInstance> ScatterUnder( GameObject parent, BBox bounds, ClutterDefinition clutter, int seed, BBox sceneBounds )
+	{
+		try
+		{
+			Parent = parent;
+			return Scatter( bounds, clutter, seed, parent.Scene, sceneBounds );
+		}
+		finally
+		{
+			// This lives on a resource, which would hold the whole scene alive after it closes
+			Parent = null;
+		}
 	}
 
 	/// <summary>

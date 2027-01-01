@@ -28,7 +28,7 @@ public struct TerrainPreview : ISurface
 
         float3 normal = ComputeNormalFromRGTexture( nho.rg );
 
-        normal.xz *= g_flNormalStrength;
+        normal.z *= g_flNormalStrength; // 1 / strength: flattening z steepens both slopes
 
         normal = normalize( normal );
 

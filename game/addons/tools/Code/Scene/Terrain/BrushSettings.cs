@@ -1,65 +1,28 @@
-﻿namespace Editor.TerrainEditor;
+namespace Editor.TerrainEditor;
 
 public class BrushSettings
 {
 	[Property, Range( 8, 2048 ), Step( 1 ), WideMode] public int Size { get; set; } = 200;
 	[Property, Range( 0.0f, 1.0f ), Step( 0.01f ), WideMode] public float Opacity { get; set; } = 0.5f;
-	[Property, Range( 0, 360 ), Step( 1 ), WideMode] public float Rotation { get; set; } = 0;
+	[Property, Range( 0, 360 ), Step( 1 ), WideMode, HideIf( nameof( RandomRotation ), true )] public float Rotation { get; set; } = 0;
+
+	/// <summary>
+	/// Turn the brush a new way for each stroke.
+	/// </summary>
 	[Property] public bool RandomRotation { get; set; } = false;
+
+	/// <summary>
+	/// Show the terrain's texels under the brush.
+	/// </summary>
 	[Property, Title( "Show Grid" )] public bool ShowGridPreview { get; set; } = true;
-}
 
-public class BrushSettingsWidgetWindow : WidgetWindow
-{
-	class BrushSelectedWidget : Widget
+	/// <summary>
+	/// Show the brush as an outline instead of its shape. Caps Lock switches it.
+	/// </summary>
+	[Property, Title( "Outline Only" )]
+	public bool Outline
 	{
-		public BrushSelectedWidget( Widget parent ) : base( parent )
-		{
-			MinimumSize = new( 48, 48 );
-			Cursor = CursorShape.Finger;
-		}
-
-		protected override void OnPaint()
-		{
-			base.OnPaint();
-
-			Paint.Antialiasing = true;
-
-			Paint.ClearPen();
-			Paint.DrawRect( LocalRect );
-
-			var pixmap = TerrainEditorTool.Brush.Pixmap;
-			Paint.Draw( LocalRect.Contain( pixmap.Size ), pixmap );
-		}
-
-		protected override void OnMouseClick( MouseEvent e )
-		{
-			var popup = new PopupWidget( null );
-			popup.Position = Application.CursorPosition;
-			popup.Visible = true;
-			popup.Layout = Layout.Column();
-			popup.Layout.Margin = 10;
-			popup.MaximumSize = new Vector2( 300, 150 );
-
-			var list = new BrushListWidget();
-			list.BrushSelected += () => { popup.Close(); Update(); };
-			popup.Layout.Add( list );
-		}
-	}
-
-	public BrushSettingsWidgetWindow( Widget parent, SerializedObject so ) : base( parent, "Brush Settings" )
-	{
-		Layout = Layout.Row();
-		Layout.Margin = 8;
-		MaximumWidth = 400.0f;
-
-		var cs = new ControlSheet();
-		cs.AddObject( so );
-		Layout.Add( new BrushSelectedWidget( this ) );
-
-		var l = Layout.Row();
-		l.Add( cs );
-
-		Layout.Add( l );
+		get => EditorCookie.Get( "TerrainTool.SimpleBrush", false );
+		set => EditorCookie.Set( "TerrainTool.SimpleBrush", value );
 	}
 }

@@ -13,11 +13,12 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	public bool InProbeVolume;
 
 	// A queued normal bake, run on the render thread before we draw so every pass this frame samples fresh data
-	public void QueueBake( CommandList bake )
+	public void QueueBake( CommandList bake, RectInt region = default )
 	{
 		lock ( _bakeLock )
 		{
 			_pendingBake = bake;
+			_pendingBakeRegion = region;
 			_pendingBakeEpoch = RenderSync.Overlapping && !RenderSync.OnRenderThread ? RenderSync.Epoch : -1;
 		}
 	}
@@ -25,8 +26,20 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	// The bake, and the hand-over it was queued after while a frame handed over could be drawing (else -1): that frame's
 	// drawing leaves it to the next frame, whose height map updates it reads are written once the frame is drawn
 	private CommandList _pendingBake;
+	private RectInt _pendingBakeRegion;
 	private long _pendingBakeEpoch = -1;
 	private readonly System.Threading.Lock _bakeLock = new();
+
+	/// <summary>Drop a queued bake that no frame has run: the region it would have baked, or null if there's none.</summary>
+	internal RectInt? CancelBake()
+	{
+		lock ( _bakeLock )
+		{
+			if ( _pendingBake is null ) return null;
+			_pendingBake = null;
+			return _pendingBakeRegion;
+		}
+	}
 
 	/// <summary>The queued bake the frame drawing on this thread runs, taken once; null if none, or it's the next frame's.</summary>
 	internal CommandList TakeBake()
@@ -70,6 +83,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		/// <summary>A texel region whose heights changed since <see cref="Tree"/> was built.</summary>
 		public RectInt? Stale { get; init; }
 
+		/// <summary>From the space of the terrain's maps to the world.</summary>
 		public Transform Transform { get; init; } = Transform.Zero;
 		public float UnitsPerTexel { get; init; }
 		public float HeightScale { get; init; }
@@ -79,7 +93,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		public float HeightMargin { get; init; }
 		public float DisplacementDistance { get; init; }
 
-		/// <summary>The main camera in terrain-local space, which shadow passes pick nodes for. A camera pass uses its own camera.</summary>
+		/// <summary>The main camera in the space of the terrain's maps, which shadow passes pick nodes for. A camera pass uses its own camera.</summary>
 		public Vector3 Camera { get; init; }
 
 		/// <summary>The main camera's (<see cref="TerrainLodSelection.View"/>), for shadow passes too.</summary>
@@ -88,6 +102,12 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 
 		/// <summary>How many pixels of error a node may show before it's split.</summary>
 		public float PixelError { get; init; } = 1.0f;
+
+		/// <summary>Roughly how many nodes a camera may have, seen or not. The error grows to keep to it.</summary>
+		public int MaxNodes { get; init; } = int.MaxValue;
+
+		/// <summary>Which frame this is (<see cref="NextFrame"/>).</summary>
+		public int Frame { get; init; }
 	}
 
 	// What's set, and what was before the first change since the hand-over in _lodEpoch, which the frame handed over draws with:
@@ -111,7 +131,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 					_lodEpoch = RenderSync.Epoch;
 				}
 
-				_lod = value;
+				_lod = value with { Frame = _frame };
 			}
 		}
 	}
@@ -157,7 +177,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	// Buffers outgrown on the render thread, disposed on the main thread (ReleaseRetired)
 	private readonly List<GpuBuffer<Meshlet>> _retired = new();
 
-	// Nodes finer than this level draw the subdivided mesh
+	// Nodes finer than this level can draw the subdivided mesh
 	private int _tierLevel, _density;
 
 	private struct ShadowFrame
@@ -182,7 +202,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 
 	/// <summary>
 	/// Make the block meshes. Nodes finer than <paramref name="displacedLevels"/> get a mesh subdivided
-	/// <paramref name="density"/> times for displacement detail. Lists and buffers grow to what selections need.
+	/// <paramref name="density"/> times where displacement shows. Lists and buffers grow to what selections need.
 	/// </summary>
 	public void Build( int density, int displacedLevels, Material material )
 	{
@@ -211,12 +231,14 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	}
 
 	// Built-in terrain shaders keep their vertices in the nodes' bounds, and skip displacement in shadow passes. Others may not.
-	private bool HasKnownShader => _material is { anonymousShader: null } material
+	internal bool HasKnownShader => IsKnownShader( _material );
+
+	internal static bool IsKnownShader( Material m ) => m is { anonymousShader: null } material
 		&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader";
 
 	private TerrainLodSelection.View ViewFor( in LodInputs lod, Vector3 cameraLocal, float projectionScale, bool orthographic ) =>
 		new( cameraLocal, lod.UnitsPerTexel, lod.HeightScale, lod.HeightMargin, lod.Transform.Scale, projectionScale, lod.PixelError, lod.DisplacementDistance,
-			lod.Dirty, lod.Stale, orthographic, LooseBounds: _material is not null && !HasKnownShader );
+			lod.Dirty, lod.Stale, orthographic, LooseBounds: _material is not null && !HasKnownShader, _tierLevel, _density, lod.MaxNodes );
 
 	private const int MinCapacity = 256;
 
@@ -247,6 +269,71 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 			foreach ( var buffer in _retired ) buffer.Dispose();
 			_retired.Clear();
 		}
+	}
+
+	/// <summary>The most views the maps stream for.</summary>
+	public const int MaxViews = 8;
+
+	// Frames a view counts for after it was drawn. One that isn't drawn every frame keeps its detail in between
+	private const int ViewFrames = 30;
+
+	// The views drawn lately, and the frame each was last drawn in
+	private readonly (TerrainTilePool.View View, int Frame)[] _views = new (TerrainTilePool.View, int)[MaxViews];
+	private int _viewCount, _frame;
+
+	/// <summary>Main thread, once a frame: the views drawn lately. Returns how many.</summary>
+	public int NextFrame( Span<TerrainTilePool.View> views )
+	{
+		lock ( _cullLock )
+		{
+			_frame++;
+
+			int count = 0;
+			for ( int i = 0; i < _viewCount; i++ )
+			{
+				if ( _frame - _views[i].Frame > ViewFrames ) continue;
+
+				views[count] = _views[i].View;
+				_views[count++] = _views[i];
+			}
+
+			return _viewCount = count;
+		}
+	}
+
+	// Note a view that's drawing, in place of the one its camera had in a frame before: the nearest. The caller holds the cull lock.
+	private void NoteView( in TerrainTilePool.View view, in LodInputs lod )
+	{
+		int camera = -1, oldest = 0;
+		float nearest = TerrainTiles.Texels * lod.UnitsPerTexel;
+		for ( int i = 0; i < _viewCount; i++ )
+		{
+			ref var other = ref _views[i];
+			if ( other.View == view )
+			{
+				other.Frame = lod.Frame;
+				return;
+			}
+
+			if ( other.Frame < _views[oldest].Frame ) oldest = i;
+			if ( other.Frame == lod.Frame ) continue;
+
+			float distance = other.View.Camera.Distance( view.Camera );
+			if ( distance >= nearest ) continue;
+
+			nearest = distance;
+			camera = i;
+		}
+
+		if ( camera < 0 ) camera = _viewCount < MaxViews ? _viewCount++ : oldest;
+		_views[camera] = (view, lod.Frame);
+	}
+
+	internal static TerrainTilePool.View TileView( in Frustum frustum, in Transform transform, Vector3 cameraLocal, float projectionScale, bool orthographic )
+	{
+		Span<Plane> planes = stackalloc Plane[4];
+		TerrainLodSelection.ToLocalPlanes( frustum, transform, planes );
+		return new( cameraLocal, transform.Scale, projectionScale, orthographic, planes[0], planes[1], planes[2], planes[3] );
 	}
 
 	/// <summary>
@@ -312,6 +399,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 			if ( lod.Bounds is null || _tiers.Length == 0 ) return clipCamera;
 
 			var camera = _camera = SelectCamera( lod, ViewFor( lod, cameraLocal, projectionScale ?? lod.ProjectionScale, orthographic ) );
+			NoteView( TileView( frustum, lod.Transform, cameraLocal, projectionScale ?? lod.ProjectionScale, orthographic ), lod );
 
 			var key = (frustum, lod.Transform);
 			if ( camera.CulledFor != key )
@@ -321,7 +409,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 				Grow( ref camera.Visible[1], nodes.Count );
 
 				TerrainLodSelection.ToLocalPlanes( frustum, lod.Transform, _cullPlanes );
-				(camera.Counts[0], camera.Counts[1]) = TerrainLodSelection.Cull( nodes, _cullPlanes, _tierLevel, _density, camera.Visible[0], camera.Visible[1] );
+				(camera.Counts[0], camera.Counts[1]) = TerrainLodSelection.Cull( nodes, _cullPlanes, camera.Visible[0], camera.Visible[1] );
 				camera.CulledFor = key;
 			}
 
@@ -447,7 +535,9 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		int nodes = _shadowSelection.Nodes.Count;
 		Grow( ref _tiers[0].ShadowVisible, nodes );
 		Grow( ref _tiers[1].ShadowVisible, nodes );
-		var (fine, coarse) = TerrainLodSelection.Cull( _shadowSelection.Nodes, planes, _tierLevel, _density, _tiers[0].ShadowVisible, _tiers[1].ShadowVisible );
+
+		// Our shaders don't displace a shadow's vertices
+		var (fine, coarse) = TerrainLodSelection.Cull( _shadowSelection.Nodes, planes, _tiers[0].ShadowVisible, _tiers[1].ShadowVisible, plain: !key.Item1.LooseBounds );
 		counts[0] = fine;
 		counts[1] = coarse;
 		return fine + coarse;

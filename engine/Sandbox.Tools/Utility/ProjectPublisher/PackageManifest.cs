@@ -655,6 +655,7 @@ public partial class ProjectPublisher
 			if ( file.Contains( "/.", StringComparison.OrdinalIgnoreCase ) ) return false;
 			if ( file.Contains( "_bakeresourcecache", StringComparison.OrdinalIgnoreCase ) ) return false;
 			if ( file.Contains( "launchsettings.json", StringComparison.OrdinalIgnoreCase ) ) return false;
+			if ( SourceData.UnfinishedExtensionFor( file ) is { } unfinished && AssetSystem.IsGameResource( unfinished ) ) return false;
 
 			if ( !allowSourceFiles )
 			{
@@ -664,6 +665,8 @@ public partial class ProjectPublisher
 				if ( file.EndsWith( ".fbx", StringComparison.OrdinalIgnoreCase ) ) return false;
 				// Editor sidecars can map a compiled resource GUID back to its raw source path.
 				if ( file.EndsWith( ".meta", StringComparison.OrdinalIgnoreCase ) ) return false;
+				// The compiled resource has this data
+				if ( SourceData.ExtensionFor( file ) is { } resource && AssetSystem.IsGameResource( resource ) ) return false;
 			}
 
 			if ( DissallowedExtensions.Any( x => file.EndsWith( x, StringComparison.OrdinalIgnoreCase ) ) )

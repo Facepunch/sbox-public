@@ -66,6 +66,28 @@ public partial class SceneEditorSession
 		UndoSystem.Insert( name, undo, redo );
 	}
 
+	/// <summary>
+	/// Add an undo step for a change already made to a component without an undo scope, which would copy all of it. Marks the
+	/// scene as edited, and keeps the change when the component is in a prefab instance and the prefab changes.
+	/// </summary>
+	public void AddUndo( string name, Component component, Action undo, Action redo )
+	{
+		var scene = component.Scene;
+		var id = component.Id;
+
+		void Changed()
+		{
+			HasUnsavedChanges = true;
+
+			// It may have been deleted and brought back since
+			if ( scene.IsValid() && scene.Directory.FindComponentByGuid( id ) is { IsValid: true } found )
+				SceneUndoSnapshot.RefreshPrefabPatches( found );
+		}
+
+		UndoSystem.Insert( name, () => { undo(); Changed(); }, () => { redo(); Changed(); } );
+		Changed();
+	}
+
 	public ISceneUndoScope UndoScope( string name )
 	{
 		return new SceneUndoScope( this, name );
@@ -476,6 +498,25 @@ internal sealed class SceneUndoSnapshot : IDisposable
 				root.PrefabInstance.RefreshPatch( components );
 			else
 				root.PrefabInstance.RefreshPatch();
+		}
+	}
+
+	/// <summary>Updates the patches of the prefab instances a changed component is in.</summary>
+	internal static void RefreshPrefabPatches( Component component )
+	{
+		using var sceneScope = component.Scene.Push();
+
+		var go = component.GameObject;
+		if ( !go.IsPrefabInstance ) return;
+
+		var root = go.OutermostPrefabInstanceRoot;
+		root.PrefabInstance.RefreshPatch( [component] );
+
+		// All of an instance added inside another is in the outer one's patch
+		while ( root.Parent.IsValid() && root.Parent.IsPrefabInstance )
+		{
+			root = root.Parent.OutermostPrefabInstanceRoot;
+			root.PrefabInstance.RefreshPatch();
 		}
 	}
 

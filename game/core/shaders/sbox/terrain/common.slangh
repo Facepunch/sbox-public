@@ -5,12 +5,15 @@
 #define TERRAIN_H
 
 #include "sbox/classes/bindless.slangh"
+#include "sbox/terrain/maps.slangh"
 #include "sbox/terrain/splat_format.slangh"
 
 #if PROGRAM == VFX_PROGRAM_PS
     #include "sbox/pixel_material.slangh"
 #endif
 
+// The terrain with its whole maps. The engine streams a big terrain's maps, and loads the whole ones when a shader reads this: use
+// Maps() and the functions below instead.
 struct TerrainStruct
 {
     float4x4 Transform;
@@ -33,7 +36,8 @@ struct TerrainStruct
 
 enum TerrainFlags
 {
-    NoTile = 1
+    NoTile = 1,
+    FarDetail = 2
 };
 
 struct TerrainMaterial
@@ -70,49 +74,64 @@ float2 Terrain_SampleSeamlessUV( float2 uv, out float2x2 uvAngle );
     Material Terrain_SplatControlQuad( float2 localPos, float2 localDdx, float2 localDdy, uint4 controlBits, float4 quadWeights );
 #endif
 
-float Terrain_HeightBlendWeight( float t, float baseHeight, float overlayHeight, float sharpness )
+// How much of a tile a pixel covers
+float Terrain_Footprint( float2 tileDdx, float2 tileDdy )
 {
-    // Normalize so splat coverage governs the extremes regardless of heightstrength scale
-    float hmax = max( max( baseHeight, overlayHeight ), 1e-4 );
-    baseHeight /= hmax;
-    overlayHeight /= hmax;
+    return sqrt( abs( tileDdx.x * tileDdy.y - tileDdx.y * tileDdy.x ) );
+}
 
-    float depth = lerp( 0.3, 0.02, saturate( sharpness ) );
-    float a = baseHeight + ( 1.0 - t );
-    float b = overlayHeight + t;
-    float ma = max( a, b ) - depth;
-    float wb = max( a - ma, 0.0 );
-    float wo = max( b - ma, 0.0 );
-    return wo / ( wb + wo + 1e-6 );
+// How much bigger a layer's tile is for a pixel that covers this much of it, with how much of the next size up, four times
+// bigger, is over it. A tile that's less than 64 pixels across is just noise.
+float Terrain_FarTile( float footprint, out float next )
+{
+    float level = max( log2( max( footprint, 1e-6 ) * 64.0 ) * 0.5, 0.0 );
+    float whole = floor( level );
+    next = saturate( ( level - whole ) * 3.0 );
+    return exp2( whole * 2.0 );
+}
+
+// The overlay's share of a height-aware blend. The higher layer takes less paint to show. No paint is all base and full
+// paint is all overlay, whatever their heights.
+float Terrain_HeightBlendWeight( float t, float baseHeight, float overlayHeight, float sharpness, float footprint = 0.0 )
+{
+    // The paint that shows half of each, and how far either side of it they blend: everywhere when it isn't sharp at all.
+    // Mips flatten the heights far away, so it reaches further there, about as far as the heights spread it up close.
+    float middle = 0.5 + 0.5 * ( baseHeight - overlayHeight ) / max( max( baseHeight, overlayHeight ), 1e-4 );
+    float reach = lerp( 1.0, 0.01, saturate( sharpness ) ) + 0.15 * saturate( footprint * 5.0 );
+    float from = max( middle - reach, 0.0 );
+    float to = min( middle + reach, 1.0 );
+    return saturate( ( t - from ) / ( to - from ) );
 }
 
 struct Terrain
 {
     static int Count() { return g_nTerrainCount; }
-    static TerrainStruct Get() { return g_Terrains[0]; }
+    static TerrainMaps Maps() { return g_TerrainMaps[0]; }
 
+    // The whole maps. A terrain that's read through these can't stream them.
+    static TerrainStruct Get() { return g_Terrains[0]; }
     static Texture2D GetHeightMap() { return Bindless::GetTexture2D( Get().HeightMapTexture ); }
     static Texture2D GetControlMap() { return Bindless::GetTexture2D( Get().ControlMapTexture ); }
     // The control map is R32_UINT, so it is read as integers: a float view of it isn't valid and can flush its bits
     static Texture2D<uint> GetControlBits() { return Bindless::GetTexture2DUint( Get().ControlMapTexture ); }
     static int2 ControlMapSize() { uint w, h; GetControlBits().GetDimensions( w, h ); return int2( w, h ); }
 
+    static Texture2D GetNormalMap() { return Bindless::GetTexture2D( Get().NormalMapTexture ); }
+
     // The control texel a uv falls in, clamped to the map, as a point-clamped sample takes it
     static uint LoadControl( float2 uv )
     {
-        int2 size = ControlMapSize();
-        return GetControlBits().Load( int3( clamp( int2( floor( uv * size ) ), 0, size - 1 ), 0 ) );
+        return Bindless::GetTexture2DUint( Maps().ControlTexture ).Load( int3( Terrain_ControlTexel( uv ), 0 ) );
     }
-    static Texture2D GetNormalMap() { return Bindless::GetTexture2D( Get().NormalMapTexture ); }
 
     // Baked terrain-local geometric normal. Falls back to a flat up-normal if not built.
     static float3 SampleNormal( float2 uv )
     {
-        if ( Get().NormalMapTexture == 0 )
+        if ( Maps().NormalTexture == 0 )
             return float3( 0, 0, 1 );
 
         float3 n;
-        n.xy = GetNormalMap().SampleLevel( g_sBilinearClamp, uv, 0 ).xy * 2.0 - 1.0;
+        n.xy = Bindless::GetTexture2D( Maps().NormalTexture ).SampleLevel( g_sBilinearClamp, Terrain_SurfaceUv( uv ), 0 ).xy * 2.0 - 1.0;
         n.z = sqrt( saturate( 1.0 - dot( n.xy, n.xy ) ) );
         return n;
     }
@@ -128,22 +147,18 @@ struct Terrain
 
     static float3 WorldToLocal( float3 worldPos )
     {
-        return mul( Get().TransformInv, float4( worldPos, 1.0 ) ).xyz;
+        return mul( Maps().TransformInv, float4( worldPos, 1.0 ) ).xyz;
     }
 
     // Normalized 0-1 heightmap/controlmap UV from a terrain-local XY position
     static float2 LocalToUV( float2 localPos )
     {
-        float2 texSize = TextureDimensions2D( GetHeightMap(), 0 );
-        return localPos / ( texSize * Get().UnitsPerTexel );
+        return localPos / ( Maps().Resolution * Maps().UnitsPerTexel );
     }
 
     static float2 GetUV( float3 worldPos )
     {
-        float3 localPos = WorldToLocal( worldPos );
-        Texture2D tHeightMap = GetHeightMap();
-        float2 texSize = TextureDimensions2D( tHeightMap, 0 );
-        return localPos.xy / ( texSize * Get().UnitsPerTexel );
+        return LocalToUV( WorldToLocal( worldPos ).xy );
     }
 
     static bool IsInBounds( float3 worldPos )
@@ -157,18 +172,18 @@ struct Terrain
 
     static float GetHeight( float2 localPos )
     {
-        Texture2D tHeightMap = GetHeightMap();
-        float2 texSize = TextureDimensions2D( tHeightMap, 0 );
+        float2 uv = LocalToUV( localPos );
+        if ( any( uv < 0.0 ) || any( uv > 1.0 ) )
+            return 0.0;
 
-        float2 heightUv = localPos.xy / ( texSize * Get().UnitsPerTexel );
-        return tHeightMap.SampleLevel( g_sBilinearBorder, heightUv, 0 ).r * Get().HeightScale;
+        return Bindless::GetTexture2D( Maps().HeightTexture ).SampleLevel( g_sBilinearClamp, Terrain_HeightUv( uv ), 0 ).r * Maps().HeightScale;
     }
 
     static float GetWorldHeight( float3 worldPos )
     {
         float3 localPos = WorldToLocal( worldPos );
         float localHeight = GetHeight( localPos.xy );
-        return mul( Get().Transform, float4( localPos.xy, localHeight, 1.0 ) ).z;
+        return mul( Maps().Transform, float4( localPos.xy, localHeight, 1.0 ) ).z;
     }
 
     static float GetDistanceToSurface( float3 worldPos )
@@ -192,7 +207,7 @@ struct Terrain
         if ( baseMat.bcr_texid <= 0 )
             return float3( 1, 1, 1 );
 
-        SamplerState baseSampler = Bindless::GetSampler( Get().samplerindex );
+        SamplerState baseSampler = Bindless::GetSampler( Maps().Sampler );
 
         float2 baseUV = texUV * baseMat.uvscale;
         if ( baseMat.HasFlag( TerrainFlags::NoTile ) )
@@ -206,7 +221,7 @@ struct Terrain
         if ( blend <= 0.01 || overlayMat.bcr_texid <= 0 )
             return baseColor;
 
-        SamplerState overlaySampler = Bindless::GetSampler( Get().samplerindex );
+        SamplerState overlaySampler = Bindless::GetSampler( Maps().Sampler );
 
         float2 overlayUV = texUV * overlayMat.uvscale;
         if ( overlayMat.HasFlag( TerrainFlags::NoTile ) )
@@ -214,11 +229,11 @@ struct Terrain
 
         float4 overlayBcr = Bindless::GetTexture2D( overlayMat.bcr_texid ).Sample( overlaySampler, overlayUV );
 
-        if ( Get().HeightBlending && baseMat.nho_texid > 0 && overlayMat.nho_texid > 0 )
+        if ( Maps().HeightBlending != 0 && baseMat.nho_texid > 0 && overlayMat.nho_texid > 0 )
         {
             float baseHeight = Bindless::GetTexture2D( baseMat.nho_texid ).Sample( baseSampler, baseUV ).b * baseMat.heightstrength;
             float overlayHeight = Bindless::GetTexture2D( overlayMat.nho_texid ).Sample( overlaySampler, overlayUV ).b * overlayMat.heightstrength;
-            blend = Terrain_HeightBlendWeight( blend, baseHeight, overlayHeight, Get().HeightBlendSharpness );
+            blend = Terrain_HeightBlendWeight( blend, baseHeight, overlayHeight, Maps().HeightBlendSharpness );
         }
 
         return lerp( baseColor, SrgbGammaToLinear( overlayBcr.rgb ), blend );
@@ -232,7 +247,7 @@ struct Terrain
         if ( baseMat.bcr_texid <= 0 )
             return float3( 1, 1, 1 );
 
-        SamplerState baseSampler = Bindless::GetSampler( Get().samplerindex );
+        SamplerState baseSampler = Bindless::GetSampler( Maps().Sampler );
 
         float2 baseUV = texUV * baseMat.uvscale;
         if ( baseMat.HasFlag( TerrainFlags::NoTile ) )
@@ -246,7 +261,7 @@ struct Terrain
         if ( blend <= 0.01 || overlayMat.bcr_texid <= 0 )
             return baseColor;
 
-        SamplerState overlaySampler = Bindless::GetSampler( Get().samplerindex );
+        SamplerState overlaySampler = Bindless::GetSampler( Maps().Sampler );
 
         float2 overlayUV = texUV * overlayMat.uvscale;
         if ( overlayMat.HasFlag( TerrainFlags::NoTile ) )
@@ -254,35 +269,22 @@ struct Terrain
 
         float4 overlayBcr = Bindless::GetTexture2D( overlayMat.bcr_texid ).SampleLevel( overlaySampler, overlayUV, mipLevel );
 
-        if ( Get().HeightBlending && baseMat.nho_texid > 0 && overlayMat.nho_texid > 0 )
+        if ( Maps().HeightBlending != 0 && baseMat.nho_texid > 0 && overlayMat.nho_texid > 0 )
         {
             float baseHeight = Bindless::GetTexture2D( baseMat.nho_texid ).SampleLevel( baseSampler, baseUV, mipLevel ).b * baseMat.heightstrength;
             float overlayHeight = Bindless::GetTexture2D( overlayMat.nho_texid ).SampleLevel( overlaySampler, overlayUV, mipLevel ).b * overlayMat.heightstrength;
-            blend = Terrain_HeightBlendWeight( blend, baseHeight, overlayHeight, Get().HeightBlendSharpness );
+            blend = Terrain_HeightBlendWeight( blend, baseHeight, overlayHeight, Maps().HeightBlendSharpness );
         }
 
         return lerp( baseColor, SrgbGammaToLinear( overlayBcr.rgb ), blend );
     }
 
-    // Gather at the corner computed from the same floor as the weights so fixed-point rounding selects the same quad.
     static uint4 GatherControlQuad( float2 uv, out float4 weights )
     {
-        Texture2D<uint> tControlMap = GetControlBits();
-        float2 texSize = ControlMapSize();
-
-        float2 pixelUV = uv * texSize - 0.5;
-        float2 fracUV = frac( pixelUV );
-
-        weights = float4(
-            (1.0 - fracUV.x) * (1.0 - fracUV.y),
-            fracUV.x * (1.0 - fracUV.y),
-            (1.0 - fracUV.x) * fracUV.y,
-            fracUV.x * fracUV.y
-        );
+        float2 corner = Terrain_ControlCorner( uv, weights );
 
         // Gather returns w=(0,0) z=(1,0) x=(0,1) y=(1,1); reorder to match the weights
-        float2 gatherUV = ( floor( pixelUV ) + 1.0 ) / texSize;
-        return tControlMap.GatherRed( g_sPointClamp, gatherUV ).wzxy;
+        return Bindless::GetTexture2DUint( Maps().ControlTexture ).GatherRed( g_sPointClamp, corner ).wzxy;
     }
 
     static bool FetchTerrainMaterials( float3 worldPos, out float2 texUV,
@@ -296,12 +298,11 @@ struct Terrain
         mat11 = CompactTerrainMaterial::Decode( 0 );
         weights = 0.0;
 
-        if ( Get().ControlMapTexture <= 0 )
+        if ( Maps().ControlTexture <= 0 )
             return false;
 
         float3 localPos = WorldToLocal( worldPos );
-        float2 texSize = ControlMapSize();
-        float2 uv = localPos.xy / ( texSize * Get().UnitsPerTexel );
+        float2 uv = LocalToUV( localPos.xy );
 
         if ( any( uv < 0.0 ) || any( uv > 1.0 ) )
             return false;
@@ -312,7 +313,7 @@ struct Terrain
         mat01 = CompactTerrainMaterial::Decode( controlBits.z );
         mat11 = CompactTerrainMaterial::Decode( controlBits.w );
 
-        texUV = localPos.xy;
+        texUV = localPos.xy + Maps().TilingOrigin;
         return true;
     }
 
@@ -359,12 +360,12 @@ struct Terrain
             Material m = Material::Init();
             m.TextureCoords = uv;
 
-            if ( Get().ControlMapTexture != 0 )
+            if ( Maps().ControlTexture != 0 )
             {
                 float4 quadWeights;
                 uint4 controlBits = GatherControlQuad( uv, quadWeights );
 
-                m = Terrain_SplatControlQuad( localPos, ddx( localPos ), ddy( localPos ), controlBits, quadWeights );
+                m = Terrain_SplatControlQuad( localPos + Maps().TilingOrigin, ddx( localPos ), ddy( localPos ), controlBits, quadWeights );
                 m.TextureCoords = uv;
             }
 
@@ -384,7 +385,7 @@ struct Terrain
         {
             float2 uv = LocalToUV( localPos );
 
-            Material m = Terrain_SplatControlQuad( localPos, localDdx, localDdy, controlBits, quadWeights );
+            Material m = Terrain_SplatControlQuad( localPos + Maps().TilingOrigin, localDdx, localDdy, controlBits, quadWeights );
             m.TextureCoords = uv;
 
             if ( bUseGeometricNormals )
@@ -400,13 +401,13 @@ struct Terrain
             float3 geoNormal = NormalBasis( uv, tangentU, tangentV );
 
             // Row-vector multiplication by the inverse applies its transpose to the normal.
-            geoNormal = mul( geoNormal, (float3x3)Get().TransformInv );
-            tangentU = mul( Get().Transform, float4( tangentU, 0.0 ) ).xyz;
+            geoNormal = mul( geoNormal, (float3x3)Maps().TransformInv );
+            tangentU = mul( Maps().Transform, float4( tangentU, 0.0 ) ).xyz;
 
             // Re-orthonormalize in case transform had scaling
             geoNormal = normalize( geoNormal );
             tangentU = normalize( tangentU - geoNormal * dot( tangentU, geoNormal ) );
-            float flTransformSign = determinant( (float3x3)Get().Transform ) < 0.0f ? -1.0f : 1.0f;
+            float flTransformSign = determinant( (float3x3)Maps().Transform ) < 0.0f ? -1.0f : 1.0f;
             tangentV = normalize( cross( geoNormal, tangentU ) ) * flTransformSign;
 
             m.Normal = TransformNormal( m.Normal, geoNormal, tangentU, tangentV );

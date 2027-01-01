@@ -146,59 +146,6 @@ static void b3MarkGridBoundary( uint8_t* vertexFlags, int index1, int index2 )
 	vertexFlags[index1] = (uint8_t)( vertexFlags[index1] & ~b3_flatVertex );
 	vertexFlags[index2] = (uint8_t)( vertexFlags[index2] & ~b3_flatVertex );
 }
-#else
-static void b3UpdateHeightFieldVertexFlags( b3HeightFieldData* hf, int rowBegin, int columnBegin, int rowEnd, int columnEnd )
-{
-	uint8_t* vertexBits = (uint8_t*)( (intptr_t)hf + hf->vertexFlagOffset );
-	for ( int row = rowBegin; row < rowEnd; ++row )
-	{
-		for ( int column = columnBegin; column < columnEnd; ++column )
-		{
-			int index = row * hf->columnCount + column;
-			int triangles[6];
-			int triangleCount = b3GetHeightFieldVertexTriangles( hf, index, triangles );
-			int flags = b3_flatVertex;
-			for ( int i = 0; i < triangleCount; ++i )
-			{
-				b3Triangle triangle = b3GetHeightFieldTriangle( hf, triangles[i] );
-				b3Vec3 normal = b3MakeNormalFromPoints( triangle.vertices[0], triangle.vertices[1], triangle.vertices[2] );
-				int vertexIndex = triangle.i1 == index ? 0 : triangle.i2 == index ? 1 : 2;
-				for ( int j = 0; j < 2; ++j )
-				{
-					int edgeIndex = ( vertexIndex + 2 + j ) % 3;
-					b3Vec3 neighborNormal;
-					if ( b3GetHeightFieldNeighborNormal( hf, triangles[i], edgeIndex, &neighborNormal ) == false )
-					{
-						flags &= ~b3_flatVertex;
-						continue;
-					}
-
-					if ( ( triangles[i] & 1 ) != 0 )
-					{
-						continue;
-					}
-
-					b3Vec3 edge = b3Sub( triangle.vertices[( edgeIndex + 1 ) % 3], triangle.vertices[edgeIndex] );
-					b3Vec3 outward = b3Cross( b3Normalize( edge ), normal );
-					float angle = b3Atan2( b3Dot( neighborNormal, outward ), b3Dot( neighborNormal, normal ) );
-					int8_t quantized = b3QuantizeEdgeAngle( angle );
-					if ( quantized != 0 )
-					{
-						flags &= ~b3_flatVertex;
-					}
-					if ( quantized < 0 )
-					{
-						flags |= b3_concaveVertex;
-					}
-				}
-			}
-
-			uint8_t mask = (uint8_t)( 1 << ( index & 7 ) );
-			vertexBits[index >> 3] = flags == 0 ? (uint8_t)( vertexBits[index >> 3] | mask )
-											  : (uint8_t)( vertexBits[index >> 3] & ~mask );
-		}
-	}
-}
 #endif
 
 b3HeightFieldData* b3CreateHeightField( const b3HeightFieldDef* data )
@@ -299,13 +246,221 @@ b3HeightFieldData* b3CreateHeightField( const b3HeightFieldDef* data )
 	}
 
 #ifdef SBOX
-	b3UpdateHeightFieldData( hf );
+	b3UpdateHeightFieldDataRegion( hf, 0, 0, rowCount, columnCount );
 	return hf;
 }
 
-void b3UpdateHeightFieldData( b3HeightFieldData* hf )
+static b3ParallelFcn* b3_parallelFcn = NULL;
+
+void b3SetParallelFcn( b3ParallelFcn* parallelFcn )
 {
-	b3UpdateHeightFieldDataRegion( hf, 0, 0, hf->rowCount, hf->columnCount );
+	b3_parallelFcn = parallelFcn;
+}
+
+// Flags are found for a tile at a time, which is small enough to stay in cache. A vertex has a bit, and rows can share a
+// byte. Tiles of 8 rows that start at a multiple of 8 don't, so each row of tiles can be on its own thread.
+#define B3_FLAG_TILE_ROWS 8
+#define B3_FLAG_TILE_COLUMNS 64
+
+typedef struct b3FlagCell
+{
+	// Triangle 0 is 11, 21, 12 and triangle 1 is 22, 12, 21
+	b3Vec3 normals[2];
+
+	// The edges of triangle 0: to the cell on the left, to triangle 1 and to the cell above
+	uint8_t edges[3];
+
+	// It's in the field and not a hole
+	bool solid;
+} b3FlagCell;
+
+enum
+{
+	b3_sharpEdge = 1,
+	b3_concaveEdge = 2,
+};
+
+// How the ground turns at the edge from point1 to point2 of a triangle: 0 if that's too little to matter
+static uint8_t b3ClassifyFlagEdge( b3Vec3 point1, b3Vec3 point2, b3Vec3 normal, b3Vec3 neighborNormal, bool clockwise )
+{
+	b3Vec3 outward = b3Cross( b3Normalize( b3Sub( point2, point1 ) ), normal );
+	float sine = b3Dot( neighborNormal, outward );
+	float cosine = b3Dot( neighborNormal, normal );
+	sine = clockwise ? -sine : sine;
+
+	// An angle is flat below 1/254 of a half turn. Most are well to one side of that
+	if ( cosine > 0.0f && b3AbsFloat( sine ) < 0.01f * cosine )
+	{
+		return 0;
+	}
+	if ( cosine > 0.0f && b3AbsFloat( sine ) > 0.02f * cosine )
+	{
+		return sine < 0.0f ? b3_concaveEdge : b3_sharpEdge;
+	}
+
+	int8_t quantized = b3QuantizeEdgeAngle( b3Atan2( sine, cosine ) );
+	return quantized == 0 ? 0 : quantized < 0 ? b3_concaveEdge : b3_sharpEdge;
+}
+
+static uint8_t b3GetFlagEdge( const b3FlagCell* cell, int edge, const b3FlagCell* neighbor )
+{
+	return cell->solid && neighbor->solid ? cell->edges[edge] : cell->solid || neighbor->solid ? b3_sharpEdge : 0;
+}
+
+// The flags of a triangle for one of its edges, given how far the neighbor's other vertex is from its plane
+static int b3GetConcaveFlags( float separation, float cosAngle, int concave, int inverseConcave )
+{
+	const float cos5Deg = 0.9962f;
+	return ( separation > 0.0f || cosAngle > cos5Deg ? concave : 0 ) |
+		   ( separation < 0.0f || cosAngle > cos5Deg ? inverseConcave : 0 );
+}
+
+// Update the vertices in [rowBegin, rowEnd) and [columnBegin, columnEnd) and the cells that start at them
+static void b3UpdateHeightFieldFlagTile( b3HeightFieldData* hf, int rowBegin, int columnBegin, int rowEnd, int columnEnd )
+{
+	int columnCount = hf->columnCount;
+	int cellRowCount = hf->rowCount - 1;
+	int cellColumnCount = columnCount - 1;
+	const uint16_t* heights = b3GetHeightFieldCompressedHeights( hf );
+	const uint8_t* materialIndices = b3GetHeightFieldMaterialIndices( hf );
+	uint8_t* flags = (uint8_t*)( (intptr_t)hf + hf->flagsOffset );
+	uint8_t* vertexBits = (uint8_t*)( (intptr_t)hf + hf->vertexFlagOffset );
+	bool clockwise = hf->clockwise != 0;
+
+	// The vertices from one before the tile to two after it, and the cells from one before to one after
+	b3Vec3 points[B3_FLAG_TILE_ROWS + 3][B3_FLAG_TILE_COLUMNS + 3];
+	b3FlagCell cells[B3_FLAG_TILE_ROWS + 2][B3_FLAG_TILE_COLUMNS + 2];
+	int firstRow = rowBegin - 1, firstColumn = columnBegin - 1;
+	int cellRows = rowEnd - rowBegin + 2, cellColumns = columnEnd - columnBegin + 2;
+
+	for ( int i = 0; i <= cellRows; ++i )
+	{
+		int row = firstRow + i;
+		if ( row < 0 || row > cellRowCount )
+		{
+			continue;
+		}
+
+		int left = b3MaxInt( -firstColumn, 0 );
+		int right = b3MinInt( cellColumns, cellColumnCount - firstColumn );
+		for ( int j = left; j <= right; ++j )
+		{
+			int column = firstColumn + j;
+			float height = hf->minHeight + hf->heightScale * heights[row * columnCount + column];
+			points[i][j] = b3Mul( hf->scale, (b3Vec3){ (float)column, height, (float)row } );
+		}
+	}
+
+	for ( int i = 0; i < cellRows; ++i )
+	{
+		int row = firstRow + i;
+		for ( int j = 0; j < cellColumns; ++j )
+		{
+			int column = firstColumn + j;
+			b3FlagCell* cell = &cells[i][j];
+			cell->solid = row >= 0 && row < cellRowCount && column >= 0 && column < cellColumnCount &&
+						  materialIndices[row * cellColumnCount + column] != B3_HEIGHT_FIELD_HOLE;
+			if ( cell->solid == false )
+			{
+				continue;
+			}
+
+			b3Vec3 p11 = points[i][j], p12 = points[i][j + 1], p21 = points[i + 1][j], p22 = points[i + 1][j + 1];
+			cell->normals[0] = b3MakeNormalFromPoints( p11, p21, p12 );
+			cell->normals[1] = b3MakeNormalFromPoints( p22, p12, p21 );
+			cell->edges[1] = b3ClassifyFlagEdge( p21, p12, cell->normals[0], cell->normals[1], clockwise );
+			if ( j > 0 && cells[i][j - 1].solid )
+			{
+				cell->edges[0] = b3ClassifyFlagEdge( p11, p21, cell->normals[0], cells[i][j - 1].normals[1], clockwise );
+			}
+			if ( i > 0 && cells[i - 1][j].solid )
+			{
+				cell->edges[2] = b3ClassifyFlagEdge( p12, p11, cell->normals[0], cells[i - 1][j].normals[1], clockwise );
+			}
+		}
+	}
+
+	for ( int i = 1; i <= rowEnd - rowBegin; ++i )
+	{
+		int row = firstRow + i;
+		for ( int j = 1; j <= columnEnd - columnBegin; ++j )
+		{
+			int column = firstColumn + j;
+			const b3FlagCell* cell = &cells[i][j];
+			const b3FlagCell* top = &cells[i - 1][j];
+			const b3FlagCell* left = &cells[i][j - 1];
+			const b3FlagCell* corner = &cells[i - 1][j - 1];
+
+			// The vertex's six edges
+			int edges = b3GetFlagEdge( cell, 0, left ) | b3GetFlagEdge( cell, 2, top ) | b3GetFlagEdge( top, 0, corner ) |
+						b3GetFlagEdge( left, 2, corner ) | b3GetFlagEdge( top, 1, top ) | b3GetFlagEdge( left, 1, left );
+			int index = row * columnCount + column;
+			uint8_t mask = (uint8_t)( 1 << ( index & 7 ) );
+			vertexBits[index >> 3] = edges == b3_sharpEdge ? (uint8_t)( vertexBits[index >> 3] | mask )
+														   : (uint8_t)( vertexBits[index >> 3] & ~mask );
+
+			if ( row >= cellRowCount || column >= cellColumnCount )
+			{
+				continue;
+			}
+
+			int flags1 = 0, flags2 = 0;
+			if ( cell->solid )
+			{
+				const b3FlagCell* bottom = &cells[i + 1][j];
+				const b3FlagCell* right = &cells[i][j + 1];
+				b3Plane plane1 = { cell->normals[0], b3Dot( cell->normals[0], points[i][j] ) };
+				b3Plane plane2 = { cell->normals[1], b3Dot( cell->normals[1], points[i + 1][j + 1] ) };
+
+				flags1 = b3GetConcaveFlags( b3PlaneSeparation( plane1, points[i + 1][j + 1] ), b3Dot( plane1.normal, plane2.normal ),
+											b3_concaveEdge2, b3_inverseConcaveEdge2 );
+				flags2 = flags1;
+				if ( top->solid )
+				{
+					flags1 |= b3GetConcaveFlags( b3PlaneSeparation( plane1, points[i - 1][j + 1] ),
+												 b3Dot( plane1.normal, top->normals[1] ), b3_concaveEdge3, b3_inverseConcaveEdge3 );
+				}
+				if ( left->solid )
+				{
+					flags1 |= b3GetConcaveFlags( b3PlaneSeparation( plane1, points[i + 1][j - 1] ),
+												 b3Dot( plane1.normal, left->normals[1] ), b3_concaveEdge1, b3_inverseConcaveEdge1 );
+				}
+				if ( bottom->solid )
+				{
+					flags2 |= b3GetConcaveFlags( b3PlaneSeparation( plane2, points[i + 2][j] ),
+												 b3Dot( plane2.normal, bottom->normals[0] ), b3_concaveEdge3, b3_inverseConcaveEdge3 );
+				}
+				if ( right->solid )
+				{
+					flags2 |= b3GetConcaveFlags( b3PlaneSeparation( plane2, points[i][j + 2] ),
+												 b3Dot( plane2.normal, right->normals[0] ), b3_concaveEdge1, b3_inverseConcaveEdge1 );
+				}
+			}
+
+			int triangleIndex = 2 * ( row * cellColumnCount + column );
+			flags[triangleIndex] = (uint8_t)flags1;
+			flags[triangleIndex + 1] = (uint8_t)flags2;
+		}
+	}
+}
+
+typedef struct b3FlagRegion
+{
+	b3HeightFieldData* hf;
+	int rowBegin, columnBegin, rowEnd, columnEnd;
+} b3FlagRegion;
+
+static void b3UpdateHeightFieldFlagTiles( int index, void* context )
+{
+	const b3FlagRegion* region = context;
+	int first = ( region->rowBegin / B3_FLAG_TILE_ROWS + index ) * B3_FLAG_TILE_ROWS;
+	int rowBegin = b3MaxInt( first, region->rowBegin );
+	int rowEnd = b3MinInt( first + B3_FLAG_TILE_ROWS, region->rowEnd );
+	for ( int column = region->columnBegin; column < region->columnEnd; column += B3_FLAG_TILE_COLUMNS )
+	{
+		b3UpdateHeightFieldFlagTile( region->hf, rowBegin, column, rowEnd,
+									 b3MinInt( column + B3_FLAG_TILE_COLUMNS, region->columnEnd ) );
+	}
 }
 
 // Refresh the derived data after heights in vertex rows [rowBegin, rowEnd) and columns [columnBegin, columnEnd)
@@ -316,23 +471,12 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 	int columnCount = hf->columnCount;
 	int rowCount = hf->rowCount;
 	int heightCount = rowCount * columnCount;
-	int cellCount = ( rowCount - 1 ) * ( columnCount - 1 );
 	const uint16_t* compressedHeights = b3GetHeightFieldCompressedHeights( hf );
-	const uint8_t* materialIndices = b3GetHeightFieldMaterialIndices( hf );
-	uint8_t* flags = (uint8_t*)( (intptr_t)hf + hf->flagsOffset );
-	B3_UNUSED( cellCount );
 
 	rowBegin = b3ClampInt( rowBegin, 0, rowCount );
 	rowEnd = b3ClampInt( rowEnd, rowBegin, rowCount );
 	columnBegin = b3ClampInt( columnBegin, 0, columnCount );
 	columnEnd = b3ClampInt( columnEnd, columnBegin, columnCount );
-
-	// A cell's flags read the vertices of the cell and its four neighbours, so a changed vertex row r
-	// reaches cells r - 2 to r + 1. A changed cell reaches its direct neighbours.
-	int cellRowBegin = b3MaxInt( rowBegin - 2, 0 );
-	int cellRowEnd = b3MinInt( rowEnd + 1, rowCount - 1 );
-	int cellColumnBegin = b3MaxInt( columnBegin - 2, 0 );
-	int cellColumnEnd = b3MinInt( columnEnd + 1, columnCount - 1 );
 
 	// Decoding is monotonic, so the bounds come straight from the compressed extremes
 	int lowerCompressed = UINT16_MAX;
@@ -344,20 +488,39 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 		upperCompressed = compressed > upperCompressed ? compressed : upperCompressed;
 	}
 
-	float minHeight = hf->minHeight;
-	float heightScale = hf->heightScale;
-	float lowerHeightBound = minHeight + heightScale * lowerCompressed;
-	float upperHeightBound = minHeight + heightScale * upperCompressed;
+	float lowerHeightBound = hf->minHeight + hf->heightScale * lowerCompressed;
+	float upperHeightBound = hf->minHeight + hf->heightScale * upperCompressed;
+	hf->aabb.lowerBound = (b3Vec3){ 0.0f, hf->scale.y * lowerHeightBound, 0.0f };
+	hf->aabb.upperBound =
+		(b3Vec3){ hf->scale.x * ( columnCount - 1 ), hf->scale.y * upperHeightBound, hf->scale.z * ( rowCount - 1 ) };
 
-#define B3_HEIGHT( index ) ( minHeight + heightScale * compressedHeights[index] )
+	// A cell's flags read the vertices of the cell and its four neighbours, so a changed vertex row r
+	// reaches cells r - 2 to r + 1. A changed cell reaches its direct neighbours.
+	b3FlagRegion region = {
+		hf,
+		b3MaxInt( rowBegin - 2, 0 ),
+		b3MaxInt( columnBegin - 2, 0 ),
+		b3MinInt( rowEnd + 2, rowCount ),
+		b3MinInt( columnEnd + 2, columnCount ),
+	};
+
+	int count = ( region.rowEnd - 1 ) / B3_FLAG_TILE_ROWS - region.rowBegin / B3_FLAG_TILE_ROWS + 1;
+	if ( b3_parallelFcn != NULL && count > 1 )
+	{
+		b3_parallelFcn( b3UpdateHeightFieldFlagTiles, count, &region );
+	}
+	else
+	{
+		for ( int i = 0; i < count; ++i )
+		{
+			b3UpdateHeightFieldFlagTiles( i, &region );
+		}
+	}
+
+	hf->hash = 0;
+	hf->hash = b3Hash64NonZero( (const uint8_t*)hf, hf->byteCount );
+}
 #else
-	int cellRowBegin = 0;
-	int cellRowEnd = rowCount - 1;
-	int cellColumnBegin = 0;
-	int cellColumnEnd = columnCount - 1;
-
-#define B3_HEIGHT( index ) heights[index]
-#endif
 
 	hf->aabb.lowerBound = (b3Vec3){ 0.0f, hf->scale.y * lowerHeightBound, 0.0f };
 	hf->aabb.upperBound =
@@ -366,9 +529,9 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 	float cos5Deg = 0.9962f;
 	b3Vec3 scale = hf->scale;
 
-	for ( int row = cellRowBegin; row < cellRowEnd; ++row )
+	for ( int row = 0; row < rowCount - 1; ++row )
 	{
-		for ( int column = cellColumnBegin; column < cellColumnEnd; ++column )
+		for ( int column = 0; column < columnCount - 1; ++column )
 		{
 			// todo compute convexity flags
 			// This requires a couple things
@@ -401,10 +564,10 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 			int index22 = index21 + 1;
 
 			{
-				float height11 = B3_HEIGHT( index11 );
-				float height12 = B3_HEIGHT( index12 );
-				float height21 = B3_HEIGHT( index21 );
-				float height22 = B3_HEIGHT( index22 );
+				float height11 = heights[index11];
+				float height12 = heights[index12];
+				float height21 = heights[index21];
+				float height22 = heights[index22];
 
 				float x1 = (float)( column );
 				float x2 = (float)( column + 1 );
@@ -464,9 +627,9 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 				B3_ASSERT( i22 == index12 );
 
 				// float h11 = heights[i11];
-				float h12 = B3_HEIGHT( i12 );
-				float h21 = B3_HEIGHT( i21 );
-				float h22 = B3_HEIGHT( i22 );
+				float h12 = heights[i12];
+				float h21 = heights[i21];
+				float h22 = heights[i22];
 
 				float x1 = (float)( c );
 				float x2 = (float)( c + 1 );
@@ -509,9 +672,9 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 				B3_ASSERT( i11 == index21 );
 				B3_ASSERT( i12 == index22 );
 
-				float h11 = B3_HEIGHT( i11 );
-				float h12 = B3_HEIGHT( i12 );
-				float h21 = B3_HEIGHT( i21 );
+				float h11 = heights[i11];
+				float h12 = heights[i12];
+				float h21 = heights[i21];
 				// float h22 = heights[i22];
 
 				float x1 = (float)( c );
@@ -556,9 +719,9 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 				B3_ASSERT( i22 == index21 );
 
 				// float h11 = heights[i11];
-				float h12 = B3_HEIGHT( i12 );
-				float h21 = B3_HEIGHT( i21 );
-				float h22 = B3_HEIGHT( i22 );
+				float h12 = heights[i12];
+				float h21 = heights[i21];
+				float h22 = heights[i22];
 
 				float x1 = (float)( c );
 				float x2 = (float)( c + 1 );
@@ -601,9 +764,9 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 				B3_ASSERT( i11 == index12 );
 				B3_ASSERT( i21 == index22 );
 
-				float h11 = B3_HEIGHT( i11 );
-				float h12 = B3_HEIGHT( i12 );
-				float h21 = B3_HEIGHT( i21 );
+				float h11 = heights[i11];
+				float h12 = heights[i12];
+				float h21 = heights[i21];
 				// float h22 = heights[i22];
 
 				float x1 = (float)( c );
@@ -639,11 +802,6 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 		}
 	}
 
-#undef B3_HEIGHT
-
-#ifdef SBOX
-	b3UpdateHeightFieldVertexFlags( hf, cellRowBegin, cellColumnBegin, cellRowEnd + 1, cellColumnEnd + 1 );
-#else
 	// b3MeshVertexFlags
 	uint8_t* vertexFlags = (uint8_t*)b3Alloc( heightCount * sizeof( uint8_t ) );
 	memset( vertexFlags, b3_flatVertex, heightCount * sizeof( uint8_t ) );
@@ -718,15 +876,13 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 
 	b3Free( vertexFlags, heightCount * sizeof( uint8_t ) );
 	b3Free( decompressedHeights, heightCount * sizeof( float ) );
-#endif
 
 	hf->hash = 0;
 	hf->hash = b3Hash64NonZero( (const uint8_t*)hf, hf->byteCount );
 
-#ifndef SBOX
 	return hf;
-#endif
 }
+#endif
 
 // Decode the four corner vertices of a height field cell into local space.
 // Output order matches the index naming used throughout this file:

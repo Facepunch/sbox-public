@@ -30,10 +30,14 @@ internal class ToolsDll : IToolsDll
 	/// <inheritdoc />
 	public bool IsApplicationActive => Borealis.Sdl.SdlApi.GetKeyboardFocus() != 0;
 
+	/// <summary>Images, and resources that can't draw themselves but may have an editor preview.</summary>
+	static bool DrawsThumbnail( AssetType type ) => type == AssetType.ImageFile || type == AssetType.Texture
+		|| type?.IsGameResource == true && type.ResourceType?.GetMethod( nameof( Resource.RenderThumbnail ), [typeof( Resource.ThumbnailOptions )] )?.DeclaringType == typeof( Resource );
+
 	async Task<Bitmap> IToolsDll.LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token )
 	{
 		var asset = AssetSystem.FindByPath( path );
-		if ( asset is null || (asset.AssetType != AssetType.ImageFile && asset.AssetType != AssetType.Texture) ) return null;
+		if ( asset is null || !DrawsThumbnail( asset.AssetType ) ) return null;
 
 		var thumbnail = await AssetThumbnail.GetThumbnailFileAsync( asset, generateIfMissing: true ).WaitAsync( token );
 		if ( thumbnail is null ) return null;

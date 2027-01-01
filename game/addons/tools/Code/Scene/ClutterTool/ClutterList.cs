@@ -6,7 +6,7 @@ using System.Linq;
 namespace Editor;
 
 /// <summary>
-/// Grid-based list view for ClutterDefinition resources, similar to TerrainMaterialList.
+/// Grid-based list view for ClutterDefinition resources.
 /// </summary>
 public class ClutterList : ListView
 {

@@ -118,12 +118,13 @@ public class BlobResourceTest
 	}
 
 	/// <summary>
-	/// A compiled resource without a blob block still gets its blob data from the "_d" sidecar next
-	/// to it, which is where a resource compiled before its sidecar existed keeps it. With neither,
-	/// the json still loads.
+	/// A compiled resource without a blob block still gets its blob data from the source data next to it,
+	/// which is where a resource compiled before that existed keeps it. With neither, the json still loads.
 	/// </summary>
 	[TestMethod]
-	public void CompiledWithoutBlobBlockReadsSidecar()
+	[DataRow( true )]
+	[DataRow( false )]
+	public void CompiledWithoutBlobBlockReadsSourceData( bool oldFile )
 	{
 		var source = new BlobResource { Scalar = 42, Data = new[] { 5, 10, 15, 20, 25 } };
 		var json = source.Serialize().ToJsonString();
@@ -138,22 +139,25 @@ public class BlobResourceTest
 		var path = $".source2/temp/{Guid.NewGuid()}.blobres";
 		try
 		{
-			File.WriteAllBytes( path + "_d", source.BinaryData );
+			if ( oldFile ) File.WriteAllBytes( path + "_d", source.BinaryData );
+			else SourceData.Write( path, json, source.BinaryData );
 
 			var loaded = new BlobResource();
 			loaded.RegisterWeakResourceId( path );
 			Assert.IsTrue( loaded.TryLoadFromData( compiled ) );
 			Assert.AreEqual( 42, loaded.Scalar );
-			Assert.IsTrue( loaded.Data.SequenceEqual( source.Data ), "Blob data should come from the sidecar" );
+			Assert.IsTrue( loaded.Data.SequenceEqual( source.Data ), "Blob data should come from the source data" );
 		}
 		finally
 		{
+			File.Delete( path );
 			File.Delete( path + "_d" );
+			SourceData.Delete( path );
 		}
 
-		var withoutSidecar = new BlobResource();
-		withoutSidecar.RegisterWeakResourceId( path );
-		Assert.IsTrue( withoutSidecar.TryLoadFromData( compiled ) );
-		Assert.AreEqual( 42, withoutSidecar.Scalar );
+		var withoutData = new BlobResource();
+		withoutData.RegisterWeakResourceId( path );
+		Assert.IsTrue( withoutData.TryLoadFromData( compiled ) );
+		Assert.AreEqual( 42, withoutData.Scalar );
 	}
 }

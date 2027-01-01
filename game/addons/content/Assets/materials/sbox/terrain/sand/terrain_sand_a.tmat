@@ -1,0 +1,17 @@
+{
+  "AlbedoImage": "materials/sbox/terrain/sand/dirt_ground_04_color.png",
+  "RoughnessImage": "materials/sbox/terrain/sand/dirt_ground_04_rough.png",
+  "NormalImage": "materials/sbox/terrain/sand/dirt_ground_04_normal.png",
+  "HeightImage": "materials/sbox/terrain/sand/dirt_ground_04_height.png",
+  "AOImage": "materials/sbox/terrain/sand/dirt_ground_04_ao.png",
+  "UVScale": 4,
+  "Metalness": 0,
+  "NormalStrength": 1,
+  "HeightBlendStrength": 1,
+  "DisplacementScale": 0,
+  "NoTiling": false,
+  "FarDetail": true,
+  "Surface": "surfaces/dirt.surface",
+  "__references": [],
+  "__version": 0
+}

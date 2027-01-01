@@ -36,7 +36,8 @@ public class BrushPreviewSceneObject : SceneCustomObject
 		attributes.Set( "TerrainForward", TerrainForward );
 		attributes.Set( "BrushRotation", BrushRotation.DegreeToRadian() );
 
-		Graphics.GrabDepthTexture( "DepthBuffer", attributes );
+		// Overlays draw over the finished frame, which has no depth chain for the shader to read
+		Graphics.GrabDepthTexture( "DepthChainDownsample", attributes );
 
 		buffer.Draw( material, attributes );
 	}

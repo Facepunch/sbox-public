@@ -251,6 +251,7 @@ public class AssetReachabilityTests
 	[DataRow( "resources/test.fbx", false )]
 	[DataRow( "resources/test.vmdl.meta", false )]
 	[DataRow( "resources/test.scene_d", false )]
+	[DataRow( "resources/test_scene_data/navmesh/baked.navdata", true )]
 	[DataRow( "resources/test.vmdl_c", false )]
 	[DataRow( "resources/.cache/test.png", false )]
 	public void ResourcesLooseFilesExcludeCodeAndAssetSidecars( string path, bool allowed )

@@ -42,7 +42,8 @@ internal static class SceneRecovery
 
 				GameResource resource = scene is PrefabScene prefab ? prefab.ToPrefabFile() : scene.CreateSceneFile();
 				var path = RecoveryPath( original, when );
-				File.WriteAllText( path, resource.Serialize().ToJsonString( Json.options ) );
+				SourceData.Write( path, resource.Serialize().ToJsonString( Json.options ), resource.BinaryData );
+
 				saved.Add( path );
 				Log.Warning( $"Saved a recovery copy of {scene.Name} to {path}" );
 			}

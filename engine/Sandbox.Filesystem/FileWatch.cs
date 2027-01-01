@@ -157,6 +157,15 @@ public sealed class FileWatch : IDisposable
 		return false;
 	}
 
+	/// <summary>Whether files have changed that their watchers haven't been told of yet.</summary>
+	internal static bool HasPendingChanges
+	{
+		get
+		{
+			lock ( WithChanges ) return WithChanges.Count > 0;
+		}
+	}
+
 	// TODO - move this into BaseFileSystem
 	public static void Tick()
 	{

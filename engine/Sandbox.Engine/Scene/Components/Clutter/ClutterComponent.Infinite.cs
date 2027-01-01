@@ -19,7 +19,8 @@ public sealed partial class ClutterComponent
 		if ( Clutter == null )
 			return default;
 
-		return new ClutterSettings( Seed, Clutter );
+		var terrain = Clutter.Scatterer.Value is TerrainMaterialScatterer { ParentTerrainOnly: true } ? GetComponentInParent<Terrain>() : null;
+		return new ClutterSettings( Seed, Clutter ) { OnlyOn = terrain };
 	}
 
 	/// <summary>

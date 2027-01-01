@@ -176,7 +176,7 @@ unsafe partial class Box3dShape
 	{
 		if ( !IsHeightfieldShape || x < 0 || y < 0 || w <= 0 || h <= 0 ) return;
 
-		// Box3D's rows are our columns
+		// Box3D's rows are our columns. Both maps are the region's own, w to a row
 		var field = Box3d.b3Shape_GetHeightField( Id );
 		var columns = field->columnCount;
 		var rows = field->rowCount;
@@ -184,19 +184,19 @@ unsafe partial class Box3dShape
 		if ( heights != 0 )
 		{
 			var target = b3HeightFieldData.Heights( field );
-			for ( int i = y; i < Math.Min( y + h, rows ); i++ )
+			for ( int i = 0; i < Math.Min( h, columns - y ); i++ )
 			{
-				for ( int j = x; j < Math.Min( x + w, columns ); j++ )
-					target[j * columns + i] = ((ushort*)heights)[i * rows + j];
+				for ( int j = 0; j < Math.Min( w, rows - x ); j++ )
+					target[(x + j) * columns + y + i] = ((ushort*)heights)[i * w + j];
 			}
 		}
 
 		if ( materials != 0 )
 		{
 			var target = b3HeightFieldData.Materials( field );
-			for ( int i = 0; i < Math.Min( h, rows - 1 - y ); i++ )
+			for ( int i = 0; i < Math.Min( h, columns - 1 - y ); i++ )
 			{
-				for ( int j = 0; j < Math.Min( w, columns - 1 - x ); j++ )
+				for ( int j = 0; j < Math.Min( w, rows - 1 - x ); j++ )
 					target[(x + j) * (columns - 1) + y + i] = ((byte*)materials)[i * w + j];
 			}
 		}

@@ -17,7 +17,6 @@ B3_API b3HullData* b3AllocateHull( int vertexCount, int edgeCount, int faceCount
 B3_API bool b3FinalizeHull( b3HullData* hull );
 B3_API b3Vec3 b3ClosestPointOnMesh( const b3Mesh* mesh, b3Vec3 queryPoint );
 B3_API b3HeightFieldData* b3RestoreHeightField( const void* bytes, int size, int resolution, b3Vec3 scale );
-B3_API void b3UpdateHeightFieldData( b3HeightFieldData* heightField );
 B3_API void b3UpdateHeightFieldDataRegion( b3HeightFieldData* heightField, int rowBegin, int columnBegin, int rowEnd,
 										   int columnEnd );
 B3_API b3CastOutput b3RayCastHeightFieldSamples( const b3HeightFieldData* heightField, const uint16_t* heights,
@@ -456,6 +455,15 @@ B3_INLINE const uint8_t* b3GetHeightFieldFlags( const b3HeightFieldData* hf )
 
 /// Create a generic height field.
 B3_API b3HeightFieldData* b3CreateHeightField( const b3HeightFieldDef* data );
+
+#ifdef SBOX
+/// Runs a callback for each index below count, on any threads and in any order, and returns when they're all done.
+typedef void b3ParallelCallback( int index, void* context );
+typedef void b3ParallelFcn( b3ParallelCallback* callback, int count, void* context );
+
+/// What height fields are built and updated with. They're done on the calling thread without it.
+B3_API void b3SetParallelFcn( b3ParallelFcn* parallelFcn );
+#endif
 
 /// Create a grid as a height field.
 B3_API b3HeightFieldData* b3CreateGrid( int rowCount, int columnCount, b3Vec3 scale, bool makeHoles );

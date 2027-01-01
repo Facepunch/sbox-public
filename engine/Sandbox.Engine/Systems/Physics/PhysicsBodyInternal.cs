@@ -378,7 +378,7 @@ internal abstract partial class PhysicsBodyInternal : IValid
 	/// Creates a heightfield, copying the supplied buffers before returning. A default material
 	/// span uses material zero; otherwise both buffers must contain exactly sizeX * sizeY entries.
 	/// </summary>
-	internal virtual unsafe PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default ) => throw new NotSupportedException();
+	internal virtual unsafe PhysicsShape AddHeightFieldShape( ReadOnlySpan<ushort> heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default ) => throw new NotSupportedException();
 
 	/// <summary>
 	/// Creates a height field from a baked one. Null if it was baked from a terrain of another size, or this body can't hold one.

@@ -1,3 +1,4 @@
+using Sandbox.Utility;
 using System.Text.Json.Serialization;
 
 namespace Sandbox.Clutter;
@@ -192,10 +193,17 @@ public class TerrainMaterialMapping
 	[Title( "Entry Indices" )]
 	public List<int> EntryIndices { get; set; } = [];
 
+	/// <summary>
+	/// How much of the scatterer's density this material gets.
+	/// </summary>
+	[Property, Range( 0f, 1f )]
+	public float Density { get; set; } = 1f;
+
 	public override int GetHashCode()
 	{
 		var hash = new HashCode();
 		hash.Add( Material?.GetHashCode() ?? 0 );
+		hash.Add( Density );
 		foreach ( var index in EntryIndices )
 			hash.Add( index );
 		return hash.ToHashCode();
@@ -240,6 +248,37 @@ public class TerrainMaterialScatterer : Scatterer
 	public bool RandomYaw { get; set; } = true;
 
 	/// <summary>
+	/// Only grow on the terrain that the clutter is on a child of, and not on others with the same materials. It grows nowhere without one.
+	/// </summary>
+	[Property, Group( "Placement" )]
+	public bool ParentTerrainOnly { get; set; }
+
+	/// <summary>
+	/// About how much of the ground clutter grows on. Below 1 it grows in patches that thin out at their edges, with
+	/// clearings between them.
+	/// </summary>
+	[Property, Group( "Patches" ), Range( 0f, 1f )]
+	public float Coverage { get; set; } = 1f;
+
+	/// <summary>
+	/// About how far it is from one patch to the next.
+	/// </summary>
+	[Property, Group( "Patches" ), HideIf( nameof( Coverage ), 1f )]
+	public float PatchSize { get; set; } = 4000f;
+
+	/// <summary>
+	/// Where the patches are. Clutter with the same size and seed shares its patches, like bushes among trees.
+	/// </summary>
+	[Property, Group( "Patches" ), HideIf( nameof( Coverage ), 1f )]
+	public int PatchSeed { get; set; }
+
+	/// <summary>
+	/// Grow between the patches instead of in them, like grass that thins out under trees.
+	/// </summary>
+	[Property, Group( "Patches" ), HideIf( nameof( Coverage ), 1f )]
+	public bool BetweenPatches { get; set; }
+
+	/// <summary>
 	/// Define which entries spawn on which terrain materials.
 	/// </summary>
 	[Property, Group( "Material Mappings" )]
@@ -272,9 +311,16 @@ public class TerrainMaterialScatterer : Scatterer
 
 		var pointCount = CalculatePointCount( bounds, Density );
 		var points = JitteredGridPoints( bounds, pointCount );
+		if ( Coverage < 1f )
+			points = PointsInPatches( points );
+
 		var instances = new List<ClutterInstance>( points.Length );
 
 		if ( points.Length == 0 )
+			return instances;
+
+		var only = ParentTerrainOnly ? Parent?.GetComponentInParent<Terrain>() : null;
+		if ( ParentTerrainOnly && Parent is not null && only is null )
 			return instances;
 
 		var sceneBounds = GetSceneBounds( scene );
@@ -286,6 +332,9 @@ public class TerrainMaterialScatterer : Scatterer
 				continue;
 
 			var terrain = GetTerrainFromTrace( trace );
+			if ( only is not null && terrain != only )
+				continue;
+
 			if ( terrain == null )
 			{
 				if ( UseFallback )
@@ -304,8 +353,11 @@ public class TerrainMaterialScatterer : Scatterer
 			if ( !materialInfo.HasValue || materialInfo.Value.IsHole )
 				continue;
 
-			// Find matching entry from material mappings
-			var entry = GetEntryForMaterial( clutter, materialInfo.Value );
+			var mapping = GetMapping( materialInfo.Value );
+			if ( mapping is not null && mapping.Density < 1f && Random.Float( 0f, 1f ) >= mapping.Density )
+				continue;
+
+			var entry = GetEntry( clutter, mapping );
 			if ( entry == null )
 			{
 				if ( UseFallback )
@@ -325,6 +377,44 @@ public class TerrainMaterialScatterer : Scatterer
 
 		return instances;
 	}
+
+	/// <summary>
+	/// The points that are in a patch, or between them, fewer towards its edge.
+	/// </summary>
+	private Vector3[] PointsInPatches( Vector3[] points )
+	{
+		var patches = CreatePatches( PatchSeed, PatchSize );
+		var kept = new List<Vector3>( points.Length );
+
+		foreach ( var point in points )
+		{
+			var density = PatchDensity( patches.Sample( point.x, point.y ), Coverage );
+			if ( Random.Float( 0f, 1f ) < (BetweenPatches ? 1f - density : density) )
+				kept.Add( point );
+		}
+
+		return kept.ToArray();
+	}
+
+	internal static INoiseField CreatePatches( int seed, float size ) =>
+		Noise.SimplexField( new Noise.FractalParameters( seed, 1f / MathF.Max( size, 1f ), 3 ) );
+
+	/// <summary>
+	/// How dense clutter is where the patches' noise is <paramref name="noise"/>: 0 in a clearing, 1 inside a patch.
+	/// </summary>
+	internal static float PatchDensity( float noise, float coverage )
+	{
+		// The noise bunches up around a half. This spreads it evenly from 0 to 1, so that coverage is a share of the ground.
+		var even = 1f / (1f + MathF.Exp( (0.5f - noise) * NoiseSpread ));
+		return ((even - (1f - coverage)) / (coverage * PatchEdge)).Clamp( 0f, 1f );
+	}
+
+	private const float NoiseSpread = 14f;
+
+	/// <summary>
+	/// The share of a patch that's its thinning edge.
+	/// </summary>
+	private const float PatchEdge = 0.4f;
 
 	private ClutterInstance CreateInstance( SceneTraceResult trace, ClutterEntry entry )
 	{
@@ -372,29 +462,31 @@ public class TerrainMaterialScatterer : Scatterer
 	}
 
 	/// <summary>
-	/// Finds an entry that matches the terrain material at the given position.
+	/// The mapping of the material that shows most at the given position.
 	/// </summary>
-	private ClutterEntry GetEntryForMaterial( ClutterDefinition clutter, Terrain.TerrainMaterialInfo materialInfo )
+	private TerrainMaterialMapping GetMapping( Terrain.TerrainMaterialInfo materialInfo )
 	{
 		if ( Mappings is null or { Count: 0 } )
 			return null;
 
-		// Get the dominant material
 		var dominantMaterial = materialInfo.GetDominantMaterial();
 		if ( dominantMaterial is null )
 			return null;
 
-		// Find mapping for this material
-		TerrainMaterialMapping mapping = null;
-		foreach ( var m in Mappings )
+		foreach ( var mapping in Mappings )
 		{
-			if ( m.Material == dominantMaterial )
-			{
-				mapping = m;
-				break;
-			}
+			if ( mapping.Material == dominantMaterial )
+				return mapping;
 		}
 
+		return null;
+	}
+
+	/// <summary>
+	/// Picks one of the mapping's entries by weight.
+	/// </summary>
+	private ClutterEntry GetEntry( ClutterDefinition clutter, TerrainMaterialMapping mapping )
+	{
 		if ( mapping is null || mapping.EntryIndices is null or { Count: 0 } )
 			return null;
 

@@ -28,7 +28,7 @@ internal static class TerrainClipmap
 		public int Level;
 
 		// Bits 0-3: edges facing a coarser neighbour (TerrainLodSelection.EdgeMinX...); 4-11: cells a side; 12-15: that
-		// neighbour's mesh subdivision
+		// neighbour's mesh subdivision; 16-19: edges facing a neighbour that isn't subdivided
 		public uint Pad;
 	}
 
@@ -46,22 +46,30 @@ internal static class TerrainClipmap
 			for ( int x = 0; x <= quads; x++ )
 				vertices.Add( new PosVertex( new Vector3( x * step, y * step, 0 ) ) );
 
+		var indices = BlockIndices( quads );
+		var mesh = new Mesh( material );
+		mesh.CreateVertexBuffer( vertices.Count, vertices );
+		mesh.CreateIndexBuffer( indices.Count, indices );
+		return mesh;
+	}
+
+	// Two triangles for each quad of a block, whose vertices are row by row
+	internal static List<int> BlockIndices( int quads )
+	{
 		var indices = new List<int>( quads * quads * 6 );
-		int Idx( int x, int y ) => y * side + x;
+		int Idx( int x, int y ) => y * (quads + 1) + x;
 
 		for ( int y = 0; y < quads; y++ )
 		{
 			for ( int x = 0; x < quads; x++ )
 			{
+				// Split where the collision's heightfield splits its cells (b3GetHeightFieldTriangle), so slopes match it too
 				int a = Idx( x, y ), b = Idx( x + 1, y ), c = Idx( x + 1, y + 1 ), d = Idx( x, y + 1 );
-				indices.Add( a ); indices.Add( b ); indices.Add( c );
-				indices.Add( c ); indices.Add( d ); indices.Add( a );
+				indices.Add( a ); indices.Add( b ); indices.Add( d );
+				indices.Add( b ); indices.Add( c ); indices.Add( d );
 			}
 		}
 
-		var mesh = new Mesh( material );
-		mesh.CreateVertexBuffer( vertices.Count, vertices );
-		mesh.CreateIndexBuffer( indices.Count, indices );
-		return mesh;
+		return indices;
 	}
 }

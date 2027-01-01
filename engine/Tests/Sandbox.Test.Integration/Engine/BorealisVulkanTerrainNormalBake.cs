@@ -19,7 +19,9 @@ public class BorealisVulkanTerrainNormalBakeTest
 	/// from it was lit edge-on.
 	/// </summary>
 	[TestMethod]
-	public void ABakeQueuedOnAFreshDeviceRunsInTheRedrawnDraw()
+	[DataRow( 0, 0 )]
+	[DataRow( 5, 3 )] // after an edit, only its region
+	public void ABakeQueuedOnAFreshDeviceRunsInTheRedrawnDraw( int regionX, int regionY )
 	{
 		TestGraphics.Require();
 		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
@@ -41,7 +43,9 @@ public class BorealisVulkanTerrainNormalBakeTest
 			bake.Attributes.Set( "OutputMap", normalMap );
 			bake.Attributes.Set( "HeightScale", 1000.0f );
 			bake.Attributes.Set( "UnitsPerTexel", 32.0f );
-			bake.DispatchCompute( new ComputeShader( "terrain/cs_terrain_normal" ), size, size, 1 );
+			bake.Attributes.Set( "RegionX", regionX );
+			bake.Attributes.Set( "RegionY", regionY );
+			bake.DispatchCompute( new ComputeShader( "terrain/cs_terrain_normal" ), size - regionX, size - regionY, 1 );
 			bake.UavBarrier( normalMap );
 
 			var terrain = new TerrainClipmapSceneObject( world );
@@ -69,6 +73,8 @@ public class BorealisVulkanTerrainNormalBakeTest
 			// Flat ground: the normal points straight up, x and y 0, stored as 0.5
 			Assert.AreEqual( 0.5f, normals[(8 * size + 8) * 2] / 65535.0f, 0.01f, "the bake wrote x (0 is the map it was made with)" );
 			Assert.AreEqual( 0.5f, normals[(8 * size + 8) * 2 + 1] / 65535.0f, 0.01f, "the bake wrote y" );
+			Assert.AreEqual( 0.5f, normals[(regionY * size + regionX) * 2] / 65535.0f, 0.01f, "from the region's first texel" );
+			if ( regionX > 0 ) Assert.AreEqual( 0, normals[(regionY * size + regionX - 1) * 2], "and none before it" );
 			Assert.IsNull( terrain.TakeBake(), "taken once" );
 			Assert.AreEqual( 0, borealis.ValidationErrors );
 		}
