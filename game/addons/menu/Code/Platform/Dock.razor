@@ -199,7 +199,8 @@
     Panel OnlineButton;
     Panel ErrorsPill;
 
-    bool wasConnected = Global.IsApiConnected;
+    // Only coming back from being offline is worth confirming, not the login at startup.
+    bool wasOffline;
     RealTimeUntil connectedUntil = 0;
 
     string BackendState
@@ -209,8 +210,8 @@
             if ( Global.IsApiConnecting ) return "connecting";
             if ( !Global.IsApiConnected ) return "offline";
 
-            // The first render after login can run before Tick starts the confirmation timer.
-            return !wasConnected || connectedUntil > 0 ? "connected" : null;
+            // The first render after reconnecting can run before Tick starts the confirmation timer.
+            return wasOffline || connectedUntil > 0 ? "connected" : null;
         }
     }
 
@@ -300,10 +301,15 @@
     {
         base.Tick();
 
-        if ( !wasConnected && Global.IsApiConnected )
-            connectedUntil = 1.2f;
-
-        wasConnected = Global.IsApiConnected;
+        if ( Global.IsApiConnected )
+        {
+            if ( wasOffline ) connectedUntil = 1.2f;
+            wasOffline = false;
+        }
+        else if ( !Global.IsApiConnecting )
+        {
+            wasOffline = true;
+        }
 
         PartyDeck.PlatformAnchor = PartyButton;
         FriendsAnchor = OnlineButton;
