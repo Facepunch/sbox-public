@@ -38,8 +38,8 @@ Options: --engine <game-directory>      installation containing sbox.exe / sbox-
 - `--game` takes a `.sbproj` path or a published package ident such as `facepunch.sandbox`.
 - `--engine` defaults to two folders above the CLI (`<engine>/bin/managed/../..`); it's only needed
   for a CLI copied elsewhere.
-- Launches (`--project`, `--game`) currently require Windows. They start `sbox-dev.exe -mcp
-  -project <path>` or `sbox.exe -mcp +game <target>` with normal visible windows.
+- Launches (`--project`, `--game`) require Windows or Linux. They start `sbox-dev -mcp
+  -project <path>` or `sbox -mcp +game <target>` (`.exe` on Windows) with normal visible windows.
 - Timeouts are 1–86400 seconds. The idle timeout only counts time with no outstanding request;
   log output doesn't renew it. On any timeout the connection closes.
 - Exit codes: `0` success; `1` error (message on stderr prefixed `sbox-cli:`); `2` for `--call`
@@ -128,8 +128,9 @@ Wait for the last response, close stdin, then wait for the CLI to exit.
 - Attached (`--connect`, or `--project` on an open editor): the instance keeps running. An
   attached instance is never killed, even to stop a stuck script.
 - Owned (`--project` that opened the editor, `--game`): the CLI sends a `quit` console command, waits up to 2 seconds, then
-  terminates the owned process tree (a Windows job object, which also fires if the CLI crashes or
-  is killed). Unsaved editor work is lost.
+  terminates the owned process tree. If the CLI crashes or is killed, the OS terminates the instance:
+  on Windows with everything it started (a job object), on Linux only the instance itself, so
+  processes it started can outlive it. Unsaved editor work is lost.
 
 Running scripts are cancelled cooperatively on disconnect. Calls still queued for the main thread
 are cancelled on disconnect or after 30 seconds without being picked up. A mutation that was
