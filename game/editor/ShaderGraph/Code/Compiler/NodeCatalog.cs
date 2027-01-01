@@ -120,6 +120,8 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	public int? PreviewChannel( string output )
 	{
 		if ( ComponentSource == null && ComponentInput == null ) return null;
+		// A forwarded resource need not match this node's numeric result.
+		if ( TexturePort( output ) != null ) return null;
 		if ( TextureOutput( output ) != null ) return 0;
 		var index = Array.IndexOf( Outputs, output );
 		if ( index < 0 ) return null;
@@ -154,9 +156,14 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 		if ( port == "Texture" && (ReferenceKind ?? Name) is "TextureSampler" or "TextureCube" or "Texture3D" or "Texture2DArray" )
 			return ReferenceKind ?? Name;
 
+		return TexturePort( port )?.TextureKind;
+	}
+
+	internal ShaderInput TexturePort( string port )
+	{
 		if ( TextureOutputs != null )
 			foreach ( var output in TextureOutputs )
-				if ( output.Name == port ) return output.TextureKind;
+				if ( (output.ForwardAs ?? output.Name) == port ) return output;
 		return null;
 	}
 

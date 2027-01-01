@@ -222,7 +222,7 @@ Use Graph output in the Preview dock to see these branches. You can use **Light 
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 
-Return `float` through `float4` or `int` through `int3` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
+Return `bool`, `float` through `float4` or `int` through `int3` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
 
 ```hlsl
 void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask )
@@ -233,7 +233,7 @@ void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask 
 }
 ```
 
-Inputs accept the same numeric types plus `bool`, `Texture2D`, `TextureCube`, `Texture3D` and `Texture2DArray`. An unwired `float2 UV` uses mesh UVs. A zero mask means false. Connect a matching **Texture** output to pass the resource directly.
+Inputs accept the same types plus `Texture2D`, `TextureCube`, `Texture3D` and `Texture2DArray`. An unwired `float2 UV` uses mesh UVs. A zero mask means false. Connect a matching **Texture** output to pass the resource directly.
 
 Custom Slang reads the source texture in previews. Material image processors run when the texture is built. For a matching preview of an inverted sample, set **Processor** to **None** and use `1.0 - sampleColor` in the function, or pass the texture node's sampled **Result** into a `float4` input.
 
@@ -346,6 +346,15 @@ Use `ShaderFunction` for a typed expression or a longer Slang body. Its argument
 public static ShaderFunction MixColor() => new( 3,
 	[ShaderInput.Rgb( "A" ), ShaderInput.Rgb( "B", "1" ), new( "Factor", 1, "0.5" )],
 	"return lerp( A, B, saturate( Factor ) );" ) { Channels = "RGB" };
+```
+
+Use `ShaderInput.Texture` to require a `Texture2D`, `TextureCube`, `Texture3D` or `Texture2DArray` resource. The optional `output` name adds a socket that forwards that same resource. For example, this node returns the aspect ratio as **Result** and passes the original image through **Texture**. Using only **Texture** skips the aspect ratio calculation.
+
+```csharp
+[ShaderNode, Category( "Texture" )]
+public static ShaderFunction ImageAspect() => new( 1,
+	[ShaderInput.Texture( "Image", ShaderTextureType.Texture2D, output: "Texture" )],
+	"uint w, h; Image.GetDimensions( w, h ); return float( w ) / h;" );
 ```
 
 Use `ShaderInput.Uv()` for a coordinate input that defaults to the primary UVs. Use `ShaderInput.Description` to explain an input's units or expected range. Outputs use the node summary by default. For a node with several outputs, use `OutputDescriptions = new() { ["X"] = "Radius from the center.", ["Y"] = "Angle in turns." }` to describe each one. The canvas, group pins and MCP share these descriptions. See **Polar Coordinates** in [PatternNodes.cs](Code/Nodes/PatternNodes.cs).

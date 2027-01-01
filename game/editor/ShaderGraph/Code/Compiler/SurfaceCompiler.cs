@@ -506,6 +506,8 @@ internal sealed partial class SurfaceCompiler
 			return InspectTexture( node, kind, TextureArgument( node, previewInput, this ) );
 
 		var definition = node == null ? null : NodeCatalog.Find( node.RequireKind() );
+		if ( definition?.TexturePort( wire.Source.Output ) is { ForwardAs: not null } forwarded )
+			return InspectTexture( node, forwarded.TextureKind, FunctionTexture( node, wire.Source.Output, forwarded.TextureKind, forwarded ) );
 		if ( definition?.TextureOutput( wire.Source.Output ) != null )
 			wire = new Wire( new( node.Id, "Result" ) );
 		PreviewChannel = definition?.PreviewChannel( wire.Source.Output ) ?? 0;

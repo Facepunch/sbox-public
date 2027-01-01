@@ -144,8 +144,7 @@ internal sealed partial class GraphDocument
 			output = wire.Output;
 		}
 
-		return node != null && (output == "Texture" || node.Kind is "SubgraphNode" or "SubgraphInput")
-			? Describe( node )?.TextureOutput( output ) : null;
+		return node?.Kind is null or "Reroute" ? null : Describe( node )?.TextureOutput( output );
 	}
 
 	// Replacing a reroute's input must still satisfy the sockets at the end of the chain.

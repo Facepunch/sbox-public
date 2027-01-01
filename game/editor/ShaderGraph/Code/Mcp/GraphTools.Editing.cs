@@ -26,7 +26,7 @@ public static partial class GraphTools
 		return new { revision = next, file };
 	}
 
-	/// <summary>Supply one Slang function for a CustomSlang node. Surface and sky graphs allow quoted #include directives above it. Return float through float4 or use void with named out parameters of those types. Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray.</summary>
+	/// <summary>Supply one Slang function for a CustomSlang node. Surface and sky graphs allow quoted #include directives above it. Return bool, float through float4 or int through int3, or use void with named out parameters of those types. Inputs also accept Texture2D, Texture3D, TextureCube and Texture2DArray.</summary>
 	[McpTool( "shadergraph_set_slang" )]
 	public static Task<string> SetSlang( string path, string revision, string node, string source ) =>
 		EditAsync( path, revision, doc => doc.FindNode( node ).SetSlang( doc, source ), node, "Slang" );

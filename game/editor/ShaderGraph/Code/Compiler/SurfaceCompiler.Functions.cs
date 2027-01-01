@@ -282,12 +282,13 @@ internal sealed partial class SurfaceCompiler
 	// Keep that binding at the call site instead of emitting a shader that returns a resource.
 	private HashSet<OutputSocket> resolvingTextures;
 
-	private BoundTexture FunctionTexture( GraphNode call, string output, string expected )
+	private BoundTexture FunctionTexture( GraphNode call, string output, string expected, ShaderInput forwarded = null )
 	{
 		var socket = new OutputSocket( call.Id, output );
 		if ( !(resolvingTextures ??= new()).Add( socket ) ) throw FeedbackLoop( socket );
 		try
 		{
+			if ( forwarded != null ) return TextureArgument( call, forwarded, this );
 			if ( call.Kind == "SubgraphInput" )
 				return TextureArgument( call, call.FunctionSockets.Parameter( "PreviewInput" ), this );
 
@@ -324,6 +325,8 @@ internal sealed partial class SurfaceCompiler
 		if ( type?.TextureOutput( wire.Source.Output ) != input.TextureKind )
 			throw GraphCompileException.At( call.Id, input.Name, $"Connect a {input.SlangType} to '{input.Label ?? input.Name}'." );
 		ReferencedNodes?.Add( node.Id );
+		if ( type.TexturePort( wire.Source.Output ) is { ForwardAs: not null } forwarded )
+			return FunctionTexture( node, wire.Source.Output, input.TextureKind, forwarded );
 		if ( node.Kind == "SubgraphInput" )
 			return arguments != null ? TextureParameter( node.FunctionArgument() ) : FunctionTexture( node, wire.Source.Output, input.TextureKind );
 		if ( type.ReferenceKind != null )

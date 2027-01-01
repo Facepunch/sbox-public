@@ -21,6 +21,9 @@ public partial class GraphCanvas : CanvasPanel
 	private readonly Dictionary<GraphSocket, GraphSocket> connections = new();
 	private bool additive;
 	private bool resizing;
+	private Handle moveHandle;
+	private Vector2? dragStart;
+	private Vector2 grabOffset;
 	private GraphSocket origin;
 	private GraphSocket[] anchors;
 	private GraphSocket hovered;
@@ -309,6 +312,9 @@ public partial class GraphCanvas : CanvasPanel
 		if ( e.HasCtrl || e.HasShift || !selected.Contains( node ) ) Select( node, e.HasCtrl || e.HasShift );
 		if ( !selected.Contains( node ) ) return false;
 		// Snap only the grabbed handle. Its delta preserves the spacing of the whole selection.
+		moveHandle = handle;
+		dragStart = MousePosition;
+		grabOffset = node.Position - ScreenToCanvas( MousePosition );
 		handle.Position = node.Position;
 		handle.SnapIncrement = SnapNodes ? new Vector2( GridSpacing ) : Vector2.Zero;
 		foreach ( var item in SelectionWithContents() )
@@ -324,6 +330,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	internal void EndMove( bool cancelled )
 	{
+		moveHandle = null;
 		if ( cancelled ) MoveSelection( Vector2.Zero );
 		if ( !cancelled && moving.Any( pair => pair.Key.Position != pair.Value ) ) CommitMovement();
 		else moving.Clear();
@@ -350,6 +357,7 @@ public partial class GraphCanvas : CanvasPanel
 
 	internal void BeginWire( GraphSocket socket, bool move )
 	{
+		dragStart = MousePosition;
 		origin = socket;
 		if ( !move ) return;
 

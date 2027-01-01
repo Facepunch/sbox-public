@@ -346,21 +346,34 @@ public partial class GraphCanvas
 	public override void Tick()
 	{
 		base.Tick();
-		if ( origin != null && hovered == null && Viewport.IsInside( MousePosition ) )
-		{
-			// Pan faster near the edge, stopping as soon as a socket is under the pointer.
-			var margin = Math.Min( 36 * ScaleToScreen, Math.Min( Viewport.Width, Viewport.Height ) * 0.25f );
-			var delta = Viewport.Grow( -margin ).ClosestPoint( MousePosition ) - MousePosition;
-			if ( delta != Vector2.Zero ) Pan( delta * 18 * Math.Min( RealTime.Delta, 0.05f ) );
-		}
+		if ( moveHandle != null || (origin != null && hovered == null) ) ScrollDrag();
 		UpdateViews();
+	}
+
+	private void ScrollDrag()
+	{
+		// A press near the edge is still a click until the pointer moves.
+		var mouse = MousePosition;
+		if ( dragStart is { } start && (mouse - start).Length < 4 * ScaleToScreen ) return;
+		dragStart = null;
+
+		// Crossing the edge keeps scrolling at the maximum speed, even with a stationary pointer.
+		var margin = Math.Min( 48 * ScaleToScreen, Math.Min( Viewport.Width, Viewport.Height ) * 0.25f );
+		var delta = Viewport.Grow( -margin ).ClosestPoint( mouse ) - Viewport.ClosestPoint( mouse );
+		if ( delta == Vector2.Zero ) return;
+
+		Pan( delta * 18 * Math.Min( RealTime.Delta, 0.05f ) );
+		if ( moveHandle == null ) return;
+
+		// Handle normally updates on mouse movement. Panning changes the point beneath it too.
+		MoveSelection( SnapPosition( ScreenToCanvas( mouse ) + grabOffset ) - moveHandle.DragOrigin );
 	}
 
 	/// <summary>Keep the full graph selectable. Only create controls near the viewport in detailed mode.</summary>
 	public void UpdateViews( bool force = false )
 	{
 		if ( rerouteLabelsDirty ) RefreshRerouteLabels();
-		if ( IsEditing && origin == null ) { needsViews = true; return; }
+		if ( IsEditing && origin == null && moveHandle == null ) { needsViews = true; return; }
 		if ( commentsDirty ) RefreshComments();
 		else if ( commentSizesDirty ) FitComments();
 		var screen = Viewport;
@@ -384,7 +397,7 @@ public partial class GraphCanvas
 		foreach ( var node in nodes )
 		{
 			// Keep the handle receiving the drag alive while mounting new destinations.
-			if ( !node.Selectable || node == origin?.Node ) continue;
+			if ( !node.Selectable || node == origin?.Node || node.Panel?.IsDragging == true ) continue;
 			var bounds = node.MaximumBounds;
 			bool show = !IsOverview && margin.Overlaps( bounds );
 			if ( node.Panel == null )

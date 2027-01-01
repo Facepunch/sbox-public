@@ -266,7 +266,7 @@ public sealed partial class ShaderGraphWindow
 			code.Multiline = true;
 			code.Property = EditorTypeLibrary.CreateProperty( "Slang", () => model.Slang,
 				source => page.Run( () => page.Edit( "Edit Slang", () => model.SetSlang( document, source ), model.Id, "Slang" ) ) );
-			code.OnTooltip = panel => GraphTooltip.Show( panel, "Slang", "In surface and sky graphs, place #include \"includes/file.slangh\" above your function. Return float through float4 or use void with named outputs, e.g. void Split(float3 Color, out float R, out float2 GB). Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.", "string" );
+			code.OnTooltip = panel => GraphTooltip.Show( panel, "Slang", "In surface and sky graphs, place #include \"includes/file.slangh\" above your function. Return bool, int through int3 or float through float4. For multiple outputs use void with named out parameters of those types. Inputs also accept Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.", "string" );
 			code.Style.FontFamily = "Cascadia Mono";
 			code.Style.FontSize = 12;
 			code.Style.Width = Length.Percent( 100 );
