@@ -411,6 +411,55 @@ public class SerializationTests
 			Assert.AreEqual( 5, Grabber( sim, peer, id ).Plain.Count, $"{peer}" );
 	}
 
+	public abstract class GenericHolder<T> : Component
+	{
+		[Sync] public T Value { get; set; }
+
+		public abstract class Nested : Component
+		{
+			[Sync] public T Value { get; set; }
+		}
+	}
+
+	public sealed class IntHolder : GenericHolder<int>;
+	public sealed class NestedIntHolder : GenericHolder<int>.Nested;
+
+	[TestMethod]
+	public void GenericSyncChangesAfterSpawn()
+	{
+		using var sim = new NetSimulation();
+		var client = sim.Join();
+
+		var id = sim.As( sim.Host, () =>
+		{
+			var go = new GameObject( true, "generic" );
+			go.Components.Create<IntHolder>();
+			go.Components.Create<NestedIntHolder>();
+			go.NetworkSpawn();
+			return go.Id;
+		} );
+		sim.RunSeconds( 1 );
+
+		Set( sim.Host, 2, 3 );
+		sim.RunSeconds( 1 );
+		Assert.AreEqual( (2, 3), Get( client ) );
+
+		// Only the controller may write
+		Set( client, 4, 5 );
+		Assert.AreEqual( (2, 3), Get( client ) );
+
+		GameObject Find( SimPeer peer ) => peer.Scene.Directory.FindByGuid( id );
+
+		void Set( SimPeer peer, int value, int nested ) => sim.As( peer, () =>
+		{
+			Find( peer ).GetComponent<IntHolder>().Value = value;
+			Find( peer ).GetComponent<NestedIntHolder>().Value = nested;
+		} );
+
+		(int, int) Get( SimPeer peer ) => sim.As( peer, () =>
+			(Find( peer ).GetComponent<IntHolder>().Value, Find( peer ).GetComponent<NestedIntHolder>().Value) );
+	}
+
 	public sealed class ListHolder : Component
 	{
 		[Sync] public NetList<int> Items { get; set; } = new();

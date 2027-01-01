@@ -17,7 +17,7 @@ public struct WaterVaryings
 	nointerpolation float Underside;
 }
 
-[Features( FeatureSet.None ), DiffuseTwoSided]
+[Hide, Features( FeatureSet.None ), DiffuseTwoSided]
 public struct Water : ISurface
 {
 	public typealias VertexInput = WaterVertex;

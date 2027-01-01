@@ -35,6 +35,28 @@ public class Box3dBodyTests
 	internal static void AddGround( PhysicsWorld world ) => SetMaterial( world.Body.AddPlaneShape( Vector3.Zero, FacingUp, 1000 ) );
 
 	[TestMethod]
+	public void ShortCapsulesUseSphereGeometry()
+	{
+		var world = new PhysicsWorld();
+		try
+		{
+			var body = new PhysicsBody( world );
+			var shape = body.AddCapsuleShape( Vector3.Zero, Vector3.Up * 0.1f, 2 );
+			Assert.IsTrue( shape.IsSphereShape );
+			Assert.AreEqual( Vector3.Up * 0.05f, shape.Sphere.Center );
+			Assert.AreEqual( new Vector3( 4 ), shape.LocalBounds.Size );
+
+			var longer = body.AddCapsuleShape( Vector3.Zero, Vector3.Up * 0.3f, 2 );
+			Assert.IsTrue( longer.IsCapsuleShape );
+			Assert.AreEqual( Vector3.Up * 0.3f, longer.Capsule.CenterB );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[TestMethod]
 	public void PlanesMatchNative() => Compare( ( world, r ) =>
 	{
 		var ground = SetMaterial( world.Body.AddPlaneShape( new Vector3( 5, 0, 0 ), FacingUp, new Vector2( 400, 200 ) ) );

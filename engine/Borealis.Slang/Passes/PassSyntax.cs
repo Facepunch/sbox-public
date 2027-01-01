@@ -37,6 +37,17 @@ public static partial class PassSyntax
 		return KindImport().Match( code ) is { Success: true } m ? Kind( m.Groups["kind"].Value ) : null;
 	}
 
+	/// <summary>
+	/// Whether <paramref name="text"/> is a graphics pass with material values of its own (a global with <c>[Group]</c>,
+	/// <c>[Range]</c>, <c>[Color]</c>...), which only a material made with it can set.
+	/// </summary>
+	public static bool HasMaterialValues( string text )
+	{
+		if ( KindOf( text ) != PassSyntaxKind.Pass ) return false;
+		var (_, bare) = ShaderDeclaration.Masked( text );
+		return SurfaceSyntax.Members( text, bare, 0, bare.Length ).Any( m => m.Field is not null && m.Attributes.Any( a => MaterialNames.Contains( a.Name ) ) && !m.Attributes.Any( a => a.Name == "Feature" ) );
+	}
+
 	static PassSyntaxKind Kind( string name ) => name switch { "compute" => PassSyntaxKind.Compute, "post" => PassSyntaxKind.Post, _ => PassSyntaxKind.Pass };
 
 	/// <summary>

@@ -85,6 +85,9 @@ public abstract partial class Component : IJsonConvert, IComponentLister, IValid
 	bool _enabled = false;
 	bool _onEnabled = false;
 
+	// Destroy was called, but in a batch the callbacks that finish it may not have run yet
+	bool _destroying = false;
+
 	/// <summary>Whether <see cref="OnEnabled"/> has run since the component last became enabled.</summary>
 	internal bool IsEnabledDispatched => _onEnabled;
 
@@ -310,6 +313,10 @@ public abstract partial class Component : IJsonConvert, IComponentLister, IValid
 
 	internal void UpdateEnabledStatus()
 	{
+		// Enabling us now would cancel the disable that Destroy queued, and we'd die without OnDisabled,
+		// leaving behind anything it cleans up, like transform callbacks.
+		if ( _destroying ) return;
+
 		using var batch = CallbackBatch.Batch();
 
 		// Awake once the GameObject is active, even if this component itself is disabled.
@@ -378,6 +385,8 @@ public abstract partial class Component : IJsonConvert, IComponentLister, IValid
 		// already destroyed
 		if ( !IsValid )
 			return;
+
+		_destroying = true;
 
 		GameObject.Components.OnDestroyedInternal( this );
 		CallbackBatch.Add( CommonCallback.Destroy, this, "OnDestroy" );

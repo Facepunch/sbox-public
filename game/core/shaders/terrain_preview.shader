@@ -1,6 +1,7 @@
 // terrain_preview: a surface, the whole shader for Borealis.Vulkan (docs/reference/borealis-slang-materials.md).
 import sbox.surface.v1;
 
+[Hide]
 public struct TerrainPreview : ISurface
 {
 	[Attribute( "BCR" )] Texture2D g_tBCR;

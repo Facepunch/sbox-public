@@ -9,15 +9,8 @@
     <AssemblyName>Sandbox.SolutionGenerator</AssemblyName>
     <PackageId>Sandbox.SolutionGenerator</PackageId>
     <NoWarn>1701;1702;1591</NoWarn>
+    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
   </PropertyGroup>
 
 	<ItemGroup>
@@ -32,7 +25,6 @@
 	<ItemGroup>
 		<PackageReference Include="System.CodeDom" Version="9.0.9" />
 	</ItemGroup>
-
 
 	<ItemGroup>
     <None Update="Templates\Project.tt">

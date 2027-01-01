@@ -20,6 +20,7 @@ internal class TitleBar : Widget
 	const int IconSize = 18;
 
 	readonly Widget _window;
+	readonly bool _isMainWindow;
 	readonly TitleBarIcon _icon;
 	readonly Layout _left;
 	readonly Widget _grabber;
@@ -46,7 +47,7 @@ internal class TitleBar : Widget
 		{
 			if ( HasMenuBar || !IsValid ) return _menuBar;
 
-			_menuBar = new MenuBar( this ) { DragsWindow = false };
+			_menuBar = new MenuBar( this ) { DragsWindow = false, ItemsChanged = RefreshVisibility };
 			_left.Add( _menuBar );
 			return _menuBar;
 		}
@@ -84,6 +85,7 @@ internal class TitleBar : Widget
 	public TitleBar( Widget window, bool isMainWindow = false ) : base( window )
 	{
 		_window = window;
+		_isMainWindow = isMainWindow;
 		Name = "TitleBar";
 		DragsWindow = true;
 		HorizontalSizeMode = SizeMode.Flexible;
@@ -130,6 +132,18 @@ internal class TitleBar : Widget
 
 		if ( HasSystemButtons ) _icon.Visible = false;
 		RefreshButtons();
+		RefreshVisibility();
+	}
+
+	/// <summary>
+	/// On Linux the window manager's title bar is above this one, so all that's left here is the menu. Without one it's
+	/// an empty strip, so hide it. The main window's has more in it, and macOS draws its buttons over this row.
+	/// </summary>
+	void RefreshVisibility()
+	{
+		if ( _isMainWindow || !HasSystemButtons || !OperatingSystem.IsLinux() ) return;
+
+		Visible = _menuBar is { IsValid: true, HasItems: true };
 	}
 
 	/// <summary>

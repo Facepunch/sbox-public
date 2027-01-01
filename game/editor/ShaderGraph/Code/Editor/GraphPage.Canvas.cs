@@ -742,7 +742,8 @@ internal sealed partial class GraphPage
 			inputSockets.TryGetValue( (wire.Node, wire.Port), out var socket ) )
 		{
 			UpdateInput( socket );
-			if ( socket.Model.Kind == "Reroute" )
+			bool IsReroute( string id ) => id != null && nodes[id].Model.Kind == "Reroute";
+			if ( socket.Model.Kind == "Reroute" || IsReroute( wire.Before ) || IsReroute( wire.After ) )
 			{
 				RefreshReroutes();
 				if ( level != null ) ShowInterface( document.Boundary( level ) );
@@ -956,6 +957,9 @@ internal sealed partial class GraphPage
 					type = ShaderSocket.PortType( def, wire.Output, def.PortWidth( wire.Output, true ), true );
 				break;
 			}
+			if ( node?.Kind == "Reroute" && node.Source( "Input" ) == null && document.InputTextureKind( node, "Input" ) is { } texture )
+				type = ShaderSocket.TextureType( texture );
+
 			while ( chain.TryPop( out var point ) ) resolved[point] = type;
 			return type;
 		}
@@ -997,7 +1001,6 @@ internal sealed partial class GraphPage
 			string[] ids = [node.Id];
 			if ( source is { IsOutput: false } )
 			{
-				node.Position = node.Position.WithX( Math.Min( node.Position.x, source.Node.Position.x - GraphLayout.ColumnSpacing ) );
 				document.Connect( source.NodeId, source.Port, node.Id, port );
 				document.History.PendingEdit.VisibleNodes = (level, [], ids);
 			}
@@ -1007,6 +1010,16 @@ internal sealed partial class GraphPage
 				if ( source != null ) document.Connect( node.Id, port, source.NodeId, source.Port );
 				document.History.NoteInsertion( level, ids );
 			}
+
+			if ( node.Kind == "Reroute" )
+			{
+				var size = GraphLayout.RerouteSize;
+				node.Position = view.FindSpace( node.Position, size ) ?? view.FindOpenRow( new Rect( node.Position - size * 0.5f, size ) );
+				return ids;
+			}
+
+			if ( source is { IsOutput: false } )
+				node.Position = node.Position.WithX( Math.Min( node.Position.x, source.Node.Position.x - GraphLayout.ColumnSpacing ) );
 
 			// A comment deliberately surrounds existing content.
 			if ( node.Kind != "CommentNode" ) return PlaceAdded( ids );

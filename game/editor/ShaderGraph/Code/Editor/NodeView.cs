@@ -24,7 +24,7 @@ internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port,
 			return ($"{NumberKind.Int.SlangType( width )} ({kind.SlangType( width )} when wired)", GraphPortColors.Int);
 
 		var texture = output ? type?.TextureOutput( port ) : input?.TextureKind;
-		if ( texture != null ) return (texture == "TextureSampler" ? "Texture2D" : texture, GenericColor);
+		if ( texture != null ) return TextureType( texture );
 		return width switch
 		{
 			1 => ("float", GraphPortColors.Float),
@@ -34,6 +34,8 @@ internal sealed class ShaderSocket( NodeView owner, GraphNode node, string port,
 			_ => ("Scalar or vector", GenericColor)
 		};
 	}
+
+	internal static (string, Color) TextureType( string kind ) => (kind == "TextureSampler" ? "Texture2D" : kind, GenericColor);
 
 	internal readonly GraphNode Model = node;
 	internal string NodeId => Model.Id;

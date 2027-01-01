@@ -36,6 +36,11 @@ public abstract class AssetPicker : Dialog
 		/// </summary>
 		public bool HideTextureSourceImages { get; set; }
 
+		/// <summary>
+		/// Only list shaders materials can be made with.
+		/// </summary>
+		public bool MaterialShadersOnly { get; set; }
+
 		public PickerOptions() { }
 	}
 

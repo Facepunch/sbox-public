@@ -49,6 +49,7 @@ internal sealed partial class GraphDocument
 		var destinations = new List<(string Node, string Input, string Output)>();
 		var inputNames = new HashSet<string>();
 		var outputNames = new HashSet<string>();
+		var outputs = new List<(string Name, string Type, OutputSocket Source)>();
 		var top = roots.Min( n => n.Position.y );
 		var left = roots.Min( n => n.Position.x ) - GraphLayout.ColumnSpacing;
 		function.MaterialOutput.Position = new( roots.Max( GraphLayout.NextColumn ), top );
@@ -86,7 +87,7 @@ internal sealed partial class GraphDocument
 			function.SetWire( target, input, new( argument.Id, "Result" ) );
 			pins[(id, input, false)] = argument.Declaration.Name;
 		}
-		if ( outputNames.Count == 0 )
+		if ( outputs.Count == 0 )
 		{
 			// A disconnected selection still makes a useful function. Expose its terminal nodes' sockets.
 			var used = selected.Values.SelectMany( n => n.Inputs.Values ).Select( wire => wire.Node ).ToHashSet();
@@ -96,7 +97,11 @@ internal sealed partial class GraphDocument
 				foreach ( var port in definition.Outputs ) ExposeOutput( id, port );
 			}
 		}
-		if ( outputNames.Count == 0 ) throw new InvalidDataException( "Select a node with an output to extract." );
+		if ( outputs.Count == 0 ) throw new InvalidDataException( "Select a node with an output to extract." );
+		// A reroute can depend on an input encountered after its consumer.
+		foreach ( var (name, type, source) in outputs )
+			function.AddFunctionOutput( name, type, source );
+
 		var position = roots[0].Position;
 		var reference = new FunctionReference( asset, function.DescribeInterface() );
 		return (function, caller =>
@@ -167,8 +172,8 @@ internal sealed partial class GraphDocument
 
 		GraphNode AddArgument( OutputSocket source, string label )
 		{
-			var (title, width, kind) = Socket( source.Node, source.Output );
-			var parameter = Parameter( label ?? title, width, null, kind, SourceTextureKind( FindNode( source.Node ), source.Output ) );
+			var (title, width, kind, texture) = Socket( source.Node, source.Output );
+			var parameter = Parameter( label ?? title, width, null, kind, texture );
 			inputs.Add( parameter.Declaration.Name, source );
 			return parameter;
 		}
@@ -179,24 +184,26 @@ internal sealed partial class GraphDocument
 			return UniqueName( ReservedPortName( label ) ? label + " Value" : label, names );
 		}
 
-		(string Name, int Width, NumberKind Kind) Socket( string source, string port )
+		(string Name, int Width, NumberKind Kind, string Texture) Socket( string source, string port )
 		{
 			var node = FindNode( source );
 			if ( ResolveOutput( node, ref port, allowDefault: false, out var definition ) is {} error )
 				throw GraphCompileException.At( source, port, error );
 			var label = node.GroupPortLabel( definition, port, true );
-			return (string.IsNullOrWhiteSpace( label ) ? port : label, SourceTextureKind( node, port ) != null ? 0 : FunctionPortWidth( source, port, definition ), definition.PortKind( port, true ));
+			// A function argument or return can't supply the consumer's default texture.
+			var texture = ConnectedTextureKind( node, port, out var empty );
+			if ( empty != null && InputTextureKind( empty, "Input" ) != null )
+				throw GraphCompileException.At( empty.Id, "Input", "Connect a texture to the reroute before extraction." );
+			var width = texture == null ? FunctionPortWidth( source, port, definition ) : 0;
+			return (string.IsNullOrWhiteSpace( label ) ? port : label, width, definition.PortKind( port, true ), texture);
 		}
 
 		string ExposeOutput( string source, string port, string label = null )
 		{
 			if ( pins.TryGetValue( (source, port, true), out var existing ) ) return existing;
-			var (title, width, kind) = Socket( source, port );
+			var (title, width, kind, texture) = Socket( source, port );
 			var name = Name( label ?? title, outputNames );
-			if ( width == 0 ) // Texture outputs inherit their type from the wire.
-				function.AddFunctionOutput( name, null, source, port );
-			else
-				function.AddFunctionOutput( name, width, source, port, kind );
+			outputs.Add( (name, FunctionGraph.TextureType( texture ) ?? OutputType( width, kind ), new( source, port )) );
 			pins.Add( (source, port, true), name );
 			return name;
 		}

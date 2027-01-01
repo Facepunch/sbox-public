@@ -9,6 +9,7 @@
     <AssemblyName>Microsoft.AspNetCore.Components</AssemblyName>
     <PackageId>Microsoft.AspNetCore.Components</PackageId>
     <NoWarn>1701;1702;1591</NoWarn>
+    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	  <LangVersion>latest</LangVersion>
   </PropertyGroup>
   

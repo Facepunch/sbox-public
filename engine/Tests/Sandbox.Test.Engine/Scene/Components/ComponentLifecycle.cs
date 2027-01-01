@@ -108,6 +108,59 @@ public class ComponentLifecycleTest : SceneTest
 	}
 
 	/// <summary>
+	/// In a batch the callbacks of a destroyed component run later. Enabling it
+	/// before then doesn't bring it back, it still gets its OnDisabled.
+	/// </summary>
+	[TestMethod]
+	public void EnablingWhileBeingDestroyedStillDisables()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		var comp = go.Components.Create<LifecycleProbeComponent>();
+
+		using ( CallbackBatch.Batch() )
+		{
+			comp.Destroy();
+			comp.Enabled = true;
+
+			Assert.IsFalse( comp.Active );
+		}
+
+		Assert.IsFalse( comp.IsValid );
+		CollectionAssert.AreEqual( new List<string> { "Enabled", "Disabled", "Destroy" }, comp.Order );
+	}
+
+	/// <summary>
+	/// A Rigidbody and collider enabled while being destroyed stop listening to
+	/// the transform, so moving the GameObject afterwards doesn't throw.
+	/// </summary>
+	[TestMethod]
+	public void PhysicsEnabledWhileBeingDestroyedStopsFollowingTransform()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		var body = go.Components.Create<Rigidbody>();
+		var collider = go.Components.Create<BoxCollider>();
+
+		using ( CallbackBatch.Batch() )
+		{
+			body.Destroy();
+			body.Enabled = true;
+			collider.Destroy();
+			collider.Enabled = true;
+		}
+
+		Assert.IsNull( go.Transform.OnTransformChanged );
+		Assert.IsNull( go.Transform.OnTransformChangedInternal );
+
+		go.WorldPosition = new Vector3( 10, 0, 0 );
+	}
+
+	/// <summary>
 	/// DestroyGameObject destroys the whole owning GameObject, not just the
 	/// component. The object goes through the usual deferred delete, so it dies
 	/// on the next tick along with the component.

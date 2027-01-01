@@ -1,4 +1,5 @@
 using Editor;
+using System;
 using System.Linq;
 
 namespace EditorTests.Widgets;
@@ -55,6 +56,56 @@ public class TitleBarTests : WidgetTest
 		window.Show();
 		PostedEvents.Flush();
 		Assert.IsTrue( window.MenuWidget.GetDescendants<WindowControlButton>().All( x => x.Hidden ) );
+	}
+
+	/// <summary>
+	/// Under a Linux window manager's title bar there's only a row here while there's a menu to put in it.
+	/// </summary>
+	[TestMethod]
+	public void SystemFramesOnLinuxOnlyHaveARowForTheMenu()
+	{
+		var window = Window( new FramedWindow( false ) { StatusBar = null, Size = new Vector2( 600, 400 ), Canvas = new TestWidget() } );
+		window.Show();
+
+		void HasRow( bool expected )
+		{
+			PostedEvents.Flush();
+			expected |= !OperatingSystem.IsLinux();
+			Assert.AreEqual( expected, window.MenuWidget.Visible );
+			Assert.AreEqual( expected ? TitleBar.BarHeight : 0, window.Canvas.Position.y );
+		}
+
+		HasRow( false );
+
+		// Asking for the menu doesn't put anything in it
+		var menu = window.MenuBar;
+		HasRow( false );
+
+		var file = menu.AddMenu( "File" );
+		HasRow( true );
+		file.Destroy();
+		HasRow( false );
+
+		menu.AddMenu( "Edit" );
+		HasRow( true );
+		menu.Clear();
+		HasRow( false );
+	}
+
+	/// <summary>
+	/// A menu that's there before the window is shown has its row, and a window that draws its own frame always does.
+	/// </summary>
+	[TestMethod]
+	public void TheRowIsThereWhenItsNeeded()
+	{
+		Assert.IsTrue( _bar.Visible );
+
+		var window = Window( new FramedWindow( false ) { StatusBar = null, Size = new Vector2( 600, 400 ), Canvas = new TestWidget() } );
+		window.MenuBar.AddMenu( "File" );
+		window.Show();
+		PostedEvents.Flush();
+		Assert.IsTrue( window.MenuWidget.Visible && window.MenuBar.Visible );
+		Assert.AreEqual( TitleBar.BarHeight, window.Canvas.Position.y );
 	}
 
 	[TestMethod]

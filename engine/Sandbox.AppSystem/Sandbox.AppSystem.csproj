@@ -10,15 +10,8 @@
     <PackageId>Sandbox.AppSystem</PackageId>
     <OutputPath>..\..\game\bin\managed</OutputPath>
     <NoWarn>1701;1702;1591</NoWarn>
+    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	<LangVersion>latest</LangVersion>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,5 +21,4 @@
     <ProjectReference Include="..\Sandbox.Tools\Sandbox.Tools.csproj" />
   </ItemGroup>
 
-  
 </Project>
