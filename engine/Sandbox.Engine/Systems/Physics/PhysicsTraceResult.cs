@@ -87,40 +87,6 @@ public struct PhysicsTraceResult
 	public readonly float Distance => Vector3.DistanceBetween( StartPosition, EndPosition );
 
 	internal PhysicsTrace.Request.Shape StartShape;
-
-	internal unsafe static PhysicsTraceResult From( in PhysicsTrace.Result result, in PhysicsTrace.Request.Shape shape )
-	{
-		var rawTags = new TagBuffer16();
-
-		for ( var i = 0; i < 16; i++ )
-		{
-			if ( result.Tags[i] == 0 ) break;
-			rawTags.AddUnique( result.Tags[i] );
-		}
-
-		var direction = Vector3.Direction( result.StartPos, result.EndPos );
-
-		return new PhysicsTraceResult
-		{
-			Hit = result.Fraction < 1,
-			StartedSolid = result.StartedInSolid != 0,
-			StartPosition = result.StartPos,
-			EndPosition = result.EndPos,
-			HitPosition = result.HitPos,
-			Normal = result.Normal,
-			Fraction = result.Fraction,
-			Direction = direction,
-			Triangle = result.TriangleIndex,
-			_rawTags = rawTags,
-
-			// TODO - maybe we populate these on access?
-			Surface = Surface.FindByIndex( result.SurfaceProperty ),
-			Body = HandleIndex.Get<PhysicsBody3d>( result.PhysicsBodyHandle )?.SelfOrParent,
-			Shape = HandleIndex.Get<PhysicsShape3d>( result.PhysicsShapeHandle )?.Owner,
-
-			StartShape = shape
-		};
-	}
 }
 
 internal unsafe struct TagBuffer16

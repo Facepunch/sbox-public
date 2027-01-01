@@ -189,13 +189,13 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		return RayIntersects( ray, distance, out position, out normal, out _ );
 	}
 
-	internal unsafe bool RayIntersects( Ray ray, float distance, out Vector3 position, out Vector3 normal, out float fraction )
+	internal bool RayIntersects( Ray ray, float distance, out Vector3 position, out Vector3 normal, out float fraction )
 	{
 		position = default;
 		normal = WorldTransform.Rotation.Up;
 		fraction = 1f;
 
-		// Read once: the native cast trusts the checked length, and a swap between reads would break it
+		// Read once: the cast trusts the checked length, and a swap between reads would break it
 		var storage = Storage;
 		if ( storage?.HeightMap is not { } heightMap )
 			return false;
@@ -224,28 +224,12 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		// Transform ray into local space
 		ray = ray.ToLocal( WorldTransform.ToWorld( offset ) );
 
-		fixed ( ushort* heights = &heightMap[0] )
-		{
-			if ( g_pPhysicsSystem.CastHeightField(
-				out position,
-				out normal,
-				out fraction,
-				ray.Position,
-				ray.ProjectSafe( distance ),
-				(IntPtr)heights,
-				resolution,
-				resolution,
-				sizeScale,
-				heightScale ) )
-			{
-				position = offset.PointToWorld( position );
-				normal = offset.NormalToWorld( normal );
+		if ( !Box3dWorld.CastHeightField( ray.Position, ray.ProjectSafe( distance ), heightMap, resolution, sizeScale, heightScale, out position, out normal, out fraction ) )
+			return false;
 
-				return true;
-			}
-		}
-
-		return false;
+		position = offset.PointToWorld( position );
+		normal = offset.NormalToWorld( normal );
+		return true;
 	}
 
 	private void CreateTextureMaps()

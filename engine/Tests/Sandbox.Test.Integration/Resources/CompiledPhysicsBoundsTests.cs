@@ -374,7 +374,7 @@ public class CompiledPhysicsBoundsTests
 		var world = new PhysicsWorld();
 		try
 		{
-			var group = ((PhysicsWorld3d)world._world).native.CreateAggregateInstance( physics.ResourcePath, Transform.Zero, 0, PhysicsMotionType.Static );
+			var group = world._world.SetupPhysicsFromResource( physics.ResourcePath, Transform.Zero, PhysicsMotionType.Static );
 
 			Assert.IsNotNull( group );
 			Assert.AreEqual( 3, group.BodyCount );

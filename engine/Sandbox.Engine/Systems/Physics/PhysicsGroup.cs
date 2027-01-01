@@ -1,42 +1,25 @@
-using NativeEngine;
-
 namespace Sandbox
 {
 	/// <summary>
 	/// Represents a set of <see cref="PhysicsBody">PhysicsBody</see> objects. Think ragdoll.
 	/// </summary>
 	[Expose, ActionGraphIgnore]
-	public sealed class PhysicsGroup : IHandle
+	public sealed class PhysicsGroup : IValid
 	{
-		#region IHandle
-		//
-		// A pointer to the actual native object
-		//
-		internal IPhysAggregateInstance native;
+		internal readonly PhysicsGroupInternal _group;
 
-		//
-		// IHandle implementation
-		//
-		internal int HandleValue { get; set; }
-		void IHandle.HandleInit( IntPtr ptr )
-		{
-			native = ptr;
-		}
-		void IHandle.HandleDestroy()
-		{
-			native = IntPtr.Zero;
-		}
-		bool IHandle.HandleValid() => !native.IsNull;
-		#endregion
+		bool IValid.IsValid => _group.IsValid;
 
-		internal PhysicsGroup() { }
-		internal PhysicsGroup( HandleCreationData _ ) { }
+		internal PhysicsGroup( PhysicsGroupInternal group )
+		{
+			_group = group;
+		}
 
 		/// <summary>
 		/// The world in which this group belongs
 		/// </summary>
 		[ActionGraphInclude]
-		public PhysicsWorld World => native.GetWorld()?.Owner;
+		public PhysicsWorld World => _group.World?.Owner;
 
 		/// <summary>
 		/// Returns position of the first physics body of this group, or zero vector if it has none.
@@ -46,7 +29,7 @@ namespace Sandbox
 		/// </remarks>
 		public Vector3 Pos
 		{
-			get => native.GetOrigin();
+			get => _group.Position;
 		}
 
 		/// <summary>
@@ -55,7 +38,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public Vector3 MassCenter
 		{
-			get => native.GetMassCenter();
+			get => _group.MassCenter;
 		}
 
 		/// <summary>
@@ -65,7 +48,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public void AddVelocity( Vector3 vel )
 		{
-			native.AddVelocity( vel );
+			_group.AddVelocity( vel );
 		}
 
 		/// <summary>
@@ -75,7 +58,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public void AddAngularVelocity( Vector3 vel )
 		{
-			native.AddAngularVelocity( vel );
+			_group.AddAngularVelocity( vel );
 		}
 
 		/// <summary>
@@ -135,7 +118,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public Vector3 Velocity
 		{
-			set => native.SetVelocity( value );
+			set => _group.Velocity = value;
 		}
 
 		/// <summary>
@@ -144,7 +127,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public Vector3 AngularVelocity
 		{
-			set => native.SetAngularVelocity( value );
+			set => _group.AngularVelocity = value;
 		}
 
 		/// <summary>
@@ -154,13 +137,8 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public bool Sleeping
 		{
-			get => native.IsAsleep();
-
-			set
-			{
-				if ( value ) native.PutToSleep();
-				else native.WakeUp();
-			}
+			get => _group.Sleeping;
+			set => _group.Sleeping = value;
 		}
 
 		/// <summary>
@@ -186,8 +164,8 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public float Mass
 		{
-			get => native.GetTotalMass();
-			set => native.SetTotalMass( value );
+			get => _group.Mass;
+			set => _group.Mass = value;
 		}
 
 		/// <summary>
@@ -196,7 +174,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public float LinearDamping
 		{
-			set => native.SetLinearDamping( value );
+			set => _group.LinearDamping = value;
 		}
 
 		/// <summary>
@@ -205,7 +183,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public float AngularDamping
 		{
-			set => native.SetAngularDamping( value );
+			set => _group.AngularDamping = value;
 		}
 
 		/// <summary>
@@ -230,7 +208,7 @@ namespace Sandbox
 		/// so the others keep their index and this doesn't shrink.
 		/// </summary>
 		[ActionGraphInclude]
-		public int BodyCount => native.GetBodyCount();
+		public int BodyCount => _group.BodyCount;
 
 		/// <summary>
 		/// Gets a <see cref="PhysicsBody"/> at given index within this physics group. See <see cref="BodyCount"/>.
@@ -238,7 +216,7 @@ namespace Sandbox
 		/// </summary>
 		/// <param name="groupIndex">Index for the body to look up, in range from 0 to <see cref="BodyCount"/>.</param>
 		[ActionGraphInclude, Pure]
-		public PhysicsBody GetBody( int groupIndex ) => native.GetBodyHandle( groupIndex )?.Owner; // Throw on OOB
+		public PhysicsBody GetBody( int groupIndex ) => _group.GetBody( groupIndex )?.Owner;
 
 		/// <summary>
 		/// Returns a <see cref="PhysicsBody"/> by its <see cref="PhysicsBody.GroupName"/> within this group.
@@ -246,7 +224,7 @@ namespace Sandbox
 		/// <param name="groupName">Name of the physics body to look up.</param>
 		/// <returns>The physics body, or null if body with given name is not found.</returns>
 		[ActionGraphInclude, Pure]
-		public PhysicsBody GetBody( string groupName ) => native.FindBodyByName( groupName )?.Owner;
+		public PhysicsBody GetBody( string groupName ) => _group.GetBody( groupName )?.Owner;
 
 		/// <summary>
 		/// Any and all joints that are attached to any body in this group.
@@ -256,20 +234,12 @@ namespace Sandbox
 		{
 			get
 			{
-				var jointCount = native.GetJointCount();
+				var jointCount = _group.JointCount;
 				for ( int i = 0; i < jointCount; ++i )
 				{
-					if ( native.GetJointHandle( i )?.Owner is { } joint )
+					if ( _group.GetJoint( i )?.Owner is { } joint )
 						yield return joint;
 				}
-			}
-		}
-
-		internal void RemoveJoint( PhysicsJoint joint )
-		{
-			if ( joint.IsValid() && joint._joint is PhysicsJoint3d joint3d )
-			{
-				native.RemoveJoint( joint3d );
 			}
 		}
 
@@ -279,7 +249,7 @@ namespace Sandbox
 		[ActionGraphInclude]
 		public void SetSurface( string name )
 		{
-			native.SetSurfaceProperties( name );
+			_group.SetSurface( name );
 		}
 
 		/// <summary>
@@ -287,11 +257,10 @@ namespace Sandbox
 		/// </summary>
 		public void Remove()
 		{
-			var physicsWorld = native.GetWorld();
-			if ( physicsWorld is null ) return;
+			if ( !_group.IsValid ) return;
 
-			physicsWorld.AssertThread();
-			physicsWorld.native.DestroyAggregateInstance( this );
+			_group.World.AssertThread();
+			_group.Remove();
 		}
 	}
 }

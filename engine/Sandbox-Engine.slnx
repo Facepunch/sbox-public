@@ -97,6 +97,14 @@
   <Folder Name="/Third Party/">
     <Project Path="Microsoft.AspNetCore.Components/Microsoft.AspNetCore.Components.csproj" />
     <Project Path="ThirdParty/Topten.RichTextKit/Topten.RichTextKit.csproj" />
+    <Project Path="ThirdParty/box2d/box2d_win64.vcxproj" Id="c597449f-a21d-d98b-424a-63319e284a33">
+      <Build Solution="*|Any CPU" Project="false" />
+      <Build Solution="*|x86" Project="false" />
+    </Project>
+    <Project Path="ThirdParty/box3d/box3d_win64.vcxproj" Id="e45c089c-e249-905f-aa20-a68d4956e768">
+      <Build Solution="*|Any CPU" Project="false" />
+      <Build Solution="*|x86" Project="false" />
+    </Project>
   </Folder>
   <Folder Name="/Tools/">
     <Project Path="Definitions/Definitions.csproj" />

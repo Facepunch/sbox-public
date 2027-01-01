@@ -1,0 +1,681 @@
+created valid	1
+created bodies	3
+created joints	0
+created position	0 0 80
+created center	31.0039 3.422859 90.91974
+created mass	65.34105
+created sleeping	0
+created Root 0 motion	0 0 80 0 0 0 0 0 0
+created Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+created Root 0 bounds	-4.8 -3.8 76.2 18.8 9.8 90.8
+created Root 0 type Dynamic 1 0.1 0.4	2
+created Root 0 turn	1 0 0
+created Root 0 SHAPE_SPHERE 	0
+created Root 0 SHAPE_CAPSULE 	0
+created box 1 motion	40 5 90 0 0 0 0 0 0
+created box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+created box 1 bounds	30.38003 -8.630768 79.38139 52.90974 16.07675 104.9377
+created box 1 type Dynamic 1 0 0	1
+created box 1 turn	0.8137978 0.4698463 -0.3420201
+created box 1 SHAPE_HULL 	0
+created hull 2 motion	-40 5 100 0 0 0 0 0 0
+created hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+created hull 2 bounds	-52.47623 -7.827424 90.24274 -27.11587 18.17244 111.6268
+created hull 2 type Dynamic 1 0 0	1
+created hull 2 turn	-0.6040229 0.7198462 0.3420202
+created hull 2 SHAPE_HULL 	0
+fell valid	1
+fell bodies	3
+fell joints	0
+fell position	9.15542 7.138684 9.436811
+fell center	33.83755 -1.53204 6.343602
+fell mass	65.34105
+fell sleeping	0
+fell Root 0 motion	9.15542 7.138684 9.436811 16.03135 29.24644 2.124783 -4.85825 2.625986 0.006660056
+fell Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+fell Root 0 bounds	5.979042 0.949605 0.1849046 26.32964 16.37168 12.43681
+fell Root 0 type Dynamic 1 0.1 0.4	2
+fell Root 0 turn	0.7546012 -0.4850008 -0.4419858
+fell Root 0 SHAPE_SPHERE 	0
+fell Root 0 SHAPE_CAPSULE 	0
+fell box 1 motion	41.63916 -2.297929 6.30311 7.602227 -8.029771 -4.31185 -0.3515152 -0.3718492 0.000137775
+fell box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+fell box 1 bounds	31.54897 -16.56567 -3.170722 55.45764 7.269093 15.72127
+fell box 1 type Dynamic 1 0 0	1
+fell box 1 turn	0.7341768 0.586354 -0.3423063
+fell box 1 SHAPE_HULL 	0
+fell hull 2 motion	-47.27475 10.70434 7.673647 -36.15916 34.98204 -19.74275 -4.586385 -4.743387 -0.000939546
+fell hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+fell hull 2 bounds	-61.03939 -1.83745 -4.853665 -34.71521 24.69298 20.68547
+fell hull 2 type Dynamic 1 0 0	1
+fell hull 2 turn	-0.2985753 0.4723248 -0.8293144
+fell hull 2 SHAPE_HULL 	0
+pushed valid	1
+pushed bodies	3
+pushed joints	0
+pushed position	9.15542 7.138684 9.436811
+pushed center	33.83755 -1.53204 6.343602
+pushed mass	65.34105
+pushed sleeping	0
+pushed Root 0 motion	9.15542 7.138684 9.436811 20 10 80 1 1 2
+pushed Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+pushed Root 0 bounds	5.979042 0.949605 0.1849046 26.32964 16.37168 12.43681
+pushed Root 0 type Dynamic 1 0.2 0.3	2
+pushed Root 0 turn	0.7546012 -0.4850008 -0.4419858
+pushed Root 0 SHAPE_SPHERE 	0
+pushed Root 0 SHAPE_CAPSULE 	0
+pushed box 1 motion	41.63916 -2.297929 6.30311 20 10 80 1 1 2
+pushed box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+pushed box 1 bounds	31.54897 -16.56567 -3.170722 55.45764 7.269093 15.72127
+pushed box 1 type Dynamic 1 0.2 0.3	1
+pushed box 1 turn	0.7341768 0.586354 -0.3423063
+pushed box 1 SHAPE_HULL 	0
+pushed hull 2 motion	-47.27475 10.70434 7.673647 20 10 80 1 1 2
+pushed hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+pushed hull 2 bounds	-61.03939 -1.83745 -4.853665 -34.71521 24.69298 20.68547
+pushed hull 2 type Dynamic 1 0.2 0.3	1
+pushed hull 2 turn	-0.2985753 0.4723248 -0.8293144
+pushed hull 2 SHAPE_HULL 	0
+flew valid	1
+flew bodies	3
+flew joints	0
+flew position	13.72981 6.974347 11.52336
+flew center	37.11207 0.1091874 8.185206
+flew mass	65.34105
+flew sleeping	0
+flew Root 0 motion	13.72981 6.974347 11.52336 19.34457 9.672283 -53.81278 0.9541481 0.9338167 1.909639
+flew Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+flew Root 0 bounds	8.790641 3.974347 0.004858971 29.80928 17.35781 14.58058
+flew Root 0 type Dynamic 1 0.2 0.3	2
+flew Root 0 turn	0.7721371 -0.1458232 -0.6184982
+flew Root 0 SHAPE_SPHERE 	0
+flew Root 0 SHAPE_CAPSULE 	0
+flew box 1 motion	44.32154 -1.432303 8.81846 19.34457 9.672283 -53.81278 1.067659 0.8338434 1.894353
+flew box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+flew box 1 bounds	34.30967 -13.91173 -2.808463 59.24475 7.899117 19.04222
+flew box 1 type Dynamic 1 0.2 0.3	1
+flew box 1 turn	0.4490674 0.8383547 -0.3090308
+flew box 1 SHAPE_HULL 	0
+flew hull 2 motion	-44.10736 12.42236 9.531824 19.34457 9.672283 -53.81278 0.9512573 0.9512574 1.902515
+flew hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+flew hull 2 bounds	-58.32028 1.601552 -3.352479 -31.37068 24.13452 23.31426
+flew hull 2 type Dynamic 1 0.2 0.3	1
+flew hull 2 turn	-0.5752437 0.4530819 -0.6810374
+flew hull 2 SHAPE_HULL 	0
+heavier valid	1
+heavier bodies	3
+heavier joints	0
+heavier position	13.72981 6.974347 11.52336
+heavier center	37.11207 0.1091872 8.185205
+heavier mass	50
+heavier sleeping	0
+heavier Root 0 motion	13.72981 6.974347 11.52336 19.34457 9.672283 -53.81278 0.9541481 0.9338167 1.909639
+heavier Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+heavier Root 0 bounds	8.790641 3.974347 0.004858971 29.80928 17.35781 14.58058
+heavier Root 0 type Dynamic 1 0.2 0.3	2
+heavier Root 0 turn	0.7721371 -0.1458232 -0.6184982
+heavier Root 0 SHAPE_SPHERE 	0
+heavier Root 0 SHAPE_CAPSULE 	0
+heavier box 1 motion	44.32154 -1.432303 8.81846 19.34457 9.672283 -53.81278 1.067659 0.8338434 1.894353
+heavier box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+heavier box 1 bounds	34.30967 -13.91173 -2.808463 59.24475 7.899117 19.04222
+heavier box 1 type Dynamic 1 0.2 0.3	1
+heavier box 1 turn	0.4490674 0.8383547 -0.3090308
+heavier box 1 SHAPE_HULL 	0
+heavier hull 2 motion	-44.10736 12.42236 9.531824 19.34457 9.672283 -53.81278 0.9512573 0.9512574 1.902515
+heavier hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+heavier hull 2 bounds	-58.32028 1.601552 -3.352479 -31.37068 24.13452 23.31426
+heavier hull 2 type Dynamic 1 0.2 0.3	1
+heavier hull 2 turn	-0.5752437 0.4530819 -0.6810374
+heavier hull 2 SHAPE_HULL 	0
+rebuilt valid	1
+rebuilt bodies	3
+rebuilt joints	0
+rebuilt position	13.72981 6.974347 11.52336
+rebuilt center	37.11207 0.1091872 8.185205
+rebuilt mass	50
+rebuilt sleeping	0
+rebuilt Root 0 motion	13.72981 6.974347 11.52336 19.34457 9.672283 -53.81278 0.9541481 0.9338167 1.909639
+rebuilt Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+rebuilt Root 0 bounds	8.790641 3.974347 0.004858971 29.80928 17.35781 14.58058
+rebuilt Root 0 type Dynamic 1 0.2 0.3	2
+rebuilt Root 0 turn	0.7721371 -0.1458232 -0.6184982
+rebuilt Root 0 SHAPE_SPHERE 	0
+rebuilt Root 0 SHAPE_CAPSULE 	0
+rebuilt box 1 motion	44.32154 -1.432303 8.81846 19.34457 9.672283 -53.81278 1.067659 0.8338434 1.894353
+rebuilt box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+rebuilt box 1 bounds	34.30967 -13.91173 -2.808463 59.24475 7.899117 19.04222
+rebuilt box 1 type Dynamic 1 0.2 0.3	1
+rebuilt box 1 turn	0.4490674 0.8383547 -0.3090308
+rebuilt box 1 SHAPE_HULL 	0
+rebuilt hull 2 motion	-44.10736 12.42236 9.531824 19.34457 9.672283 -53.81278 0.9512573 0.9512574 1.902515
+rebuilt hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+rebuilt hull 2 bounds	-58.32028 1.601552 -3.352479 -31.37068 24.13452 23.31426
+rebuilt hull 2 type Dynamic 1 0.2 0.3	1
+rebuilt hull 2 turn	-0.5752437 0.4530819 -0.6810374
+rebuilt hull 2 SHAPE_HULL 	0
+asleep valid	1
+asleep bodies	3
+asleep joints	0
+asleep position	13.72981 6.974347 11.52336
+asleep center	37.11207 0.1091872 8.185205
+asleep mass	50
+asleep sleeping	1
+asleep Root 0 motion	13.72981 6.974347 11.52336 0 0 0 0 0 0
+asleep Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+asleep Root 0 bounds	8.790641 3.974347 0.004858971 29.80928 17.35781 14.58058
+asleep Root 0 type Dynamic 1 0.2 0.3	2
+asleep Root 0 turn	0.7721371 -0.1458232 -0.6184982
+asleep Root 0 SHAPE_SPHERE 	0
+asleep Root 0 SHAPE_CAPSULE 	0
+asleep box 1 motion	44.32154 -1.432303 8.81846 0 0 0 0 0 0
+asleep box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+asleep box 1 bounds	34.30967 -13.91173 -2.808463 59.24475 7.899117 19.04222
+asleep box 1 type Dynamic 1 0.2 0.3	1
+asleep box 1 turn	0.4490674 0.8383547 -0.3090308
+asleep box 1 SHAPE_HULL 	0
+asleep hull 2 motion	-44.10736 12.42236 9.531824 0 0 0 0 0 0
+asleep hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+asleep hull 2 bounds	-58.32028 1.601552 -3.352479 -31.37068 24.13452 23.31426
+asleep hull 2 type Dynamic 1 0.2 0.3	1
+asleep hull 2 turn	-0.5752437 0.4530819 -0.6810374
+asleep hull 2 SHAPE_HULL 	0
+awake valid	1
+awake bodies	3
+awake joints	0
+awake position	13.72981 6.974347 11.52336
+awake center	37.11207 0.1091872 8.185205
+awake mass	50
+awake sleeping	0
+awake Root 0 motion	13.72981 6.974347 11.52336 0 0 0 0 0 0
+awake Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+awake Root 0 bounds	8.790641 3.974347 0.004858971 29.80928 17.35781 14.58058
+awake Root 0 type Dynamic 1 0.2 0.3	2
+awake Root 0 turn	0.7721371 -0.1458232 -0.6184982
+awake Root 0 SHAPE_SPHERE 	0
+awake Root 0 SHAPE_CAPSULE 	0
+awake box 1 motion	44.32154 -1.432303 8.81846 0 0 0 0 0 0
+awake box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+awake box 1 bounds	34.30967 -13.91173 -2.808463 59.24475 7.899117 19.04222
+awake box 1 type Dynamic 1 0.2 0.3	1
+awake box 1 turn	0.4490674 0.8383547 -0.3090308
+awake box 1 SHAPE_HULL 	0
+awake hull 2 motion	-44.10736 12.42236 9.531824 0 0 0 0 0 0
+awake hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+awake hull 2 bounds	-58.32028 1.601552 -3.352479 -31.37068 24.13452 23.31426
+awake hull 2 type Dynamic 1 0.2 0.3	1
+awake hull 2 turn	-0.5752437 0.4530819 -0.6810374
+awake hull 2 SHAPE_HULL 	0
+without root valid	1
+without root bodies	3
+without root joints	0
+without root position	44.32154 -1.432303 8.81846
+without root center	41.66236 -2.152802 8.209504
+without root mass	40.81741
+without root sleeping	0
+without root box 1 motion	44.32154 -1.432303 8.81846 0 0 0 0 0 0
+without root box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+without root box 1 bounds	34.30967 -13.91173 -2.808463 59.24475 7.899117 19.04222
+without root box 1 type Dynamic 1 0.2 0.3	1
+without root box 1 turn	0.4490674 0.8383547 -0.3090308
+without root box 1 SHAPE_HULL 	0
+without root hull 2 motion	-44.10736 12.42236 9.531824 0 0 0 0 0 0
+without root hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+without root hull 2 bounds	-58.32028 1.601552 -3.352479 -31.37068 24.13452 23.31426
+without root hull 2 type Dynamic 1 0.2 0.3	1
+without root hull 2 turn	-0.5752437 0.4530819 -0.6810374
+without root hull 2 SHAPE_HULL 	0
+created valid	1
+created bodies	3
+created joints	0
+created position	30 -20 140
+created center	40.91974 11.0039 143.4229
+created mass	65.34105
+created sleeping	0
+created Root 0 motion	30 -20 140 0 0 0 0 0 0
+created Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+created Root 0 bounds	26.2 -24.8 136.2 40.8 -1.2 149.8
+created Root 0 type Dynamic 1 0.1 0.4	2
+created Root 0 turn	0 1 0
+created Root 0 SHAPE_SPHERE 	0
+created Root 0 SHAPE_CAPSULE 	0
+created box 1 motion	40 20 145 0 0 0 0 0 0
+created box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+created box 1 bounds	29.3814 10.38003 131.3692 54.93768 32.90974 156.0768
+created box 1 type Dynamic 1 0 0	1
+created box 1 turn	-0.3420201 0.8137978 0.4698464
+created box 1 SHAPE_HULL 	0
+created hull 2 motion	50 -60 145 0 0 0 0 0 0
+created hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+created hull 2 bounds	40.24274 -72.47624 132.1726 61.62676 -47.11587 158.1725
+created hull 2 type Dynamic 1 0 0	1
+created hull 2 turn	0.3420202 -0.6040229 0.7198462
+created hull 2 SHAPE_HULL 	0
+fell valid	1
+fell bodies	3
+fell joints	0
+fell position	29.30178 -19.62448 3.434649
+fell center	36.95512 1.41095 8.573641
+fell mass	65.34105
+fell sleeping	0
+fell Root 0 motion	29.30178 -19.62448 3.434649 -20.87307 8.958506 0.9484868 -1.023864 -4.660695 0.1995784
+fell Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+fell Root 0 bounds	25.36707 -24.11938 -0.3653514 38.96707 -0.7695305 14.16868
+fell Root 0 type Dynamic 1 0.1 0.4	2
+fell Root 0 turn	0.004658818 0.9968553 -0.07910621
+fell Root 0 SHAPE_SPHERE 	0
+fell Root 0 SHAPE_CAPSULE 	0
+fell box 1 motion	35.5232 7.967734 7.24351 -28.991 -129.1692 65.96151 4.421061 -4.23157 -1.321144
+fell box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+fell box 1 bounds	26.0532 -0.742979 -1.720909 49.03309 18.93056 20.02989
+fell box 1 type Dynamic 1 0 0	1
+fell box 1 turn	-0.6678339 -0.06092668 0.7418127
+fell box 1 SHAPE_HULL 	0
+fell hull 2 motion	46.72255 -60.644 9.638057 -37.80193 -7.486496 -16.25187 0.9593042 -5.24387 -0.7220189
+fell hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+fell hull 2 bounds	37.49585 -73.01709 -2.219298 57.53987 -48.03399 22.58821
+fell hull 2 type Dynamic 1 0 0	1
+fell hull 2 turn	0.004308045 -0.6844532 0.7290443
+fell hull 2 SHAPE_HULL 	0
+pushed valid	1
+pushed bodies	3
+pushed joints	0
+pushed position	29.30178 -19.62448 3.434649
+pushed center	36.95512 1.41095 8.573641
+pushed mass	65.34105
+pushed sleeping	0
+pushed Root 0 motion	29.30178 -19.62448 3.434649 20 10 80 1 1 2
+pushed Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+pushed Root 0 bounds	25.36707 -24.11938 -0.3653514 38.96707 -0.7695305 14.16868
+pushed Root 0 type Dynamic 1 0.2 0.3	2
+pushed Root 0 turn	0.004658818 0.9968553 -0.07910621
+pushed Root 0 SHAPE_SPHERE 	0
+pushed Root 0 SHAPE_CAPSULE 	0
+pushed box 1 motion	35.5232 7.967734 7.24351 20 10 80 1 1 2
+pushed box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+pushed box 1 bounds	26.0532 -0.742979 -1.720909 49.03309 18.93056 20.02989
+pushed box 1 type Dynamic 1 0.2 0.3	1
+pushed box 1 turn	-0.6678339 -0.06092668 0.7418127
+pushed box 1 SHAPE_HULL 	0
+pushed hull 2 motion	46.72255 -60.644 9.638057 20 10 80 1 1 2
+pushed hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+pushed hull 2 bounds	37.49585 -73.01709 -2.219298 57.53987 -48.03399 22.58821
+pushed hull 2 type Dynamic 1 0.2 0.3	1
+pushed hull 2 turn	0.004308045 -0.6844532 0.7290443
+pushed hull 2 SHAPE_HULL 	0
+flew valid	1
+flew bodies	3
+flew joints	0
+flew position	33.60667 -18.2924 4.949144
+flew center	40.23216 3.049473 10.41525
+flew mass	65.34105
+flew sleeping	0
+flew Root 0 motion	33.60667 -18.2924 4.949144 19.34457 9.672283 -53.81278 0.8489749 0.9859625 1.935755
+flew Root 0 mass	12 1999.998 4.103064 1.852875 3.426437 160.4565 386.5849 352.6684
+flew Root 0 bounds	30.31139 -21.67005 1.949144 42.31139 0.3405418 14.79723
+flew Root 0 type Dynamic 1 0.2 0.3	2
+flew Root 0 turn	-0.3155512 0.9437966 0.09836429
+flew Root 0 SHAPE_SPHERE 	0
+flew Root 0 SHAPE_CAPSULE 	0
+flew box 1 motion	38.90102 9.256523 9.224421 19.34457 9.672283 -53.81278 0.8735788 1.067742 1.873996
+flew box 1 mass	50.34105 1999.998 0 0 3.000001 1678.036 1342.429 872.5786
+flew box 1 bounds	27.91421 -1.669945 0.7246563 53.72617 23.13457 21.26753
+flew box 1 type Dynamic 1 0.2 0.3	1
+flew box 1 turn	-0.4618864 -0.3680874 0.8069528
+flew box 1 SHAPE_HULL 	0
+flew hull 2 motion	50.08306 -59.10721 11.4888 19.34457 9.672283 -53.81278 0.9512574 0.9512574 1.902515
+flew hull 2 mass	3 1999.998 -0.2386141 0.1778159 0.1812187 132.4086 145.15 140.1963
+flew hull 2 bounds	38.36121 -72.40589 0.3952496 63.42141 -45.20742 23.48012
+flew hull 2 type Dynamic 1 0.2 0.3	1
+flew hull 2 turn	0.3460275 -0.7348136 0.5833644
+flew hull 2 SHAPE_HULL 	0
+heavier valid	1
+heavier bodies	3
+heavier joints	0
+heavier position	33.60667 -18.2924 4.949144
+heavier center	40.23216 3.049474 10.41525
+heavier mass	50
+heavier sleeping	0
+heavier Root 0 motion	33.60667 -18.2924 4.949144 19.34456 9.672283 -53.81278 0.8489749 0.9859625 1.935755
+heavier Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+heavier Root 0 bounds	30.31139 -21.67005 1.949144 42.31139 0.3405418 14.79723
+heavier Root 0 type Dynamic 1 0.2 0.3	2
+heavier Root 0 turn	-0.3155512 0.9437966 0.09836429
+heavier Root 0 SHAPE_SPHERE 	0
+heavier Root 0 SHAPE_CAPSULE 	0
+heavier box 1 motion	38.90102 9.256523 9.224421 19.34457 9.672283 -53.81278 0.8735788 1.067742 1.873996
+heavier box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+heavier box 1 bounds	27.91421 -1.669945 0.7246563 53.72617 23.13457 21.26753
+heavier box 1 type Dynamic 1 0.2 0.3	1
+heavier box 1 turn	-0.4618864 -0.3680874 0.8069528
+heavier box 1 SHAPE_HULL 	0
+heavier hull 2 motion	50.08306 -59.10721 11.4888 19.34457 9.672284 -53.81278 0.9512574 0.9512574 1.902515
+heavier hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+heavier hull 2 bounds	38.36121 -72.40589 0.3952496 63.42141 -45.20742 23.48012
+heavier hull 2 type Dynamic 1 0.2 0.3	1
+heavier hull 2 turn	0.3460275 -0.7348136 0.5833644
+heavier hull 2 SHAPE_HULL 	0
+rebuilt valid	1
+rebuilt bodies	3
+rebuilt joints	0
+rebuilt position	33.60667 -18.2924 4.949144
+rebuilt center	40.23216 3.049474 10.41525
+rebuilt mass	50
+rebuilt sleeping	0
+rebuilt Root 0 motion	33.60667 -18.2924 4.949144 19.34456 9.672283 -53.81278 0.8489749 0.9859625 1.935755
+rebuilt Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+rebuilt Root 0 bounds	30.31139 -21.67005 1.949144 42.31139 0.3405418 14.79723
+rebuilt Root 0 type Dynamic 1 0.2 0.3	2
+rebuilt Root 0 turn	-0.3155512 0.9437966 0.09836429
+rebuilt Root 0 SHAPE_SPHERE 	0
+rebuilt Root 0 SHAPE_CAPSULE 	0
+rebuilt box 1 motion	38.90102 9.256523 9.224421 19.34457 9.672283 -53.81278 0.8735788 1.067742 1.873996
+rebuilt box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+rebuilt box 1 bounds	27.91421 -1.669945 0.7246563 53.72617 23.13457 21.26753
+rebuilt box 1 type Dynamic 1 0.2 0.3	1
+rebuilt box 1 turn	-0.4618864 -0.3680874 0.8069528
+rebuilt box 1 SHAPE_HULL 	0
+rebuilt hull 2 motion	50.08306 -59.10721 11.4888 19.34457 9.672284 -53.81278 0.9512574 0.9512574 1.902515
+rebuilt hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+rebuilt hull 2 bounds	38.36121 -72.40589 0.3952496 63.42141 -45.20742 23.48012
+rebuilt hull 2 type Dynamic 1 0.2 0.3	1
+rebuilt hull 2 turn	0.3460275 -0.7348136 0.5833644
+rebuilt hull 2 SHAPE_HULL 	0
+asleep valid	1
+asleep bodies	3
+asleep joints	0
+asleep position	33.60667 -18.2924 4.949144
+asleep center	40.23216 3.049474 10.41525
+asleep mass	50
+asleep sleeping	1
+asleep Root 0 motion	33.60667 -18.2924 4.949144 0 0 0 0 0 0
+asleep Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+asleep Root 0 bounds	30.31139 -21.67005 1.949144 42.31139 0.3405418 14.79723
+asleep Root 0 type Dynamic 1 0.2 0.3	2
+asleep Root 0 turn	-0.3155512 0.9437966 0.09836429
+asleep Root 0 SHAPE_SPHERE 	0
+asleep Root 0 SHAPE_CAPSULE 	0
+asleep box 1 motion	38.90102 9.256523 9.224421 0 0 0 0 0 0
+asleep box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+asleep box 1 bounds	27.91421 -1.669945 0.7246563 53.72617 23.13457 21.26753
+asleep box 1 type Dynamic 1 0.2 0.3	1
+asleep box 1 turn	-0.4618864 -0.3680874 0.8069528
+asleep box 1 SHAPE_HULL 	0
+asleep hull 2 motion	50.08306 -59.10721 11.4888 0 0 0 0 0 0
+asleep hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+asleep hull 2 bounds	38.36121 -72.40589 0.3952496 63.42141 -45.20742 23.48012
+asleep hull 2 type Dynamic 1 0.2 0.3	1
+asleep hull 2 turn	0.3460275 -0.7348136 0.5833644
+asleep hull 2 SHAPE_HULL 	0
+awake valid	1
+awake bodies	3
+awake joints	0
+awake position	33.60667 -18.2924 4.949144
+awake center	40.23216 3.049474 10.41525
+awake mass	50
+awake sleeping	0
+awake Root 0 motion	33.60667 -18.2924 4.949144 0 0 0 0 0 0
+awake Root 0 mass	9.182589 1999.998 4.103064 1.852875 3.426437 122.7839 295.8209 269.8674
+awake Root 0 bounds	30.31139 -21.67005 1.949144 42.31139 0.3405418 14.79723
+awake Root 0 type Dynamic 1 0.2 0.3	2
+awake Root 0 turn	-0.3155512 0.9437966 0.09836429
+awake Root 0 SHAPE_SPHERE 	0
+awake Root 0 SHAPE_CAPSULE 	0
+awake box 1 motion	38.90102 9.256523 9.224421 0 0 0 0 0 0
+awake box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+awake box 1 bounds	27.91421 -1.669945 0.7246563 53.72617 23.13457 21.26753
+awake box 1 type Dynamic 1 0.2 0.3	1
+awake box 1 turn	-0.4618864 -0.3680874 0.8069528
+awake box 1 SHAPE_HULL 	0
+awake hull 2 motion	50.08306 -59.10721 11.4888 0 0 0 0 0 0
+awake hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+awake hull 2 bounds	38.36121 -72.40589 0.3952496 63.42141 -45.20742 23.48012
+awake hull 2 type Dynamic 1 0.2 0.3	1
+awake hull 2 turn	0.3460275 -0.7348136 0.5833644
+awake hull 2 SHAPE_HULL 	0
+without root valid	1
+without root bodies	3
+without root joints	0
+without root position	38.90102 9.256523 9.224421
+without root center	41.3486 6.813949 11.0084
+without root mass	40.81741
+without root sleeping	0
+without root box 1 motion	38.90102 9.256523 9.224421 0 0 0 0 0 0
+without root box 1 mass	38.52176 1999.998 0 0 3.000001 1284.059 1027.248 667.7109
+without root box 1 bounds	27.91421 -1.669945 0.7246563 53.72617 23.13457 21.26753
+without root box 1 type Dynamic 1 0.2 0.3	1
+without root box 1 turn	-0.4618864 -0.3680874 0.8069528
+without root box 1 SHAPE_HULL 	0
+without root hull 2 motion	50.08306 -59.10721 11.4888 0 0 0 0 0 0
+without root hull 2 mass	2.295647 1999.998 -0.2386141 0.1778159 0.1812187 101.3212 111.071 107.2804
+without root hull 2 bounds	38.36121 -72.40589 0.3952496 63.42141 -45.20742 23.48012
+without root hull 2 type Dynamic 1 0.2 0.3	1
+without root hull 2 turn	0.3460275 -0.7348136 0.5833644
+without root hull 2 SHAPE_HULL 	0
+created valid	1
+created bodies	3
+created joints	0
+created position	30 -20 140
+created center	49.10954 34.25682 145.99
+created mass	350.1872
+created sleeping	0
+created Root 0 motion	30 -20 140 0 0 0 0 0 0
+created Root 0 mass	64.3125 1999.998 7.180362 3.24253 5.996266 2633.587 6345.051 5788.377
+created Root 0 bounds	23.95 -27.8 133.95 48.3 12.3 156.55
+created Root 0 type Dynamic 1 0.1 0.4	2
+created Root 0 turn	0 1 0
+created Root 0 SHAPE_SPHERE 	0
+created Root 0 SHAPE_CAPSULE 	0
+created box 1 motion	47.5 50 148.75 0 0 0 0 0 0
+created box 1 mass	269.7966 1999.998 0 0 5.25 27541.73 22033.39 14321.7
+created box 1 bounds	29.51745 33.76505 125.4962 73.04094 71.99205 167.5343
+created box 1 type Dynamic 1 0 0	1
+created box 1 turn	-0.3420201 0.8137978 0.4698463
+created box 1 SHAPE_HULL 	0
+created hull 2 motion	65 -90 148.75 0 0 0 0 0 0
+created hull 2 mass	16.07812 1999.998 -0.4175758 0.3111811 0.317131 2173.236 2382.36 2301.056
+created hull 2 bounds	48.52479 -111.2334 126.902 84.74683 -68.05276 171.2018
+created hull 2 type Dynamic 1 0 0	1
+created hull 2 turn	0.3420203 -0.604023 0.7198464
+created hull 2 SHAPE_HULL 	0
+fell valid	1
+fell bodies	3
+fell joints	0
+fell position	30.3006 -19.2411 7.282012
+fell center	44.16389 22.00333 13.04181
+fell mass	350.1872
+fell sleeping	0
+fell Root 0 motion	30.3006 -19.2411 7.282012 11.33094 5.512205 -8.758305 0.1911318 0.8657404 -0.3802869
+fell Root 0 mass	64.3125 1999.998 7.180362 3.24253 5.996266 2633.587 6345.051 5788.377
+fell Root 0 bounds	24.2506 -27.4387 0.3488648 49.35419 12.70129 22.94886
+fell Root 0 type Dynamic 1 0.1 0.4	2
+fell Root 0 turn	0.04067621 0.998981 0.01954907
+fell Root 0 SHAPE_SPHERE 	0
+fell Root 0 SHAPE_CAPSULE 	0
+fell box 1 motion	40.94374 34.13104 11.34305 -27.57257 -156.0421 6.673955 12.47762 1.023913 0.6160603
+fell box 1 mass	269.7966 1999.998 0 0 5.25 27541.73 22033.39 14321.7
+fell box 1 bounds	24.20529 17.92502 -5.523017 65.37613 55.81953 32.79124
+fell box 1 type Dynamic 1 0 0	1
+fell box 1 turn	-0.5730724 0.1276693 0.8094991
+fell box 1 SHAPE_HULL 	0
+fell hull 2 motion	62.21913 -90.07701 16.36357 -31.88095 -0.8173651 -14.56382 -0.009061657 -2.519886 -0.2542022
+fell hull 2 mass	16.07812 1999.998 -0.4175758 0.3111811 0.317131 2173.236 2382.36 2301.056
+fell hull 2 bounds	45.89353 -111.2188 -2.891587 81.6254 -68.29911 36.91581
+fell hull 2 type Dynamic 1 0 0	1
+fell hull 2 turn	0.1691402 -0.6188139 0.7671121
+fell hull 2 SHAPE_HULL 	0
+pushed valid	1
+pushed bodies	3
+pushed joints	0
+pushed position	30.3006 -19.2411 7.282012
+pushed center	44.16389 22.00333 13.04181
+pushed mass	350.1872
+pushed sleeping	0
+pushed Root 0 motion	30.3006 -19.2411 7.282012 20 10 80 1 1 2
+pushed Root 0 mass	64.3125 1999.998 7.180362 3.24253 5.996266 2633.587 6345.051 5788.377
+pushed Root 0 bounds	24.2506 -27.4387 0.3488648 49.35419 12.70129 22.94886
+pushed Root 0 type Dynamic 1 0.2 0.3	2
+pushed Root 0 turn	0.04067621 0.998981 0.01954907
+pushed Root 0 SHAPE_SPHERE 	0
+pushed Root 0 SHAPE_CAPSULE 	0
+pushed box 1 motion	40.94374 34.13104 11.34305 20 10 80 1 1 2
+pushed box 1 mass	269.7966 1999.998 0 0 5.25 27541.73 22033.39 14321.7
+pushed box 1 bounds	24.20529 17.92502 -5.523017 65.37613 55.81953 32.79124
+pushed box 1 type Dynamic 1 0.2 0.3	1
+pushed box 1 turn	-0.5730724 0.1276693 0.8094991
+pushed box 1 SHAPE_HULL 	0
+pushed hull 2 motion	62.21913 -90.07701 16.36357 20 10 80 1 1 2
+pushed hull 2 mass	16.07812 1999.998 -0.4175758 0.3111811 0.317131 2173.236 2382.36 2301.056
+pushed hull 2 bounds	45.89353 -111.2188 -2.891587 81.6254 -68.29911 36.91581
+pushed hull 2 type Dynamic 1 0.2 0.3	1
+pushed hull 2 turn	0.1691402 -0.6188139 0.7671121
+pushed hull 2 SHAPE_HULL 	0
+flew valid	1
+flew bodies	3
+flew joints	0
+flew position	35.62894 -19.05464 8.931562
+flew center	47.44094 23.64186 14.88342
+flew mass	350.1872
+flew sleeping	0
+flew Root 0 motion	35.62894 -19.05464 8.931562 19.34457 9.672283 -53.81278 0.8151501 1.029273 1.93397
+flew Root 0 mass	64.3125 1999.998 7.180362 3.24253 5.996266 2633.587 6345.051 5788.377
+flew Root 0 bounds	29.57895 -25.40881 1.32952 54.04767 14.52757 23.92952
+flew Root 0 type Dynamic 1 0.2 0.3	2
+flew Root 0 turn	-0.2634036 0.9461759 0.1880689
+flew Root 0 SHAPE_SPHERE 	0
+flew Root 0 SHAPE_CAPSULE 	0
+flew box 1 motion	44.84715 34.95312 13.34662 19.34457 9.672283 -53.81278 0.7895752 1.121852 1.880021
+flew box 1 mass	269.7966 1999.998 0 0 5.25 27541.73 22033.39 14321.7
+flew box 1 bounds	26.22713 17.77602 -2.320748 69.90839 59.24558 33.27219
+flew box 1 type Dynamic 1 0.2 0.3	1
+flew box 1 turn	-0.4127222 -0.1627159 0.8962054
+flew box 1 SHAPE_HULL 	0
+flew hull 2 motion	65.6392 -88.59518 18.21201 19.34457 9.672283 -53.81278 0.9512574 0.9512574 1.902515
+flew hull 2 mass	16.07812 1999.998 -0.4175758 0.3111811 0.317131 2173.236 2382.36 2301.056
+flew hull 2 bounds	45.47181 -111.4766 -2.105716 88.73264 -64.27551 39.50309
+flew hull 2 type Dynamic 1 0.2 0.3	1
+flew hull 2 turn	0.4872251 -0.6241758 0.6107508
+flew hull 2 SHAPE_HULL 	0
+heavier valid	1
+heavier bodies	3
+heavier joints	0
+heavier position	35.62894 -19.05464 8.931562
+heavier center	47.44094 23.64186 14.88342
+heavier mass	50
+heavier sleeping	0
+heavier Root 0 motion	35.62894 -19.05464 8.931562 19.34457 9.672282 -53.81278 0.8151501 1.029273 1.93397
+heavier Root 0 mass	9.182588 1999.998 7.180362 3.24253 5.996266 376.0255 905.9513 826.4688
+heavier Root 0 bounds	29.57895 -25.40881 1.32952 54.04767 14.52757 23.92952
+heavier Root 0 type Dynamic 1 0.2 0.3	2
+heavier Root 0 turn	-0.2634036 0.9461759 0.1880689
+heavier Root 0 SHAPE_SPHERE 	0
+heavier Root 0 SHAPE_CAPSULE 	0
+heavier box 1 motion	44.84715 34.95312 13.34662 19.34457 9.672283 -53.81278 0.7895752 1.121852 1.880021
+heavier box 1 mass	38.52177 1999.998 0 0 5.25 3932.43 3145.945 2044.864
+heavier box 1 bounds	26.22713 17.77602 -2.320748 69.90839 59.24558 33.27219
+heavier box 1 type Dynamic 1 0.2 0.3	1
+heavier box 1 turn	-0.4127222 -0.1627159 0.8962054
+heavier box 1 SHAPE_HULL 	0
+heavier hull 2 motion	65.6392 -88.59518 18.21201 19.34457 9.672283 -53.81278 0.9512574 0.9512574 1.902515
+heavier hull 2 mass	2.295647 1999.998 -0.4175758 0.3111811 0.317131 310.2962 340.1552 328.5465
+heavier hull 2 bounds	45.47181 -111.4766 -2.105716 88.73264 -64.27551 39.50309
+heavier hull 2 type Dynamic 1 0.2 0.3	1
+heavier hull 2 turn	0.4872251 -0.6241758 0.6107508
+heavier hull 2 SHAPE_HULL 	0
+rebuilt valid	1
+rebuilt bodies	3
+rebuilt joints	0
+rebuilt position	35.62894 -19.05464 8.931562
+rebuilt center	47.44094 23.64186 14.88342
+rebuilt mass	50
+rebuilt sleeping	0
+rebuilt Root 0 motion	35.62894 -19.05464 8.931562 19.34457 9.672282 -53.81278 0.8151501 1.029273 1.93397
+rebuilt Root 0 mass	9.182588 1999.998 7.180362 3.24253 5.996266 376.0255 905.9513 826.4688
+rebuilt Root 0 bounds	29.57895 -25.40881 1.32952 54.04767 14.52757 23.92952
+rebuilt Root 0 type Dynamic 1 0.2 0.3	2
+rebuilt Root 0 turn	-0.2634036 0.9461759 0.1880689
+rebuilt Root 0 SHAPE_SPHERE 	0
+rebuilt Root 0 SHAPE_CAPSULE 	0
+rebuilt box 1 motion	44.84715 34.95312 13.34662 19.34457 9.672283 -53.81278 0.7895752 1.121852 1.880021
+rebuilt box 1 mass	38.52177 1999.998 0 0 5.25 3932.43 3145.945 2044.864
+rebuilt box 1 bounds	26.22713 17.77602 -2.320748 69.90839 59.24558 33.27219
+rebuilt box 1 type Dynamic 1 0.2 0.3	1
+rebuilt box 1 turn	-0.4127222 -0.1627159 0.8962054
+rebuilt box 1 SHAPE_HULL 	0
+rebuilt hull 2 motion	65.6392 -88.59518 18.21201 19.34457 9.672283 -53.81278 0.9512574 0.9512574 1.902515
+rebuilt hull 2 mass	2.295647 1999.998 -0.4175758 0.3111811 0.317131 310.2962 340.1552 328.5465
+rebuilt hull 2 bounds	45.47181 -111.4766 -2.105716 88.73264 -64.27551 39.50309
+rebuilt hull 2 type Dynamic 1 0.2 0.3	1
+rebuilt hull 2 turn	0.4872251 -0.6241758 0.6107508
+rebuilt hull 2 SHAPE_HULL 	0
+asleep valid	1
+asleep bodies	3
+asleep joints	0
+asleep position	35.62894 -19.05464 8.931562
+asleep center	47.44094 23.64186 14.88342
+asleep mass	50
+asleep sleeping	1
+asleep Root 0 motion	35.62894 -19.05464 8.931562 0 0 0 0 0 0
+asleep Root 0 mass	9.182588 1999.998 7.180362 3.24253 5.996266 376.0255 905.9513 826.4688
+asleep Root 0 bounds	29.57895 -25.40881 1.32952 54.04767 14.52757 23.92952
+asleep Root 0 type Dynamic 1 0.2 0.3	2
+asleep Root 0 turn	-0.2634036 0.9461759 0.1880689
+asleep Root 0 SHAPE_SPHERE 	0
+asleep Root 0 SHAPE_CAPSULE 	0
+asleep box 1 motion	44.84715 34.95312 13.34662 0 0 0 0 0 0
+asleep box 1 mass	38.52177 1999.998 0 0 5.25 3932.43 3145.945 2044.864
+asleep box 1 bounds	26.22713 17.77602 -2.320748 69.90839 59.24558 33.27219
+asleep box 1 type Dynamic 1 0.2 0.3	1
+asleep box 1 turn	-0.4127222 -0.1627159 0.8962054
+asleep box 1 SHAPE_HULL 	0
+asleep hull 2 motion	65.6392 -88.59518 18.21201 0 0 0 0 0 0
+asleep hull 2 mass	2.295647 1999.998 -0.4175758 0.3111811 0.317131 310.2962 340.1552 328.5465
+asleep hull 2 bounds	45.47181 -111.4766 -2.105716 88.73264 -64.27551 39.50309
+asleep hull 2 type Dynamic 1 0.2 0.3	1
+asleep hull 2 turn	0.4872251 -0.6241758 0.6107508
+asleep hull 2 SHAPE_HULL 	0
+awake valid	1
+awake bodies	3
+awake joints	0
+awake position	35.62894 -19.05464 8.931562
+awake center	47.44094 23.64186 14.88342
+awake mass	50
+awake sleeping	0
+awake Root 0 motion	35.62894 -19.05464 8.931562 0 0 0 0 0 0
+awake Root 0 mass	9.182588 1999.998 7.180362 3.24253 5.996266 376.0255 905.9513 826.4688
+awake Root 0 bounds	29.57895 -25.40881 1.32952 54.04767 14.52757 23.92952
+awake Root 0 type Dynamic 1 0.2 0.3	2
+awake Root 0 turn	-0.2634036 0.9461759 0.1880689
+awake Root 0 SHAPE_SPHERE 	0
+awake Root 0 SHAPE_CAPSULE 	0
+awake box 1 motion	44.84715 34.95312 13.34662 0 0 0 0 0 0
+awake box 1 mass	38.52177 1999.998 0 0 5.25 3932.43 3145.945 2044.864
+awake box 1 bounds	26.22713 17.77602 -2.320748 69.90839 59.24558 33.27219
+awake box 1 type Dynamic 1 0.2 0.3	1
+awake box 1 turn	-0.4127222 -0.1627159 0.8962054
+awake box 1 SHAPE_HULL 	0
+awake hull 2 motion	65.6392 -88.59518 18.21201 0 0 0 0 0 0
+awake hull 2 mass	2.295647 1999.998 -0.4175758 0.3111811 0.317131 310.2962 340.1552 328.5465
+awake hull 2 bounds	45.47181 -111.4766 -2.105716 88.73264 -64.27551 39.50309
+awake hull 2 type Dynamic 1 0.2 0.3	1
+awake hull 2 turn	0.4872251 -0.6241758 0.6107508
+awake hull 2 SHAPE_HULL 	0
+without root valid	1
+without root bodies	3
+without root joints	0
+without root position	44.84715 34.95312 13.34662
+without root center	49.06358 31.37579 15.59908
+without root mass	40.81741
+without root sleeping	0
+without root box 1 motion	44.84715 34.95312 13.34662 0 0 0 0 0 0
+without root box 1 mass	38.52177 1999.998 0 0 5.25 3932.43 3145.945 2044.864
+without root box 1 bounds	26.22713 17.77602 -2.320748 69.90839 59.24558 33.27219
+without root box 1 type Dynamic 1 0.2 0.3	1
+without root box 1 turn	-0.4127222 -0.1627159 0.8962054
+without root box 1 SHAPE_HULL 	0
+without root hull 2 motion	65.6392 -88.59518 18.21201 0 0 0 0 0 0
+without root hull 2 mass	2.295647 1999.998 -0.4175758 0.3111811 0.317131 310.2962 340.1552 328.5465
+without root hull 2 bounds	45.47181 -111.4766 -2.105716 88.73264 -64.27551 39.50309
+without root hull 2 type Dynamic 1 0.2 0.3	1
+without root hull 2 turn	0.4872251 -0.6241758 0.6107508
+without root hull 2 SHAPE_HULL 	0

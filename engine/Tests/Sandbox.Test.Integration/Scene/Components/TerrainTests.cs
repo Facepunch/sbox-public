@@ -687,20 +687,44 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
+	/// The heightfield <see cref="AsksForHeightfield"/> asks for, as it's loaded from a compiled scene.
+	/// </summary>
+	static PhysicsGroupDescription CookHeightfield( PhysicsBody body )
+	{
+		var shape = body.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 );
+		var baked = Sandbox.Resources.VPhysWriter.WriteHeightField( shape._shape );
+		shape.Remove();
+
+		var directory = System.IO.Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", "terrain_tests" );
+		var name = $"{Guid.NewGuid():N}.vphys";
+		System.IO.Directory.CreateDirectory( directory );
+		try
+		{
+			System.IO.File.WriteAllBytes( System.IO.Path.Combine( directory, name + "_c" ), baked );
+			var cooked = PhysicsGroupDescription.Load( $"terrain_tests/{name}" );
+			Assert.IsNotNull( cooked );
+			return cooked;
+		}
+		finally
+		{
+			System.IO.Directory.Delete( directory, true );
+		}
+	}
+
+	/// <summary>
 	/// True if adding a heightfield gets as far as asking Box3D for the shape. A destroyed collider has no
 	/// GameObject to read tags from, so describing the shape throws just before Box3D is asked. A moving
 	/// body that isn't turned away is caught there, rather than by the access violation that follows.
 	/// </summary>
 	static bool AsksForHeightfield( PhysicsBody body, Collider destroyed, PhysicsGroupDescription cooked = null )
 	{
-		var body3d = (PhysicsBody3d)body._body;
-		using var creation = body3d.BeginShapeCreation( destroyed );
+		using var creation = body._body.BeginShapeCreation( destroyed );
 
 		try
 		{
 			var shape = cooked is null
 				? body.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 )
-				: body3d.AddHeightFieldShape( cooked, 2, 1, 1, default );
+				: body._body.AddHeightFieldShape( cooked, 2, 1, 1, default );
 
 			Assert.IsNull( shape );
 			return false;
@@ -726,10 +750,8 @@ public class TerrainComponentTest
 		destroyed.Destroy();
 		Assert.IsNull( destroyed.GameObject );
 
-		// Holds no heightfield, but every call below stops before the cooked data is read
-		var cooked = PhysicsGroupDescription.Create( $"terrain_tests/{Guid.NewGuid():N}.vphys", [new PhysicsBodyBuilder().AddBox( new Vector3( 8 ) )] );
-
 		var ground = new PhysicsBody( scene.PhysicsWorld ) { BodyType = PhysicsBodyType.Static };
+		var cooked = CookHeightfield( ground );
 		Assert.IsTrue( AsksForHeightfield( ground, destroyed ), "A static body can hold a heightfield" );
 		Assert.IsTrue( AsksForHeightfield( ground, destroyed, cooked ), "A static body can hold a cooked heightfield" );
 

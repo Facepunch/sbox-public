@@ -30,6 +30,8 @@ You can download and install the s&box editor directly from [Steam](https://stor
 This repository contains the C# engine, editor, tooling and game content. The native Source 2 core is
 distributed as prebuilt binaries that setup downloads for your platform, so no C++ toolchain is needed.
 
+Box2D and Box3D are the exceptions: their source is in `engine/ThirdParty`. See [changing native code](#changing-native-code).
+
 | Platform | Setup | Notes |
 |----------|-------|-------|
 | Windows 10 / 11 (x64) | `Setup.bat` | |
@@ -62,6 +64,19 @@ Once setup completes, the game (sbox) and editor (sbox-dev.exe) run from the `ga
 #### Staying up to date
 
 Pulling on Git will run a hook that fetches any new native binaries or content that changed and regenerates the interop bindings. Build the C# code from your IDE as usual, or rerun `Setup.bat` for a full incremental rebuild including shaders and content.
+
+#### Changing native code
+
+Setup downloads prebuilt Box2D and Box3D binaries, so you only need this if you change their source. It needs Visual Studio 2026 with the C++
+workload on Windows, GCC and Make on Linux, or the Xcode command line tools on macOS.
+
+```bash
+dotnet run --project engine/Tools/SboxBuild/SboxBuild.csproj -- build-native
+```
+
+In Visual Studio, open `engine/Sandbox-Engine.slnx` and build the `box2d` or `box3d` project, or pick the `x64` platform to build
+them with everything else. The rest of the engine is built against their headers, so changing a public struct or function signature
+needs a build from us.
 
 ## Contributing
 

@@ -7,8 +7,7 @@ namespace Sandbox;
 internal abstract partial class PhysicsShapeInternal : IValid
 {
 	/// <summary>
-	/// The public wrapper for this shape. Lazily created so shapes that originate
-	/// on the native side (e.g. from an aggregate) still resolve to a stable wrapper.
+	/// The public wrapper for this shape, created when something first asks for it.
 	/// </summary>
 	PhysicsShape _owner;
 	internal PhysicsShape Owner => _owner ??= new PhysicsShape( this );
@@ -121,7 +120,7 @@ internal abstract partial class PhysicsShapeInternal : IValid
 	protected void Dirty() => OnDirty?.Invoke();
 
 	// 3D-specific members exposed as virtual for consumer compatibility.
-	// Overridden in PhysicsShape3d with native implementations.
+	// Overridden in Box3dShape.
 
 	/// <summary>
 	/// Is this a MeshShape
@@ -198,11 +197,36 @@ internal abstract partial class PhysicsShapeInternal : IValid
 	internal virtual IEnumerable<Line> GetOutline() => throw new NotSupportedException();
 
 	/// <summary>
+	/// The physics data a resource with this height field holds, or null if it isn't one.
+	/// </summary>
+	internal virtual byte[] SerializeHeightField() => null;
+
+	/// <summary>
 	/// Multiple surfaces referenced by mesh or heightfield collision.
 	/// </summary>
 	public virtual Surface[] Surfaces { set { } }
 
+	internal virtual void SetSurfaces( Surface[] surfaces, Surface surfaceOverride = null ) { }
+
+	/// <summary>
+	/// Add a tag that isn't listed in <see cref="Tags"/>.
+	/// </summary>
+	internal virtual void AddTag( StringToken tag ) { }
+
+	/// <summary>
+	/// Change part of a heightfield. Either pointer can be null to leave that data alone.
+	/// </summary>
+	internal virtual void UpdateHeightShape( nint heights, nint materials, int x, int y, int w, int h, float sizeScale, float heightScale ) { }
+
 	internal virtual void UpdateSurface() { }
+
+	/// <summary>
+	/// A surface changed, so take its new values if we use it.
+	/// </summary>
+	internal virtual void OnSurfaceReloaded( Surface surface, int previousIndex )
+	{
+		if ( Surface == surface ) UpdateSurface();
+	}
 
 	internal virtual bool IsTouching( PhysicsShape shape, bool triggersOnly ) => false;
 }

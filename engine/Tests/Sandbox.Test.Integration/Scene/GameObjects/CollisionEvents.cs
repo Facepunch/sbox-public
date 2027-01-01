@@ -792,7 +792,7 @@ public class CollisionEventTest
 		// The world keeps a step's contacts until the next step, so this calls the callback with the same two and does nothing
 		// else. Native's crash reporting ends the game on an exception that leaves the callback. It's not installed in tests,
 		// so here the exception carries on through native and gets caught.
-		var world = (PhysicsWorld3d)scene.PhysicsWorld._world;
+		var world = scene.PhysicsWorld._world;
 		Exception escaped;
 		Sandbox.Diagnostics.Logging.OnMessage += OnMessage;
 		try

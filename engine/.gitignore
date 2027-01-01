@@ -9,6 +9,9 @@ launchSettings.json
 # Generated code
 Interop.*.cs
 
+# Generated native projects
+/ThirdParty/**/*.vcxproj*
+
 # Build and test output
 /TestResults/
 /Tools/SboxBuild/nupkg

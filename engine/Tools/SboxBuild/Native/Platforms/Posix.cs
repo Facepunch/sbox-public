@@ -108,22 +108,30 @@ public abstract class Posix : NativePlatform
 			bool lib = module.Kind == ModuleKind.Lib;
 			bool exe = module.Kind is ModuleKind.Exe or ModuleKind.ConsoleExe;
 
-			config.Define(
-				$"IS_{module.Name.ToUpperInvariant()}",
-				$"PROJECTNAME={module.Name}",
-				"SBOX=1",
-				"GNUC", "POSIX=1", "_POSIX=1", "COMPILER_GCC" );
-			config.Define( OsDefines );
-			config.Define(
-				"PLATFORM_64BITS",
-				"_FILE_OFFSET_BITS=64",
-				"FRAME_POINTER_OMISSION_DISABLED",
-				"PARTNER_BRANCH", "BRANCH_MAIN", "LANG_CXX11",
-				"ALLOW_FLAT_VR_MODES=1",
-				$"_DLL_EXT=.{SharedExtension}", "_DLL_PREFIX=lib", $"_EXTERNAL_DLL_EXT=.{SharedExtension}" );
+			if ( module.Public )
+			{
+				config.Define( "SBOX=1" );
+			}
+			else
+			{
+				config.Define(
+					$"IS_{module.Name.ToUpperInvariant()}",
+					$"PROJECTNAME={module.Name}",
+					"SBOX=1",
+					"GNUC", "POSIX=1", "_POSIX=1", "COMPILER_GCC" );
+				config.Define( OsDefines );
+				config.Define(
+					"PLATFORM_64BITS",
+					"_FILE_OFFSET_BITS=64",
+					"FRAME_POINTER_OMISSION_DISABLED",
+					"PARTNER_BRANCH", "BRANCH_MAIN", "LANG_CXX11",
+					"ALLOW_FLAT_VR_MODES=1",
+					$"_DLL_EXT=.{SharedExtension}", "_DLL_PREFIX=lib", $"_EXTERNAL_DLL_EXT=.{SharedExtension}" );
 
-			if ( !options.Buildbot ) config.Define( "DEV_BUILD" );
-			if ( options.Retail ) config.Define( "RETAIL", "_RETAIL" );
+				if ( !options.Buildbot ) config.Define( "DEV_BUILD" );
+				if ( options.Retail ) config.Define( "RETAIL", "_RETAIL" );
+			}
+
 			if ( module.Strict ) config.Define( "STRICT_TYPE_CONVERSION_WARNINGS_ACTIVE=1" );
 			if ( module.StrictHandles ) config.Define( "REQUIRE_SPECIFIC_RESOURCE_HANDLE_VALID_METHOD=1" );
 			if ( lib ) config.Define( "_LIB", $"LIBNAME={module.OutputName}" );
@@ -131,8 +139,11 @@ public abstract class Posix : NativePlatform
 
 			config.Define( debug ? "_DEBUG" : "NDEBUG" );
 
-			config.Include( ".", "common", "public", "public/tier0", "thirdparty/sdl3/include" );
-			config.Include( CompatIncludes );
+			if ( !module.Public )
+			{
+				config.Include( ".", "common", "public", "public/tier0", "thirdparty/sdl3/include" );
+				config.Include( CompatIncludes );
+			}
 
 			// There is no precompiled header here, but the sources still include it by name and it can sit
 			// in a different directory than they do.
@@ -168,6 +179,12 @@ public abstract class Posix : NativePlatform
 
 			if ( !exe ) config.LinkOptions.AddRange( SharedLinkOptions( module ) );
 			config.LinkOptions.Add( $"-Wl,-rpath,{RpathOrigin}" );
+
+			if ( module.Public )
+			{
+				config.LinkLibs.AddRange( ["pthread", "m"] );
+				continue;
+			}
 
 			// SDL3 ships beside the engine, but a build time tool runs from devtools and still needs it.
 			var sdl = Paths.Relative( OutputDir( module ), SdlDir ).Replace( '\\', '/' );

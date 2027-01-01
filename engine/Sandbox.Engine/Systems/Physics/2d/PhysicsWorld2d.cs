@@ -57,7 +57,7 @@ internal sealed partial class PhysicsWorld2d : PhysicsWorldInternal
 		Box2d.b2World_SetPreSolveCallback( WorldId, PreSolveFcn, GCHandle.ToIntPtr( _handle ) );
 		Box2d.b2World_SetCustomFilterCallback( WorldId, CustomFilterFcn, GCHandle.ToIntPtr( _handle ) );
 
-		All.Add( this );
+		lock ( All ) All.Add( this );
 	}
 
 	internal static PhysicsWorld2d FromUserData( b2WorldId worldId )
@@ -193,7 +193,7 @@ internal sealed partial class PhysicsWorld2d : PhysicsWorldInternal
 		if ( _handle.IsAllocated )
 			_handle.Free();
 
-		All.Remove( this );
+		lock ( All ) All.Remove( this );
 	}
 
 	const int MinSubSteps = 4;

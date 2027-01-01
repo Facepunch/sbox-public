@@ -43,12 +43,12 @@ partial class CollisionSoundSystem
 			voice.TargetVolume = 0.0f;
 	}
 
-	internal void OnBodyActive( PhysicsBody3d body, in Vector3 linearVelocity, in Vector3 angularVelocity )
+	internal void OnBodyActive( PhysicsBodyInternal body, in Vector3 linearVelocity, in Vector3 angularVelocity )
 	{
 		if ( Application.IsHeadless || Time.Delta <= 0.0f || !body.IsValid || !body.EnableCollisionSounds )
 			return;
 
-		Span<PhysicsBody3d.ScrapeContact> contacts = stackalloc PhysicsBody3d.ScrapeContact[MaxContacts];
+		Span<ScrapeContact> contacts = stackalloc ScrapeContact[MaxContacts];
 		Evaluate( body, contacts, linearVelocity, angularVelocity );
 	}
 
@@ -61,12 +61,12 @@ partial class CollisionSoundSystem
 		UpdateVoices( Time.Delta );
 	}
 
-	void Evaluate( PhysicsBody3d body3d, Span<PhysicsBody3d.ScrapeContact> contacts, in Vector3 linearVelocity, in Vector3 angularVelocity )
+	void Evaluate( PhysicsBodyInternal bodyInternal, Span<ScrapeContact> contacts, in Vector3 linearVelocity, in Vector3 angularVelocity )
 	{
-		var count = body3d.GetScrapeContacts( contacts );
+		var count = bodyInternal.GetScrapeContacts( contacts );
 		if ( count == 0 )
 			return;
-		var body = body3d.Owner;
+		var body = bodyInternal.Owner;
 		GameObject owner = null;
 		var rotating = angularVelocity.LengthSquared > 1e-8f;
 		var initialized = false;
@@ -89,7 +89,7 @@ partial class CollisionSoundSystem
 				owner = BodySource( body );
 				initialized = true;
 			}
-			var other = contact.OtherBody;
+			var other = bodyInternal.GetScrapeBody( contact );
 			if ( other.IsValid() && (!other.EnableCollisionSounds || (owner is not null && BodySource( other ) == owner)) )
 				continue;
 

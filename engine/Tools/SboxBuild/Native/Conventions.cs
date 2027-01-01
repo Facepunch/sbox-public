@@ -45,7 +45,7 @@ public static class Conventions
 			}
 		}
 
-		if ( module.Standalone ) return;
+		if ( module.Standalone || module.Public ) return;
 
 		if ( !module.StaticLink ) module.File( "/public/tier0/memoverride.cpp", noPch: true );
 		module.File( "/common/all_projects_common_code.cpp", noPch: true );

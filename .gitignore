@@ -41,6 +41,13 @@
 !.yaml
 !.yml
 
+# Native modules we publish the source of
+!/engine/ThirdParty/**/*.c
+!/engine/ThirdParty/**/*.h
+!/engine/ThirdParty/**/*.inl
+!/engine/ThirdParty/**/*.natvis
+!/engine/ThirdParty/**/LICENSE
+
 # Script files
 !*.bat
 !*.sh

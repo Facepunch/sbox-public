@@ -153,14 +153,12 @@ public partial class Scene : GameObject
 		}
 		else
 		{
-			var world = new PhysicsWorld3d
-			{
-				Gravity = Vector3.Down * 850,
-				SimulationMode = PhysicsSimulationMode.Continuous,
-				DebugSceneWorld = DebugSceneWorld,
-				Scene = this,
-				CollisionRules = ProjectSettings.Collision,
-			};
+			var world = PhysicsWorldInternal.Create3d();
+			world.Gravity = Vector3.Down * 850;
+			world.SimulationMode = PhysicsSimulationMode.Continuous;
+			world.DebugSceneWorld = DebugSceneWorld;
+			world.Scene = this;
+			world.CollisionRules = ProjectSettings.Collision;
 
 			return world.Owner;
 		}

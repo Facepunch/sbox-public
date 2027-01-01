@@ -45,7 +45,7 @@ public partial class Terrain : ISceneCompile, IHasPhysicsDescription
 		if ( _shapeResolution != Storage.Resolution || _shapeSource != CollisionSource )
 			Rebuild();
 
-		if ( _shape?._shape is not PhysicsShape3d shape || !shape.IsValid || Storage.MapsContentId == Guid.Empty )
+		if ( _shape?._shape is not { IsValid: true } shape || Storage.MapsContentId == Guid.Empty )
 			throw new InvalidOperationException( $"Save the terrain and enable its collider before baking '{GameObject.Name}'." );
 
 		return VPhysWriter.WriteHeightField( shape );

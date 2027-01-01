@@ -1,0 +1,57 @@
+Dynamic valid	1
+Dynamic bodies	2
+Dynamic joints	1
+Dynamic position	0 0 0
+Dynamic center	0 0 0
+Dynamic mass	2
+Dynamic sleeping	0
+Dynamic 0 0 motion	0 0 0 0 0 0 0 0 0
+Dynamic 0 0 mass	1 1999.998 0 0 0 6.4 6.4 6.4
+Dynamic 0 0 bounds	-4.8 -4.8 -4.8 4.8 4.8 4.8
+Dynamic 0 0 type Dynamic 1 0 0	1
+Dynamic 0 0 turn	1 0 0
+Dynamic 0 0 SHAPE_SPHERE 	0
+Dynamic 1 1 motion	0 0 0 0 0 0 0 0 0
+Dynamic 1 1 mass	1 1999.998 0 0 0 6.4 6.4 6.4
+Dynamic 1 1 bounds	-4.8 -4.8 -4.8 4.8 4.8 4.8
+Dynamic 1 1 type Dynamic 1 0 0	1
+Dynamic 1 1 turn	1 0 0
+Dynamic 1 1 SHAPE_SPHERE 	0
+Static valid	1
+Static bodies	2
+Static joints	0
+Static position	0 0 0
+Static center	0 0 0
+Static mass	0
+Static sleeping	1
+Static 0 0 motion	0 0 0 0 0 0 0 0 0
+Static 0 0 mass	0 1999.998 0 0 0 0 0 0
+Static 0 0 bounds	-4.8 -4.8 -4.8 4.8 4.8 4.8
+Static 0 0 type Static 1 0 0	1
+Static 0 0 turn	1 0 0
+Static 0 0 SHAPE_SPHERE 	0
+Static 1 1 motion	0 0 0 0 0 0 0 0 0
+Static 1 1 mass	0 1999.998 0 0 0 0 0 0
+Static 1 1 bounds	-4.8 -4.8 -4.8 4.8 4.8 4.8
+Static 1 1 type Static 1 0 0	1
+Static 1 1 turn	1 0 0
+Static 1 1 SHAPE_SPHERE 	0
+Keyframed valid	1
+Keyframed bodies	2
+Keyframed joints	0
+Keyframed position	0 0 0
+Keyframed center	0 0 0
+Keyframed mass	0
+Keyframed sleeping	0
+Keyframed 0 0 motion	0 0 0 0 0 0 0 0 0
+Keyframed 0 0 mass	0 1999.998 0 0 0 0 0 0
+Keyframed 0 0 bounds	-4.8 -4.8 -4.8 4.8 4.8 4.8
+Keyframed 0 0 type Keyframed 1 0 0	1
+Keyframed 0 0 turn	1 0 0
+Keyframed 0 0 SHAPE_SPHERE 	0
+Keyframed 1 1 motion	0 0 0 0 0 0 0 0 0
+Keyframed 1 1 mass	0 1999.998 0 0 0 0 0 0
+Keyframed 1 1 bounds	-4.8 -4.8 -4.8 4.8 4.8 4.8
+Keyframed 1 1 type Keyframed 1 0 0	1
+Keyframed 1 1 turn	1 0 0
+Keyframed 1 1 SHAPE_SPHERE 	0

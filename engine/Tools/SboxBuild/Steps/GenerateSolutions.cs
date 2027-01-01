@@ -4,7 +4,7 @@ using static Facepunch.Constants;
 namespace Facepunch.Steps;
 
 /// <summary>
-/// Step to generate the native Visual Studio projects and solutions from src/**/*.build.cs
+/// Step to generate the native Visual Studio projects and solutions from the *.build.cs files in src/ and engine/ThirdParty/
 /// </summary>
 internal class GenerateSolutions( BuildConfiguration configuration = BuildConfiguration.Developer, string module = null, string platform = null )
 {

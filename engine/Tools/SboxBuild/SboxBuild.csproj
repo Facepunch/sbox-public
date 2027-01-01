@@ -17,6 +17,7 @@
 
   <ItemGroup>
 	<Compile Include="..\..\..\src\**\*.build.cs" LinkBase="Modules" />
+	<Compile Include="..\..\ThirdParty\**\*.build.cs" LinkBase="Modules" />
 	<Using Include="Facepunch.Native" />
 	<Using Include="Facepunch.Native.ModuleKind" Static="true" />
   </ItemGroup>

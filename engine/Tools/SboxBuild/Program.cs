@@ -19,6 +19,7 @@ internal class Program
 		// Compound commands (handle multiple related steps with flags)
 		AddBuildCommand( rootCommand );
 		AddBuildLauncherCommand( rootCommand );
+		AddBuildNativeCommand( rootCommand );
 		AddBootstrapCommand( rootCommand );
 		AddFormatCommand( rootCommand );
 
@@ -72,6 +73,26 @@ internal class Program
 		cmd.AddOption( aotOption );
 		cmd.AddOption( outputOption );
 		cmd.SetHandler( ( bool aot, string output ) => Environment.ExitCode = (int)new BuildLauncher( aot, output ).Run(), aotOption, outputOption );
+		rootCommand.Add( cmd );
+	}
+
+	private static void AddBuildNativeCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "build-native", "Build the native code whose source is in this checkout: all of it, or just the modules in engine/ThirdParty in a public one" );
+		var configOption = new Option<BuildConfiguration>( "--config", getDefaultValue: () => BuildConfiguration.Developer );
+		var cleanOption = new Option<bool>( "--clean", getDefaultValue: () => false );
+		cmd.AddOption( configOption );
+		cmd.AddOption( cleanOption );
+		cmd.SetHandler( ( BuildConfiguration config, bool clean ) =>
+		{
+			// The full build restores what the private modules need. The public ones need nothing.
+			var result = Build.IsPublicSourceDistribution()
+				? new GenerateSolutions( config ).Run()
+				: Build.Run( config, clean, skipManaged: true );
+			if ( result == ExitCode.Success && Build.IsPublicSourceDistribution() )
+				result = new BuildNative( config, clean ).Run();
+			Environment.ExitCode = (int)result;
+		}, configOption, cleanOption );
 		rootCommand.Add( cmd );
 	}
 

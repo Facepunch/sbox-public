@@ -3,7 +3,7 @@ using System.Reflection;
 namespace Facepunch.Native;
 
 /// <summary>
-/// Finds every module (any <see cref="Module"/> subclass, declared in src/&lt;module&gt;/*.build.cs and
+/// Finds every module (any <see cref="Module"/> subclass, declared in a *.build.cs in src/ or engine/ThirdParty/ and
 /// compiled into this tool) and resolves defaults, libraries and dependencies.
 /// </summary>
 public static class Registry

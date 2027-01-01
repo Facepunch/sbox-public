@@ -121,30 +121,6 @@ namespace Sandbox
 
 		internal static int RegisterHandle( IntPtr ptr, uint type )
 		{
-			// No auto create, should already be waiting in NextObject
-
-			if ( type == Types.PhysicsWorld ) return New<PhysicsWorld3d>( ptr, ( h ) => new PhysicsWorld3d( h ) );
-			if ( type == Types.PhysicsBody ) return New<PhysicsBody3d>( ptr, ( h ) => new PhysicsBody3d( h ) );
-			if ( type == Types.PhysicsShape ) return New<PhysicsShape3d>( ptr, ( h ) => new PhysicsShape3d( h ) );
-			if ( type == Types.PhysicsAggregate ) return New<PhysicsGroup>( ptr, ( h ) => new PhysicsGroup( h ) );
-
-			if ( type == Types.PhysicsWeldJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsSpringJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsRevoluteJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsPrismaticJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsSphericalJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsPulleyJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsMotorJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsWheelJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsParallelJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsFilterJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-
-			if ( type == Types.PhysicsConicalJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsGenericJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-			if ( type == Types.PhysicsNullJoint ) return New( ptr, ( h ) => new Sandbox.Physics.PhysicsJoint3d( h ) );
-
-
 			var o = IToolsDll.Current?.RegisterHandle( ptr, type );
 			if ( o != null && o.Value != -1 ) return o.Value;
 
@@ -165,36 +141,5 @@ namespace Sandbox
 
 			Delete( handle );
 		}
-
-		static class Types
-		{
-			// Scene
-			internal static uint SceneWorld { get; } = StringToken.FindOrCreate( "SceneWorld" );
-			internal static uint SceneObject { get; } = StringToken.FindOrCreate( "SceneObject" );
-			internal static uint SceneParticleObject { get; } = StringToken.FindOrCreate( "SceneParticleObject" );
-			internal static uint SceneAnimatableObject { get; } = StringToken.FindOrCreate( "SceneAnimatableObject" );
-
-			// Physics
-			internal static uint PhysicsWorld { get; } = StringToken.FindOrCreate( "PhysicsWorld" );
-			internal static uint PhysicsBody { get; } = StringToken.FindOrCreate( "PhysicsBody" );
-			internal static uint PhysicsJoint { get; } = StringToken.FindOrCreate( "PhysicsJoint" );
-			internal static uint PhysicsShape { get; } = StringToken.FindOrCreate( "PhysicsShape" );
-			internal static uint PhysicsAggregate { get; } = StringToken.FindOrCreate( "PhysAggregate" );
-
-			internal static uint PhysicsWeldJoint { get; } = StringToken.FindOrCreate( "PhysicsWeldJoint" );
-			internal static uint PhysicsRevoluteJoint { get; } = StringToken.FindOrCreate( "PhysicsRevoluteJoint" );
-			internal static uint PhysicsSpringJoint { get; } = StringToken.FindOrCreate( "PhysicsSpringJoint" );
-			internal static uint PhysicsSphericalJoint { get; } = StringToken.FindOrCreate( "PhysicsSphericalJoint" );
-			internal static uint PhysicsPrismaticJoint { get; } = StringToken.FindOrCreate( "PhysicsPrismaticJoint" );
-			internal static uint PhysicsConicalJoint { get; } = StringToken.FindOrCreate( "PhysicsConicalJoint" );
-			internal static uint PhysicsMotorJoint { get; } = StringToken.FindOrCreate( "PhysicsMotorJoint" );
-			internal static uint PhysicsWheelJoint { get; } = StringToken.FindOrCreate( "PhysicsWheelJoint" );
-			internal static uint PhysicsParallelJoint { get; } = StringToken.FindOrCreate( "PhysicsParallelJoint" );
-			internal static uint PhysicsFilterJoint { get; } = StringToken.FindOrCreate( "PhysicsFilterJoint" );
-			internal static uint PhysicsPulleyJoint { get; } = StringToken.FindOrCreate( "PhysicsPulleyJoint" );
-			internal static uint PhysicsGenericJoint { get; } = StringToken.FindOrCreate( "PhysicsGenericJoint" );
-			internal static uint PhysicsNullJoint { get; } = StringToken.FindOrCreate( "PhysicsNullJoint" );
-
-		};
 	}
 }

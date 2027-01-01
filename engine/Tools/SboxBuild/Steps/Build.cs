@@ -72,6 +72,10 @@ internal static class Build
 			yield return ("Native", native.Run);
 		}
 
+		// Only the project files, which Sandbox-Engine.slnx refers to: they need no C++ toolchain. build-native compiles them.
+		if ( isPublicSource )
+			yield return ("Native projects", new GenerateSolutions( config ).Run);
+
 		if ( !skipManaged )
 		{
 			yield return ("Managed", new BuildManaged( clean, config, content is null ? null : () => content.RunWithContent() ).Run);

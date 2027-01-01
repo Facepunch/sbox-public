@@ -74,11 +74,11 @@ sealed partial class ScenePhysics2dSystem
 
 	static void UpdateDebugDrawFlags()
 	{
-		byte shapes = (byte)ConVarSystem.GetInt( "physics_debug_draw", 0, true );
-		byte mass = (byte)ConVarSystem.GetInt( "physics_debug_draw_mass", 0, true );
-		byte contacts = (byte)ConVarSystem.GetInt( "physics_debug_draw_contacts", 0, true );
-		byte joints = (byte)ConVarSystem.GetInt( "physics_debug_draw_joints", 0, true );
-		byte bounds = (byte)ConVarSystem.GetInt( "physics_debug_draw_bounds", 0, true );
+		byte shapes = (byte)PhysicsWorldInternal.DebugDrawShapes;
+		byte mass = (byte)PhysicsWorldInternal.DebugDrawMass;
+		byte contacts = (byte)PhysicsWorldInternal.DebugDrawContacts;
+		byte joints = (byte)PhysicsWorldInternal.DebugDrawJoints;
+		byte bounds = (byte)PhysicsWorldInternal.DebugDrawBoundsMode;
 
 		_debugDraw.drawShapes = shapes;
 		_debugDraw.drawMass = mass;
@@ -98,7 +98,7 @@ sealed partial class ScenePhysics2dSystem
 		if ( !Scene.Is2D )
 			return;
 
-		if ( ConVarSystem.GetInt( "physics_debug_draw", 0, true ) != 1 )
+		if ( PhysicsWorldInternal.DebugDrawShapes != 1 )
 			return;
 
 		var overlay = Scene.GetSystem<DebugOverlaySystem>();

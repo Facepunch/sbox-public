@@ -457,7 +457,7 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 	private static bool NativeSourcesMatch( string built, string commit )
 	{
 		var changed = new List<string>();
-		var success = Utility.RunProcess( "git", $"diff --name-only --no-renames --no-ext-diff {built} {commit} -- src/ engine/Definitions/ engine/Tools/InteropGen/ engine/manifest.def", onDataReceived: ( _, e ) =>
+		var success = Utility.RunProcess( "git", $"diff --name-only --no-renames --no-ext-diff {built} {commit} -- {Utility.NativeSources}", onDataReceived: ( _, e ) =>
 		{
 			if ( !string.IsNullOrWhiteSpace( e.Data ) )
 				changed.Add( e.Data.Trim() );

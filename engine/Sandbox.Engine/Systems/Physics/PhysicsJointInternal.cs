@@ -10,7 +10,7 @@ internal abstract class PhysicsJointInternal : IValid
 	PhysicsJoint _owner;
 
 	/// <summary>
-	/// The public wrapper for this joint. Created on demand for joints made by native code.
+	/// The public wrapper for this joint. Created when something first asks for it.
 	/// </summary>
 	internal PhysicsJoint Owner => _owner ??= new PhysicsJoint( this );
 

@@ -1,0 +1,19 @@
+scrapes	1
+scrape point	23.08976 -10.02338 0.1914377
+scrape normal	-0.0003450415 -7.059865E-05 -0.9999999
+scrape force	125808.6
+scrape velocity	0 0 0
+scrape ground	1
+scrapes	1
+scrape point	22.92314 29.97732 0.1894226
+scrape normal	-0.0003262772 -1.259274E-06 -0.9999999
+scrape force	125818.7
+scrape velocity	0.9999999 1.019593E-07 -0.0003172361
+scrape ground	1
+scrapes	0
+scrapes	1
+scrape point	22.5898 109.9773 0.1894226
+scrape normal	-0.0003263247 -1.275771E-06 -0.9999999
+scrape force	125818.7
+scrape velocity	3 3.528351E-07 -0.0009517017
+scrape ground	1

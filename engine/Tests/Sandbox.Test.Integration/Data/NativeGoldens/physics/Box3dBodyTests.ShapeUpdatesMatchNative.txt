@@ -1,0 +1,26 @@
+sphere motion	0 0 30 0 0 0 0 0 0
+sphere mass	29.65333 1999.998 0 0 3 427.0079 427.0079 427.0079
+sphere bounds	-6.8 -6.8 26.2 6.8 6.8 39.8
+sphere shape	0 0 3
+sphere radius	6
+capsule motion	60 0 30 0 0 0 0 0 0
+capsule mass	58.34567 1999.998 0 0 0 2920.715 686.4197 2920.715
+capsule bounds	54.2 -13.8 24.2 65.8 13.8 35.8
+capsule end	0 -8 0
+box motion	-60 0 30 0 0 0 0 0 0
+box mass	100.6821 1999.998 1 0 0 2684.856 6980.626 5369.712
+box bounds	-71.8 -4.8 21.2 -46.2 4.8 38.8
+box shape triangles	36 1408 1 0 0
+hull motion	-60 0 30 0 0 0 0 0 0
+hull mass	28.90678 1999.998 0 -1.5 3.5 641.7307 442.4406 667.5798
+hull bounds	-69.8 -9.8 29.2 -50.2 12.8 44.8
+hull shape triangles	12 676.3932 0 -1.388447 3.362691
+sphere landed motion	0 0 3.194371 0 0 0 0 0 0
+sphere landed mass	29.65333 1999.998 0 0 3 427.0079 427.0079 427.0079
+sphere landed bounds	-6.8 -6.8 -0.6056287 6.8 6.8 12.99437
+capsule landed motion	60 -0.01926826 5.193587 0 0 0 0 0 0
+capsule landed mass	58.34567 1999.998 0 0 0 2920.715 686.4197 2920.715
+capsule landed bounds	54.2 -13.81927 -0.6064131 65.8 13.78073 10.99359
+hull landed motion	-59.8729 0.2052054 0.1829748 0 0 0 0 0 0
+hull landed mass	28.90678 1999.998 0 -1.5 3.5 641.7307 442.4406 667.5798
+hull landed bounds	-69.67955 -9.601441 -0.6185167 -50.06403 13.01359 14.98409

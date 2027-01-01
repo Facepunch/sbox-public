@@ -1,0 +1,3 @@
+flat	1
+shapes	1
+warnings	1

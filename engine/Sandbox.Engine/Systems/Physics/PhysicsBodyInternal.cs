@@ -11,7 +11,7 @@ internal abstract partial class PhysicsBodyInternal : IValid
 	PhysicsBody _owner;
 
 	/// <summary>
-	/// The public wrapper for this body. Created lazily for bodies that originate native-side.
+	/// The public wrapper for this body. Created when something first asks for it.
 	/// </summary>
 	internal PhysicsBody Owner => _owner ??= new PhysicsBody( this );
 
@@ -380,6 +380,11 @@ internal abstract partial class PhysicsBodyInternal : IValid
 	/// </summary>
 	internal virtual unsafe PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default ) => throw new NotSupportedException();
 
+	/// <summary>
+	/// Creates a height field from a baked one. Null if it was baked from a terrain of another size, or this body can't hold one.
+	/// </summary>
+	internal virtual PhysicsShape AddHeightFieldShape( PhysicsGroupDescription physics, int resolution, float sizeScale, float heightScale, ReadOnlySpan<int> surfaces ) => null;
+
 	[Obsolete]
 	public PhysicsShape AddCloneShape( PhysicsShape shape ) => null;
 
@@ -653,12 +658,12 @@ internal abstract partial class PhysicsBodyInternal : IValid
 	/// <summary>
 	/// What is this body called in the group?
 	/// </summary>
-	public virtual string GroupName => null;
+	public string GroupName => PhysicsGroup?._group.GetBodyName( GroupIndex );
 
 	/// <summary>
 	/// Return the index of this body in its PhysicsGroup
 	/// </summary>
-	public virtual int GroupIndex => 0;
+	public int GroupIndex => PhysicsGroup?._group.GetBodyIndex( this ) ?? 0;
 
 	/// <summary>
 	/// Checks if another body overlaps us, ignoring all collision rules
@@ -775,14 +780,14 @@ internal abstract partial class PhysicsBodyInternal : IValid
 
 		Dirty();
 
-		if ( World is PhysicsWorld3d world3d && (wentOutOfBounds || fellAsleep) )
+		if ( wentOutOfBounds || fellAsleep )
 		{
 			using var cpu = CpuBodyEvents.Start();
 			if ( wentOutOfBounds )
-				world3d.OnBodyOutOfBounds?.Invoke( Owner );
+				World.OnBodyOutOfBounds?.Invoke( Owner );
 
 			if ( fellAsleep )
-				world3d.OnBodyFellAsleep?.Invoke( Owner );
+				World?.OnBodyFellAsleep?.Invoke( Owner );
 		}
 	}
 
@@ -862,6 +867,12 @@ internal abstract partial class PhysicsBodyInternal : IValid
 	}
 
 	internal virtual void ResetProxy() { }
+
+	/// <summary>
+	/// Get the contacts that are sliding along us and could make a sound. Returns how many were written.
+	/// </summary>
+	internal virtual int GetScrapeContacts( Span<ScrapeContact> buffer ) => 0;
+	internal virtual PhysicsBody GetScrapeBody( in ScrapeContact contact ) => null;
 
 	internal virtual bool ContactRecycling { set { } }
 

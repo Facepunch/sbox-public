@@ -97,7 +97,7 @@ public static class Vcxproj
 
 		var name = Path.GetFileName( definition );
 		xml.Open( $@"<Target Name=""CheckProjectDefinition"" BeforeTargets=""ClCompile"" Inputs=""{name}"" Outputs=""{Registry.Sentinel( module )}"">" );
-		xml.Line( $@"<Error Text=""{name} changed. Run Developer-GenerateSolutions.bat"" />" );
+		xml.Line( $@"<Error Text=""{name} changed. Run SboxBuild generate-solutions"" />" );
 		xml.Close( "</Target>" );
 	}
 

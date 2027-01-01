@@ -32,9 +32,8 @@ public class PhysicsGroupTests
 			Assert.IsNull( group.GetBody( int.MinValue ) );
 			Assert.IsNull( group.GetBody( group.BodyCount ) );
 			Assert.IsNotNull( group.GetBody( group.BodyCount - 1 ) );
-			Assert.AreEqual( "", group.native.GetBodyName( -1 ) );
-			Assert.AreEqual( group.native.GetBodyNameHash( int.MaxValue ), group.native.GetBodyNameHash( -1 ) );
-			Assert.IsNull( group.native.GetJointHandle( -1 ) );
+			Assert.AreEqual( "", group._group.GetBodyName( -1 ) );
+			Assert.IsNull( group._group.GetJoint( -1 ) );
 		}
 		finally
 		{

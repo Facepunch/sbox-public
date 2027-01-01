@@ -1,0 +1,1848 @@
+ball SPHERICAL_JOINT collides	0
+ball strength	3.402823E+38 3.402823E+38
+ball frame a	15 0 0
+ball frame b	-14.48889 3.882286 0
+ball turn a	0.7198464 0.6040227 -0.3420202
+ball turn b	0.8516508 0.3971312 -0.3420202
+ball scale 1 0 valid	1
+ball scale 1 0 bodies	2
+ball scale 1 0 joints	1
+ball scale 1 0 position	0 0 0
+ball scale 1 0 center	0.02620685 0.2093761 -0.9068863
+ball scale 1 0 mass	2
+ball scale 1 0 sleeping	0
+ball scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+ball scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball scale 1 0 a 0 type Static 1 0 0	1
+ball scale 1 0 a 0 turn	1 0 0
+ball scale 1 0 a 0 SHAPE_HULL 	0
+ball scale 1 0 b 1 motion	0.02620685 0.2093761 -0.9068863 -1.289972 -0.3452097 21.34952 -8.988001 1.55582 -0.5179127
+ball scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball scale 1 0 b 1 bounds	-8.852115 -5.955609 -5.064999 8.904529 6.374361 3.251226
+ball scale 1 0 b 1 type Dynamic 1 0 0	1
+ball scale 1 0 b 1 turn	-0.9627452 -0.2318403 -0.1391824
+ball scale 1 0 b 1 SHAPE_HULL 	0
+ball scale 1 1 valid	1
+ball scale 1 1 bodies	2
+ball scale 1 1 joints	1
+ball scale 1 1 position	0 0 0
+ball scale 1 1 center	29.81894 -0.0635137 -2.370284
+ball scale 1 1 mass	2
+ball scale 1 1 sleeping	0
+ball scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+ball scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball scale 1 1 a 0 type Static 1 0 0	1
+ball scale 1 1 a 0 turn	1 0 0
+ball scale 1 1 a 0 SHAPE_HULL 	0
+ball scale 1 1 b 1 motion	29.81894 -0.0635137 -2.370284 7.059415 5.308213 44.14199 11.24598 -3.040729 -1.432857
+ball scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball scale 1 1 b 1 bounds	21.37355 -3.144342 -7.438673 38.26432 3.017315 2.698104
+ball scale 1 1 b 1 type Dynamic 1 0 0	1
+ball scale 1 1 b 1 turn	0.9936728 -0.05219187 0.09944991
+ball scale 1 1 b 1 SHAPE_HULL 	0
+ball SPHERICAL_JOINT collides	0
+ball strength	3.402823E+38 3.402823E+38
+ball frame a	15 0 0
+ball frame b	-14.48889 3.882286 0
+ball turn a	0.7198464 0.6040227 -0.3420202
+ball turn b	0.8516508 0.3971312 -0.3420202
+ball scale 1 0 valid	1
+ball scale 1 0 bodies	2
+ball scale 1 0 joints	1
+ball scale 1 0 position	30 -20 60
+ball scale 1 0 center	30 -19.9952 59.50661
+ball scale 1 0 mass	2
+ball scale 1 0 sleeping	0
+ball scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball scale 1 0 a 0 type Static 1 0 0	1
+ball scale 1 0 a 0 turn	0 1 0
+ball scale 1 0 a 0 SHAPE_HULL 	0
+ball scale 1 0 b 1 motion	30 -19.9952 59.50661 -5.884346E-06 -0.8758019 26.93618 -1.796694 -1.639919E-05 -9.256996E-07
+ball scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball scale 1 0 b 1 bounds	27.19999 -29.61152 52.55802 32.80001 -10.37887 66.45522
+ball scale 1 0 b 1 type Dynamic 1 0 0	1
+ball scale 1 0 b 1 turn	3.576279E-07 -0.9570048 -0.2900721
+ball scale 1 0 b 1 SHAPE_HULL 	0
+ball scale 1 1 valid	1
+ball scale 1 1 bodies	2
+ball scale 1 1 joints	1
+ball scale 1 1 position	30 -20 60
+ball scale 1 1 center	30 9.87882 58.02216
+ball scale 1 1 mass	2
+ball scale 1 1 sleeping	0
+ball scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball scale 1 1 a 0 type Static 1 0 0	1
+ball scale 1 1 a 0 turn	0 1 0
+ball scale 1 1 a 0 SHAPE_HULL 	0
+ball scale 1 1 b 1 motion	30 9.87882 58.02216 8.779156E-06 7.033622 53.08355 3.569832 -3.462048E-05 3.996855E-06
+ball scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball scale 1 1 b 1 bounds	27.99998 1.427594 53.01834 32.00002 18.33005 63.02597
+ball scale 1 1 b 1 type Dynamic 1 0 0	1
+ball scale 1 1 b 1 turn	-6.370246E-07 0.9915535 0.1296993
+ball scale 1 1 b 1 SHAPE_HULL 	0
+ball SPHERICAL_JOINT collides	0
+ball strength	3.402823E+38 3.402823E+38
+ball frame a	26.25 0 0
+ball frame b	-25.35555 6.794001 0
+ball turn a	0.7198464 0.6040227 -0.3420202
+ball turn b	0.8516508 0.3971312 -0.3420202
+ball scale 1.75 0 valid	1
+ball scale 1.75 0 bodies	2
+ball scale 1.75 0 joints	1
+ball scale 1.75 0 position	30 -20 60
+ball scale 1.75 0 center	30 -15.61802 45.41946
+ball scale 1.75 0 mass	10.71875
+ball scale 1.75 0 sleeping	0
+ball scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball scale 1.75 0 a 0 type Static 1 0 0	1
+ball scale 1.75 0 a 0 turn	0 1 0
+ball scale 1.75 0 a 0 SHAPE_HULL 	0
+ball scale 1.75 0 b 1 motion	30 -15.61802 45.41946 -1.475158E-05 -80.62077 120.9899 -5.538668 1.156905E-07 -5.982074E-07
+ball scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball scale 1.75 0 b 1 bounds	26.49998 -30.11924 30.28333 33.50001 -1.116807 60.55559
+ball scale 1.75 0 b 1 type Dynamic 1 0 0	1
+ball scale 1.75 0 b 1 turn	-3.576279E-07 -0.6603003 -0.7510018
+ball scale 1.75 0 b 1 SHAPE_HULL 	0
+ball scale 1.75 1 valid	1
+ball scale 1.75 1 bodies	2
+ball scale 1.75 1 joints	1
+ball scale 1.75 1 position	30 -20 60
+ball scale 1.75 1 center	30 -5.533422 36.49202
+ball scale 1.75 1 mass	10.71875
+ball scale 1.75 1 sleeping	0
+ball scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball scale 1.75 1 a 0 type Static 1 0 0	1
+ball scale 1.75 1 a 0 turn	0 1 0
+ball scale 1.75 1 a 0 SHAPE_HULL 	0
+ball scale 1.75 1 b 1 motion	30 -5.533422 36.49202 -1.114419E-05 163.018 -81.7038 6.946547 -3.869488E-07 -1.719544E-06
+ball scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball scale 1.75 1 b 1 bounds	26.49992 -15.20982 21.36901 33.50008 4.14297 51.61503
+ball scale 1.75 1 b 1 type Dynamic 1 0 0	1
+ball scale 1.75 1 b 1 turn	1.903623E-06 -0.2014163 -0.9795057
+ball scale 1.75 1 b 1 SHAPE_HULL 	0
+ball with limits SPHERICAL_JOINT collides	0
+ball with limits strength	3.402823E+38 3.402823E+38
+ball with limits frame a	15 0 0
+ball with limits frame b	-14.48889 3.882286 0
+ball with limits turn a	0.7198464 0.6040227 -0.3420202
+ball with limits turn b	0.8516508 0.3971312 -0.3420202
+ball with limits scale 1 0 valid	1
+ball with limits scale 1 0 bodies	2
+ball with limits scale 1 0 joints	1
+ball with limits scale 1 0 position	0 0 0
+ball with limits scale 1 0 center	29.99971 0.0001650787 -0.1200531
+ball with limits scale 1 0 mass	2
+ball with limits scale 1 0 sleeping	0
+ball with limits scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+ball with limits scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with limits scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball with limits scale 1 0 a 0 type Static 1 0 0	1
+ball with limits scale 1 0 a 0 turn	1 0 0
+ball with limits scale 1 0 a 0 SHAPE_HULL 	0
+ball with limits scale 1 0 b 1 motion	29.99971 0.0001650787 -0.1200531 5.765469E-08 -1.061656E-09 1.744789E-05 -6.012398E-07 -1.163204E-06 1.915974E-09
+ball with limits scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with limits scale 1 0 b 1 bounds	20.43046 -6.737558 -2.952058 39.56895 6.737888 2.711951
+ball with limits scale 1 0 b 1 type Dynamic 1 0 0	1
+ball with limits scale 1 0 b 1 turn	0.9659197 0.2588274 -0.002749726
+ball with limits scale 1 0 b 1 SHAPE_HULL 	0
+ball with limits scale 1 1 valid	1
+ball with limits scale 1 1 bodies	2
+ball with limits scale 1 1 joints	1
+ball with limits scale 1 1 position	0 0 0
+ball with limits scale 1 1 center	29.99971 0.0001650796 -0.1200531
+ball with limits scale 1 1 mass	2
+ball with limits scale 1 1 sleeping	1
+ball with limits scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+ball with limits scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with limits scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball with limits scale 1 1 a 0 type Static 1 0 0	1
+ball with limits scale 1 1 a 0 turn	1 0 0
+ball with limits scale 1 1 a 0 SHAPE_HULL 	0
+ball with limits scale 1 1 b 1 motion	29.99971 0.0001650796 -0.1200531 0 0 0 0 0 0
+ball with limits scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with limits scale 1 1 b 1 bounds	20.43046 -6.737558 -2.952058 39.56895 6.737888 2.711951
+ball with limits scale 1 1 b 1 type Dynamic 1 0 0	1
+ball with limits scale 1 1 b 1 turn	0.9659197 0.2588274 -0.002749726
+ball with limits scale 1 1 b 1 SHAPE_HULL 	0
+ball with limits SPHERICAL_JOINT collides	0
+ball with limits strength	3.402823E+38 3.402823E+38
+ball with limits frame a	15 0 0
+ball with limits frame b	-14.48889 3.882286 0
+ball with limits turn a	0.7198464 0.6040227 -0.3420202
+ball with limits turn b	0.8516508 0.3971312 -0.3420202
+ball with limits scale 1 0 valid	1
+ball with limits scale 1 0 bodies	2
+ball with limits scale 1 0 joints	1
+ball with limits scale 1 0 position	30 -20 60
+ball with limits scale 1 0 center	30 9.999842 59.91008
+ball with limits scale 1 0 mass	2
+ball with limits scale 1 0 sleeping	0
+ball with limits scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with limits scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with limits scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball with limits scale 1 0 a 0 type Static 1 0 0	1
+ball with limits scale 1 0 a 0 turn	0 1 0
+ball with limits scale 1 0 a 0 SHAPE_HULL 	0
+ball with limits scale 1 0 b 1 motion	30 9.999842 59.91008 -2.03891E-05 -2.122033E-08 -8.650357E-06 -5.766922E-07 7.05938E-07 1.357545E-06
+ball with limits scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with limits scale 1 0 b 1 bounds	27.2 0.4415829 53.19226 32.8 19.5581 66.62791
+ball with limits scale 1 0 b 1 type Dynamic 1 0 0	1
+ball with limits scale 1 0 b 1 turn	2.235174E-08 0.9665579 0.256449
+ball with limits scale 1 0 b 1 SHAPE_HULL 	0
+ball with limits scale 1 1 valid	1
+ball with limits scale 1 1 bodies	2
+ball with limits scale 1 1 joints	1
+ball with limits scale 1 1 position	30 -20 60
+ball with limits scale 1 1 center	30 9.999842 59.91008
+ball with limits scale 1 1 mass	2
+ball with limits scale 1 1 sleeping	1
+ball with limits scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with limits scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with limits scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball with limits scale 1 1 a 0 type Static 1 0 0	1
+ball with limits scale 1 1 a 0 turn	0 1 0
+ball with limits scale 1 1 a 0 SHAPE_HULL 	0
+ball with limits scale 1 1 b 1 motion	30 9.999842 59.91008 0 0 0 0 0 0
+ball with limits scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with limits scale 1 1 b 1 bounds	27.2 0.4415829 53.19226 32.8 19.5581 66.62791
+ball with limits scale 1 1 b 1 type Dynamic 1 0 0	1
+ball with limits scale 1 1 b 1 turn	2.235174E-08 0.9665579 0.256449
+ball with limits scale 1 1 b 1 SHAPE_HULL 	0
+ball with limits SPHERICAL_JOINT collides	0
+ball with limits strength	3.402823E+38 3.402823E+38
+ball with limits frame a	26.25 0 0
+ball with limits frame b	-25.35555 6.794001 0
+ball with limits turn a	0.7198464 0.6040227 -0.3420202
+ball with limits turn b	0.8516508 0.3971312 -0.3420202
+ball with limits scale 1.75 0 valid	1
+ball with limits scale 1.75 0 bodies	2
+ball with limits scale 1.75 0 joints	1
+ball with limits scale 1.75 0 position	30 -20 60
+ball with limits scale 1.75 0 center	30 32.49991 59.91008
+ball with limits scale 1.75 0 mass	10.71875
+ball with limits scale 1.75 0 sleeping	0
+ball with limits scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with limits scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with limits scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball with limits scale 1.75 0 a 0 type Static 1 0 0	1
+ball with limits scale 1.75 0 a 0 turn	0 1 0
+ball with limits scale 1.75 0 a 0 SHAPE_HULL 	0
+ball with limits scale 1.75 0 b 1 motion	30 32.49991 59.91008 1.4609E-06 -4.399772E-08 -3.138557E-05 -1.195642E-06 -2.884532E-08 -5.561295E-08
+ball with limits scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball with limits scale 1.75 0 b 1 bounds	25.7 16.36963 48.74156 34.3 48.63019 71.07861
+ball with limits scale 1.75 0 b 1 type Dynamic 1 0 0	1
+ball with limits scale 1.75 0 b 1 turn	4.470348E-08 0.9662877 0.2574649
+ball with limits scale 1.75 0 b 1 SHAPE_HULL 	0
+ball with limits scale 1.75 1 valid	1
+ball with limits scale 1.75 1 bodies	2
+ball with limits scale 1.75 1 joints	1
+ball with limits scale 1.75 1 position	30 -20 60
+ball with limits scale 1.75 1 center	30 32.49991 59.91008
+ball with limits scale 1.75 1 mass	10.71875
+ball with limits scale 1.75 1 sleeping	1
+ball with limits scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with limits scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with limits scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball with limits scale 1.75 1 a 0 type Static 1 0 0	1
+ball with limits scale 1.75 1 a 0 turn	0 1 0
+ball with limits scale 1.75 1 a 0 SHAPE_HULL 	0
+ball with limits scale 1.75 1 b 1 motion	30 32.49991 59.91008 0 0 0 0 0 0
+ball with limits scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball with limits scale 1.75 1 b 1 bounds	25.7 16.36963 48.74156 34.3 48.63019 71.07861
+ball with limits scale 1.75 1 b 1 type Dynamic 1 0 0	1
+ball with limits scale 1.75 1 b 1 turn	4.470348E-08 0.9662877 0.2574649
+ball with limits scale 1.75 1 b 1 SHAPE_HULL 	0
+ball with a motor SPHERICAL_JOINT collides	0
+ball with a motor strength	3.402823E+38 3.402823E+38
+ball with a motor frame a	15 0 0
+ball with a motor frame b	-14.48889 3.882286 0
+ball with a motor turn a	0.7198464 0.6040227 -0.3420202
+ball with a motor turn b	0.8516508 0.3971312 -0.3420202
+ball with a motor scale 1 0 valid	1
+ball with a motor scale 1 0 bodies	2
+ball with a motor scale 1 0 joints	1
+ball with a motor scale 1 0 position	0 0 0
+ball with a motor scale 1 0 center	8.57578 9.76305 -9.417603
+ball with a motor scale 1 0 mass	2
+ball with a motor scale 1 0 sleeping	0
+ball with a motor scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+ball with a motor scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a motor scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball with a motor scale 1 0 a 0 type Static 1 0 0	1
+ball with a motor scale 1 0 a 0 turn	1 0 0
+ball with a motor scale 1 0 a 0 SHAPE_HULL 	0
+ball with a motor scale 1 0 b 1 motion	8.57578 9.76305 -9.417603 -48.03627 -9.786896 22.7368 1.010929 1.998068 2.995854
+ball with a motor scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a motor scale 1 0 b 1 bounds	1.379145 1.594277 -16.52232 15.77242 17.93182 -2.31289
+ball with a motor scale 1 0 b 1 type Dynamic 1 0 0	1
+ball with a motor scale 1 0 b 1 turn	-0.5355999 0.741177 -0.4047092
+ball with a motor scale 1 0 b 1 SHAPE_HULL 	0
+ball with a motor scale 1 1 valid	1
+ball with a motor scale 1 1 bodies	2
+ball with a motor scale 1 1 joints	1
+ball with a motor scale 1 1 position	0 0 0
+ball with a motor scale 1 1 center	2.320301 -8.014998 0.37852
+ball with a motor scale 1 1 mass	2
+ball with a motor scale 1 1 sleeping	0
+ball with a motor scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+ball with a motor scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a motor scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball with a motor scale 1 1 a 0 type Static 1 0 0	1
+ball with a motor scale 1 1 a 0 turn	1 0 0
+ball with a motor scale 1 1 a 0 SHAPE_HULL 	0
+ball with a motor scale 1 1 b 1 motion	2.320301 -8.014998 0.37852 25.27588 -40.21955 -4.129846 1.558938 0.6592366 3.121021
+ball with a motor scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a motor scale 1 1 b 1 bounds	-6.457346 -14.98001 -6.05732 11.09795 -1.049988 6.814361
+ball with a motor scale 1 1 b 1 type Dynamic 1 0 0	1
+ball with a motor scale 1 1 b 1 turn	-0.7582414 -0.5949326 0.2666936
+ball with a motor scale 1 1 b 1 SHAPE_HULL 	0
+ball with a motor SPHERICAL_JOINT collides	0
+ball with a motor strength	3.402823E+38 3.402823E+38
+ball with a motor frame a	15 0 0
+ball with a motor frame b	-14.48889 3.882286 0
+ball with a motor turn a	0.7198464 0.6040227 -0.3420202
+ball with a motor turn b	0.8516508 0.3971312 -0.3420202
+ball with a motor scale 1 0 valid	1
+ball with a motor scale 1 0 bodies	2
+ball with a motor scale 1 0 joints	1
+ball with a motor scale 1 0 position	30 -20 60
+ball with a motor scale 1 0 center	19.87982 -3.547056 49.01297
+ball with a motor scale 1 0 mass	2
+ball with a motor scale 1 0 sleeping	0
+ball with a motor scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a motor scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a motor scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball with a motor scale 1 0 a 0 type Static 1 0 0	1
+ball with a motor scale 1 0 a 0 turn	0 1 0
+ball with a motor scale 1 0 a 0 SHAPE_HULL 	0
+ball with a motor scale 1 0 b 1 motion	19.87982 -3.547056 49.01297 1.51008 -34.11352 -5.967919 0.2142964 -0.6194844 3.595289
+ball with a motor scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a motor scale 1 0 b 1 bounds	10.79079 -8.247741 41.06251 28.96885 1.153628 56.96342
+ball with a motor scale 1 0 b 1 type Dynamic 1 0 0	1
+ball with a motor scale 1 0 b 1 turn	-0.8229209 0.1903914 -0.5353061
+ball with a motor scale 1 0 b 1 SHAPE_HULL 	0
+ball with a motor scale 1 1 valid	1
+ball with a motor scale 1 1 bodies	2
+ball with a motor scale 1 1 joints	1
+ball with a motor scale 1 1 position	30 -20 60
+ball with a motor scale 1 1 center	20.75629 -15.17524 53.98844
+ball with a motor scale 1 1 mass	2
+ball with a motor scale 1 1 sleeping	0
+ball with a motor scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a motor scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a motor scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball with a motor scale 1 1 a 0 type Static 1 0 0	1
+ball with a motor scale 1 1 a 0 turn	0 1 0
+ball with a motor scale 1 1 a 0 SHAPE_HULL 	0
+ball with a motor scale 1 1 b 1 motion	20.75629 -15.17524 53.98844 18.58983 -21.81943 8.399067 0.9969687 2.004394 3.000482
+ball with a motor scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a motor scale 1 1 b 1 bounds	13.39153 -24.27047 48.06399 28.12104 -6.080009 59.9129
+ball with a motor scale 1 1 b 1 type Dynamic 1 0 0	1
+ball with a motor scale 1 1 b 1 turn	-0.5272331 -0.8254816 -0.2015076
+ball with a motor scale 1 1 b 1 SHAPE_HULL 	0
+ball with a motor SPHERICAL_JOINT collides	0
+ball with a motor strength	3.402823E+38 3.402823E+38
+ball with a motor frame a	26.25 0 0
+ball with a motor frame b	-25.35555 6.794001 0
+ball with a motor turn a	0.7198464 0.6040227 -0.3420202
+ball with a motor turn b	0.8516508 0.3971312 -0.3420202
+ball with a motor scale 1.75 0 valid	1
+ball with a motor scale 1.75 0 bodies	2
+ball with a motor scale 1.75 0 joints	1
+ball with a motor scale 1.75 0 position	30 -20 60
+ball with a motor scale 1.75 0 center	29.77948 -12.964 42.07108
+ball with a motor scale 1.75 0 mass	10.71875
+ball with a motor scale 1.75 0 sleeping	0
+ball with a motor scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a motor scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a motor scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball with a motor scale 1.75 0 a 0 type Static 1 0 0	1
+ball with a motor scale 1.75 0 a 0 turn	0 1 0
+ball with a motor scale 1.75 0 a 0 SHAPE_HULL 	0
+ball with a motor scale 1.75 0 b 1 motion	29.77948 -12.964 42.07108 10.0495 -92.70187 99.23958 -5.16134 0.8351935 1.302836
+ball with a motor scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball with a motor scale 1.75 0 b 1 bounds	23.07435 -26.94905 26.06907 36.48461 1.021043 58.07308
+ball with a motor scale 1.75 0 b 1 type Dynamic 1 0 0	1
+ball with a motor scale 1.75 0 b 1 turn	-0.08987473 -0.5382856 -0.8379566
+ball with a motor scale 1.75 0 b 1 SHAPE_HULL 	0
+ball with a motor scale 1.75 1 valid	1
+ball with a motor scale 1.75 1 bodies	2
+ball with a motor scale 1.75 1 joints	1
+ball with a motor scale 1.75 1 position	30 -20 60
+ball with a motor scale 1.75 1 center	34.03839 1.4292 34.47532
+ball with a motor scale 1.75 1 mass	10.71875
+ball with a motor scale 1.75 1 sleeping	0
+ball with a motor scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a motor scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a motor scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball with a motor scale 1.75 1 a 0 type Static 1 0 0	1
+ball with a motor scale 1.75 1 a 0 turn	0 1 0
+ball with a motor scale 1.75 1 a 0 SHAPE_HULL 	0
+ball with a motor scale 1.75 1 b 1 motion	34.03839 1.4292 34.47532 -24.19833 153.6898 -32.87849 5.161736 1.992632 5.515517
+ball with a motor scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball with a motor scale 1.75 1 b 1 bounds	25.00254 -7.221066 19.09195 43.07424 10.07947 49.85869
+ball with a motor scale 1.75 1 b 1 type Dynamic 1 0 0	1
+ball with a motor scale 1.75 1 b 1 turn	-0.09726879 -0.2580743 -0.9612163
+ball with a motor scale 1.75 1 b 1 SHAPE_HULL 	0
+ball with a spring SPHERICAL_JOINT collides	0
+ball with a spring strength	3.402823E+38 3.402823E+38
+ball with a spring frame a	15 0 0
+ball with a spring frame b	-14.48889 3.882286 0
+ball with a spring turn a	0.7198464 0.6040227 -0.3420202
+ball with a spring turn b	0.8516508 0.3971312 -0.3420202
+ball with a spring scale 1 0 valid	1
+ball with a spring scale 1 0 bodies	2
+ball with a spring scale 1 0 joints	1
+ball with a spring scale 1 0 position	0 0 0
+ball with a spring scale 1 0 center	21.88615 0.8513032 -13.31594
+ball with a spring scale 1 0 mass	2
+ball with a spring scale 1 0 sleeping	0
+ball with a spring scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+ball with a spring scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a spring scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball with a spring scale 1 0 a 0 type Static 1 0 0	1
+ball with a spring scale 1 0 a 0 turn	1 0 0
+ball with a spring scale 1 0 a 0 SHAPE_HULL 	0
+ball with a spring scale 1 0 b 1 motion	21.88615 0.8513032 -13.31594 67.20892 -10.44498 34.27084 -1.355027 -5.129436 1.094022
+ball with a spring scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a spring scale 1 0 b 1 bounds	15.09774 -5.747436 -22.30275 28.67456 7.450042 -4.32914
+ball with a spring scale 1 0 b 1 type Dynamic 1 0 0	1
+ball with a spring scale 1 0 b 1 turn	0.5353621 0.2898428 -0.7933338
+ball with a spring scale 1 0 b 1 SHAPE_HULL 	0
+ball with a spring scale 1 1 valid	1
+ball with a spring scale 1 1 bodies	2
+ball with a spring scale 1 1 joints	1
+ball with a spring scale 1 1 position	0 0 0
+ball with a spring scale 1 1 center	18.92871 2.477334 -14.2696
+ball with a spring scale 1 1 mass	2
+ball with a spring scale 1 1 sleeping	0
+ball with a spring scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+ball with a spring scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a spring scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+ball with a spring scale 1 1 a 0 type Static 1 0 0	1
+ball with a spring scale 1 1 a 0 turn	1 0 0
+ball with a spring scale 1 1 a 0 SHAPE_HULL 	0
+ball with a spring scale 1 1 b 1 motion	18.92871 2.477334 -14.2696 -2.716007 -11.36029 -2.732928 -0.6815512 0.2626451 -0.4144375
+ball with a spring scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a spring scale 1 1 b 1 bounds	12.23895 -5.538445 -24.20156 25.61847 10.49312 -4.337631
+ball with a spring scale 1 1 b 1 type Dynamic 1 0 0	1
+ball with a spring scale 1 1 b 1 turn	0.3590186 0.3869858 -0.8493219
+ball with a spring scale 1 1 b 1 SHAPE_HULL 	0
+ball with a spring SPHERICAL_JOINT collides	0
+ball with a spring strength	3.402823E+38 3.402823E+38
+ball with a spring frame a	15 0 0
+ball with a spring frame b	-14.48889 3.882286 0
+ball with a spring turn a	0.7198464 0.6040227 -0.3420202
+ball with a spring turn b	0.8516508 0.3971312 -0.3420202
+ball with a spring scale 1 0 valid	1
+ball with a spring scale 1 0 bodies	2
+ball with a spring scale 1 0 joints	1
+ball with a spring scale 1 0 position	30 -20 60
+ball with a spring scale 1 0 center	21.6883 5.344646 52.99845
+ball with a spring scale 1 0 mass	2
+ball with a spring scale 1 0 sleeping	0
+ball with a spring scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a spring scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a spring scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball with a spring scale 1 0 a 0 type Static 1 0 0	1
+ball with a spring scale 1 0 a 0 turn	0 1 0
+ball with a spring scale 1 0 a 0 SHAPE_HULL 	0
+ball with a spring scale 1 0 b 1 motion	21.6883 5.344646 52.99845 13.26739 24.93883 21.29186 1.826795 0.2835115 -1.470386
+ball with a spring scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a spring scale 1 0 b 1 bounds	14.5162 -4.133012 46.14295 28.8604 14.8223 59.85395
+ball with a spring scale 1 0 b 1 type Dynamic 1 0 0	1
+ball with a spring scale 1 0 b 1 turn	-0.5562118 0.7995899 -0.2264616
+ball with a spring scale 1 0 b 1 SHAPE_HULL 	0
+ball with a spring scale 1 1 valid	1
+ball with a spring scale 1 1 bodies	2
+ball with a spring scale 1 1 joints	1
+ball with a spring scale 1 1 position	30 -20 60
+ball with a spring scale 1 1 center	23.71411 6.249332 52.31534
+ball with a spring scale 1 1 mass	2
+ball with a spring scale 1 1 sleeping	0
+ball with a spring scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a spring scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a spring scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+ball with a spring scale 1 1 a 0 type Static 1 0 0	1
+ball with a spring scale 1 1 a 0 turn	0 1 0
+ball with a spring scale 1 1 a 0 SHAPE_HULL 	0
+ball with a spring scale 1 1 b 1 motion	23.71411 6.249332 52.31534 -12.44498 -8.538815 -2.3408 -0.3967161 0.3383496 0.8749223
+ball with a spring scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+ball with a spring scale 1 1 b 1 bounds	17.57314 -3.502431 45.21727 29.85508 16.00109 59.4134
+ball with a spring scale 1 1 b 1 type Dynamic 1 0 0	1
+ball with a spring scale 1 1 b 1 turn	-0.42652 0.8623403 -0.2728554
+ball with a spring scale 1 1 b 1 SHAPE_HULL 	0
+ball with a spring SPHERICAL_JOINT collides	0
+ball with a spring strength	3.402823E+38 3.402823E+38
+ball with a spring frame a	26.25 0 0
+ball with a spring frame b	-25.35555 6.794001 0
+ball with a spring turn a	0.7198464 0.6040227 -0.3420202
+ball with a spring turn b	0.8516508 0.3971312 -0.3420202
+ball with a spring scale 1.75 0 valid	1
+ball with a spring scale 1.75 0 bodies	2
+ball with a spring scale 1.75 0 joints	1
+ball with a spring scale 1.75 0 position	30 -20 60
+ball with a spring scale 1.75 0 center	13.37057 25.73716 54.26726
+ball with a spring scale 1.75 0 mass	10.71875
+ball with a spring scale 1.75 0 sleeping	0
+ball with a spring scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a spring scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a spring scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball with a spring scale 1.75 0 a 0 type Static 1 0 0	1
+ball with a spring scale 1.75 0 a 0 turn	0 1 0
+ball with a spring scale 1.75 0 a 0 SHAPE_HULL 	0
+ball with a spring scale 1.75 0 b 1 motion	13.37057 25.73716 54.26726 20.07835 22.37951 18.1152 0.8851515 0.05096893 -1.044043
+ball with a spring scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball with a spring scale 1.75 0 b 1 bounds	-0.09870791 10.64507 45.3079 26.83985 40.82925 63.22661
+ball with a spring scale 1.75 0 b 1 type Dynamic 1 0 0	1
+ball with a spring scale 1.75 0 b 1 turn	-0.5894555 0.8071305 0.03290609
+ball with a spring scale 1.75 0 b 1 SHAPE_HULL 	0
+ball with a spring scale 1.75 1 valid	1
+ball with a spring scale 1.75 1 bodies	2
+ball with a spring scale 1.75 1 joints	1
+ball with a spring scale 1.75 1 position	30 -20 60
+ball with a spring scale 1.75 1 center	19.53313 29.5522 53.94724
+ball with a spring scale 1.75 1 mass	10.71875
+ball with a spring scale 1.75 1 sleeping	0
+ball with a spring scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+ball with a spring scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+ball with a spring scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+ball with a spring scale 1.75 1 a 0 type Static 1 0 0	1
+ball with a spring scale 1.75 1 a 0 turn	0 1 0
+ball with a spring scale 1.75 1 a 0 SHAPE_HULL 	0
+ball with a spring scale 1.75 1 b 1 motion	19.53313 29.5522 53.94723 -21.83932 -11.62756 -7.033205 -0.4115206 0.2441887 0.8741405
+ball with a spring scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+ball with a spring scale 1.75 1 b 1 bounds	9.19996 14.19282 45.27168 29.86629 44.91158 62.62278
+ball with a spring scale 1.75 1 b 1 type Dynamic 1 0 0	1
+ball with a spring scale 1.75 1 b 1 turn	-0.3681835 0.9293473 0.02746615
+ball with a spring scale 1.75 1 b 1 SHAPE_HULL 	0
+hinge REVOLUTE_JOINT collides	1
+hinge strength	3.402823E+38 3.402823E+38
+hinge frame a	15 0 0
+hinge frame b	-14.48889 3.882286 0
+hinge turn a	0.7198464 0.6040227 -0.3420202
+hinge turn b	0.8516508 0.3971312 -0.3420202
+hinge scale 1 0 valid	1
+hinge scale 1 0 bodies	2
+hinge scale 1 0 joints	1
+hinge scale 1 0 position	0 0 0
+hinge scale 1 0 center	29.09397 5.130499 -0.2359466
+hinge scale 1 0 mass	2
+hinge scale 1 0 sleeping	0
+hinge scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge scale 1 0 a 0 type Static 1 0 0	1
+hinge scale 1 0 a 0 turn	1 0 0
+hinge scale 1 0 a 0 SHAPE_HULL 	0
+hinge scale 1 0 b 1 motion	29.09397 5.130499 -0.2359466 -4.022151 11.07928 0.6061345 0.3142374 0.07128011 0.782299
+hinge scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge scale 1 0 b 1 bounds	19.3372 -3.740792 -3.790475 38.85073 14.00179 3.318582
+hinge scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge scale 1 0 b 1 turn	0.8205403 0.5709806 0.02636066
+hinge scale 1 0 b 1 SHAPE_HULL 	0
+hinge scale 1 1 valid	1
+hinge scale 1 1 bodies	2
+hinge scale 1 1 joints	1
+hinge scale 1 1 position	0 0 0
+hinge scale 1 1 center	29.3728 4.285638 -0.2735555
+hinge scale 1 1 mass	2
+hinge scale 1 1 sleeping	0
+hinge scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge scale 1 1 a 0 type Static 1 0 0	1
+hinge scale 1 1 a 0 turn	1 0 0
+hinge scale 1 1 a 0 SHAPE_HULL 	0
+hinge scale 1 1 b 1 motion	29.3728 4.285638 -0.2735555 3.905021 -13.12747 -0.3954621 -0.3646584 -0.0811178 -0.9081206
+hinge scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge scale 1 1 b 1 bounds	19.57627 -4.295187 -3.676816 39.16933 12.86646 3.129704
+hinge scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge scale 1 1 b 1 turn	0.8526753 0.5221361 0.01784924
+hinge scale 1 1 b 1 SHAPE_HULL 	0
+hinge REVOLUTE_JOINT collides	1
+hinge strength	3.402823E+38 3.402823E+38
+hinge frame a	15 0 0
+hinge frame b	-14.48889 3.882286 0
+hinge turn a	0.7198464 0.6040227 -0.3420202
+hinge turn b	0.8516508 0.3971312 -0.3420202
+hinge scale 1 0 valid	1
+hinge scale 1 0 bodies	2
+hinge scale 1 0 joints	1
+hinge scale 1 0 position	30 -20 60
+hinge scale 1 0 center	40.33191 -15.87521 59.86121
+hinge scale 1 0 mass	2
+hinge scale 1 0 sleeping	0
+hinge scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge scale 1 0 a 0 type Static 1 0 0	1
+hinge scale 1 0 a 0 turn	0 1 0
+hinge scale 1 0 a 0 SHAPE_HULL 	0
+hinge scale 1 0 b 1 motion	40.33191 -15.87521 59.86121 -0.6043872 -0.7220652 12.14082 -0.8139409 -0.3186937 -0.05947316
+hinge scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge scale 1 0 b 1 bounds	32.29264 -24.6141 52.80302 48.37117 -7.136311 66.9194
+hinge scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge scale 1 0 b 1 turn	0.6983445 -0.6657122 -0.2629494
+hinge scale 1 0 b 1 SHAPE_HULL 	0
+hinge scale 1 1 valid	1
+hinge scale 1 1 bodies	2
+hinge scale 1 1 joints	1
+hinge scale 1 1 position	30 -20 60
+hinge scale 1 1 center	30.37556 9.681932 56.92693
+hinge scale 1 1 mass	2
+hinge scale 1 1 sleeping	0
+hinge scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge scale 1 1 a 0 type Static 1 0 0	1
+hinge scale 1 1 a 0 turn	0 1 0
+hinge scale 1 1 a 0 SHAPE_HULL 	0
+hinge scale 1 1 b 1 motion	30.37556 9.681932 56.92693 -4.907791 6.304878 29.58238 2.036705 0.8006579 0.1672506
+hinge scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge scale 1 1 b 1 bounds	27.21136 0.657306 51.53931 33.53977 18.70656 62.31455
+hinge scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge scale 1 1 b 1 turn	0.004676159 0.9984654 0.05517858
+hinge scale 1 1 b 1 SHAPE_HULL 	0
+hinge REVOLUTE_JOINT collides	1
+hinge strength	3.402823E+38 3.402823E+38
+hinge frame a	26.25 0 0
+hinge frame b	-25.35555 6.794001 0
+hinge turn a	0.7198464 0.6040227 -0.3420202
+hinge turn b	0.8516508 0.3971312 -0.3420202
+hinge scale 1.75 0 valid	1
+hinge scale 1.75 0 bodies	2
+hinge scale 1.75 0 joints	1
+hinge scale 1.75 0 position	30 -20 60
+hinge scale 1.75 0 center	47.75916 -9.666739 48.97022
+hinge scale 1.75 0 mass	10.71875
+hinge scale 1.75 0 sleeping	0
+hinge scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge scale 1.75 0 a 0 type Static 1 0 0	1
+hinge scale 1.75 0 a 0 turn	0 1 0
+hinge scale 1.75 0 a 0 SHAPE_HULL 	0
+hinge scale 1.75 0 b 1 motion	47.75916 -9.666739 48.97022 14.27056 -60.21934 109.9937 -4.788452 -1.911478 -0.4252429
+hinge scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge scale 1.75 0 b 1 bounds	34.65716 -22.68305 34.12619 60.86115 3.349573 63.81425
+hinge scale 1.75 0 b 1 type Dynamic 1 0 0	1
+hinge scale 1.75 0 b 1 turn	0.6424143 -0.4459676 -0.6232311
+hinge scale 1.75 0 b 1 SHAPE_HULL 	0
+hinge scale 1.75 1 valid	1
+hinge scale 1.75 1 bodies	2
+hinge scale 1.75 1 joints	1
+hinge scale 1.75 1 position	30 -20 60
+hinge scale 1.75 1 center	43.1245 4.497754 37.28784
+hinge scale 1.75 1 mass	10.71875
+hinge scale 1.75 1 sleeping	0
+hinge scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge scale 1.75 1 a 0 type Static 1 0 0	1
+hinge scale 1.75 1 a 0 turn	0 1 0
+hinge scale 1.75 1 a 0 SHAPE_HULL 	0
+hinge scale 1.75 1 b 1 motion	43.12449 4.497754 37.28784 -57.42713 151.3693 -44.84315 6.364401 2.577469 0.5499229
+hinge scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge scale 1.75 1 b 1 bounds	31.7237 -5.669737 23.17567 54.52529 14.66525 51.40001
+hinge scale 1.75 1 b 1 type Dynamic 1 0 0	1
+hinge scale 1.75 1 b 1 turn	0.4161416 0.1797131 -0.8913639
+hinge scale 1.75 1 b 1 SHAPE_HULL 	0
+hinge with limits REVOLUTE_JOINT collides	0
+hinge with limits strength	3.402823E+38 3.402823E+38
+hinge with limits frame a	15 0 0
+hinge with limits frame b	-14.48889 3.882286 0
+hinge with limits turn a	0.7198464 0.6040227 -0.3420202
+hinge with limits turn b	0.8516508 0.3971312 -0.3420202
+hinge with limits scale 1 0 valid	1
+hinge with limits scale 1 0 bodies	2
+hinge with limits scale 1 0 joints	1
+hinge with limits scale 1 0 position	0 0 0
+hinge with limits scale 1 0 center	29.99959 -0.01720207 -0.1326453
+hinge with limits scale 1 0 mass	2
+hinge with limits scale 1 0 sleeping	0
+hinge with limits scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge with limits scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with limits scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge with limits scale 1 0 a 0 type Static 1 0 0	1
+hinge with limits scale 1 0 a 0 turn	1 0 0
+hinge with limits scale 1 0 a 0 SHAPE_HULL 	0
+hinge with limits scale 1 0 b 1 motion	29.99959 -0.01720207 -0.1326453 -2.636898E-08 3.025971E-05 -1.475037E-05 6.569346E-07 9.826122E-07 2.01461E-06
+hinge with limits scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with limits scale 1 0 b 1 bounds	20.43078 -6.746754 -2.971613 39.56841 6.71235 2.706322
+hinge with limits scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge with limits scale 1 0 b 1 turn	0.9662158 0.2577092 -0.003616601
+hinge with limits scale 1 0 b 1 SHAPE_HULL 	0
+hinge with limits scale 1 1 valid	1
+hinge with limits scale 1 1 bodies	2
+hinge with limits scale 1 1 joints	1
+hinge with limits scale 1 1 position	0 0 0
+hinge with limits scale 1 1 center	29.99959 -0.01720211 -0.1326454
+hinge with limits scale 1 1 mass	2
+hinge with limits scale 1 1 sleeping	1
+hinge with limits scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge with limits scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with limits scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge with limits scale 1 1 a 0 type Static 1 0 0	1
+hinge with limits scale 1 1 a 0 turn	1 0 0
+hinge with limits scale 1 1 a 0 SHAPE_HULL 	0
+hinge with limits scale 1 1 b 1 motion	29.99959 -0.01720211 -0.1326454 0 0 0 0 0 0
+hinge with limits scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with limits scale 1 1 b 1 bounds	20.43078 -6.746754 -2.971613 39.56841 6.71235 2.706322
+hinge with limits scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge with limits scale 1 1 b 1 turn	0.9662158 0.2577092 -0.003616601
+hinge with limits scale 1 1 b 1 SHAPE_HULL 	0
+hinge with limits REVOLUTE_JOINT collides	0
+hinge with limits strength	3.402823E+38 3.402823E+38
+hinge with limits frame a	15 0 0
+hinge with limits frame b	-14.48889 3.882286 0
+hinge with limits turn a	0.7198464 0.6040227 -0.3420202
+hinge with limits turn b	0.8516508 0.3971312 -0.3420202
+hinge with limits scale 1 0 valid	1
+hinge with limits scale 1 0 bodies	2
+hinge with limits scale 1 0 joints	1
+hinge with limits scale 1 0 position	30 -20 60
+hinge with limits scale 1 0 center	29.98927 9.999613 59.87682
+hinge with limits scale 1 0 mass	2
+hinge with limits scale 1 0 sleeping	0
+hinge with limits scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with limits scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with limits scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge with limits scale 1 0 a 0 type Static 1 0 0	1
+hinge with limits scale 1 0 a 0 turn	0 1 0
+hinge with limits scale 1 0 a 0 SHAPE_HULL 	0
+hinge with limits scale 1 0 b 1 motion	29.98927 9.999613 59.87682 -3.493429E-06 4.800677E-08 1.081604E-05 7.211578E-07 -1.114896E-07 2.334185E-07
+hinge with limits scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with limits scale 1 0 b 1 bounds	27.17831 0.4439938 53.16868 32.80023 19.55523 66.58495
+hinge with limits scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge with limits scale 1 0 b 1 turn	-1.870096E-05 0.9671245 0.2543038
+hinge with limits scale 1 0 b 1 SHAPE_HULL 	0
+hinge with limits scale 1 1 valid	1
+hinge with limits scale 1 1 bodies	2
+hinge with limits scale 1 1 joints	1
+hinge with limits scale 1 1 position	30 -20 60
+hinge with limits scale 1 1 center	29.98927 9.999614 59.87682
+hinge with limits scale 1 1 mass	2
+hinge with limits scale 1 1 sleeping	1
+hinge with limits scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with limits scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with limits scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge with limits scale 1 1 a 0 type Static 1 0 0	1
+hinge with limits scale 1 1 a 0 turn	0 1 0
+hinge with limits scale 1 1 a 0 SHAPE_HULL 	0
+hinge with limits scale 1 1 b 1 motion	29.98927 9.999614 59.87682 0 0 0 0 0 0
+hinge with limits scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with limits scale 1 1 b 1 bounds	27.17831 0.4439948 53.16868 32.80023 19.55523 66.58495
+hinge with limits scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge with limits scale 1 1 b 1 turn	-1.870096E-05 0.9671245 0.2543038
+hinge with limits scale 1 1 b 1 SHAPE_HULL 	0
+hinge with limits REVOLUTE_JOINT collides	0
+hinge with limits strength	3.402823E+38 3.402823E+38
+hinge with limits frame a	26.25 0 0
+hinge with limits frame b	-25.35555 6.794001 0
+hinge with limits turn a	0.7198464 0.6040227 -0.3420202
+hinge with limits turn b	0.8516508 0.3971312 -0.3420202
+hinge with limits scale 1.75 0 valid	1
+hinge with limits scale 1.75 0 bodies	2
+hinge with limits scale 1.75 0 joints	1
+hinge with limits scale 1.75 0 position	30 -20 60
+hinge with limits scale 1.75 0 center	29.98925 32.49979 59.87679
+hinge with limits scale 1.75 0 mass	10.71875
+hinge with limits scale 1.75 0 sleeping	0
+hinge with limits scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with limits scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with limits scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge with limits scale 1.75 0 a 0 type Static 1 0 0	1
+hinge with limits scale 1.75 0 a 0 turn	0 1 0
+hinge with limits scale 1.75 0 a 0 SHAPE_HULL 	0
+hinge with limits scale 1.75 0 b 1 motion	29.98925 32.49979 59.87679 -1.236744E-05 -2.783054E-08 -8.522469E-06 -3.247847E-07 2.875669E-07 4.703742E-07
+hinge with limits scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge with limits scale 1.75 0 b 1 bounds	25.67828 16.37211 48.71793 34.30022 48.62748 71.03564
+hinge with limits scale 1.75 0 b 1 type Dynamic 1 0 0	1
+hinge with limits scale 1.75 0 b 1 turn	-1.030415E-05 0.9666138 0.2562387
+hinge with limits scale 1.75 0 b 1 SHAPE_HULL 	0
+hinge with limits scale 1.75 1 valid	1
+hinge with limits scale 1.75 1 bodies	2
+hinge with limits scale 1.75 1 joints	1
+hinge with limits scale 1.75 1 position	30 -20 60
+hinge with limits scale 1.75 1 center	29.98925 32.49979 59.87679
+hinge with limits scale 1.75 1 mass	10.71875
+hinge with limits scale 1.75 1 sleeping	1
+hinge with limits scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with limits scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with limits scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge with limits scale 1.75 1 a 0 type Static 1 0 0	1
+hinge with limits scale 1.75 1 a 0 turn	0 1 0
+hinge with limits scale 1.75 1 a 0 SHAPE_HULL 	0
+hinge with limits scale 1.75 1 b 1 motion	29.98925 32.49979 59.87679 0 0 0 0 0 0
+hinge with limits scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge with limits scale 1.75 1 b 1 bounds	25.67828 16.37211 48.71793 34.30022 48.62748 71.03564
+hinge with limits scale 1.75 1 b 1 type Dynamic 1 0 0	1
+hinge with limits scale 1.75 1 b 1 turn	-1.030415E-05 0.9666138 0.2562387
+hinge with limits scale 1.75 1 b 1 SHAPE_HULL 	0
+hinge with a motor REVOLUTE_JOINT collides	0
+hinge with a motor strength	3.402823E+38 3.402823E+38
+hinge with a motor frame a	15 0 0
+hinge with a motor frame b	-14.48889 3.882286 0
+hinge with a motor turn a	0.7198464 0.6040227 -0.3420202
+hinge with a motor turn b	0.8516508 0.3971312 -0.3420202
+hinge with a motor scale 1 0 valid	1
+hinge with a motor scale 1 0 bodies	2
+hinge with a motor scale 1 0 joints	1
+hinge with a motor scale 1 0 position	0 0 0
+hinge with a motor scale 1 0 center	23.22074 12.46428 1.450127
+hinge with a motor scale 1 0 mass	2
+hinge with a motor scale 1 0 sleeping	0
+hinge with a motor scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge with a motor scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a motor scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge with a motor scale 1 0 a 0 type Static 1 0 0	1
+hinge with a motor scale 1 0 a 0 turn	1 0 0
+hinge with a motor scale 1 0 a 0 SHAPE_HULL 	0
+hinge with a motor scale 1 0 b 1 motion	23.22074 12.46428 1.450127 -25.34992 15.67435 8.683786 0.8239539 0.1919222 2.058884
+hinge with a motor scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a motor scale 1 0 b 1 bounds	15.67677 2.691734 -4.061302 30.76471 22.23683 6.961557
+hinge with a motor scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge with a motor scale 1 0 b 1 turn	0.3233919 0.9263428 0.1931493
+hinge with a motor scale 1 0 b 1 SHAPE_HULL 	0
+hinge with a motor scale 1 1 valid	1
+hinge with a motor scale 1 1 bodies	2
+hinge with a motor scale 1 1 joints	1
+hinge with a motor scale 1 1 position	0 0 0
+hinge with a motor scale 1 1 center	9.546568 12.11523 6.960964
+hinge with a motor scale 1 1 mass	2
+hinge with a motor scale 1 1 sleeping	0
+hinge with a motor scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge with a motor scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a motor scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge with a motor scale 1 1 a 0 type Static 1 0 0	1
+hinge with a motor scale 1 1 a 0 turn	1 0 0
+hinge with a motor scale 1 1 a 0 SHAPE_HULL 	0
+hinge with a motor scale 1 1 b 1 motion	9.546568 12.11523 6.960964 -23.61879 -16.9693 10.94771 0.8202714 0.1891977 2.062931
+hinge with a motor scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a motor scale 1 1 b 1 bounds	0.9141524 2.886624 -1.049351 18.17898 21.34384 14.97128
+hinge with a motor scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge with a motor scale 1 1 b 1 turn	-0.5328374 0.6324623 0.5622066
+hinge with a motor scale 1 1 b 1 SHAPE_HULL 	0
+hinge with a motor REVOLUTE_JOINT collides	0
+hinge with a motor strength	3.402823E+38 3.402823E+38
+hinge with a motor frame a	15 0 0
+hinge with a motor frame b	-14.48889 3.882286 0
+hinge with a motor turn a	0.7198464 0.6040227 -0.3420202
+hinge with a motor turn b	0.8516508 0.3971312 -0.3420202
+hinge with a motor scale 1 0 valid	1
+hinge with a motor scale 1 0 bodies	2
+hinge with a motor scale 1 0 joints	1
+hinge with a motor scale 1 0 position	30 -20 60
+hinge with a motor scale 1 0 center	31.3629 8.09475 52.8016
+hinge with a motor scale 1 0 mass	2
+hinge with a motor scale 1 0 sleeping	0
+hinge with a motor scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a motor scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a motor scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge with a motor scale 1 0 a 0 type Static 1 0 0	1
+hinge with a motor scale 1 0 a 0 turn	0 1 0
+hinge with a motor scale 1 0 a 0 SHAPE_HULL 	0
+hinge with a motor scale 1 0 b 1 motion	31.3629 8.09475 52.8016 5.740834 -10.44221 -18.04905 -1.436024 -0.5720931 -0.1257714
+hinge with a motor scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a motor scale 1 0 b 1 bounds	27.48675 -1.448444 45.89112 35.23905 17.63794 59.71207
+hinge with a motor scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge with a motor scale 1 0 b 1 turn	0.04247769 0.9701127 -0.2389085
+hinge with a motor scale 1 0 b 1 SHAPE_HULL 	0
+hinge with a motor scale 1 1 valid	1
+hinge with a motor scale 1 1 bodies	2
+hinge with a motor scale 1 1 joints	1
+hinge with a motor scale 1 1 position	30 -20 60
+hinge with a motor scale 1 1 center	31.19443 8.400397 53.36108
+hinge with a motor scale 1 1 mass	2
+hinge with a motor scale 1 1 sleeping	0
+hinge with a motor scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a motor scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a motor scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge with a motor scale 1 1 a 0 type Static 1 0 0	1
+hinge with a motor scale 1 1 a 0 turn	0 1 0
+hinge with a motor scale 1 1 a 0 SHAPE_HULL 	0
+hinge with a motor scale 1 1 b 1 motion	31.19443 8.400397 53.36108 -3.875598 6.767925 13.06677 1.009958 0.4049991 0.08978412
+hinge with a motor scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a motor scale 1 1 b 1 bounds	27.43391 -1.041057 46.76775 34.95495 17.84185 59.9544
+hinge with a motor scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge with a motor scale 1 1 b 1 turn	0.03499375 0.9797778 -0.1970051
+hinge with a motor scale 1 1 b 1 SHAPE_HULL 	0
+hinge with a motor REVOLUTE_JOINT collides	0
+hinge with a motor strength	3.402823E+38 3.402823E+38
+hinge with a motor frame a	26.25 0 0
+hinge with a motor frame b	-25.35555 6.794001 0
+hinge with a motor turn a	0.7198464 0.6040227 -0.3420202
+hinge with a motor turn b	0.8516508 0.3971312 -0.3420202
+hinge with a motor scale 1.75 0 valid	1
+hinge with a motor scale 1.75 0 bodies	2
+hinge with a motor scale 1.75 0 joints	1
+hinge with a motor scale 1.75 0 position	30 -20 60
+hinge with a motor scale 1.75 0 center	39.88869 12.82401 36.56993
+hinge with a motor scale 1.75 0 mass	10.71875
+hinge with a motor scale 1.75 0 sleeping	0
+hinge with a motor scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a motor scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a motor scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge with a motor scale 1.75 0 a 0 type Static 1 0 0	1
+hinge with a motor scale 1.75 0 a 0 turn	0 1 0
+hinge with a motor scale 1.75 0 a 0 SHAPE_HULL 	0
+hinge with a motor scale 1.75 0 b 1 motion	39.88869 12.82401 36.56993 33.33928 -81.74158 -8.948013 -3.366471 -1.339996 -0.3019994
+hinge with a motor scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge with a motor scale 1.75 0 b 1 bounds	30.09468 -0.6713438 20.95398 49.6827 26.31937 52.18589
+hinge with a motor scale 1.75 0 b 1 type Dynamic 1 0 0	1
+hinge with a motor scale 1.75 0 b 1 turn	0.2877506 0.4874063 -0.8243998
+hinge with a motor scale 1.75 0 b 1 SHAPE_HULL 	0
+hinge with a motor scale 1.75 1 valid	1
+hinge with a motor scale 1.75 1 bodies	2
+hinge with a motor scale 1.75 1 joints	1
+hinge with a motor scale 1.75 1 position	30 -20 60
+hinge with a motor scale 1.75 1 center	40.43857 11.52692 36.49325
+hinge with a motor scale 1.75 1 mass	10.71875
+hinge with a motor scale 1.75 1 sleeping	0
+hinge with a motor scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a motor scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a motor scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge with a motor scale 1.75 1 a 0 type Static 1 0 0	1
+hinge with a motor scale 1.75 1 a 0 turn	0 1 0
+hinge with a motor scale 1.75 1 a 0 SHAPE_HULL 	0
+hinge with a motor scale 1.75 1 b 1 motion	40.43857 11.52692 36.49325 -9.970045 24.64911 1.107007 1.009559 0.4043209 0.08960871
+hinge with a motor scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge with a motor scale 1.75 1 b 1 bounds	29.55822 -2.327095 20.17873 51.31893 25.38094 52.80777
+hinge with a motor scale 1.75 1 b 1 type Dynamic 1 0 0	1
+hinge with a motor scale 1.75 1 b 1 turn	0.3082415 0.4407998 -0.8430201
+hinge with a motor scale 1.75 1 b 1 SHAPE_HULL 	0
+hinge with a spring REVOLUTE_JOINT collides	0
+hinge with a spring strength	3.402823E+38 3.402823E+38
+hinge with a spring frame a	15 0 0
+hinge with a spring frame b	-14.48889 3.882286 0
+hinge with a spring turn a	0.7198464 0.6040227 -0.3420202
+hinge with a spring turn b	0.8516508 0.3971312 -0.3420202
+hinge with a spring scale 1 0 valid	1
+hinge with a spring scale 1 0 bodies	2
+hinge with a spring scale 1 0 joints	1
+hinge with a spring scale 1 0 position	0 0 0
+hinge with a spring scale 1 0 center	28.60084 6.327768 -0.1524844
+hinge with a spring scale 1 0 mass	2
+hinge with a spring scale 1 0 sleeping	0
+hinge with a spring scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge with a spring scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a spring scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge with a spring scale 1 0 a 0 type Static 1 0 0	1
+hinge with a spring scale 1 0 a 0 turn	1 0 0
+hinge with a spring scale 1 0 a 0 SHAPE_HULL 	0
+hinge with a spring scale 1 0 b 1 motion	28.60084 6.327768 -0.1524844 9.478257 -20.39709 -1.993523 -0.5942351 -0.1298904 -1.496309
+hinge with a spring scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a spring scale 1 0 b 1 bounds	18.95345 -2.910608 -3.94244 38.24824 15.56614 3.637471
+hinge with a spring scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge with a spring scale 1 0 b 1 turn	0.7685555 0.6384689 0.04098359
+hinge with a spring scale 1 0 b 1 SHAPE_HULL 	0
+hinge with a spring scale 1 1 valid	1
+hinge with a spring scale 1 1 bodies	2
+hinge with a spring scale 1 1 joints	1
+hinge with a spring scale 1 1 position	0 0 0
+hinge with a spring scale 1 1 center	28.2593 7.013631 -0.07244854
+hinge with a spring scale 1 1 mass	2
+hinge with a spring scale 1 1 sleeping	0
+hinge with a spring scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+hinge with a spring scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a spring scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+hinge with a spring scale 1 1 a 0 type Static 1 0 0	1
+hinge with a spring scale 1 1 a 0 turn	1 0 0
+hinge with a spring scale 1 1 a 0 SHAPE_HULL 	0
+hinge with a spring scale 1 1 b 1 motion	28.2593 7.013631 -0.07244854 1.469712 -2.782309 -0.3500477 -0.08299275 -0.01744941 -0.2097594
+hinge with a spring scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a spring scale 1 1 b 1 bounds	18.70559 -2.405015 -4.002523 37.81301 16.43228 3.857626
+hinge with a spring scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge with a spring scale 1 1 b 1 turn	0.7355711 0.6755352 0.05086878
+hinge with a spring scale 1 1 b 1 SHAPE_HULL 	0
+hinge with a spring REVOLUTE_JOINT collides	0
+hinge with a spring strength	3.402823E+38 3.402823E+38
+hinge with a spring frame a	15 0 0
+hinge with a spring frame b	-14.48889 3.882286 0
+hinge with a spring turn a	0.7198464 0.6040227 -0.3420202
+hinge with a spring turn b	0.8516508 0.3971312 -0.3420202
+hinge with a spring scale 1 0 valid	1
+hinge with a spring scale 1 0 bodies	2
+hinge with a spring scale 1 0 joints	1
+hinge with a spring scale 1 0 position	30 -20 60
+hinge with a spring scale 1 0 center	30.10928 9.946683 58.73647
+hinge with a spring scale 1 0 mass	2
+hinge with a spring scale 1 0 sleeping	0
+hinge with a spring scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a spring scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a spring scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge with a spring scale 1 0 a 0 type Static 1 0 0	1
+hinge with a spring scale 1 0 a 0 turn	0 1 0
+hinge with a spring scale 1 0 a 0 SHAPE_HULL 	0
+hinge with a spring scale 1 0 b 1 motion	30.10928 9.946683 58.73647 -0.4355864 0.2977316 3.637349 0.2439963 0.0961151 0.02135208
+hinge with a spring scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a spring scale 1 0 b 1 bounds	27.19626 0.5476849 52.50811 33.0223 19.34568 64.96482
+hinge with a spring scale 1 0 b 1 type Dynamic 1 0 0	1
+hinge with a spring scale 1 0 b 1 turn	-2.761185E-05 0.983682 0.1799158
+hinge with a spring scale 1 0 b 1 SHAPE_HULL 	0
+hinge with a spring scale 1 1 valid	1
+hinge with a spring scale 1 1 bodies	2
+hinge with a spring scale 1 1 joints	1
+hinge with a spring scale 1 1 position	30 -20 60
+hinge with a spring scale 1 1 center	30.10852 9.947344 58.74205
+hinge with a spring scale 1 1 mass	2
+hinge with a spring scale 1 1 sleeping	0
+hinge with a spring scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a spring scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a spring scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+hinge with a spring scale 1 1 a 0 type Static 1 0 0	1
+hinge with a spring scale 1 1 a 0 turn	0 1 0
+hinge with a spring scale 1 1 a 0 SHAPE_HULL 	0
+hinge with a spring scale 1 1 b 1 motion	30.10852 9.947344 58.74205 0.03676745 -0.02480177 -0.3045751 -0.02043049 -0.008125654 -0.001804634
+hinge with a spring scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+hinge with a spring scale 1 1 b 1 bounds	27.19631 0.5473588 52.51109 33.02073 19.34733 64.97301
+hinge with a spring scale 1 1 b 1 type Dynamic 1 0 0	1
+hinge with a spring scale 1 1 b 1 turn	-3.446639E-05 0.9836063 0.1803303
+hinge with a spring scale 1 1 b 1 SHAPE_HULL 	0
+hinge with a spring REVOLUTE_JOINT collides	0
+hinge with a spring strength	3.402823E+38 3.402823E+38
+hinge with a spring frame a	26.25 0 0
+hinge with a spring frame b	-25.35555 6.794001 0
+hinge with a spring turn a	0.7198464 0.6040227 -0.3420202
+hinge with a spring turn b	0.8516508 0.3971312 -0.3420202
+hinge with a spring scale 1.75 0 valid	1
+hinge with a spring scale 1.75 0 bodies	2
+hinge with a spring scale 1.75 0 joints	1
+hinge with a spring scale 1.75 0 position	30 -20 60
+hinge with a spring scale 1.75 0 center	29.72851 31.96922 65.24226
+hinge with a spring scale 1.75 0 mass	10.71875
+hinge with a spring scale 1.75 0 sleeping	0
+hinge with a spring scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a spring scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a spring scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge with a spring scale 1.75 0 a 0 type Static 1 0 0	1
+hinge with a spring scale 1.75 0 a 0 turn	0 1 0
+hinge with a spring scale 1.75 0 a 0 SHAPE_HULL 	0
+hinge with a spring scale 1.75 0 b 1 motion	29.72851 31.96921 65.24225 0.06122894 2.54806 -12.37856 -0.47947 -0.1888523 -0.04124587
+hinge with a spring scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge with a spring scale 1.75 0 b 1 bounds	24.68734 15.42755 51.66265 34.76968 48.51087 78.82185
+hinge with a spring scale 1.75 0 b 1 type Dynamic 1 0 0	1
+hinge with a spring scale 1.75 0 b 1 turn	0.01178826 0.8942868 0.4473394
+hinge with a spring scale 1.75 0 b 1 SHAPE_HULL 	0
+hinge with a spring scale 1.75 1 valid	1
+hinge with a spring scale 1.75 1 bodies	2
+hinge with a spring scale 1.75 1 joints	1
+hinge with a spring scale 1.75 1 position	30 -20 60
+hinge with a spring scale 1.75 1 center	29.73588 32.09012 64.60722
+hinge with a spring scale 1.75 1 mass	10.71875
+hinge with a spring scale 1.75 1 sleeping	0
+hinge with a spring scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+hinge with a spring scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+hinge with a spring scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+hinge with a spring scale 1.75 1 a 0 type Static 1 0 0	1
+hinge with a spring scale 1.75 1 a 0 turn	0 1 0
+hinge with a spring scale 1.75 1 a 0 SHAPE_HULL 	0
+hinge with a spring scale 1.75 1 b 1 motion	29.73588 32.09012 64.60722 -0.05229499 -0.5954934 3.300285 0.1272424 0.0502652 0.01108593
+hinge with a spring scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+hinge with a spring scale 1.75 1 b 1 bounds	24.79164 15.56572 51.28637 34.68011 48.61452 77.92809
+hinge with a spring scale 1.75 1 b 1 type Dynamic 1 0 0	1
+hinge with a spring scale 1.75 1 b 1 turn	0.00949426 0.9049544 0.4254026
+hinge with a spring scale 1.75 1 b 1 SHAPE_HULL 	0
+slider PRISMATIC_JOINT collides	0
+slider strength	3.402823E+38 3.402823E+38
+slider frame a	15 0 0
+slider frame b	-14.48889 3.882286 0
+slider turn a	0.3696412 0.08348414 0.9254168
+slider turn b	0.3786533 -0.01503064 0.9254167
+slider scale 1 0 valid	1
+slider scale 1 0 bodies	2
+slider scale 1 0 joints	1
+slider scale 1 0 position	0 0 0
+slider scale 1 0 center	29.98303 -0.0001498116 -0.1217544
+slider scale 1 0 mass	2
+slider scale 1 0 sleeping	0
+slider scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+slider scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+slider scale 1 0 a 0 type Static 1 0 0	1
+slider scale 1 0 a 0 turn	1 0 0
+slider scale 1 0 a 0 SHAPE_HULL 	0
+slider scale 1 0 b 1 motion	29.98303 -0.0001498116 -0.1217544 -1.218653E-05 -6.04675E-06 -5.235543E-05 7.59833E-07 1.472337E-06 -2.243524E-07
+slider scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider scale 1 0 b 1 bounds	20.4118 -6.738847 -2.963628 39.55425 6.738547 2.720119
+slider scale 1 0 b 1 type Dynamic 1 0 0	1
+slider scale 1 0 b 1 turn	0.9659199 0.2588164 -0.003598139
+slider scale 1 0 b 1 SHAPE_HULL 	0
+slider scale 1 1 valid	1
+slider scale 1 1 bodies	2
+slider scale 1 1 joints	1
+slider scale 1 1 position	0 0 0
+slider scale 1 1 center	29.98303 -0.0001500335 -0.121755
+slider scale 1 1 mass	2
+slider scale 1 1 sleeping	1
+slider scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+slider scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+slider scale 1 1 a 0 type Static 1 0 0	1
+slider scale 1 1 a 0 turn	1 0 0
+slider scale 1 1 a 0 SHAPE_HULL 	0
+slider scale 1 1 b 1 motion	29.98303 -0.0001500335 -0.121755 0 0 0 0 0 0
+slider scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider scale 1 1 b 1 bounds	20.4118 -6.738847 -2.963628 39.55425 6.738546 2.720118
+slider scale 1 1 b 1 type Dynamic 1 0 0	1
+slider scale 1 1 b 1 turn	0.96592 0.2588164 -0.003598124
+slider scale 1 1 b 1 SHAPE_HULL 	0
+slider PRISMATIC_JOINT collides	0
+slider strength	3.402823E+38 3.402823E+38
+slider frame a	15 0 0
+slider frame b	-14.48889 3.882286 0
+slider turn a	0.3696412 0.08348414 0.9254168
+slider turn b	0.3786533 -0.01503064 0.9254167
+slider scale 1 0 valid	1
+slider scale 1 0 bodies	2
+slider scale 1 0 joints	1
+slider scale 1 0 position	30 -20 60
+slider scale 1 0 center	30.00051 9.997979 59.89931
+slider scale 1 0 mass	2
+slider scale 1 0 sleeping	0
+slider scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+slider scale 1 0 a 0 type Static 1 0 0	1
+slider scale 1 0 a 0 turn	0 1 0
+slider scale 1 0 a 0 SHAPE_HULL 	0
+slider scale 1 0 b 1 motion	30.00051 9.997979 59.89931 -7.651118E-05 -4.433738E-05 -3.891234E-06 4.084582E-07 -1.197475E-06 -2.298784E-06
+slider scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider scale 1 0 b 1 bounds	27.20051 0.4410174 53.18628 32.80051 19.55494 66.61236
+slider scale 1 0 b 1 type Dynamic 1 0 0	1
+slider scale 1 0 b 1 turn	1.490116E-08 0.9667405 0.2557594
+slider scale 1 0 b 1 SHAPE_HULL 	0
+slider scale 1 1 valid	1
+slider scale 1 1 bodies	2
+slider scale 1 1 joints	1
+slider scale 1 1 position	30 -20 60
+slider scale 1 1 center	30.00051 9.99798 59.89931
+slider scale 1 1 mass	2
+slider scale 1 1 sleeping	1
+slider scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+slider scale 1 1 a 0 type Static 1 0 0	1
+slider scale 1 1 a 0 turn	0 1 0
+slider scale 1 1 a 0 SHAPE_HULL 	0
+slider scale 1 1 b 1 motion	30.00051 9.99798 59.89931 0 0 0 0 0 0
+slider scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider scale 1 1 b 1 bounds	27.20051 0.4410183 53.18628 32.80051 19.55494 66.61236
+slider scale 1 1 b 1 type Dynamic 1 0 0	1
+slider scale 1 1 b 1 turn	0 0.9667405 0.2557595
+slider scale 1 1 b 1 SHAPE_HULL 	0
+slider PRISMATIC_JOINT collides	0
+slider strength	3.402823E+38 3.402823E+38
+slider frame a	26.25 0 0
+slider frame b	-25.35555 6.794001 0
+slider turn a	0.3696412 0.08348414 0.9254168
+slider turn b	0.3786533 -0.01503064 0.9254167
+slider scale 1.75 0 valid	1
+slider scale 1.75 0 bodies	2
+slider scale 1.75 0 joints	1
+slider scale 1.75 0 position	30 -20 60
+slider scale 1.75 0 center	30.00051 32.49808 59.89931
+slider scale 1.75 0 mass	10.71875
+slider scale 1.75 0 sleeping	0
+slider scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+slider scale 1.75 0 a 0 type Static 1 0 0	1
+slider scale 1.75 0 a 0 turn	0 1 0
+slider scale 1.75 0 a 0 SHAPE_HULL 	0
+slider scale 1.75 0 b 1 motion	30.00051 32.49808 59.89931 -3.435263E-05 2.104269E-06 8.813224E-05 3.340683E-06 7.750704E-07 1.492834E-06
+slider scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+slider scale 1.75 0 b 1 bounds	25.70051 16.36909 48.73557 34.30051 48.62708 71.06306
+slider scale 1.75 0 b 1 type Dynamic 1 0 0	1
+slider scale 1.75 0 b 1 turn	-7.450581E-09 0.9663926 0.2570711
+slider scale 1.75 0 b 1 SHAPE_HULL 	0
+slider scale 1.75 1 valid	1
+slider scale 1.75 1 bodies	2
+slider scale 1.75 1 joints	1
+slider scale 1.75 1 position	30 -20 60
+slider scale 1.75 1 center	30.00051 32.49808 59.89931
+slider scale 1.75 1 mass	10.71875
+slider scale 1.75 1 sleeping	1
+slider scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+slider scale 1.75 1 a 0 type Static 1 0 0	1
+slider scale 1.75 1 a 0 turn	0 1 0
+slider scale 1.75 1 a 0 SHAPE_HULL 	0
+slider scale 1.75 1 b 1 motion	30.00051 32.49808 59.89931 0 0 0 0 0 0
+slider scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+slider scale 1.75 1 b 1 bounds	25.70051 16.36909 48.73557 34.30051 48.62708 71.06306
+slider scale 1.75 1 b 1 type Dynamic 1 0 0	1
+slider scale 1.75 1 b 1 turn	-7.450581E-09 0.9663926 0.2570711
+slider scale 1.75 1 b 1 SHAPE_HULL 	0
+slider with a motor PRISMATIC_JOINT collides	0
+slider with a motor strength	3.402823E+38 3.402823E+38
+slider with a motor frame a	15 0 0
+slider with a motor frame b	-14.48889 3.882286 0
+slider with a motor turn a	0.3696412 0.08348414 0.9254168
+slider with a motor turn b	0.3786533 -0.01503064 0.9254167
+slider with a motor scale 1 0 valid	1
+slider with a motor scale 1 0 bodies	2
+slider with a motor scale 1 0 joints	1
+slider with a motor scale 1 0 position	0 0 0
+slider with a motor scale 1 0 center	34.08697 0.9267317 10.15269
+slider with a motor scale 1 0 mass	2
+slider with a motor scale 1 0 sleeping	0
+slider with a motor scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+slider with a motor scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a motor scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+slider with a motor scale 1 0 a 0 type Static 1 0 0	1
+slider with a motor scale 1 0 a 0 turn	1 0 0
+slider with a motor scale 1 0 a 0 SHAPE_HULL 	0
+slider with a motor scale 1 0 b 1 motion	34.08697 0.9267317 10.15269 8.207748 1.853739 20.54857 -6.885498E-07 -1.336277E-06 3.98099E-07
+slider with a motor scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a motor scale 1 0 b 1 bounds	24.51574 -5.811965 7.310813 43.6582 7.665428 12.99456
+slider with a motor scale 1 0 b 1 type Dynamic 1 0 0	1
+slider with a motor scale 1 0 b 1 turn	0.96592 0.2588164 -0.003598198
+slider with a motor scale 1 0 b 1 SHAPE_HULL 	0
+slider with a motor scale 1 1 valid	1
+slider with a motor scale 1 1 bodies	2
+slider with a motor scale 1 1 joints	1
+slider with a motor scale 1 1 position	0 0 0
+slider with a motor scale 1 1 center	38.19086 1.853602 20.42701
+slider with a motor scale 1 1 mass	2
+slider with a motor scale 1 1 sleeping	0
+slider with a motor scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+slider with a motor scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a motor scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+slider with a motor scale 1 1 a 0 type Static 1 0 0	1
+slider with a motor scale 1 1 a 0 turn	1 0 0
+slider with a motor scale 1 1 a 0 SHAPE_HULL 	0
+slider with a motor scale 1 1 b 1 motion	38.19086 1.853602 20.42701 8.207787 1.853753 20.54861 1.403616E-06 2.70823E-06 6.774092E-07
+slider with a motor scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a motor scale 1 1 b 1 bounds	28.61963 -4.885095 17.58513 47.76208 8.592299 23.26888
+slider with a motor scale 1 1 b 1 type Dynamic 1 0 0	1
+slider with a motor scale 1 1 b 1 turn	0.96592 0.2588163 -0.003598154
+slider with a motor scale 1 1 b 1 SHAPE_HULL 	0
+slider with a motor PRISMATIC_JOINT collides	0
+slider with a motor strength	3.402823E+38 3.402823E+38
+slider with a motor frame a	15 0 0
+slider with a motor frame b	-14.48889 3.882286 0
+slider with a motor turn a	0.3696412 0.08348414 0.9254168
+slider with a motor turn b	0.3786533 -0.01503064 0.9254167
+slider with a motor scale 1 0 valid	1
+slider with a motor scale 1 0 bodies	2
+slider with a motor scale 1 0 joints	1
+slider with a motor scale 1 0 position	30 -20 60
+slider with a motor scale 1 0 center	35.05494 12.01688 60.35529
+slider with a motor scale 1 0 mass	2
+slider with a motor scale 1 0 sleeping	0
+slider with a motor scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a motor scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a motor scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+slider with a motor scale 1 0 a 0 type Static 1 0 0	1
+slider with a motor scale 1 0 a 0 turn	0 1 0
+slider with a motor scale 1 0 a 0 SHAPE_HULL 	0
+slider with a motor scale 1 0 b 1 motion	35.05494 12.01688 60.35529 10.10914 4.0379 0.9119544 -9.239221E-07 -1.111385E-06 -2.133516E-06
+slider with a motor scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a motor scale 1 0 b 1 bounds	32.25494 2.45992 53.64225 37.85494 21.57384 67.06833
+slider with a motor scale 1 0 b 1 type Dynamic 1 0 0	1
+slider with a motor scale 1 0 b 1 turn	-1.192093E-07 0.9667405 0.2557594
+slider with a motor scale 1 0 b 1 SHAPE_HULL 	0
+slider with a motor scale 1 1 valid	1
+slider with a motor scale 1 1 bodies	2
+slider with a motor scale 1 1 joints	1
+slider with a motor scale 1 1 position	30 -20 60
+slider with a motor scale 1 1 center	40.10949 14.03583 60.81127
+slider with a motor scale 1 1 mass	2
+slider with a motor scale 1 1 sleeping	0
+slider with a motor scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a motor scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a motor scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+slider with a motor scale 1 1 a 0 type Static 1 0 0	1
+slider with a motor scale 1 1 a 0 turn	0 1 0
+slider with a motor scale 1 1 a 0 SHAPE_HULL 	0
+slider with a motor scale 1 1 b 1 motion	40.10949 14.03583 60.81127 10.10909 4.037797 0.9120222 5.140965E-06 -8.61432E-06 -1.653684E-05
+slider with a motor scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a motor scale 1 1 b 1 bounds	37.30949 4.478868 54.09824 42.90949 23.59279 67.52431
+slider with a motor scale 1 1 b 1 type Dynamic 1 0 0	1
+slider with a motor scale 1 1 b 1 turn	-1.341105E-07 0.9667405 0.2557594
+slider with a motor scale 1 1 b 1 SHAPE_HULL 	0
+slider with a motor PRISMATIC_JOINT collides	0
+slider with a motor strength	3.402823E+38 3.402823E+38
+slider with a motor frame a	26.25 0 0
+slider with a motor frame b	-25.35555 6.794001 0
+slider with a motor turn a	0.3696412 0.08348414 0.9254168
+slider with a motor turn b	0.3786533 -0.01503064 0.9254167
+slider with a motor scale 1.75 0 valid	1
+slider with a motor scale 1.75 0 bodies	2
+slider with a motor scale 1.75 0 joints	1
+slider with a motor scale 1.75 0 position	30 -20 60
+slider with a motor scale 1.75 0 center	34.98551 34.48926 60.34903
+slider with a motor scale 1.75 0 mass	10.71875
+slider with a motor scale 1.75 0 sleeping	0
+slider with a motor scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a motor scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a motor scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+slider with a motor scale 1.75 0 a 0 type Static 1 0 0	1
+slider with a motor scale 1.75 0 a 0 turn	0 1 0
+slider with a motor scale 1.75 0 a 0 SHAPE_HULL 	0
+slider with a motor scale 1.75 0 b 1 motion	34.98551 34.48925 60.34902 10.1092 4.03787 0.9119223 -1.503598E-06 -3.358708E-06 -6.469091E-06
+slider with a motor scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+slider with a motor scale 1.75 0 b 1 bounds	30.68551 18.36026 49.18528 39.28551 50.61825 71.51277
+slider with a motor scale 1.75 0 b 1 type Dynamic 1 0 0	1
+slider with a motor scale 1.75 0 b 1 turn	-5.960464E-08 0.9663927 0.257071
+slider with a motor scale 1.75 0 b 1 SHAPE_HULL 	0
+slider with a motor scale 1.75 1 valid	1
+slider with a motor scale 1.75 1 bodies	2
+slider with a motor scale 1.75 1 joints	1
+slider with a motor scale 1.75 1 position	30 -20 60
+slider with a motor scale 1.75 1 center	40.04008 36.50822 60.80501
+slider with a motor scale 1.75 1 mass	10.71875
+slider with a motor scale 1.75 1 sleeping	0
+slider with a motor scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a motor scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a motor scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+slider with a motor scale 1.75 1 a 0 type Static 1 0 0	1
+slider with a motor scale 1.75 1 a 0 turn	0 1 0
+slider with a motor scale 1.75 1 a 0 SHAPE_HULL 	0
+slider with a motor scale 1.75 1 b 1 motion	40.04008 36.50821 60.80501 10.10911 4.037762 0.9120298 3.527316E-06 -7.062405E-06 -1.360265E-05
+slider with a motor scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+slider with a motor scale 1.75 1 b 1 bounds	35.74008 20.37922 49.64127 44.34009 52.63721 71.96876
+slider with a motor scale 1.75 1 b 1 type Dynamic 1 0 0	1
+slider with a motor scale 1.75 1 b 1 turn	-1.043081E-07 0.9663928 0.257071
+slider with a motor scale 1.75 1 b 1 SHAPE_HULL 	0
+slider with a spring PRISMATIC_JOINT collides	0
+slider with a spring strength	3.402823E+38 3.402823E+38
+slider with a spring frame a	15 0 0
+slider with a spring frame b	-14.48889 3.882286 0
+slider with a spring turn a	0.3696412 0.08348414 0.9254168
+slider with a spring turn b	0.3786533 -0.01503064 0.9254167
+slider with a spring scale 1 0 valid	1
+slider with a spring scale 1 0 bodies	2
+slider with a spring scale 1 0 joints	1
+slider with a spring scale 1 0 position	0 0 0
+slider with a spring scale 1 0 center	24.0901 -1.331362 -14.87946
+slider with a spring scale 1 0 mass	2
+slider with a spring scale 1 0 sleeping	0
+slider with a spring scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+slider with a spring scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a spring scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+slider with a spring scale 1 0 a 0 type Static 1 0 0	1
+slider with a spring scale 1 0 a 0 turn	1 0 0
+slider with a spring scale 1 0 a 0 SHAPE_HULL 	0
+slider with a spring scale 1 0 b 1 motion	24.0901 -1.331362 -14.87946 10.53045 2.384848 26.48762 -0.004322064 -0.008366113 0.0004637326
+slider with a spring scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a spring scale 1 0 b 1 bounds	14.51836 -8.070225 -17.72402 33.66184 5.407501 -12.0349
+slider with a spring scale 1 0 b 1 type Dynamic 1 0 0	1
+slider with a spring scale 1 0 b 1 turn	0.9659236 0.2587991 -0.003829211
+slider with a spring scale 1 0 b 1 SHAPE_HULL 	0
+slider with a spring scale 1 1 valid	1
+slider with a spring scale 1 1 bodies	2
+slider with a spring scale 1 1 joints	1
+slider with a spring scale 1 1 position	0 0 0
+slider with a spring scale 1 1 center	24.59499 -1.217316 -13.61503
+slider with a spring scale 1 1 mass	2
+slider with a spring scale 1 1 sleeping	0
+slider with a spring scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+slider with a spring scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a spring scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+slider with a spring scale 1 1 a 0 type Static 1 0 0	1
+slider with a spring scale 1 1 a 0 turn	1 0 0
+slider with a spring scale 1 1 a 0 SHAPE_HULL 	0
+slider with a spring scale 1 1 b 1 motion	24.59499 -1.217316 -13.61503 -1.220914 -0.2759371 -3.06092 0.0001496383 0.0002896294 -1.376841E-05
+slider with a spring scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a spring scale 1 1 b 1 bounds	15.02326 -7.956171 -16.45955 34.16671 5.521539 -10.77052
+slider with a spring scale 1 1 b 1 type Dynamic 1 0 0	1
+slider with a spring scale 1 1 b 1 turn	0.9659238 0.2587985 -0.003825456
+slider with a spring scale 1 1 b 1 SHAPE_HULL 	0
+slider with a spring PRISMATIC_JOINT collides	0
+slider with a spring strength	3.402823E+38 3.402823E+38
+slider with a spring frame a	15 0 0
+slider with a spring frame b	-14.48889 3.882286 0
+slider with a spring turn a	0.3696412 0.08348414 0.9254168
+slider with a spring turn b	0.3786533 -0.01503064 0.9254167
+slider with a spring scale 1 0 valid	1
+slider with a spring scale 1 0 bodies	2
+slider with a spring scale 1 0 joints	1
+slider with a spring scale 1 0 position	30 -20 60
+slider with a spring scale 1 0 center	23.00138 7.203125 59.26796
+slider with a spring scale 1 0 mass	2
+slider with a spring scale 1 0 sleeping	0
+slider with a spring scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a spring scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a spring scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+slider with a spring scale 1 0 a 0 type Static 1 0 0	1
+slider with a spring scale 1 0 a 0 turn	0 1 0
+slider with a spring scale 1 0 a 0 SHAPE_HULL 	0
+slider with a spring scale 1 0 b 1 motion	23.00138 7.203125 59.26796 12.48286 4.962258 1.123858 0.0002086128 -0.002067039 -0.003968046
+slider with a spring scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a spring scale 1 0 b 1 bounds	20.20016 -2.354073 52.55485 25.8026 16.76032 65.98108
+slider with a spring scale 1 0 b 1 type Dynamic 1 0 0	1
+slider with a spring scale 1 0 b 1 turn	-0.0001047403 0.9667424 0.255752
+slider with a spring scale 1 0 b 1 SHAPE_HULL 	0
+slider with a spring scale 1 1 valid	1
+slider with a spring scale 1 1 bodies	2
+slider with a spring scale 1 1 joints	1
+slider with a spring scale 1 1 position	30 -20 60
+slider with a spring scale 1 1 center	23.58357 7.435618 59.32047
+slider with a spring scale 1 1 mass	2
+slider with a spring scale 1 1 sleeping	0
+slider with a spring scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a spring scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a spring scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+slider with a spring scale 1 1 a 0 type Static 1 0 0	1
+slider with a spring scale 1 1 a 0 turn	0 1 0
+slider with a spring scale 1 1 a 0 SHAPE_HULL 	0
+slider with a spring scale 1 1 b 1 motion	23.58357 7.435618 59.32047 -1.38759 -0.5535363 -0.12513 -7.528554E-06 6.182685E-05 0.0001186883
+slider with a spring scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+slider with a spring scale 1 1 b 1 bounds	20.78233 -2.121588 52.60736 26.38482 16.99282 66.03358
+slider with a spring scale 1 1 b 1 type Dynamic 1 0 0	1
+slider with a spring scale 1 1 b 1 turn	-0.0001072586 0.9667429 0.2557511
+slider with a spring scale 1 1 b 1 SHAPE_HULL 	0
+slider with a spring PRISMATIC_JOINT collides	0
+slider with a spring strength	3.402823E+38 3.402823E+38
+slider with a spring frame a	26.25 0 0
+slider with a spring frame b	-25.35555 6.794001 0
+slider with a spring turn a	0.3696412 0.08348414 0.9254168
+slider with a spring turn b	0.3786533 -0.01503064 0.9254167
+slider with a spring scale 1.75 0 valid	1
+slider with a spring scale 1.75 0 bodies	2
+slider with a spring scale 1.75 0 joints	1
+slider with a spring scale 1.75 0 position	30 -20 60
+slider with a spring scale 1.75 0 center	23.00239 29.70363 59.26806
+slider with a spring scale 1.75 0 mass	10.71875
+slider with a spring scale 1.75 0 sleeping	0
+slider with a spring scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a spring scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a spring scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+slider with a spring scale 1.75 0 a 0 type Static 1 0 0	1
+slider with a spring scale 1.75 0 a 0 turn	0 1 0
+slider with a spring scale 1.75 0 a 0 SHAPE_HULL 	0
+slider with a spring scale 1.75 0 b 1 motion	23.00239 29.70363 59.26805 12.47829 4.960446 1.123513 0.0001215514 -0.001177121 -0.0022672
+slider with a spring scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+slider with a spring scale 1.75 0 b 1 bounds	18.70118 13.5744 48.10423 27.30361 45.83286 70.43188
+slider with a spring scale 1.75 0 b 1 type Dynamic 1 0 0	1
+slider with a spring scale 1.75 0 b 1 turn	-5.982816E-05 0.9663936 0.257067
+slider with a spring scale 1.75 0 b 1 SHAPE_HULL 	0
+slider with a spring scale 1.75 1 valid	1
+slider with a spring scale 1.75 1 bodies	2
+slider with a spring scale 1.75 1 joints	1
+slider with a spring scale 1.75 1 position	30 -20 60
+slider with a spring scale 1.75 1 center	23.58358 29.93572 59.32047
+slider with a spring scale 1.75 1 mass	10.71875
+slider with a spring scale 1.75 1 sleeping	0
+slider with a spring scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+slider with a spring scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+slider with a spring scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+slider with a spring scale 1.75 1 a 0 type Static 1 0 0	1
+slider with a spring scale 1.75 1 a 0 turn	0 1 0
+slider with a spring scale 1.75 1 a 0 SHAPE_HULL 	0
+slider with a spring scale 1.75 1 b 1 motion	23.58357 29.93572 59.32047 -1.385092 -0.5525162 -0.1248528 -2.512233E-06 3.632806E-05 6.99699E-05
+slider with a spring scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+slider with a spring scale 1.75 1 b 1 bounds	19.28233 13.80648 48.15665 27.88482 46.06495 70.48429
+slider with a spring scale 1.75 1 b 1 type Dynamic 1 0 0	1
+slider with a spring scale 1.75 1 b 1 turn	-6.131083E-05 0.9663938 0.2570663
+slider with a spring scale 1.75 1 b 1 SHAPE_HULL 	0
+fixed WELD_JOINT collides	0
+fixed strength	3.402823E+38 3.402823E+38
+fixed frame a	15 0 0
+fixed frame b	-14.48889 3.882286 0
+fixed turn a	0.7198464 0.6040227 -0.3420202
+fixed turn b	0.8516508 0.3971312 -0.3420202
+fixed scale 1 0 valid	1
+fixed scale 1 0 bodies	2
+fixed scale 1 0 joints	1
+fixed scale 1 0 position	0 0 0
+fixed scale 1 0 center	29.99958 5.981954E-06 -0.1353445
+fixed scale 1 0 mass	2
+fixed scale 1 0 sleeping	0
+fixed scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+fixed scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+fixed scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+fixed scale 1 0 a 0 type Static 1 0 0	1
+fixed scale 1 0 a 0 turn	1 0 0
+fixed scale 1 0 a 0 SHAPE_HULL 	0
+fixed scale 1 0 b 1 motion	29.99958 5.981954E-06 -0.1353445 7.142694E-08 -5.838981E-06 1.652212E-05 -5.714843E-07 -1.101483E-06 -3.867979E-07
+fixed scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+fixed scale 1 0 b 1 bounds	20.42835 -6.738689 -2.977217 39.57081 6.738702 2.706528
+fixed scale 1 0 b 1 type Dynamic 1 0 0	1
+fixed scale 1 0 b 1 turn	0.96592 0.2588163 -0.003598079
+fixed scale 1 0 b 1 SHAPE_HULL 	0
+fixed scale 1 1 valid	1
+fixed scale 1 1 bodies	2
+fixed scale 1 1 joints	1
+fixed scale 1 1 position	0 0 0
+fixed scale 1 1 center	29.99958 6.267276E-06 -0.1353446
+fixed scale 1 1 mass	2
+fixed scale 1 1 sleeping	1
+fixed scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+fixed scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+fixed scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+fixed scale 1 1 a 0 type Static 1 0 0	1
+fixed scale 1 1 a 0 turn	1 0 0
+fixed scale 1 1 a 0 SHAPE_HULL 	0
+fixed scale 1 1 b 1 motion	29.99958 6.267276E-06 -0.1353446 0 0 0 0 0 0
+fixed scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+fixed scale 1 1 b 1 bounds	20.42835 -6.738689 -2.977217 39.57081 6.738702 2.706528
+fixed scale 1 1 b 1 type Dynamic 1 0 0	1
+fixed scale 1 1 b 1 turn	0.96592 0.2588163 -0.003598094
+fixed scale 1 1 b 1 SHAPE_HULL 	0
+fixed WELD_JOINT collides	0
+fixed strength	3.402823E+38 3.402823E+38
+fixed frame a	15 0 0
+fixed frame b	-14.48889 3.882286 0
+fixed turn a	0.7198464 0.6040227 -0.3420202
+fixed turn b	0.8516508 0.3971312 -0.3420202
+fixed scale 1 0 valid	1
+fixed scale 1 0 bodies	2
+fixed scale 1 0 joints	1
+fixed scale 1 0 position	30 -20 60
+fixed scale 1 0 center	30 9.999779 59.89938
+fixed scale 1 0 mass	2
+fixed scale 1 0 sleeping	0
+fixed scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+fixed scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+fixed scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+fixed scale 1 0 a 0 type Static 1 0 0	1
+fixed scale 1 0 a 0 turn	0 1 0
+fixed scale 1 0 a 0 SHAPE_HULL 	0
+fixed scale 1 0 b 1 motion	30 9.999779 59.89938 -4.625203E-05 1.859735E-08 5.868726E-06 3.912498E-07 1.603595E-06 3.078406E-06
+fixed scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+fixed scale 1 0 b 1 bounds	27.2 0.442817 53.18635 32.8 19.55674 66.61243
+fixed scale 1 0 b 1 type Dynamic 1 0 0	1
+fixed scale 1 0 b 1 turn	-1.043081E-07 0.9667404 0.2557594
+fixed scale 1 0 b 1 SHAPE_HULL 	0
+fixed scale 1 1 valid	1
+fixed scale 1 1 bodies	2
+fixed scale 1 1 joints	1
+fixed scale 1 1 position	30 -20 60
+fixed scale 1 1 center	30 9.999778 59.89938
+fixed scale 1 1 mass	2
+fixed scale 1 1 sleeping	1
+fixed scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+fixed scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+fixed scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+fixed scale 1 1 a 0 type Static 1 0 0	1
+fixed scale 1 1 a 0 turn	0 1 0
+fixed scale 1 1 a 0 SHAPE_HULL 	0
+fixed scale 1 1 b 1 motion	30 9.999778 59.89938 0 0 0 0 0 0
+fixed scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+fixed scale 1 1 b 1 bounds	27.2 0.442816 53.18635 32.8 19.55674 66.61243
+fixed scale 1 1 b 1 type Dynamic 1 0 0	1
+fixed scale 1 1 b 1 turn	-1.192093E-07 0.9667405 0.2557594
+fixed scale 1 1 b 1 SHAPE_HULL 	0
+fixed WELD_JOINT collides	0
+fixed strength	3.402823E+38 3.402823E+38
+fixed frame a	26.25 0 0
+fixed frame b	-25.35555 6.794001 0
+fixed turn a	0.7198464 0.6040227 -0.3420202
+fixed turn b	0.8516508 0.3971312 -0.3420202
+fixed scale 1.75 0 valid	1
+fixed scale 1.75 0 bodies	2
+fixed scale 1.75 0 joints	1
+fixed scale 1.75 0 position	30 -20 60
+fixed scale 1.75 0 center	30 32.49987 59.89938
+fixed scale 1.75 0 mass	10.71875
+fixed scale 1.75 0 sleeping	0
+fixed scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+fixed scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+fixed scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+fixed scale 1.75 0 a 0 type Static 1 0 0	1
+fixed scale 1.75 0 a 0 turn	0 1 0
+fixed scale 1.75 0 a 0 SHAPE_HULL 	0
+fixed scale 1.75 0 b 1 motion	30 32.49987 59.89938 1.667897E-05 -9.007636E-09 -4.984097E-06 -1.898706E-07 -3.29581E-07 -6.347941E-07
+fixed scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+fixed scale 1.75 0 b 1 bounds	25.7 16.37088 48.73564 34.3 48.62887 71.06313
+fixed scale 1.75 0 b 1 type Dynamic 1 0 0	1
+fixed scale 1.75 0 b 1 turn	6.705523E-08 0.9663926 0.2570711
+fixed scale 1.75 0 b 1 SHAPE_HULL 	0
+fixed scale 1.75 1 valid	1
+fixed scale 1.75 1 bodies	2
+fixed scale 1.75 1 joints	1
+fixed scale 1.75 1 position	30 -20 60
+fixed scale 1.75 1 center	30 32.49987 59.89938
+fixed scale 1.75 1 mass	10.71875
+fixed scale 1.75 1 sleeping	1
+fixed scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+fixed scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+fixed scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+fixed scale 1.75 1 a 0 type Static 1 0 0	1
+fixed scale 1.75 1 a 0 turn	0 1 0
+fixed scale 1.75 1 a 0 SHAPE_HULL 	0
+fixed scale 1.75 1 b 1 motion	30 32.49987 59.89938 0 0 0 0 0 0
+fixed scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+fixed scale 1.75 1 b 1 bounds	25.7 16.37088 48.73564 34.3 48.62887 71.06313
+fixed scale 1.75 1 b 1 type Dynamic 1 0 0	1
+fixed scale 1.75 1 b 1 turn	-7.450581E-09 0.9663926 0.2570711
+fixed scale 1.75 1 b 1 SHAPE_HULL 	0
+soft WELD_JOINT collides	0
+soft strength	3.402823E+38 3.402823E+38
+soft frame a	15 0 0
+soft frame b	-14.48889 3.882286 0
+soft turn a	0.7198464 0.6040227 -0.3420202
+soft turn b	0.8516508 0.3971312 -0.3420202
+soft scale 1 0 valid	1
+soft scale 1 0 bodies	2
+soft scale 1 0 joints	1
+soft scale 1 0 position	0 0 0
+soft scale 1 0 center	26.83187 0.3496816 -12.35826
+soft scale 1 0 mass	2
+soft scale 1 0 sleeping	0
+soft scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+soft scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+soft scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+soft scale 1 0 a 0 type Static 1 0 0	1
+soft scale 1 0 a 0 turn	1 0 0
+soft scale 1 0 a 0 SHAPE_HULL 	0
+soft scale 1 0 b 1 motion	26.83187 0.3496816 -12.35826 18.01741 -1.680132 35.19592 -0.4671443 -0.9339693 0.1862328
+soft scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+soft scale 1 0 b 1 bounds	17.16693 -6.556451 -17.81697 36.49681 7.255815 -6.899536
+soft scale 1 0 b 1 type Dynamic 1 0 0	1
+soft scale 1 0 b 1 turn	0.939036 0.2467442 -0.2394345
+soft scale 1 0 b 1 SHAPE_HULL 	0
+soft scale 1 1 valid	1
+soft scale 1 1 bodies	2
+soft scale 1 1 joints	1
+soft scale 1 1 position	0 0 0
+soft scale 1 1 center	27.69642 0.2043886 -11.39425
+soft scale 1 1 mass	2
+soft scale 1 1 sleeping	0
+soft scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+soft scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+soft scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+soft scale 1 1 a 0 type Static 1 0 0	1
+soft scale 1 1 a 0 turn	1 0 0
+soft scale 1 1 a 0 SHAPE_HULL 	0
+soft scale 1 1 b 1 motion	27.69642 0.2043886 -11.39425 -5.982491 1.490386 -11.60516 0.1483057 0.2911855 -0.03880916
+soft scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+soft scale 1 1 b 1 bounds	17.99926 -6.711653 -16.65901 37.39359 7.12043 -6.129491
+soft scale 1 1 b 1 type Dynamic 1 0 0	1
+soft scale 1 1 b 1 turn	0.9424639 0.2507634 -0.2210874
+soft scale 1 1 b 1 SHAPE_HULL 	0
+soft WELD_JOINT collides	0
+soft strength	3.402823E+38 3.402823E+38
+soft frame a	15 0 0
+soft frame b	-14.48889 3.882286 0
+soft turn a	0.7198464 0.6040227 -0.3420202
+soft turn b	0.8516508 0.3971312 -0.3420202
+soft scale 1 0 valid	1
+soft scale 1 0 bodies	2
+soft scale 1 0 joints	1
+soft scale 1 0 position	30 -20 60
+soft scale 1 0 center	30 8.827521 52.22033
+soft scale 1 0 mass	2
+soft scale 1 0 sleeping	0
+soft scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+soft scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+soft scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+soft scale 1 0 a 0 type Static 1 0 0	1
+soft scale 1 0 a 0 turn	0 1 0
+soft scale 1 0 a 0 SHAPE_HULL 	0
+soft scale 1 0 b 1 motion	30 8.827521 52.22033 -2.527785E-05 8.488135 26.28807 0.635781 1.85086E-06 6.409248E-07
+soft scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+soft scale 1 0 b 1 bounds	27.2 -0.2946651 46.72901 32.8 17.94971 57.71165
+soft scale 1 0 b 1 type Dynamic 1 0 0	1
+soft scale 1 0 b 1 turn	-1.862645E-09 0.9960876 0.08837149
+soft scale 1 0 b 1 SHAPE_HULL 	0
+soft scale 1 1 valid	1
+soft scale 1 1 bodies	2
+soft scale 1 1 joints	1
+soft scale 1 1 position	30 -20 60
+soft scale 1 1 center	30 8.663864 51.31081
+soft scale 1 1 mass	2
+soft scale 1 1 sleeping	0
+soft scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+soft scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+soft scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+soft scale 1 1 a 0 type Static 1 0 0	1
+soft scale 1 1 a 0 turn	0 1 0
+soft scale 1 1 a 0 SHAPE_HULL 	0
+soft scale 1 1 b 1 motion	30 8.663864 51.31081 -3.574726E-05 0.7247967 3.557659 0.09216814 3.803363E-07 3.496982E-07
+soft scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+soft scale 1 1 b 1 bounds	27.2 -0.3780296 46.00192 32.8 17.70576 56.61971
+soft scale 1 1 b 1 type Dynamic 1 0 0	1
+soft scale 1 1 b 1 turn	-6.332994E-08 0.9979075 0.06465846
+soft scale 1 1 b 1 SHAPE_HULL 	0
+soft WELD_JOINT collides	0
+soft strength	3.402823E+38 3.402823E+38
+soft frame a	26.25 0 0
+soft frame b	-25.35555 6.794001 0
+soft turn a	0.7198464 0.6040227 -0.3420202
+soft turn b	0.8516508 0.3971312 -0.3420202
+soft scale 1.75 0 valid	1
+soft scale 1.75 0 bodies	2
+soft scale 1.75 0 joints	1
+soft scale 1.75 0 position	30 -20 60
+soft scale 1.75 0 center	30 31.79468 51.961
+soft scale 1.75 0 mass	10.71875
+soft scale 1.75 0 sleeping	0
+soft scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+soft scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+soft scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+soft scale 1.75 0 a 0 type Static 1 0 0	1
+soft scale 1.75 0 a 0 turn	0 1 0
+soft scale 1.75 0 a 0 SHAPE_HULL 	0
+soft scale 1.75 0 b 1 motion	30 31.79468 51.961 -5.657593E-05 5.022205 27.35859 0.3671416 -1.368129E-06 2.946896E-07
+soft scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+soft scale 1.75 0 b 1 bounds	25.7 16.05684 42.01608 34.3 47.53252 61.90593
+soft scale 1.75 0 b 1 type Dynamic 1 0 0	1
+soft scale 1.75 0 b 1 turn	-7.078052E-08 0.9871786 0.1596198
+soft scale 1.75 0 b 1 SHAPE_HULL 	0
+soft scale 1.75 1 valid	1
+soft scale 1.75 1 bodies	2
+soft scale 1.75 1 joints	1
+soft scale 1.75 1 position	30 -20 60
+soft scale 1.75 1 center	30 31.71673 51.12478
+soft scale 1.75 1 mass	10.71875
+soft scale 1.75 1 sleeping	0
+soft scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+soft scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+soft scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+soft scale 1.75 1 a 0 type Static 1 0 0	1
+soft scale 1.75 1 a 0 turn	0 1 0
+soft scale 1.75 1 a 0 SHAPE_HULL 	0
+soft scale 1.75 1 b 1 motion	30 31.71672 51.12478 4.380716E-06 0.2740141 2.861839 0.04261775 -2.341206E-06 6.161808E-07
+soft scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+soft scale 1.75 1 b 1 bounds	25.7 16.03859 41.33961 34.3 47.39486 60.90995
+soft scale 1.75 1 b 1 type Dynamic 1 0 0	1
+soft scale 1.75 1 b 1 turn	-7.450581E-09 0.9890997 0.147248
+soft scale 1.75 1 b 1 SHAPE_HULL 	0
+breakable WELD_JOINT collides	0
+breakable strength	5000 100000
+breakable frame a	15 0 0
+breakable frame b	-14.48889 3.882286 0
+breakable turn a	0.7198464 0.6040227 -0.3420202
+breakable turn b	0.8516508 0.3971312 -0.3420202
+breakable scale 1 0 valid	1
+breakable scale 1 0 bodies	2
+breakable scale 1 0 joints	1
+breakable scale 1 0 position	0 0 0
+breakable scale 1 0 center	29.99958 5.981954E-06 -0.1353445
+breakable scale 1 0 mass	2
+breakable scale 1 0 sleeping	0
+breakable scale 1 0 a 0 motion	0 0 0 0 0 0 0 0 0
+breakable scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+breakable scale 1 0 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+breakable scale 1 0 a 0 type Static 1 0 0	1
+breakable scale 1 0 a 0 turn	1 0 0
+breakable scale 1 0 a 0 SHAPE_HULL 	0
+breakable scale 1 0 b 1 motion	29.99958 5.981954E-06 -0.1353445 7.142694E-08 -5.838981E-06 1.652212E-05 -5.714843E-07 -1.101483E-06 -3.867979E-07
+breakable scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+breakable scale 1 0 b 1 bounds	20.42835 -6.738689 -2.977217 39.57081 6.738702 2.706528
+breakable scale 1 0 b 1 type Dynamic 1 0 0	1
+breakable scale 1 0 b 1 turn	0.96592 0.2588163 -0.003598079
+breakable scale 1 0 b 1 SHAPE_HULL 	0
+breakable scale 1 1 valid	1
+breakable scale 1 1 bodies	2
+breakable scale 1 1 joints	1
+breakable scale 1 1 position	0 0 0
+breakable scale 1 1 center	29.99958 6.267276E-06 -0.1353446
+breakable scale 1 1 mass	2
+breakable scale 1 1 sleeping	1
+breakable scale 1 1 a 0 motion	0 0 0 0 0 0 0 0 0
+breakable scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+breakable scale 1 1 a 0 bounds	-5.8 -5.8 -5.8 5.8 5.8 5.8
+breakable scale 1 1 a 0 type Static 1 0 0	1
+breakable scale 1 1 a 0 turn	1 0 0
+breakable scale 1 1 a 0 SHAPE_HULL 	0
+breakable scale 1 1 b 1 motion	29.99958 6.267276E-06 -0.1353446 0 0 0 0 0 0
+breakable scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+breakable scale 1 1 b 1 bounds	20.42835 -6.738689 -2.977217 39.57081 6.738702 2.706528
+breakable scale 1 1 b 1 type Dynamic 1 0 0	1
+breakable scale 1 1 b 1 turn	0.96592 0.2588163 -0.003598094
+breakable scale 1 1 b 1 SHAPE_HULL 	0
+breakable WELD_JOINT collides	0
+breakable strength	5000 100000
+breakable frame a	15 0 0
+breakable frame b	-14.48889 3.882286 0
+breakable turn a	0.7198464 0.6040227 -0.3420202
+breakable turn b	0.8516508 0.3971312 -0.3420202
+breakable scale 1 0 valid	1
+breakable scale 1 0 bodies	2
+breakable scale 1 0 joints	1
+breakable scale 1 0 position	30 -20 60
+breakable scale 1 0 center	30 9.999779 59.89938
+breakable scale 1 0 mass	2
+breakable scale 1 0 sleeping	0
+breakable scale 1 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+breakable scale 1 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+breakable scale 1 0 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+breakable scale 1 0 a 0 type Static 1 0 0	1
+breakable scale 1 0 a 0 turn	0 1 0
+breakable scale 1 0 a 0 SHAPE_HULL 	0
+breakable scale 1 0 b 1 motion	30 9.999779 59.89938 -4.625203E-05 1.859735E-08 5.868726E-06 3.912498E-07 1.603595E-06 3.078406E-06
+breakable scale 1 0 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+breakable scale 1 0 b 1 bounds	27.2 0.442817 53.18635 32.8 19.55674 66.61243
+breakable scale 1 0 b 1 type Dynamic 1 0 0	1
+breakable scale 1 0 b 1 turn	-1.043081E-07 0.9667404 0.2557594
+breakable scale 1 0 b 1 SHAPE_HULL 	0
+breakable scale 1 1 valid	1
+breakable scale 1 1 bodies	2
+breakable scale 1 1 joints	1
+breakable scale 1 1 position	30 -20 60
+breakable scale 1 1 center	30 9.999778 59.89938
+breakable scale 1 1 mass	2
+breakable scale 1 1 sleeping	1
+breakable scale 1 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+breakable scale 1 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+breakable scale 1 1 a 0 bounds	24.2 -25.8 54.2 35.8 -14.2 65.8
+breakable scale 1 1 a 0 type Static 1 0 0	1
+breakable scale 1 1 a 0 turn	0 1 0
+breakable scale 1 1 a 0 SHAPE_HULL 	0
+breakable scale 1 1 b 1 motion	30 9.999778 59.89938 0 0 0 0 0 0
+breakable scale 1 1 b 1 mass	2 1999.998 0 0 0 13.33334 45.33334 53.33334
+breakable scale 1 1 b 1 bounds	27.2 0.442816 53.18635 32.8 19.55674 66.61243
+breakable scale 1 1 b 1 type Dynamic 1 0 0	1
+breakable scale 1 1 b 1 turn	-1.192093E-07 0.9667405 0.2557594
+breakable scale 1 1 b 1 SHAPE_HULL 	0
+breakable WELD_JOINT collides	0
+breakable strength	5000 100000
+breakable frame a	26.25 0 0
+breakable frame b	-25.35555 6.794001 0
+breakable turn a	0.7198464 0.6040227 -0.3420202
+breakable turn b	0.8516508 0.3971312 -0.3420202
+breakable scale 1.75 0 valid	1
+breakable scale 1.75 0 bodies	2
+breakable scale 1.75 0 joints	1
+breakable scale 1.75 0 position	30 -20 60
+breakable scale 1.75 0 center	30 32.49987 59.89938
+breakable scale 1.75 0 mass	10.71875
+breakable scale 1.75 0 sleeping	0
+breakable scale 1.75 0 a 0 motion	30 -20 60 0 0 0 0 0 0
+breakable scale 1.75 0 a 0 mass	0 1999.998 0 0 0 0 0 0
+breakable scale 1.75 0 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+breakable scale 1.75 0 a 0 type Static 1 0 0	1
+breakable scale 1.75 0 a 0 turn	0 1 0
+breakable scale 1.75 0 a 0 SHAPE_HULL 	0
+breakable scale 1.75 0 b 1 motion	30 32.49987 59.89938 1.667897E-05 -9.007636E-09 -4.984097E-06 -1.898706E-07 -3.29581E-07 -6.347941E-07
+breakable scale 1.75 0 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+breakable scale 1.75 0 b 1 bounds	25.7 16.37088 48.73564 34.3 48.62887 71.06313
+breakable scale 1.75 0 b 1 type Dynamic 1 0 0	1
+breakable scale 1.75 0 b 1 turn	6.705523E-08 0.9663926 0.2570711
+breakable scale 1.75 0 b 1 SHAPE_HULL 	0
+breakable scale 1.75 1 valid	1
+breakable scale 1.75 1 bodies	2
+breakable scale 1.75 1 joints	1
+breakable scale 1.75 1 position	30 -20 60
+breakable scale 1.75 1 center	30 32.49987 59.89938
+breakable scale 1.75 1 mass	10.71875
+breakable scale 1.75 1 sleeping	1
+breakable scale 1.75 1 a 0 motion	30 -20 60 0 0 0 0 0 0
+breakable scale 1.75 1 a 0 mass	0 1999.998 0 0 0 0 0 0
+breakable scale 1.75 1 a 0 bounds	20.45 -29.55 50.45 39.55 -10.45 69.55
+breakable scale 1.75 1 a 0 type Static 1 0 0	1
+breakable scale 1.75 1 a 0 turn	0 1 0
+breakable scale 1.75 1 a 0 SHAPE_HULL 	0
+breakable scale 1.75 1 b 1 motion	30 32.49987 59.89938 0 0 0 0 0 0
+breakable scale 1.75 1 b 1 mass	10.71875 1999.998 0 0 0 218.8412 744.0601 875.3647
+breakable scale 1.75 1 b 1 bounds	25.7 16.37088 48.73564 34.3 48.62887 71.06313
+breakable scale 1.75 1 b 1 type Dynamic 1 0 0	1
+breakable scale 1.75 1 b 1 turn	-7.450581E-09 0.9663926 0.2570711
+breakable scale 1.75 1 b 1 SHAPE_HULL 	0

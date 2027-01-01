@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace ResourceTests;
 
 [TestClass]
@@ -107,22 +105,9 @@ public class SurfaceScrapeTests
 	}
 
 	[TestMethod]
-	public void ContactLayoutMatchesNative()
+	public void UnassignedContactHasNoSurface()
 	{
-		Assert.AreEqual( 52, Marshal.SizeOf<PhysicsBody3d.ScrapeContact>() );
-		Assert.AreEqual( 4, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "Point" ).ToInt32() );
-		Assert.AreEqual( 16, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "Normal" ).ToInt32() );
-		Assert.AreEqual( 28, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "FrictionForce" ).ToInt32() );
-		Assert.AreEqual( 32, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "SelfSurfaceIndex" ).ToInt32() );
-		Assert.AreEqual( 36, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "OtherSurfaceIndex" ).ToInt32() );
-		Assert.AreEqual( 40, Marshal.OffsetOf<PhysicsBody3d.ScrapeContact>( "SurfaceVelocity" ).ToInt32() );
-	}
-
-	[TestMethod]
-	public void UnassignedContactHasNoBodyOrSurface()
-	{
-		var contact = new PhysicsBody3d.ScrapeContact { OtherBodyIndex = -1, SelfSurfaceIndex = -1, OtherSurfaceIndex = -1 };
-		Assert.IsNull( contact.OtherBody );
+		var contact = new ScrapeContact { OtherBodyIndex = -1, SelfSurfaceIndex = -1, OtherSurfaceIndex = -1 };
 		Assert.IsNull( contact.Surface );
 		contact.SelfSurfaceIndex = int.MaxValue;
 		Assert.IsNull( contact.Surface );

@@ -87,9 +87,9 @@ public partial class Terrain
 
 		_shapeResolution = resolution;
 		_shapeSource = CollisionSource;
-		if ( Physics is { IsValid: true } baked && targetBody._body is PhysicsBody3d body )
+		if ( Physics is { IsValid: true } baked )
 		{
-			_shape = body.AddHeightFieldShape( baked, resolution, sizeScale, heightScale, _surfaceIndices );
+			_shape = targetBody._body.AddHeightFieldShape( baked, resolution, sizeScale, heightScale, _surfaceIndices );
 			if ( _shape.IsValid() )
 			{
 				yield return _shape;
@@ -136,9 +136,6 @@ public partial class Terrain
 		if ( !_shape.IsValid() )
 			return;
 
-		if ( _shape?._shape is not PhysicsShape3d shape3d )
-			return;
-
 		var storage = Storage;
 		if ( ColliderHeights( storage ) is not { } heightMap )
 			return;
@@ -148,7 +145,7 @@ public partial class Terrain
 			var sizeScale = storage.TerrainSize / _shapeResolution;
 			var heightScale = storage.TerrainHeight / ushort.MaxValue;
 
-			shape3d.native.UpdateHeightShape( (IntPtr)heights, IntPtr.Zero, x, y, w, h, sizeScale, heightScale );
+			_shape._shape.UpdateHeightShape( (IntPtr)heights, IntPtr.Zero, x, y, w, h, sizeScale, heightScale );
 		}
 	}
 
@@ -163,9 +160,6 @@ public partial class Terrain
 	private unsafe void UpdateColliderMaterials( int x, int y, int w, int h )
 	{
 		if ( !_shape.IsValid() )
-			return;
-
-		if ( _shape?._shape is not PhysicsShape3d shape3d )
 			return;
 
 		// Extract base texture IDs from the compact format for the specified region
@@ -198,7 +192,7 @@ public partial class Terrain
 			var sizeScale = Storage.TerrainSize / Storage.Resolution;
 			var heightScale = Storage.TerrainHeight / ushort.MaxValue;
 
-			shape3d.native.UpdateHeightShape( IntPtr.Zero, (IntPtr)pMaterials, x, y, w, h, sizeScale, heightScale );
+			_shape._shape.UpdateHeightShape( IntPtr.Zero, (IntPtr)pMaterials, x, y, w, h, sizeScale, heightScale );
 		}
 	}
 }

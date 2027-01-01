@@ -460,7 +460,7 @@ public partial struct PhysicsTraceBuilder
 	/// <returns>The trace result.</returns>
 	public readonly PhysicsTraceResult RunAgainstCapsule( in Capsule capsule, in Transform transform )
 	{
-		return PhysicsTraceResult.From( PhysicsTrace.TraceAgainstCapsule( request, capsule, transform ), request.StartShape );
+		return Box3dWorld.TraceAgainst( request, [transform.Position + transform.Rotation * capsule.CenterA, transform.Position + transform.Rotation * capsule.CenterB], capsule.Radius );
 	}
 
 	/// <summary>
@@ -471,7 +471,7 @@ public partial struct PhysicsTraceBuilder
 	/// <returns>The trace result.</returns>
 	public readonly PhysicsTraceResult RunAgainstSphere( in Sphere sphere, in Transform transform )
 	{
-		return PhysicsTraceResult.From( PhysicsTrace.TraceAgainstSphere( request, sphere, transform ), request.StartShape );
+		return Box3dWorld.TraceAgainst( request, [transform.Position + sphere.Center], sphere.Radius );
 	}
 
 	/// <summary>
@@ -482,6 +482,11 @@ public partial struct PhysicsTraceBuilder
 	/// <returns>The trace result.</returns>
 	public readonly PhysicsTraceResult RunAgainstBBox( in BBox box, in Transform transform )
 	{
-		return PhysicsTraceResult.From( PhysicsTrace.TraceAgainstBBox( request, box, transform ), request.StartShape );
+		Span<Vector3> corners = stackalloc Vector3[8];
+		var count = 0;
+		foreach ( var corner in box.Corners )
+			corners[count++] = transform.Position + transform.Rotation * corner;
+
+		return Box3dWorld.TraceAgainst( request, corners, 0 );
 	}
 }

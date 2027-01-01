@@ -36,7 +36,7 @@ public sealed partial class PhysicsWorld : IValid
 	/// </summary>
 	public PhysicsWorld()
 	{
-		_world = new PhysicsWorld3d();
+		_world = PhysicsWorldInternal.Create3d();
 		_world.SetOwner( this );
 	}
 
@@ -270,17 +270,8 @@ public sealed partial class PhysicsWorld : IValid
 }
 
 [Expose]
-public readonly unsafe struct PhysicsContact
+public readonly struct PhysicsContact
 {
-	internal PhysicsContact( PhysicsWorld3d.VPhysIntersectionNotification_t* ptr )
-	{
-		Point = ptr->ContactPoint;
-		Speed = ptr->ContactSpeed;
-		Normal = ptr->SurfaceNormal;
-		NormalSpeed = ptr->ContactNormalSpeed;
-		Impulse = ptr->Impulse;
-	}
-
 	internal PhysicsContact( Vector3 point, Vector3 normal, float normalSpeed, float impulse )
 	{
 		Point = point;
@@ -303,13 +294,6 @@ public readonly unsafe struct PhysicsContact
 	[Expose]
 	public readonly struct Target
 	{
-		internal Target( in PhysicsWorld3d.VPhysIntersectionNotification_t.Side o )
-		{
-			Body = HandleIndex.Get<PhysicsBody3d>( o.BodyManagedIndex )?.Owner;
-			Shape = HandleIndex.Get<PhysicsShape3d>( o.ShapeManagedIndex )?.Owner;
-			Surface = Surface.FindByIndex( o.SurfaceIndex );
-		}
-
 		internal Target( PhysicsBody body, PhysicsShape shape, Surface surface )
 		{
 			Body = body;

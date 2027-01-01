@@ -272,6 +272,12 @@ internal static class Utility
 	}
 
 	/// <summary>
+	/// What the native binaries are built from, as git pathspecs: the sources, public modules included, and the
+	/// interop definitions. The build tooling isn't counted. Keep .github/actions/native-cache in step.
+	/// </summary>
+	public const string NativeSources = "src/ engine/ThirdParty/box2d/ engine/ThirdParty/box3d/ engine/Definitions/ engine/Tools/InteropGen/ engine/manifest.def";
+
+	/// <summary>
 	/// Compares native build inputs at a commit against HEAD. Fails closed on Git errors.
 	/// </summary>
 	public static bool NativeInputsMatch( string commit )
@@ -281,7 +287,7 @@ internal static class Utility
 		// shader sources embedded in engine2 and the platform's tracked binaries.
 		var success = RunProcess(
 			"git",
-			$"diff --name-only --no-renames --no-ext-diff {commit} HEAD -- src/ engine/Definitions/ engine/Tools/SboxBuild/ engine/Tools/InteropGen/ engine/manifest.def engine/Tools/ShaderProc/ game/core/shaders/legacy/ game/bin/{NativePlatform.Current.DirectoryName}/",
+			$"diff --name-only --no-renames --no-ext-diff {commit} HEAD -- {NativeSources} engine/Tools/SboxBuild/ engine/Tools/ShaderProc/ game/core/shaders/legacy/ game/bin/{NativePlatform.Current.DirectoryName}/",
 			onDataReceived: ( _, e ) =>
 			{
 				if ( !string.IsNullOrWhiteSpace( e.Data ) )

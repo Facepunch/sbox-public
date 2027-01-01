@@ -9,7 +9,7 @@ namespace Sandbox.Test.Integration;
 public class InteropBindingTests
 {
 	/// <summary>
-	/// A booted engine has connected its physics system, so a world is made. Sandbox.Test.Unit covers a host that never
+	/// A booted engine has set up Box3D, so a world is made. Sandbox.Test.Unit covers a host that never
 	/// boots, where the same constructor refuses.
 	/// </summary>
 	[TestMethod]
@@ -29,9 +29,8 @@ public class InteropBindingTests
 	}
 
 	/// <summary>
-	/// A world must not reach native physics while the engine isn't running, directly or through a scene. Physics stays
-	/// connected here, so a missing check makes a native world and this counts it, instead of ending the process as it does
-	/// where the engine never booted.
+	/// A world must not be made while the engine isn't running, directly or through a scene. Box3D stays set up here, so a
+	/// missing check makes a world and this counts it.
 	/// </summary>
 	[TestMethod, DoNotParallelize]
 	public void PhysicsWorldRefusedWhenEngineNotRunning()
@@ -41,7 +40,7 @@ public class InteropBindingTests
 		var scene = new Scene();
 		PhysicsWorld world = null;
 		var refused = false;
-		var nativeWorlds = g_pPhysicsSystem.NumWorlds();
+		var worlds = PhysicsWorldInternal.All.Count;
 
 		// Only clears the flag: interop and the native systems stay as they are
 		Application.Shutdown();
@@ -50,12 +49,12 @@ public class InteropBindingTests
 			try { world = new PhysicsWorld(); }
 			catch ( System.InvalidOperationException ) { refused = true; }
 
-			Assert.AreEqual( nativeWorlds, g_pPhysicsSystem.NumWorlds(), "native physics was asked for a world while the engine wasn't running" );
+			Assert.AreEqual( worlds, PhysicsWorldInternal.All.Count, "a world was made while the engine wasn't running" );
 			Assert.IsTrue( refused );
 
 			Assert.ThrowsException<System.InvalidOperationException>( () => scene.PhysicsWorld );
 			Assert.IsFalse( scene.HasPhysicsWorld );
-			Assert.AreEqual( nativeWorlds, g_pPhysicsSystem.NumWorlds(), "native physics was asked for a scene's world while the engine wasn't running" );
+			Assert.AreEqual( worlds, PhysicsWorldInternal.All.Count, "a scene's world was made while the engine wasn't running" );
 		}
 		finally
 		{
