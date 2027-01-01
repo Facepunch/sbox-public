@@ -47,24 +47,16 @@ public static class SceneEditorExtensions
 	}
 
 	/// <summary>
-	/// Locks the cursor to a specific widget. If we go outside it, this function will
-	/// wrap the cursor around nicely.
+	/// Wrap the cursor to the opposite edge when it leaves the canvas margin.
 	/// </summary>
 	public static bool LockCursorToCanvas( Widget canvas, int margin = 16 )
+		=> Application.WrapCursor( canvas, margin );
+
+	static Vector2 CameraMouseDelta( Widget canvas, bool lockCursor )
 	{
-		var rect = canvas.LocalRect.Shrink( margin );
-		var pos = canvas.FromScreen( Application.CursorPosition );
-
-		if ( rect.IsInside( pos ) )
-			return false;
-
-		var newPos = new Vector2(
-			pos.x < rect.Left ? rect.Right : pos.x > rect.Right ? rect.Left : pos.x,
-			pos.y < rect.Top ? rect.Bottom : pos.y > rect.Bottom ? rect.Top : pos.y );
-
-		Application.UnscaledCursorPosition += (newPos - pos) * canvas.DpiScale;
-
-		return true;
+		// XWayland can ignore a warp until the cursor is hidden.
+		var wrapped = lockCursor && LockCursorToCanvas( canvas );
+		return wrapped && Application.CursorMovesOnlyWhenHidden ? Vector2.Zero : Application.CursorDelta;
 	}
 
 	internal static void AdjustCameraSpeed( float wheel )
@@ -127,10 +119,8 @@ public static class SceneEditorExtensions
 			EditorShortcuts.AllowShortcuts = false;
 			canvas.Focus();
 
-			var delta = Application.CursorDelta * 0.1f;
-
-			if ( lockCursor && LockCursorToCanvas( canvas ) )
-				delta = Vector2.Zero;
+			var mouseDelta = CameraMouseDelta( canvas, lockCursor );
+			var delta = mouseDelta * 0.1f;
 
 			// Wrapping the cursor round the canvas only takes while it's hidden under XWayland
 			var hideForWrap = lockCursor && Application.CursorMovesOnlyWhenHidden;
@@ -185,8 +175,8 @@ public static class SceneEditorExtensions
 				float zoomModifierY = camera.Orthographic ? camera.OrthographicHeight / canvas.Height : 2.0f;
 				float zoomModifierX = camera.Orthographic ? (camera.OrthographicHeight * (canvas.Size.x / canvas.Size.y)) / canvas.Width : 2.0f;
 
-				positionChange += camera.WorldRotation.Right * Application.CursorDelta.x * zoomModifierX;
-				positionChange += camera.WorldRotation.Down * Application.CursorDelta.y * zoomModifierY;
+				positionChange += camera.WorldRotation.Right * mouseDelta.x * zoomModifierX;
+				positionChange += camera.WorldRotation.Down * mouseDelta.y * zoomModifierY;
 
 				if ( !EditorPreferences.CameraInvertPan )
 					positionChange = -positionChange;
@@ -284,10 +274,7 @@ public static class SceneEditorExtensions
 
 		canvas.Focus();
 
-		var delta = Application.CursorDelta * 0.1f;
-
-		if ( LockCursorToCanvas( canvas ) )
-			delta = Vector2.Zero;
+		var delta = CameraMouseDelta( canvas, true ) * 0.1f;
 
 		if ( rightMouse )
 		{
