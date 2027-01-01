@@ -22,8 +22,8 @@ public partial class SceneFile
 		if ( obj["SceneProperties"] is JsonObject properties )
 		{
 			var metadata = new JsonObject();
-			metadata["Title"] = title;
-			metadata["Description"] = description;
+			metadata["Title"] = Json.Parsed( title );
+			metadata["Description"] = Json.Parsed( description );
 			properties["Metadata"] = metadata;
 		}
 
@@ -31,14 +31,14 @@ public partial class SceneFile
 			return;
 
 		var component = new JsonObject();
-		component["__type"] = "SceneInformation";
-		component["Title"] = title;
-		component["Description"] = description;
+		component["__type"] = Json.Parsed( "SceneInformation" );
+		component["Title"] = Json.Parsed( title );
+		component["Description"] = Json.Parsed( description );
 
 		var go = new JsonObject();
-		go["Id"] = Guid.NewGuid();
-		go["Name"] = "Scene Information";
-		go["Enabled"] = true;
+		go["Id"] = Json.Parsed( Guid.NewGuid() );
+		go["Name"] = Json.Parsed( "Scene Information" );
+		go["Enabled"] = Json.Parsed( true );
 		go["Components"] = new JsonArray( component );
 
 		gameObjects.Insert( 0, go );

@@ -35,6 +35,8 @@ public partial class PrefabFile : GameResource
 	/// </summary>
 	public JsonObject RootObject { get; set; }
 
+	internal override bool UpgradersWriteParsedValues => true;
+
 	public override int ResourceVersion => 2;
 
 	/// <summary>

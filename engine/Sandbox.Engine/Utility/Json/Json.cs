@@ -245,7 +245,15 @@ public static partial class Json
 			.DistinctBy( x => x.Name, StringComparer.OrdinalIgnoreCase )
 			.ToDictionary( x => x.Name, x => x.Property, StringComparer.OrdinalIgnoreCase ) );
 
-	internal static void DeserializeToObject( object target, JsonObject root )
+	internal static void DeserializeToObject( object target, JsonObject root ) => DeserializeToObject( target, root, false );
+
+	/// <summary>
+	/// Sets <paramref name="target"/>'s properties from <paramref name="root"/>. With <paramref name="ownsRoot"/> (the caller
+	/// throws the root away after), a property that holds JSON itself (a <see cref="JsonNode"/> or an array of
+	/// <see cref="JsonObject"/>) takes the node out of the root instead of a copy: deserializing one writes it out and parses
+	/// it again, which was most of loading a 23 MB scene file.
+	/// </summary>
+	internal static void DeserializeToObject( object target, JsonObject root, bool ownsRoot )
 	{
 		if ( target is null )
 			return;
@@ -253,6 +261,7 @@ public static partial class Json
 		var type = target.GetType();
 
 		var propertyDict = DeserializePropertyCache[type];
+		List<(PropertyInfo Property, string Key)> taken = null;
 
 		foreach ( var property in root )
 		{
@@ -262,9 +271,61 @@ public static partial class Json
 				continue;
 			}
 
+			// Taken after the loop: the root can't change while it's walked
+			if ( ownsRoot && TakesNode( prop.PropertyType, property.Value ) )
+			{
+				(taken ??= []).Add( (prop, property.Key) );
+				continue;
+			}
+
 			var parsedValue = property.Value.Deserialize( prop.PropertyType, options );
 			prop.SetValue( target, parsedValue );
 		}
+
+		if ( taken is null )
+			return;
+
+		foreach ( var (prop, key) in taken )
+		{
+			// Removing it from the root detaches it, so it can go into another node later
+			var node = root[key];
+			root.Remove( key );
+			prop.SetValue( target, TakeNode( prop.PropertyType, node ) );
+		}
+	}
+
+	/// <summary>
+	/// <paramref name="value"/> as parsed JSON holds it (backed by its text), so readers see it as they would in a file: an
+	/// <c>int</c> reads as a <c>long</c>, a <see cref="Guid"/> as a string. For upgraders whose output is kept as nodes.
+	/// </summary>
+	internal static JsonNode Parsed<T>( T value ) => System.Text.Json.JsonSerializer.SerializeToNode( value );
+
+	static bool TakesNode( Type type, JsonNode value )
+	{
+		if ( value is null ) return false;
+		if ( type.IsAssignableFrom( value.GetType() ) ) return typeof( JsonNode ).IsAssignableFrom( type );
+		if ( type != typeof( JsonObject[] ) || value is not JsonArray array ) return false;
+
+		foreach ( var item in array )
+		{
+			if ( item is not (JsonObject or null) ) return false;
+		}
+
+		return true;
+	}
+
+	static object TakeNode( Type type, JsonNode node )
+	{
+		if ( type.IsAssignableFrom( node.GetType() ) ) return node;
+
+		var array = (JsonArray)node;
+		var items = new JsonObject[array.Count];
+		for ( int i = 0; i < items.Length; i++ )
+			items[i] = (JsonObject)array[i];
+
+		// Detaches each from the array
+		array.Clear();
+		return items;
 	}
 
 	/// <summary>

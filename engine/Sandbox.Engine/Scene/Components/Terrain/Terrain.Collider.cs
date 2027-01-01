@@ -22,6 +22,35 @@ public partial class Terrain
 	private (int Revision, float Size, float Height) _shapeSource;
 	private int[] _surfaceIndices;
 
+	/// <summary>The job writing this collider's cooked copy (<see cref="TerrainCollisionCache.Store"/>), which reads the shape.</summary>
+	private Task _collisionCacheWrite;
+
+	/// <summary>Waits for the cooked copy's write, which reads the shape: call before changing or removing it.</summary>
+	private void FinishCollisionCacheWrite()
+	{
+		var write = _collisionCacheWrite;
+		_collisionCacheWrite = null;
+		write?.Wait();
+	}
+
+	protected override void RebuildImmediately()
+	{
+		FinishCollisionCacheWrite();
+		base.RebuildImmediately();
+	}
+
+	internal override void OnDisabledInternal()
+	{
+		FinishCollisionCacheWrite();
+		base.OnDisabledInternal();
+	}
+
+	internal override void OnDestroyInternal()
+	{
+		FinishCollisionCacheWrite();
+		base.OnDestroyInternal();
+	}
+
 	/// <summary>
 	/// The surface for each material slot a texel can use. Slots without a material use the terrain's surface.
 	/// </summary>
@@ -63,6 +92,7 @@ public partial class Terrain
 
 	protected override IEnumerable<PhysicsShape> CreatePhysicsShapes( PhysicsBody targetBody, Transform local )
 	{
+		FinishCollisionCacheWrite();
 		_shape = null;
 
 		if ( !Enabled )
@@ -119,7 +149,19 @@ public partial class Terrain
 				}
 			}
 
-			_shape = targetBody.AddHeightFieldShape( heightMap, materials, resolution, resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
+			// Not baked: a cooked copy from an earlier load, else build it and keep a cooked copy for the next
+			var cacheKey = TerrainCollisionCache.Applies && targetBody._body is PhysicsBody3d ? TerrainCollisionCache.Key( heightMap, materials, resolution, _surfaceIndices.Length ) : null;
+			if ( cacheKey is not null && TerrainCollisionCache.TryLoad( cacheKey ) is { } cooked && targetBody._body is PhysicsBody3d cookedBody )
+			{
+				_shape = cookedBody.AddHeightFieldShape( cooked, resolution, sizeScale, heightScale, _surfaceIndices );
+			}
+
+			if ( !_shape.IsValid() )
+			{
+				_shape = targetBody.AddHeightFieldShape( heightMap, materials, resolution, resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
+				if ( cacheKey is not null && _shape?._shape is PhysicsShape3d built )
+					_collisionCacheWrite = TerrainCollisionCache.Store( cacheKey, built );
+			}
 		}
 		finally
 		{
@@ -133,6 +175,7 @@ public partial class Terrain
 
 	private unsafe void UpdateColliderHeights( int x, int y, int w, int h )
 	{
+		FinishCollisionCacheWrite();
 		if ( !_shape.IsValid() )
 			return;
 
@@ -162,6 +205,7 @@ public partial class Terrain
 
 	private unsafe void UpdateColliderMaterials( int x, int y, int w, int h )
 	{
+		FinishCollisionCacheWrite();
 		if ( !_shape.IsValid() )
 			return;
 

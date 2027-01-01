@@ -14,7 +14,7 @@ public partial class SceneFile
 		{
 			try
 			{
-				obj["__guid"] = (Guid)id;
+				obj["__guid"] = Json.Parsed( (Guid)id );
 				obj.Remove( "Id" );
 				obj.Remove( "id" );
 			}

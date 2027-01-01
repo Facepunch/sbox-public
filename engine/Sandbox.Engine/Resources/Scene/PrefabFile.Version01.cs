@@ -20,7 +20,7 @@ public partial class PrefabFile
 		{
 			try
 			{
-				obj["__guid"] = (Guid)id;
+				obj["__guid"] = Json.Parsed( (Guid)id );
 				obj.Remove( "Id" );
 			}
 			catch ( System.Exception e )

@@ -100,6 +100,7 @@ public partial class MenuSystem : IMenuSystem
 
 		if ( Application.IsEditor ) return;
 
+		PlatformMenu.FollowPlaying();
 		TickEscapeToClose();
 		UpdateMusic();
 	}

@@ -13,7 +13,7 @@ public partial class SceneFile
 	{
 		if ( !obj.TryGetPropertyValue( "Flags", out var _ ) )
 		{
-			obj["Flags"] = 0;
+			obj["Flags"] = Json.Parsed( 0 );
 		}
 
 		if ( obj["Children"] is JsonArray childArray )

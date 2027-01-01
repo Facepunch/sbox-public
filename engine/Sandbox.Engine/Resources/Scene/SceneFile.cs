@@ -50,6 +50,8 @@ public partial class SceneFile : GameResource
 	public JsonObject[] GameObjects { get; set; }
 	public JsonObject SceneProperties { get; set; }
 
+	internal override bool UpgradersWriteParsedValues => true;
+
 	public override int ResourceVersion => 3;
 
 	/// <summary>

@@ -214,6 +214,9 @@ internal static class ResourceLoader
 				LoadingScreen.Title = $"Loading {title}";
 			}
 
+			if ( compiled.NextReady() is { IsCompleted: false } next )
+				await AwaitOutsideSlice( next.ContinueWith( static _ => true, TaskScheduler.Default ), sw );
+
 			if ( compiled.LoadNext() is { } resource )
 				allResources.Add( resource );
 
@@ -413,7 +416,7 @@ internal static class ResourceLoader
 		readonly List<Entry> _entries = [];
 		readonly bool _reloadExisting;
 		readonly Package _sourcePackage;
-		readonly BlockingCollection<FileRead> _reads = new( ReadAhead );
+		readonly BlockingCollection<Task<FileRead>> _reads = new( ReadAhead );
 		readonly CancellationTokenSource _stopReading = new();
 
 		public CompiledResources( IReadOnlyList<EnumeratedMount> mounts, Dictionary<string, AssetTypeAttribute> types, LoadOptions options )
@@ -476,11 +479,33 @@ internal static class ResourceLoader
 		/// </summary>
 		FileRead TakeRead()
 		{
-			if ( _reads.TryTake( out var read ) )
-				return read;
+			var read = _next;
+			_next = null;
+			if ( read is not null || _reads.TryTake( out read ) )
+			{
+				if ( read.IsCompleted ) return read.Result;
+			}
 
 			using var noContext = Sandbox.Tasks.SyncContext.Scope( null );
-			return _reads.Take();
+			return (read ?? _reads.Take()).GetAwaiter().GetResult();
+		}
+
+		Task<FileRead> _next;
+
+		/// <summary>
+		/// Done when the next resource's file is read and parsed, so an async load can wait for it outside its frame's
+		/// slice instead of blocking a frame on a big file.
+		/// </summary>
+		public Task NextReady()
+		{
+			if ( _next is null && !_reads.TryTake( out _next ) )
+			{
+				// The reader's a file behind: reading is quick, parsing is what takes the time
+				using var noContext = Sandbox.Tasks.SyncContext.Scope( null );
+				_next = _reads.Take();
+			}
+
+			return _next;
 		}
 
 		/// <summary>
@@ -498,8 +523,13 @@ internal static class ResourceLoader
 		{
 			try
 			{
+				// Files are read here in order; their JSON is parsed side by side on the pool, so one big file (a 23 MB scene)
+				// doesn't hold up the ones after it
 				foreach ( var entry in _entries )
-					_reads.Add( Read( entry ), _stopReading.Token );
+				{
+					var read = Read( entry );
+					_reads.Add( read.Error is null ? Task.Run( () => Prepare( read ) ) : Task.FromResult( read ), _stopReading.Token );
+				}
 
 				_reads.CompleteAdding();
 			}
@@ -507,6 +537,8 @@ internal static class ResourceLoader
 			{
 			}
 		}
+
+		static readonly ProfileScope CpuPrepareJson = new( "GameResource.PrepareJson" );
 
 		static FileRead Read( Entry entry )
 		{
@@ -518,6 +550,15 @@ internal static class ResourceLoader
 			{
 				return new FileRead( entry, default, ex );
 			}
+		}
+
+		/// <summary>
+		/// Parses a read file's JSON too, so the main thread only sets the resource's properties
+		/// </summary>
+		static FileRead Prepare( FileRead read )
+		{
+			using ( CpuPrepareJson.Start() )
+				return read with { Compiled = read.Compiled with { Json = ResourceSystem.PrepareJson( read.Compiled.Data ) } };
 		}
 	}
 
