@@ -16,6 +16,7 @@ B3_API void b3Shape_ResetProxy( b3ShapeId shapeId, bool wakeBodies, bool destroy
 B3_API void b3Shape_UpdateHeightField( b3ShapeId shapeId );
 B3_API void b3Shape_UpdateHeightFieldRegion( b3ShapeId shapeId, int rowBegin, int columnBegin, int rowEnd, int columnEnd );
 B3_API bool b3Shape_IsOverlappingSensor( b3ShapeId shapeId, b3ShapeId sensorId );
+B3_API void b3Body_SetMotionLocks( b3BodyId bodyId, uint32_t locks );
 B3_API void b3Body_ClearForce( b3BodyId bodyId, bool wake );
 B3_API void b3Body_ClearTorque( b3BodyId bodyId, bool wake );
 B3_API float b3Body_GetClosestPoint2( b3BodyId bodyId, b3Vec3* result, b3Vec3 target );
@@ -66,6 +67,13 @@ B3_API bool b3World_IsValid( b3WorldId id );
 /// @param subStepCount The number of sub-steps, increasing the sub-step count can increase
 /// accuracy. Usually 4.
 B3_API void b3World_Step( b3WorldId worldId, float timeStep, int subStepCount );
+
+/// The pull model for tasking. Instead of getting task callbacks from b3World_Step you can call
+/// this to kick off a step and get an array of tasks to execute.
+B3_API b3TaskBatch b3World_BeginStep( b3WorldId worldId, float timeStep, int subStepCount );
+
+/// Call this after executing each task batch. The step is done when the batch is empty.
+B3_API b3TaskBatch b3World_ContinueStep( b3WorldId worldId );
 
 /// Call this to draw shapes and other debug draw data
 B3_API void b3World_Draw( b3WorldId worldId, b3DebugDraw* draw, uint64_t maskBits );
@@ -770,11 +778,11 @@ B3_API void b3Body_Disable( b3BodyId bodyId );
 /// Enable a body by adding it to the simulation. This is expensive.
 B3_API void b3Body_Enable( b3BodyId bodyId );
 
-/// Set the motion locks on this body.
-B3_API void b3Body_SetMotionLocks( b3BodyId bodyId, b3MotionLocks locks );
+/// Fix the rotation of this body. Sets the angular velocity to zero.
+B3_API void b3Body_SetFixedRotation( b3BodyId bodyId, bool flag );
 
-/// Get the motion locks for this body.
-B3_API b3MotionLocks b3Body_GetMotionLocks( b3BodyId bodyId );
+/// Does this body have fixed rotation?
+B3_API bool b3Body_IsFixedRotation( b3BodyId bodyId );
 
 /// Set this body to be a bullet. A bullet does continuous collision detection
 /// against dynamic bodies (but not other bullets).
@@ -1120,15 +1128,28 @@ B3_API b3Vec3 b3Shape_GetClosestPoint( b3ShapeId shapeId, b3Vec3 target );
 
 /// Apply a wind force to the body for this shape using the density of air. This considers
 /// the projected area of the shape in the wind direction. This also considers
-/// the relative velocity of the shape.
+/// the relative velocity of the shape. This function returns early if the world has not been
+/// stepped or it has been stepped with a zero time step. The wind is clamped internally for stability.
 /// @param shapeId the shape id
 /// @param wind the wind velocity in world space
 /// @param drag the drag coefficient, the force that opposes the relative velocity
 /// @param lift the lift coefficient, the force that is perpendicular to the relative velocity
-/// @param maxSpeed the maximum relative speed. Speed cap is necessary for stability. Typically
-/// 10m/s or less.
 /// @param wake should this wake the body
-B3_API void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, float maxSpeed, bool wake );
+B3_API void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, bool wake );
+
+/// Apply a buoyancy force to the body for this shape using the density of water. This function returns early if the
+/// world has not been stepped or it has been stepped with a zero time step. The drag is clamped internally for
+/// stability.
+/// @param shapeId the shape id
+/// @param waterNormal the unit normal of the water surface, pointing up out of the water.
+/// @param waterPosition a world position on the water surface.
+/// @param density the density of water, you can tweak this to make the shape porous.
+/// @param waterVelocity the water velocity used to simulate a current.
+/// @param linearDrag linear drag force coefficient, in units of 1/s.
+/// @param angularDrag angular drag torque coefficient, in units of 1/s.
+/// @param wake should this wake the body
+B3_API void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+								   b3Vec3 waterVelocity, float linearDrag, float angularDrag, bool wake );
 
 /** @} */ // shape
 
@@ -1251,6 +1272,30 @@ B3_API void b3ParallelJoint_SetMaxTorque( b3JointId jointId, float force );
 B3_API float b3ParallelJoint_GetMaxTorque( b3JointId jointId );
 
 /** @} */ // parallel_joint
+
+/**
+ * @defgroup motion_lock_joint Motion Lock Joint
+ * @brief Functions for the motion lock joint.
+ * @{
+ */
+
+/// Create a motion lock joint.
+/// @see b3MotionLockJointDef for details
+B3_API b3JointId b3CreateMotionLockJoint( b3WorldId worldId, const b3MotionLockJointDef* def );
+
+/// Enable/disable a linear lock.
+B3_API void b3MotionLockJoint_EnableLinearLock( b3JointId jointId, int axis, bool flag );
+
+/// Is a linear lock enabled?
+B3_API bool b3MotionLockJoint_IsLinearLockEnabled( b3JointId jointId, int axis );
+
+/// Enable/disable the angular lock.
+B3_API void b3MotionLockJoint_EnableAngularLock( b3JointId jointId, bool flag );
+
+/// Is the angular lock enabled?
+B3_API bool b3MotionLockJoint_IsAngularLockEnabled( b3JointId jointId );
+
+/** @} */ // motion_lock_joint
 
 /**
  * @defgroup distance_joint Distance Joint
@@ -1486,10 +1531,10 @@ B3_API void b3PogoJoint_SetMaxCompressionForce( b3JointId jointId, float force )
 /// Get the max compression force, usually in Newtons.
 B3_API float b3PogoJoint_GetMaxCompressionForce( b3JointId jointId );
 
-// Set the unit ground normal.
+/// Set the unit ground normal.
 B3_API void b3PogoJoint_SetNormal( b3JointId jointId, b3Vec3 normal );
 
-// Get the unit ground normal.
+/// Get the unit ground normal.
 B3_API b3Vec3 b3PogoJoint_GetNormal( b3JointId jointId );
 
 /// Get the current length of the pogo.
@@ -1632,6 +1677,12 @@ B3_API void b3RevoluteJoint_SetSpringDampingRatio( b3JointId jointId, float damp
 /// Get the revolute joint spring damping ratio, non-dimensional
 B3_API float b3RevoluteJoint_GetSpringDampingRatio( b3JointId jointId );
 
+/// Set the maximum spring torque. Usually in newton-meters.
+B3_API void b3RevoluteJoint_SetMaxSpringTorque( b3JointId jointId, float torque );
+
+/// Get the maximum spring torque. Usually in newton-meters.
+B3_API float b3RevoluteJoint_GetMaxSpringTorque( b3JointId jointId );
+
 /// Set the revolute joint target angle in radians
 B3_API void b3RevoluteJoint_SetTargetAngle( b3JointId jointId, float targetRadians );
 
@@ -1756,9 +1807,7 @@ B3_API void b3SphericalJoint_EnableMotor( b3JointId jointId, bool enableMotor );
 /// Is the spherical joint motor enabled?
 B3_API bool b3SphericalJoint_IsMotorEnabled( b3JointId jointId );
 
-/// Set the spherical joint motor velocity in radians per second. This is the relative angular
-/// velocity between the two bodies in world space.
-/// motorVelocity = angularVelocityB - angularVelocityA
+/// Set the spherical joint motor velocity in radians per second.
 B3_API void b3SphericalJoint_SetMotorVelocity( b3JointId jointId, b3Vec3 motorVelocity );
 
 /// Get the spherical joint motor velocity in radians per second
@@ -1774,6 +1823,58 @@ B3_API void b3SphericalJoint_SetMaxMotorTorque( b3JointId jointId, float torque 
 B3_API float b3SphericalJoint_GetMaxMotorTorque( b3JointId jointId );
 
 /**@}*/ // spherical_joint
+
+/**
+ * @defgroup tire_joint Tire Joint
+ * @brief Functions for the tire joint. Used for vehicle simulation.
+ *
+ * @warning Experimental. The tire joint may change in future versions.
+ * @{
+ */
+
+/// Create a tire joint.
+B3_API b3JointId b3CreateTireJoint( b3WorldId worldId, const b3TireJointDef* def );
+
+/// Update the tire contact point. Usually from a ray or shape cast.
+B3_API void b3TireJoint_SetContact( b3JointId jointId, b3Vec3 localPointA, b3Vec3 normal );
+
+/// Get the tire contact normal.
+B3_API b3Vec3 b3TireJoint_GetNormal( b3JointId jointId );
+
+/// Set the current brake force. Used to apply brakes.
+B3_API void b3TireJoint_SetBrakeForce( b3JointId jointId, float force );
+
+/// Get the current brake force.
+B3_API float b3TireJoint_GetBrakeForce( b3JointId jointId );
+
+/// Get the current suspension length.
+B3_API float b3TireJoint_GetSuspensionLength( b3JointId jointId );
+
+/// Get the suspension normal force.
+B3_API float b3TireJoint_GetNormalForce( b3JointId jointId );
+
+/// Get the friction lateral (side-ways) force.
+B3_API float b3TireJoint_GetLateralForce( b3JointId jointId );
+
+/// Get the rolling (grip) force.
+B3_API float b3TireJoint_GetRollingForce( b3JointId jointId );
+
+/// Is the tire friction at the limit?
+B3_API bool b3TireJoint_IsSaturated( b3JointId jointId );
+
+/// Get the suspension impulse.
+B3_API float b3TireJoint_GetSuspensionImpulse( b3JointId jointId );
+
+/// Get the stop impulse (bottom out).
+B3_API float b3TireJoint_GetStopImpulse( b3JointId jointId );
+
+/// Get the lateral friction impulse.
+B3_API float b3TireJoint_GetLateralImpulse( b3JointId jointId );
+
+/// Get the forward friction impulse.
+B3_API float b3TireJoint_GetRollingImpulse( b3JointId jointId );
+
+/**@}*/ // tire_joint
 
 /**
  * @defgroup weld_joint Weld Joint

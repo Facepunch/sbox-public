@@ -57,15 +57,6 @@ internal sealed unsafe partial class Box3dBody : PhysicsBodyInternal
 		def.enableSleep = ToByte( settings.Flags.HasFlag( PhysicsBodyCreationFlags.AutoSleep ) );
 		def.isAwake = ToByte( settings.Flags.HasFlag( PhysicsBodyCreationFlags.Awake ) );
 		def.isBullet = ToByte( settings.Flags.HasFlag( PhysicsBodyCreationFlags.Bullet ) );
-		def.motionLocks = new b3MotionLocks
-		{
-			linearX = ToByte( (settings.MotionLocks & 1) != 0 ),
-			linearY = ToByte( (settings.MotionLocks & 2) != 0 ),
-			linearZ = ToByte( (settings.MotionLocks & 4) != 0 ),
-			angularX = ToByte( (settings.MotionLocks & 32) != 0 ),
-			angularY = ToByte( (settings.MotionLocks & 8) != 0 ),
-			angularZ = ToByte( (settings.MotionLocks & 16) != 0 )
-		};
 
 		_gravityEnabled = settings.Flags.HasFlag( PhysicsBodyCreationFlags.Gravity );
 		_gravityScale = float.IsFinite( settings.GravityScale ) ? settings.GravityScale : 1;
@@ -78,6 +69,8 @@ internal sealed unsafe partial class Box3dBody : PhysicsBodyInternal
 		_overrideMassCenter = settings.Flags.HasFlag( PhysicsBodyCreationFlags.OverrideMassCenter );
 
 		_id = Box3d.b3CreateBody( world.Id, &def );
+		if ( settings.MotionLocks != 0 )
+			Box3d.b3Body_SetMotionLocks( _id, settings.MotionLocks );
 	}
 
 	static byte ToByte( bool value ) => value ? (byte)1 : (byte)0;
@@ -311,21 +304,7 @@ internal sealed unsafe partial class Box3dBody : PhysicsBodyInternal
 		set
 		{
 			base.Locking = value;
-
-			var previous = Box3d.b3Body_GetMotionLocks( Id );
-			Box3d.b3Body_SetMotionLocks( Id, new b3MotionLocks
-			{
-				linearX = ToByte( value.X ),
-				linearY = ToByte( value.Y ),
-				linearZ = ToByte( value.Z ),
-				angularX = ToByte( value.Roll ),
-				angularY = ToByte( value.Pitch ),
-				angularZ = ToByte( value.Yaw )
-			} );
-
-			// Box3D gives a body that can't rotate infinite inertia
-			if ( (previous.angularX & previous.angularY & previous.angularZ) != ToByte( value.Roll && value.Pitch && value.Yaw ) )
-				RebuildMass();
+			Box3d.b3Body_SetMotionLocks( Id, PhysicsBodySettings.GetMotionLocks( value ) );
 		}
 	}
 

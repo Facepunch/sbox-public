@@ -100,6 +100,7 @@ internal struct b3RevoluteJointDef
 	public byte enableSpring;
 	public float hertz;
 	public float dampingRatio;
+	public float maxSpringTorque;
 	public byte enableLimit;
 	public float lowerAngle;
 	public float upperAngle;

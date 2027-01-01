@@ -8,9 +8,6 @@
 #include "block_allocator.h"
 #include "broad_phase.h"
 #include "constraint_graph.h"
-#ifdef SBOX
-#include "ctz.h"
-#endif
 #include "id_pool.h"
 #include "name_cache.h"
 
@@ -118,7 +115,7 @@ typedef struct b3TaskContext
 	b3DebugLine lines[B3_DEBUG_LINE_CAPACITY];
 	int lineCount;
 
-	int manifoldCounts[B3_CONTACT_MANIFOLD_COUNT_BUCKETS];
+	int manifoldCounts[B3_MAX_MANIFOLDS];
 	// Prevent false sharing
 	char cacheLine[64];
 } b3TaskContext;
@@ -134,7 +131,7 @@ typedef struct b3World
 	b3ConstraintGraph constraintGraph;
 
 	// Manifold allocators have one allocator for each manifold count.
-	b3Array( b3BlockAllocator ) manifoldAllocators;
+	b3BlockAllocator manifoldAllocators[B3_MAX_MANIFOLDS];
 	b3Mutex* manifoldAllocatorMutex;
 
 	// The body id pool is used to allocate and recycle body ids. Body ids
@@ -257,7 +254,7 @@ typedef struct b3World
 	b3Profile profile;
 	int satCallCount;
 	int satCacheHitCount;
-	int manifoldCounts[B3_CONTACT_MANIFOLD_COUNT_BUCKETS];
+	int manifoldCounts[B3_MAX_MANIFOLDS];
 
 	b3Capacity maxCapacity;
 
@@ -272,9 +269,10 @@ typedef struct b3World
 	b3EnqueueTaskCallback* enqueueTaskFcn;
 	b3FinishTaskCallback* finishTaskFcn;
 	void* userTaskContext;
-	void* userTreeTask;
+	struct b3StepContext* stepContext;
 
 	struct b3Scheduler* scheduler;
+	bool useScheduler;
 
 	void* userData;
 
@@ -287,9 +285,6 @@ typedef struct b3World
 
 	// latest inverse full-step
 	float inv_dt;
-
-	int activeTaskCount;
-	int taskCount;
 
 	uint16_t worldId;
 
@@ -349,13 +344,6 @@ const b3HullData* b3AddOwnedHullToDatabase( b3World* world, b3HullData* owned );
 // Release a reference to a shared hull. The owned copy is freed when the count reaches zero.
 void b3RemoveHullFromDatabase( b3World* world, const b3HullData* data );
 
-#ifdef SBOX
-static inline int b3ManifoldAllocatorIndex( int count )
-{
-	return count <= 1 ? 0 : b3BoundingPowerOf2( count );
-}
-#endif
-
 static inline b3Manifold* b3AllocateManifolds( b3World* world, int count )
 {
 	if ( count == 0 )
@@ -363,32 +351,11 @@ static inline b3Manifold* b3AllocateManifolds( b3World* world, int count )
 		return NULL;
 	}
 
-#ifdef SBOX
-	// Power of two size classes with lazily allocated blocks, one allocator per count grows quadratically with the cluster count
-	int index = b3ManifoldAllocatorIndex( count );
-#else
-	int index = count - 1;
-#endif
+	B3_ASSERT( count <= B3_MAX_MANIFOLDS );
 
-	// Need lock because this is called from the parallel narrow phase
+	// Need lock because this is called from the parallel narrow phase.
 	b3LockMutex( world->manifoldAllocatorMutex );
-	int currentCount = world->manifoldAllocators.count;
-#ifdef SBOX
-	for ( int i = currentCount; i <= index; ++i )
-	{
-		b3BlockAllocator allocator = b3CreateBlockAllocator( ( 1 << i ) * sizeof( b3Manifold ), 0 );
-		b3Array_Push( world->manifoldAllocators, allocator );
-	}
-#else
-	for ( int i = currentCount; i < count; ++i )
-	{
-		b3BlockAllocator allocator = b3CreateBlockAllocator( ( i + 1 ) * sizeof( b3Manifold ), 2 * B3_BLOCK_SIZE );
-		b3Array_Push( world->manifoldAllocators, allocator );
-	}
-#endif
-
-	b3BlockAllocator* allocator = b3Array_Get( world->manifoldAllocators, index );
-	b3Manifold* manifolds = (b3Manifold*)b3AllocateElement( allocator );
+	b3Manifold* manifolds = b3AllocateElement( world->manifoldAllocators + count - 1 );
 	b3UnlockMutex( world->manifoldAllocatorMutex );
 	memset( manifolds, 0, count * sizeof( b3Manifold ) );
 	return manifolds;
@@ -401,13 +368,9 @@ static inline void b3FreeManifolds( b3World* world, b3Manifold* manifolds, int c
 		return;
 	}
 
-#ifdef SBOX
-	int index = b3ManifoldAllocatorIndex( count );
-#else
-	int index = count - 1;
-#endif
+	B3_ASSERT( count <= B3_MAX_MANIFOLDS );
+
 	b3LockMutex( world->manifoldAllocatorMutex );
-	b3BlockAllocator* allocator = b3Array_Get( world->manifoldAllocators, index );
-	b3FreeElement( allocator, manifolds );
+	b3FreeElement( world->manifoldAllocators + count - 1, manifolds );
 	b3UnlockMutex( world->manifoldAllocatorMutex );
 }

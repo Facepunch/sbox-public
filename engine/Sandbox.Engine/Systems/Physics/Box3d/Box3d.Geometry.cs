@@ -257,8 +257,7 @@ unsafe partial class Box3d
 	[LibraryImport( Library )] internal static partial int b3Body_GetContactData( b3BodyId bodyId, b3ContactData* contactData, int capacity );
 	[LibraryImport( Library )] internal static partial void b3Body_ClearForce( b3BodyId bodyId, [MarshalAs( UnmanagedType.U1 )] bool wake );
 	[LibraryImport( Library )] internal static partial void b3Body_ClearTorque( b3BodyId bodyId, [MarshalAs( UnmanagedType.U1 )] bool wake );
-	[LibraryImport( Library )] internal static partial void b3Body_SetMotionLocks( b3BodyId bodyId, b3MotionLocks locks );
-	[LibraryImport( Library )] internal static partial b3MotionLocks b3Body_GetMotionLocks( b3BodyId bodyId );
+	[LibraryImport( Library )] internal static partial void b3Body_SetMotionLocks( b3BodyId bodyId, uint locks );
 	[LibraryImport( Library )] internal static partial void b3Body_SetBullet( b3BodyId bodyId, [MarshalAs( UnmanagedType.U1 )] bool flag );
 	[LibraryImport( Library )] internal static partial void b3Body_EnableContactRecycling( b3BodyId bodyId, [MarshalAs( UnmanagedType.U1 )] bool flag );
 	[LibraryImport( Library )][return: MarshalAs( UnmanagedType.U1 )] internal static partial bool b3Shape_IsOverlappingSensor( b3ShapeId shapeId, b3ShapeId sensorId );

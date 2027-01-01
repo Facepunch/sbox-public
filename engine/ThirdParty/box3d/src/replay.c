@@ -366,18 +366,6 @@ b3MassData b3RecR_MASSDATA( b3RecReader* rdr )
 	return md;
 }
 
-b3MotionLocks b3RecR_LOCKS( b3RecReader* rdr )
-{
-	b3MotionLocks locks;
-	locks.linearX = b3RecR_BOOL( rdr );
-	locks.linearY = b3RecR_BOOL( rdr );
-	locks.linearZ = b3RecR_BOOL( rdr );
-	locks.angularX = b3RecR_BOOL( rdr );
-	locks.angularY = b3RecR_BOOL( rdr );
-	locks.angularZ = b3RecR_BOOL( rdr );
-	return locks;
-}
-
 // Rotating set of static string buffers, valid until the next 4 STR reads.
 const char* b3RecR_STR( b3RecReader* rdr )
 {
@@ -434,7 +422,7 @@ b3BodyDef b3RecR_BODYDEF( b3RecReader* rdr )
 	def.safetyFactor = b3RecR_F32( rdr );
 	def.name = b3RecR_STR( rdr );
 	(void)b3RecR_U64( rdr ); // userData placeholder
-	def.motionLocks = b3RecR_LOCKS( rdr );
+	def.fixedRotation = b3RecR_BOOL( rdr );
 	def.enableSleep = b3RecR_BOOL( rdr );
 	def.isAwake = b3RecR_BOOL( rdr );
 	def.isBullet = b3RecR_BOOL( rdr );
@@ -521,6 +509,17 @@ b3ParallelJointDef b3RecR_PARALLELJOINTDEF( b3RecReader* rdr )
 	return def;
 }
 
+b3MotionLockJointDef b3RecR_MOTIONLOCKJOINTDEF( b3RecReader* rdr )
+{
+	b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+	b3RecR_JointBase( rdr, &def.base );
+	def.lockLinearX = b3RecR_BOOL( rdr );
+	def.lockLinearY = b3RecR_BOOL( rdr );
+	def.lockLinearZ = b3RecR_BOOL( rdr );
+	def.lockAngularXY = b3RecR_BOOL( rdr );
+	return def;
+}
+
 b3DistanceJointDef b3RecR_DISTANCEJOINTDEF( b3RecReader* rdr )
 {
 	b3DistanceJointDef def = b3DefaultDistanceJointDef();
@@ -589,6 +588,7 @@ b3RevoluteJointDef b3RecR_REVOLUTEJOINTDEF( b3RecReader* rdr )
 	def.enableSpring = b3RecR_BOOL( rdr );
 	def.hertz = b3RecR_F32( rdr );
 	def.dampingRatio = b3RecR_F32( rdr );
+	def.maxSpringTorque = b3RecR_F32( rdr );
 	def.enableLimit = b3RecR_BOOL( rdr );
 	def.lowerAngle = b3RecR_F32( rdr );
 	def.upperAngle = b3RecR_F32( rdr );
@@ -673,6 +673,33 @@ b3PogoJointDef b3RecR_POGOJOINTDEF( b3RecReader* rdr )
 	def.maxCompressionForce = b3RecR_F32( rdr );
 	def.impulse = b3RecR_F32( rdr );
 	def.velocity = b3RecR_F32( rdr );
+	return def;
+}
+
+b3TireJointDef b3RecR_TIREJOINTDEF( b3RecReader* rdr )
+{
+	b3TireJointDef def = b3DefaultTireJointDef();
+	b3RecR_JointBase( rdr, &def.base );
+	def.normal = b3RecR_VEC3( rdr );
+	def.radius = b3RecR_F32( rdr );
+	def.halfWidth = b3RecR_F32( rdr );
+	def.maxSuspensionLength = b3RecR_F32( rdr );
+	def.restLength = b3RecR_F32( rdr );
+	def.suspensionHertz = b3RecR_F32( rdr );
+	def.suspensionDampingRatio = b3RecR_F32( rdr );
+	def.bumpDampingRatio = b3RecR_F32( rdr );
+	def.maxSuspensionForce = b3RecR_F32( rdr );
+	def.bumpStopHertz = b3RecR_F32( rdr );
+	def.bumpStopDampingRatio = b3RecR_F32( rdr );
+	def.lateralFriction = b3RecR_F32( rdr );
+	def.rollingFriction = b3RecR_F32( rdr );
+	def.rollingResistance = b3RecR_F32( rdr );
+	def.brakeForce = b3RecR_F32( rdr );
+	def.tireForceHeight = b3RecR_F32( rdr );
+	def.suspensionImpulse = b3RecR_F32( rdr );
+	def.stopImpulse = b3RecR_F32( rdr );
+	def.lateralImpulse = b3RecR_F32( rdr );
+	def.rollingImpulse = b3RecR_F32( rdr );
 	return def;
 }
 
@@ -975,9 +1002,16 @@ static void b3RecDispatch_BodyEnable( const b3RecArgs_BodyEnable* a, b3RecReader
 	b3Body_Enable( b3RecMakeBodyId( rdr, a->body ) );
 }
 
+#ifdef SBOX
 static void b3RecDispatch_BodySetMotionLocks( const b3RecArgs_BodySetMotionLocks* a, b3RecReader* rdr )
 {
-	b3Body_SetMotionLocks( b3RecMakeBodyId( rdr, a->body ), a->locks );
+	b3Body_SetMotionLocks( b3RecMakeBodyId( rdr, a->body ), (uint32_t)a->locks );
+}
+#endif
+
+static void b3RecDispatch_BodySetFixedRotation( const b3RecArgs_BodySetFixedRotation* a, b3RecReader* rdr )
+{
+	b3Body_SetFixedRotation( b3RecMakeBodyId( rdr, a->body ), a->flag );
 }
 
 static void b3RecDispatch_BodySetBullet( const b3RecArgs_BodySetBullet* a, b3RecReader* rdr )
@@ -1203,7 +1237,13 @@ static void b3RecDispatch_ShapeSetMesh( const b3RecArgs_ShapeSetMesh* a, b3RecRe
 
 static void b3RecDispatch_ShapeApplyWind( const b3RecArgs_ShapeApplyWind* a, b3RecReader* rdr )
 {
-	b3Shape_ApplyWind( b3RecMakeShapeId( rdr, a->shape ), a->wind, a->drag, a->lift, a->maxSpeed, a->wake );
+	b3Shape_ApplyWind( b3RecMakeShapeId( rdr, a->shape ), a->wind, a->drag, a->lift, a->wake );
+}
+
+static void b3RecDispatch_ShapeApplyBuoyancy( const b3RecArgs_ShapeApplyBuoyancy* a, b3RecReader* rdr )
+{
+	b3Shape_ApplyBuoyancy( b3RecMakeShapeId( rdr, a->shape ), a->waterNormal, a->waterPosition, a->density,
+						   a->waterVelocity, a->linearDrag, a->angularDrag, a->wake );
 }
 
 // Joint creates: remap body ids in the def before calling the API.
@@ -1215,6 +1255,27 @@ static void b3RecDispatch_CreateParallelJoint( const b3RecArgs_CreateParallelJoi
 	def.base.bodyIdA = b3RecMakeBodyId( rdr, def.base.bodyIdA );
 	def.base.bodyIdB = b3RecMakeBodyId( rdr, def.base.bodyIdB );
 	b3RecCheckJointId( rdr, b3CreateParallelJoint( rdr->replayWorldId, &def ), recId );
+}
+
+static void b3RecDispatch_CreateMotionLockJoint( const b3RecArgs_CreateMotionLockJoint* a, b3RecReader* rdr )
+{
+	b3JointId recId = b3RecR_JOINTID( rdr );
+	b3MotionLockJointDef def = a->def;
+	def.base.bodyIdA = b3RecMakeBodyId( rdr, def.base.bodyIdA );
+	def.base.bodyIdB = b3RecMakeBodyId( rdr, def.base.bodyIdB );
+	b3RecCheckJointId( rdr, b3CreateMotionLockJoint( rdr->replayWorldId, &def ), recId );
+}
+
+static void b3RecDispatch_MotionLockJointEnableLinearLock( const b3RecArgs_MotionLockJointEnableLinearLock* a,
+															 b3RecReader* rdr )
+{
+	b3MotionLockJoint_EnableLinearLock( b3RecMakeJointId( rdr, a->joint ), a->axis, a->flag );
+}
+
+static void b3RecDispatch_MotionLockJointEnableAngularLock( const b3RecArgs_MotionLockJointEnableAngularLock* a,
+															   b3RecReader* rdr )
+{
+	b3MotionLockJoint_EnableAngularLock( b3RecMakeJointId( rdr, a->joint ), a->flag );
 }
 
 static void b3RecDispatch_CreateDistanceJoint( const b3RecArgs_CreateDistanceJoint* a, b3RecReader* rdr )
@@ -1305,6 +1366,15 @@ static void b3RecDispatch_CreatePogoJoint( const b3RecArgs_CreatePogoJoint* a, b
 	def.base.bodyIdA = b3RecMakeBodyId( rdr, def.base.bodyIdA );
 	def.base.bodyIdB = b3RecMakeBodyId( rdr, def.base.bodyIdB );
 	b3RecCheckJointId( rdr, b3CreatePogoJoint( rdr->replayWorldId, &def ), recId );
+}
+
+static void b3RecDispatch_CreateTireJoint( const b3RecArgs_CreateTireJoint* a, b3RecReader* rdr )
+{
+	b3JointId recId = b3RecR_JOINTID( rdr );
+	b3TireJointDef def = a->def;
+	def.base.bodyIdA = b3RecMakeBodyId( rdr, def.base.bodyIdA );
+	def.base.bodyIdB = b3RecMakeBodyId( rdr, def.base.bodyIdB );
+	b3RecCheckJointId( rdr, b3CreateTireJoint( rdr->replayWorldId, &def ), recId );
 }
 
 static void b3RecDispatch_DestroyJoint( const b3RecArgs_DestroyJoint* a, b3RecReader* rdr )
@@ -1559,6 +1629,12 @@ static void b3RecDispatch_RevoluteJointSetMaxMotorTorque( const b3RecArgs_Revolu
 	b3RevoluteJoint_SetMaxMotorTorque( b3RecMakeJointId( rdr, a->joint ), a->torque );
 }
 
+static void b3RecDispatch_RevoluteJointSetMaxSpringTorque( const b3RecArgs_RevoluteJointSetMaxSpringTorque* a,
+														   b3RecReader* rdr )
+{
+	b3RevoluteJoint_SetMaxSpringTorque( b3RecMakeJointId( rdr, a->joint ), a->torque );
+}
+
 static void b3RecDispatch_SphericalJointEnableConeLimit( const b3RecArgs_SphericalJointEnableConeLimit* a, b3RecReader* rdr )
 {
 	b3SphericalJoint_EnableConeLimit( b3RecMakeJointId( rdr, a->joint ), a->enableLimit );
@@ -1758,6 +1834,16 @@ static void b3RecDispatch_PogoJointSetMaxCompressionForce(
 static void b3RecDispatch_PogoJointSetNormal( const b3RecArgs_PogoJointSetNormal* a, b3RecReader* rdr )
 {
 	b3PogoJoint_SetNormal( b3RecMakeJointId( rdr, a->joint ), a->normal );
+}
+
+static void b3RecDispatch_TireJointSetContact( const b3RecArgs_TireJointSetContact* a, b3RecReader* rdr )
+{
+	b3TireJoint_SetContact( b3RecMakeJointId( rdr, a->joint ), a->localPoint, a->normal );
+}
+
+static void b3RecDispatch_TireJointSetBrakeForce( const b3RecArgs_TireJointSetBrakeForce* a, b3RecReader* rdr )
+{
+	b3TireJoint_SetBrakeForce( b3RecMakeJointId( rdr, a->joint ), a->force );
 }
 
 static void b3RecDispatch_StateHash( const b3RecArgs_StateHash* a, b3RecReader* rdr )

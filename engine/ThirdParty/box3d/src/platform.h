@@ -31,6 +31,17 @@
 #define b3Prefetch( addr ) ( (void)( addr ) )
 #endif
 
+// Prefetch a byte range. The range may not be cache line aligned.
+static inline void b3PrefetchRange( const void* address, int byteCount )
+{
+	const char* p = (const char*)address;
+	for ( int offset = 0; offset < byteCount; offset += 64 )
+	{
+		b3Prefetch( p + offset );
+	}
+	b3Prefetch( p + byteCount - 1 );
+}
+
 static inline void b3AtomicStoreInt( b3AtomicInt* a, int value )
 {
 #if defined( _MSC_VER )

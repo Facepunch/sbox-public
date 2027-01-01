@@ -42,7 +42,7 @@ typedef struct b3ShapeExtent
 	b3Vec3 maxExtent;
 } b3ShapeExtent;
 
-b3TrianglePoint b3ClosestPointOnTriangle( b3Vec3 a, b3Vec3 b, b3Vec3 c, b3Vec3 q );
+b3TrianglePoint b3ClosestPointOnTriangle( b3Vec3 a, b3Vec3 b, b3Vec3 c, b3Vec3 p );
 
 float b3IntersectSegmentTriangle( b3Vec3 p, b3Vec3 q, b3Vec3 a, b3Vec3 b, b3Vec3 c );
 float b3IntersectSegmentSphere( b3Vec3 p, b3Vec3 q, b3Vec3 c, float r );
@@ -454,6 +454,16 @@ static inline b3Matrix3 b3RotateInertia( b3Quat q, b3Matrix3 centralInertia )
 	b3Matrix3 rotationMatrix = b3MakeMatrixFromQuat( q );
 	b3Matrix3 inertia = b3MulMM( rotationMatrix, b3MulMM( centralInertia, b3Transpose( rotationMatrix ) ) );
 	return inertia;
+}
+
+// Useful for bounding the inertia tensor eigenvalues.
+// https://en.wikipedia.org/wiki/Gershgorin_circle_theorem
+static inline float b3MaxAbsRowSum( b3Matrix3 m )
+{
+	float x = b3AbsFloat( m.cx.x ) + b3AbsFloat( m.cy.x ) + b3AbsFloat( m.cz.x );
+	float y = b3AbsFloat( m.cx.y ) + b3AbsFloat( m.cy.y ) + b3AbsFloat( m.cz.y );
+	float z = b3AbsFloat( m.cx.z ) + b3AbsFloat( m.cy.z ) + b3AbsFloat( m.cz.z );
+	return b3MaxFloat( x, b3MaxFloat( y, z ) );
 }
 
 static inline b3Matrix3 b3TransformInertia( b3Transform transform, b3Matrix3 centralInertia, float mass )

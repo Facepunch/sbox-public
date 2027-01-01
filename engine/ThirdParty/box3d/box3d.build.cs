@@ -16,8 +16,7 @@ public class Box3d : Module
 
 	public override void Configure( Config config )
 	{
-		// Mesh BVH binning and partition compute the same bucket index twice and assert they agree, which
-		// reassociation and reciprocals can break. Contraction is off for determinism.
+		// Keep floating-point evaluation deterministic across platforms.
 		if ( Windows )
 		{
 			config.Cl["FloatingPointModel"] = "Precise";

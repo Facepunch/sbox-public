@@ -14,6 +14,24 @@
 #define B3_DEFAULT_CATEGORY_BITS UINT64_MAX
 #define B3_DEFAULT_MASK_BITS UINT64_MAX
 
+/// The task type for the pull model.
+/// @ingroup world
+typedef enum b3TaskType
+{
+	b3_taskPairs,		///< Finding pairs of potentially colliding shapes. The broad-phase.
+	b3_taskCollide,		///< Computing contact manifolds. The narrow-phase.
+	b3_taskTreeRebuild, ///< Rebuilding the bounding volume hierarchy. A long running side task.
+	b3_taskIslandSplit, ///< Splitting an island in order to let an island sleep.
+	b3_taskSolver,		///< Solving constraints.
+	b3_taskFinalize,	///< Updating body transforms and shape bounding boxes.
+	b3_taskContinuous,	///< Continuous collision detection.
+	b3_taskSensors,		///< Sensor overlaps and events.
+	b3_taskTypeCount	///< The type count.
+} b3TaskType;
+
+/// Helper to get a string for a task type.
+B3_API const char* b3GetTaskTypeName( b3TaskType type );
+
 /// Task interface
 /// This is the prototype for a Box3D task. Your task system is expected to run this callback on a
 /// worker thread, exactly once per enqueue, passing back the same taskContext pointer supplied to
@@ -29,9 +47,9 @@ typedef void b3TaskCallback( void* taskContext );
 /// @param task the Box3D task to be called by the scheduler
 /// @param taskContext the Box3D context object that the scheduler must pass to the task
 /// @param userContext the scheduler context object that is opaque to Box3D
-/// @param taskName the Box3D task name that the scheduler can use for diagnostics
+/// @param taskType the task type that the scheduler can use for diagnostics
 /// @ingroup world
-typedef void* b3EnqueueTaskCallback( b3TaskCallback* task, void* taskContext, void* userContext, const char* taskName );
+typedef void* b3EnqueueTaskCallback( b3TaskCallback* task, void* taskContext, void* userContext, b3TaskType taskType );
 
 /// Finishes a user task object that wraps a Box3D task. This must block until the task has
 /// completed. The step blocks here on the tasks it spawned, so b3World_Step holds its stack across
@@ -40,8 +58,47 @@ typedef void* b3EnqueueTaskCallback( b3TaskCallback* task, void* taskContext, vo
 /// do not call b3World_Step from inside a job: a job that blocks on its own sub-jobs without
 /// yielding its thread can deadlock. The in-tree scheduler instead runs other pending tasks on the
 /// waiting thread.
+/// This callback is optional. Without it b3World_Step waits on an internal semaphore that the last
+/// task of each phase signals, which suits task systems that can launch work but cannot wait on a
+/// single task.
 /// @ingroup world
 typedef void b3FinishTaskCallback( void* userTask, void* userContext );
+
+/// A task in the pull model.
+/// @ingroup world
+typedef struct b3Task
+{
+	/// The task function.
+	b3TaskCallback* fcn;
+
+	/// The context that must be passed to the task function.
+	void* context;
+
+	/// The task type. Informational.
+	b3TaskType type;
+
+	/// Is this task deferred? This indicates that this task must be joined
+	/// at a later stage instead of immediately before the next stage.
+	/// @see b3TaskBatch::joinTasks
+	bool deferred;
+} b3Task;
+
+/// A batch of tasks for the pull model.
+/// @ingroup world
+typedef struct b3TaskBatch
+{
+	/// The regular tasks that must be executed in this stage.
+	const b3Task* tasks;
+
+	/// The task count.
+	int count;
+
+	/// Earlier tasks that must now be joined before the next stage.
+	const b3Task* joinTasks;
+
+	/// The join task count.
+	int joinCount;
+} b3TaskBatch;
 
 typedef struct b3DebugShape b3DebugShape;
 
@@ -128,7 +185,8 @@ typedef float b3CastResultFcn( b3ShapeId shapeId, b3Pos point, b3Vec3 normal, fl
 							   int triangleIndex, int childIndex, void* context );
 #endif
 
-/// Optional world capacities that can be use to avoid run-time allocations
+/// Optional world capacities that can be use to avoid run-time allocations. The biggest benefit of these it to avoid
+/// the associated memory copy costs for large worlds.
 /// @ingroup world
 typedef struct b3Capacity
 {
@@ -214,7 +272,7 @@ typedef struct b3WorldDef
 	/// function to spawn task
 	b3EnqueueTaskCallback* enqueueTask;
 
-	/// function to finish a task
+	/// function to finish a task. Blocks and helps make progress.
 	b3FinishTaskCallback* finishTask;
 
 	/// User context that is provided to enqueueTask and finishTask
@@ -262,29 +320,6 @@ typedef enum b3BodyType
 	/// number of body types
 	b3_bodyTypeCount,
 } b3BodyType;
-
-/// Motion locks to restrict the body movement
-/// @ingroup body
-typedef struct b3MotionLocks
-{
-	/// Prevent translation along the x-axis
-	bool linearX;
-
-	/// Prevent translation along the y-axis
-	bool linearY;
-
-	/// Prevent translation along the z-axis
-	bool linearZ;
-
-	/// Prevent rotation around the x-axis
-	bool angularX;
-
-	/// Prevent rotation around the y-axis
-	bool angularY;
-
-	/// Prevent rotation around the z-axis
-	bool angularZ;
-} b3MotionLocks;
 
 /// A body definition holds all the data needed to construct a rigid body.
 /// You can safely re-use body definitions. Shapes are added to a body after construction.
@@ -343,8 +378,9 @@ typedef struct b3BodyDef
 	/// Use this to store application specific body data.
 	void* userData;
 
-	/// Motions locks to restrict linear and angular movement
-	b3MotionLocks motionLocks;
+	/// Fully lock the rotation of this body by setting the inverse inertia tensor to zero. This also
+	/// keeps the angular velocity at zero.
+	bool fixedRotation;
 
 	/// Set this flag to false if this body should never fall asleep.
 	bool enableSleep;
@@ -578,50 +614,51 @@ B3_API b3ShapeDef b3DefaultShapeDef( void );
 /// @ingroup world
 typedef struct b3Profile
 {
-	float step;				   //
-	float pairs;			   //
-	float collide;			   //
-	float solve;			   //
-	float solverSetup;		   //
-	float constraints;		   //
-	float prepareConstraints;  //
-	float integrateVelocities; //
-	float warmStart;		   //
-	float solveImpulses;	   //
-	float integratePositions;  //
-	float relaxImpulses;	   //
-	float restitution;		   //
-	float storeImpulses;	   //
-	float splitIslands;		   //
-	float transforms;		   //
-	float sensorHits;		   //
-	float jointEvents;		   //
-	float hitEvents;		   //
-	float refit;			   //
-	float bullets;			   //
-	float sleepIslands;		   //
-	float sensors;			   //
+	float step;				   ///<
+	float pairs;			   ///<
+	float collide;			   ///<
+	float solve;			   ///<
+	float solverSetup;		   ///<
+	float constraints;		   ///<
+	float prepareConstraints;  ///<
+	float integrateVelocities; ///<
+	float warmStart;		   ///<
+	float solveImpulses;	   ///<
+	float integratePositions;  ///<
+	float relaxImpulses;	   ///<
+	float restitution;		   ///<
+	float storeImpulses;	   ///<
+	float splitIslands;		   ///<
+	float transforms;		   ///<
+	float sensorHits;		   ///<
+	float jointEvents;		   ///<
+	float hitEvents;		   ///<
+	float refit;			   ///<
+	float bullets;			   ///<
+	float sleepIslands;		   ///<
+	float sensors;			   ///<
 } b3Profile;
 
 /// Counters that give details of the simulation size.
 /// @ingroup world
 typedef struct b3Counters
 {
-	int64_t byteCount;									   //
-	int bodyCount;										   //
-	int shapeCount;										   //
-	int contactCount;									   //
-	int jointCount;										   //
-	int islandCount;									   //
-	int stackUsed;										   //
-	int arenaCapacity;									   //
-	int staticTreeHeight;								   //
-	int treeHeight;										   //
-	int satCallCount;									   //
-	int satCacheHitCount;								   //
-	int taskCount;										   //
-	int colorCounts[24];								   //
-	int manifoldCounts[B3_CONTACT_MANIFOLD_COUNT_BUCKETS]; //
+	int64_t byteCount;					  ///<
+	int bodyCount;						  ///<
+	int shapeCount;						  ///<
+	int contactCount;					  ///<
+	int jointCount;						  ///<
+	int islandCount;					  ///<
+	int stackUsed;						  ///<
+	int arenaCapacity;					  ///<
+	int staticTreeHeight;				  ///<
+	int treeHeight;						  ///<
+	int satCallCount;					  ///<
+	int satCacheHitCount;				  ///<
+	int taskCount;						  ///<
+	int enqueueCount;					  ///<
+	int colorCounts[24];				  ///<
+	int manifoldCounts[B3_MAX_MANIFOLDS]; ///<
 
 	/// Number of contacts touched by the collide pass
 	/// graph contacts + awake-set non-touching
@@ -656,6 +693,8 @@ typedef enum b3JointType
 	b3_wheelJoint,
 	b3_moverJoint,
 	b3_pogoJoint,
+	b3_motionLockJoint,
+	b3_tireJoint,
 } b3JointType;
 
 /// Base joint definition used by all joint types. The local frames are measured from the
@@ -888,6 +927,32 @@ typedef struct b3ParallelJointDef
 /// @ingroup parallel_joint
 B3_API b3ParallelJointDef b3DefaultParallelJointDef( void );
 
+/// A motion lock joint is designed to restriction motion to a point, line, plane. It
+/// can also be used to simulate 2D planar motion. All restrictions are relative to the joint
+/// frame in body A.
+/// @ingroup motion_lock_joint
+typedef struct b3MotionLockJointDef
+{
+	/// Base joint definition
+	b3JointDef base;
+
+	/// Lock movement along the x axis.
+	bool lockLinearX;
+
+	/// Lock movement along the y axis.
+	bool lockLinearY;
+
+	/// Lock movement along the z axis.
+	bool lockLinearZ;
+
+	/// Only allow rotation about the frame A z-axis.
+	bool lockAngularXY;
+} b3MotionLockJointDef;
+
+/// Use this to initialize your joint definition.
+/// @ingroup motion_lock_joint
+B3_API b3MotionLockJointDef b3DefaultMotionLockJointDef( void );
+
 /// Prismatic joint definition. Body B may slide along the x-axis in local frame A.
 /// Body B cannot rotate relative to body A. The joint translation is zero when the
 /// local frame origins coincide in world space.
@@ -954,6 +1019,9 @@ typedef struct b3RevoluteJointDef
 	/// The spring damping ratio, non-dimensional.
 	float dampingRatio;
 
+	/// The maximum spring torque. Usually in newton-meters.
+	float maxSpringTorque;
+
 	/// A flag to enable joint limits.
 	bool enableLimit;
 
@@ -985,7 +1053,8 @@ typedef struct b3SphericalJointDef
 	/// Base joint definition
 	b3JointDef base;
 
-	/// Enable a rotational spring that attempts to align the two joint frames.
+	/// Enable a rotational spring that attempts to align the two joint frames. Avoid creating a conflict
+	/// between the spring and the limits. A conflict can lead to undesirable rotation.
 	bool enableSpring;
 
 	/// The spring stiffness Hertz, cycles per second. This may be clamped internally
@@ -1019,15 +1088,85 @@ typedef struct b3SphericalJointDef
 	/// The maximum motor torque, typically in newton-meters. Non-negative number.
 	float maxMotorTorque;
 
-	/// The desired motor angular velocity in radians per second. This is the relative angular
-	/// velocity between the two bodies in world space.
-	/// motorVelocity = angularVelocityB - angularVelocityA
+	/// The desired motor angular velocity in joint frame A in radians per second.
 	b3Vec3 motorVelocity;
 } b3SphericalJointDef;
 
 /// Use this to initialize your joint definition.
 /// @ingroup spherical_joint
 B3_API b3SphericalJointDef b3DefaultSphericalJointDef( void );
+
+/// Tire joint definition. The axle is along the local z-axis in body B.
+/// @ingroup tire_joint
+typedef struct b3TireJointDef
+{
+	/// Base joint definition.
+	b3JointDef base;
+
+	/// The contact normal.
+	b3Vec3 normal;
+
+	/// The wheel radius.
+	float radius;
+
+	/// The wheel half width.
+	float halfWidth;
+
+	/// The maximum suspension length.
+	float maxSuspensionLength;
+
+	/// The rest length can be longer than the suspension length to preload the spring.
+	float restLength;
+
+	/// The supension stiffness in Hertz.
+	float suspensionHertz;
+
+	/// The suspension damping ratio during extension. 1 for critical damping.
+	float suspensionDampingRatio;
+
+	/// The suspension damping ratio under compression.
+	float bumpDampingRatio;
+
+	/// Used to clamp the suspension force.
+	float maxSuspensionForce;
+
+	/// The bottom-out stiffness.
+	float bumpStopHertz;
+
+	/// The bottom-out damping ratio.
+	float bumpStopDampingRatio;
+
+	/// The lateral friction coeffiction.
+	float lateralFriction;
+
+	/// The longitudinal friction coefficient.
+	float rollingFriction;
+
+	/// The tire rolling resistance.
+	float rollingResistance;
+
+	/// The current brake force.
+	float brakeForce;
+
+	/// Used to offset the friction force vertically to reduce the chance of roll-over.
+	float tireForceHeight;
+
+	/// The suspension impulse brought forward from the previous tire joint.
+	float suspensionImpulse;
+
+	/// The bottom-out impulse brought forward from the previous tire joint.
+	float stopImpulse;
+
+	/// The lateral friction impulse brought forward from the previous tire joint.
+	float lateralImpulse;
+
+	/// The longitudinal friction impulse brought forward from the previous tire joint.
+	float rollingImpulse;
+} b3TireJointDef;
+
+/// Use this to initialize your joint definition.
+/// @ingroup tire_joint
+B3_API b3TireJointDef b3DefaultTireJointDef( void );
 
 /// Weld joint definition
 /// Connects two bodies together rigidly. This constraint provides springs to mimic
@@ -1274,6 +1413,20 @@ typedef struct b3ContactHitEvent
 
 	/// The speed the shapes are approaching. Always positive. Typically in meters per second.
 	float approachSpeed;
+
+	/// Linear velocity of body A's center of mass at the beginning of the time step, before the
+	/// solver resolved the hit. Zero for a static body.
+	b3Vec3 linearVelocityA;
+
+	/// Angular velocity of body A at the beginning of the time step. Zero for a static body.
+	b3Vec3 angularVelocityA;
+
+	/// Linear velocity of body B's center of mass at the beginning of the time step, before the
+	/// solver resolved the hit. Zero for a static body.
+	b3Vec3 linearVelocityB;
+
+	/// Angular velocity of body B at the beginning of the time step. Zero for a static body.
+	b3Vec3 angularVelocityB;
 
 	/// User material on shape A
 	uint64_t userMaterialIdA;
@@ -2010,7 +2163,7 @@ typedef struct b3BodyTOIResult
 	/// The hit normal. Points from the body to the mover.
 	b3Vec3 normal;
 
-	/// The sweep time of the collision.
+	/// The sweep time of the collision. Returns 1 for a miss.
 	float fraction;
 
 	/// The hit shape.
@@ -2845,13 +2998,13 @@ typedef struct b3Manifold
 	/// The unit normal vector in world space, points from shape A to shape B
 	b3Vec3 normal;
 
-	/// Central friction angular impulse (applied about the normal)
+	/// Central friction angular impulse (applied about the normal). This is the result for the final internal sub-step.
 	float twistImpulse;
 
-	/// Central friction linear impulse
+	/// Central friction linear impulse. This is the result for the final internal sub-step.
 	b3Vec3 frictionImpulse;
 
-	/// Rolling resistance angular impulse
+	/// Rolling resistance angular impulse. This is the result for the final internal sub-step.
 	b3Vec3 rollingImpulse;
 
 	/// The number of contact points, will be 0 to 4

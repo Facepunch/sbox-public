@@ -117,6 +117,16 @@ int b3CollideMoverAndHeightField( b3PlaneResult* results, int capacity, const b3
 int b3CollideMover( b3PlaneResult* planes, int planeCapacity, const b3Shape* shape, b3Transform transform,
 					const b3Capsule* mover );
 
+typedef struct b3SubmergedVolume
+{
+	float volume;
+	b3Vec3 center;
+} b3SubmergedVolume;
+
+b3SubmergedVolume b3ComputeSubmergedSphere( const b3Sphere* sphere, b3Plane plane );
+b3SubmergedVolume b3ComputeSubmergedCapsule( const b3Capsule* capsule, b3Plane plane );
+b3SubmergedVolume b3ComputeSubmergedHull( const b3HullData* hull, b3Plane plane );
+
 // Hull
 int b3FindHullSupportVertex( const b3HullData* hull, b3Vec3 direction );
 int b3FindHullSupportFace( const b3HullData* hull, b3Vec3 direction );

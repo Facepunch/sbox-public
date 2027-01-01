@@ -30,9 +30,11 @@ internal struct PhysicsBodySettings()
 	public PhysicsBodyCreationFlags Flags = PhysicsBodyCreationFlags.Gravity | PhysicsBodyCreationFlags.AutoSleep | PhysicsBodyCreationFlags.Awake;
 	public uint MotionLocks;
 
-	internal void SetLocks( PhysicsLock locks )
+	internal void SetLocks( PhysicsLock locks ) => MotionLocks = GetMotionLocks( locks );
+
+	internal static uint GetMotionLocks( PhysicsLock locks )
 	{
-		MotionLocks = (locks.X ? 1u : 0) | (locks.Y ? 2u : 0) | (locks.Z ? 4u : 0)
+		return (locks.X ? 1u : 0) | (locks.Y ? 2u : 0) | (locks.Z ? 4u : 0)
 			| (locks.Pitch ? 8u : 0) | (locks.Yaw ? 16u : 0) | (locks.Roll ? 32u : 0);
 	}
 }

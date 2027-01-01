@@ -1244,8 +1244,8 @@ static bool b3HasCoplanarSupport( const b3Shape* shape, const b3LocalManifold* m
 
 static int b3CollideMeshTriangles( b3Cluster** clustersOut, const b3Shape* shapeA, const b3Shape* shapeB,
 								   b3Transform transformAtoB, b3TriangleCache* triangleCaches, int triangleCount,
-								   bool enableSpeculative, bool handleGhosts, bool isFast, b3TaskContext* context,
-								   b3Arena* arena )
+								   bool enableSpeculative, bool handleGhosts, bool isFast, int manifoldCapacity,
+								   b3TaskContext* context, b3Arena* arena )
 {
 	*clustersOut = NULL;
 
@@ -1758,6 +1758,100 @@ static int b3CollideMeshTriangles( b3Cluster** clustersOut, const b3Shape* shape
 		return 0;
 	}
 
+	if ( clusterCount > manifoldCapacity )
+	{
+		float* clusterSeparations = b3Bump( arena, clusterCount * sizeof( float ) );
+		int* clusterRemap = b3Bump( arena, clusterCount * sizeof( int ) );
+		for ( int i = 0; i < clusterCount; ++i )
+		{
+			clusterSeparations[i] = FLT_MAX;
+			clusterRemap[i] = B3_NULL_INDEX;
+		}
+
+		// Compute cluster separations.
+		for ( int i = 0; i < acceptedManifoldCount; ++i )
+		{
+			const b3LocalManifold* manifold = acceptedManifolds[i];
+			int clusterIndex = clusterMemberships[i];
+			for ( int j = 0; j < manifold->pointCount; ++j )
+			{
+				clusterSeparations[clusterIndex] = b3MinFloat( clusterSeparations[clusterIndex], manifold->points[j].separation );
+			}
+		}
+
+		int keptCount = 0;
+
+		// If there are 8 or more manifolds then find the best per octant region.
+		if ( manifoldCapacity >= 8 )
+		{
+			int octantClusters[8] = { B3_NULL_INDEX, B3_NULL_INDEX, B3_NULL_INDEX, B3_NULL_INDEX,
+									  B3_NULL_INDEX, B3_NULL_INDEX, B3_NULL_INDEX, B3_NULL_INDEX };
+			for ( int i = 0; i < clusterCount; ++i )
+			{
+				b3Vec3 normal = b3InvRotateVector( transformAtoB.q, clusters[i].manifoldNormal );
+				int octant = ( normal.x > 0.0f ? 1 : 0 ) | ( normal.y > 0.0f ? 2 : 0 ) | ( normal.z > 0.0f ? 4 : 0 );
+				int best = octantClusters[octant];
+				if ( best == B3_NULL_INDEX || clusterSeparations[i] < clusterSeparations[best] )
+				{
+					octantClusters[octant] = i;
+				}
+			}
+
+			for ( int i = 0; i < 8; ++i )
+			{
+				if ( octantClusters[i] != B3_NULL_INDEX )
+				{
+					// This cluster wins the octant.
+					clusterRemap[octantClusters[i]] = 0;
+					keptCount += 1;
+				}
+			}
+		}
+
+		// If the octant culling left some capacity then find the deepest remaining clusters.
+		while ( keptCount < manifoldCapacity )
+		{
+			int best = B3_NULL_INDEX;
+			for ( int i = 0; i < clusterCount; ++i )
+			{
+				if ( clusterRemap[i] != B3_NULL_INDEX )
+				{
+					continue;
+				}
+
+				if ( best == B3_NULL_INDEX || clusterSeparations[i] < clusterSeparations[best] )
+				{
+					best = i;
+				}
+			}
+
+			B3_ASSERT( best != B3_NULL_INDEX );
+
+			// This cluster wins the separation test.
+			clusterRemap[best] = 0;
+			keptCount += 1;
+		}
+
+		// Remap the winning clusters.
+		keptCount = 0;
+		for ( int i = 0; i < clusterCount; ++i )
+		{
+			if ( clusterRemap[i] != B3_NULL_INDEX )
+			{
+				clusters[keptCount] = clusters[i];
+				clusterRemap[i] = keptCount;
+				keptCount += 1;
+			}
+		}
+
+		for ( int i = 0; i < acceptedManifoldCount; ++i )
+		{
+			clusterMemberships[i] = clusterRemap[clusterMemberships[i]];
+		}
+
+		clusterCount = keptCount;
+	}
+
 	// Setup clusters
 	b3LocalManifoldPoint* clusterPoints = b3Bump( arena, clusterPointCount * sizeof( b3LocalManifoldPoint ) );
 	int pointOffset = 0;
@@ -1813,9 +1907,15 @@ static int b3CollideMeshTriangles( b3Cluster** clustersOut, const b3Shape* shape
 }
 
 bool b3ComputeMeshManifolds( b3World* world, int workerIndex, b3Contact* contact, const b3Shape* shapeA,
-							 const uint16_t* materialMap, b3WorldTransform xfA, const b3Shape* shapeB,
-							 b3WorldTransform xfB, bool isFast, b3Arena arena )
+							 const uint16_t* materialMap, const b3WorldTransform* transformA, const b3Shape* shapeB,
+							 const b3WorldTransform* transformB, bool isFast, const b3Arena* parentArena )
 {
+	b3WorldTransform xfA = *transformA;
+	b3WorldTransform xfB = *transformB;
+
+	// Local copy so the allocations are released on return
+	b3Arena arena = *parentArena;
+
 	B3_ASSERT( shapeA->type == b3_meshShape || shapeA->type == b3_heightShape );
 	b3TaskContext* context = b3Array_Get( world->taskContexts, workerIndex );
 
@@ -1829,15 +1929,15 @@ bool b3ComputeMeshManifolds( b3World* world, int workerIndex, b3Contact* contact
 	b3Cluster* clusters;
 	int clusterCount = b3CollideMeshTriangles( &clusters, shapeA, shapeB, transformAtoB,
 											   meshContact->triangleCache.data, meshContact->triangleCache.count,
-											   enableSpeculative, handleGhosts, isFast, context, &arena );
+											   enableSpeculative, handleGhosts, isFast, B3_MAX_MANIFOLDS, context,
+											   &arena );
 
 	if ( clusterCount == 0 )
 	{
+		// Avoid the call in the common case of no manifold. This path is hot for non-touching contacts.
 		if ( contact->manifoldCount > 0 )
 		{
-			b3FreeManifolds( world, contact->manifolds, contact->manifoldCount );
-			contact->manifolds = NULL;
-			contact->manifoldCount = 0;
+			b3ResizeContactManifolds( world, contact, 0 );
 		}
 		return false;
 	}
@@ -1846,32 +1946,18 @@ bool b3ComputeMeshManifolds( b3World* world, int workerIndex, b3Contact* contact
 
 	// Make a temporary copy of previous manifolds
 	int oldManifoldCount = contact->manifoldCount;
-	b3Manifold* oldManifolds = NULL;
+	B3_ASSERT( oldManifoldCount <= B3_MAX_MANIFOLDS );
+	b3Manifold oldManifolds[B3_MAX_MANIFOLDS];
 	if ( oldManifoldCount > 0 )
 	{
-		oldManifolds = b3Bump( &arena, oldManifoldCount * sizeof( b3Manifold ) );
 		memcpy( oldManifolds, contact->manifolds, oldManifoldCount * sizeof( b3Manifold ) );
 	}
 
-	// Resize manifolds if needed
-	if ( oldManifoldCount != clusterCount )
-	{
-		b3FreeManifolds( world, contact->manifolds, contact->manifoldCount );
-		contact->manifolds = b3AllocateManifolds( world, clusterCount );
-		contact->manifoldCount = (uint16_t)clusterCount;
-	}
-	else
-	{
-		// Mem zero manifolds
-		memset( contact->manifolds, 0, contact->manifoldCount * sizeof( b3Manifold ) );
-	}
+	// Resize and zero manifolds
+	b3ResizeContactManifolds( world, contact, clusterCount );
+	b3Manifold* manifolds = contact->manifolds;
 
-	bool* consumed = NULL;
-	if ( oldManifoldCount > 0 )
-	{
-		consumed = b3Bump( &arena, oldManifoldCount * sizeof( bool ) );
-		memset( consumed, 0, oldManifoldCount * sizeof( bool ) );
-	}
+	bool consumed[B3_MAX_MANIFOLDS] = { 0 };
 
 	b3Matrix3 matrixB = b3MakeMatrixFromQuat( xfB.q );
 	b3Vec3 offsetA = b3SubPos( xfB.p, xfA.p );
@@ -1883,7 +1969,7 @@ bool b3ComputeMeshManifolds( b3World* world, int workerIndex, b3Contact* contact
 		int pointCount = cm->pointCount;
 		B3_ASSERT( 0 < pointCount && pointCount <= B3_MAX_MANIFOLD_POINTS );
 
-		b3Manifold* manifold = contact->manifolds + i;
+		b3Manifold* manifold = manifolds + i;
 		manifold->pointCount = pointCount;
 		manifold->normal = b3MulMV( matrixB, cm->manifoldNormal );
 
@@ -1975,7 +2061,7 @@ bool b3ComputeMeshManifolds( b3World* world, int workerIndex, b3Contact* contact
 
 		for ( int i = 0; i < clusterCount; ++i )
 		{
-			b3Manifold* manifold = contact->manifolds + i;
+			b3Manifold* manifold = manifolds + i;
 			int pointCount = manifold->pointCount;
 			for ( int j = 0; j < pointCount; ++j )
 			{
@@ -2100,8 +2186,10 @@ static int b3CollideMeshAndShape( b3Manifold* manifolds, int capacity, const b3M
 	b3Transform transformAtoB = b3InvertTransform( transformBtoA );
 
 	b3Cluster* clusters;
+	int manifoldCapacity = b3MinInt( capacity, B3_MAX_MANIFOLDS );
 	int clusterCount = b3CollideMeshTriangles( &clusters, &meshShape, shapeB, transformAtoB, triangleCaches,
-											   triangleCount, enableSpeculative, handleGhosts, false, NULL, &arena );
+											   triangleCount, enableSpeculative, handleGhosts, false, manifoldCapacity,
+											   NULL, &arena );
 
 	int count = b3MinInt( clusterCount, capacity );
 	b3Matrix3 matrixB = b3MakeMatrixFromQuat( transformBtoA.q );

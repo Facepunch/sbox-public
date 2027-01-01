@@ -250,13 +250,30 @@ static b3Shape* b3CreateShapeInternal( b3World* world, b3Body* body, b3WorldTran
 	return shape;
 }
 
+static bool b3IsValidMaterial( const b3SurfaceMaterial* material )
+{
+	return b3IsValidFloat( material->friction ) && material->friction >= 0.0f && b3IsValidFloat( material->restitution ) &&
+		   material->restitution >= 0.0f && b3IsValidFloat( material->rollingResistance ) &&
+		   material->rollingResistance >= 0.0f && b3IsValidVec3( material->tangentVelocity );
+}
+
+static bool b3IsValidSphere( const b3Sphere* sphere )
+{
+	return b3IsValidVec3( sphere->center ) && b3IsValidFloat( sphere->radius ) && sphere->radius >= 0.0f;
+}
+
+static bool b3IsValidCapsule( const b3Capsule* capsule )
+{
+	return b3IsValidVec3( capsule->center1 ) && b3IsValidVec3( capsule->center2 ) && b3IsValidFloat( capsule->radius ) &&
+		   capsule->radius >= 0.0f;
+}
+
 static b3ShapeId b3CreateShape( b3BodyId bodyId, const b3ShapeDef* def, const void* geometry, b3ShapeType shapeType,
 								b3Transform transform, b3Vec3 scale, bool haveTransform )
 {
 	B3_CHECK_DEF( def );
-	B3_ASSERT( b3IsValidFloat( def->density ) && def->density >= 0.0f );
-	B3_ASSERT( b3IsValidFloat( def->baseMaterial.friction ) && def->baseMaterial.friction >= 0.0f );
-	B3_ASSERT( b3IsValidFloat( def->baseMaterial.restitution ) && def->baseMaterial.restitution >= 0.0f );
+	B3_CHECK_INPUT_RETURN( b3IsValidFloat( def->density ) && def->density >= 0.0f, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( b3IsValidMaterial( &def->baseMaterial ), b3_nullShapeId );
 
 	b3World* world = b3GetUnlockedWorld( bodyId.world0 );
 	if ( world == NULL )
@@ -311,6 +328,8 @@ static b3ShapeId b3CreateShape( b3BodyId bodyId, const b3ShapeDef* def, const vo
 
 b3ShapeId b3CreateSphereShape( b3BodyId bodyId, const b3ShapeDef* def, const b3Sphere* sphere )
 {
+	B3_CHECK_INPUT_RETURN( sphere != NULL && b3IsValidSphere( sphere ), b3_nullShapeId );
+
 	b3ShapeId shapeId = b3CreateShape( bodyId, def, sphere, b3_sphereShape, b3Transform_identity, b3Vec3_one, false );
 	if ( shapeId.index1 != 0 )
 	{
@@ -325,6 +344,8 @@ b3ShapeId b3CreateSphereShape( b3BodyId bodyId, const b3ShapeDef* def, const b3S
 
 b3ShapeId b3CreateCapsuleShape( b3BodyId bodyId, const b3ShapeDef* def, const b3Capsule* capsule )
 {
+	B3_CHECK_INPUT_RETURN( capsule != NULL && b3IsValidCapsule( capsule ), b3_nullShapeId );
+
 	float lengthSqr = b3DistanceSquared( capsule->center1, capsule->center2 );
 	b3ShapeId shapeId;
 	if ( lengthSqr <= B3_LINEAR_SLOP * B3_LINEAR_SLOP )
@@ -349,14 +370,10 @@ b3ShapeId b3CreateCapsuleShape( b3BodyId bodyId, const b3ShapeDef* def, const b3
 
 b3ShapeId b3CreateHullShape( b3BodyId bodyId, const b3ShapeDef* def, const b3HullData* hull )
 {
+	B3_CHECK_INPUT_RETURN( hull != NULL, b3_nullShapeId );
 	B3_VALIDATE( b3IsValidHull( hull ) );
-	B3_ASSERT( hull->version == B3_HULL_VERSION );
-	B3_ASSERT( hull->hash != 0 );
-
-	if ( hull->version != B3_HULL_VERSION )
-	{
-		return b3_nullShapeId;
-	}
+	B3_CHECK_INPUT_RETURN( hull->version == B3_HULL_VERSION, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( hull->hash != 0, b3_nullShapeId );
 
 	b3ShapeId shapeId = b3CreateShape( bodyId, def, hull, b3_hullShape, b3Transform_identity, b3Vec3_one, false );
 	if ( shapeId.index1 != 0 )
@@ -375,14 +392,12 @@ b3ShapeId b3CreateHullShape( b3BodyId bodyId, const b3ShapeDef* def, const b3Hul
 b3ShapeId b3CreateTransformedHullShape( b3BodyId bodyId, const b3ShapeDef* def, const b3HullData* hull, b3Transform transform,
 										b3Vec3 scale )
 {
+	B3_CHECK_INPUT_RETURN( hull != NULL, b3_nullShapeId );
 	B3_VALIDATE( b3IsValidHull( hull ) );
-	B3_ASSERT( hull->version == B3_HULL_VERSION );
-	B3_ASSERT( hull->hash != 0 );
-
-	if ( hull->version != B3_HULL_VERSION )
-	{
-		return b3_nullShapeId;
-	}
+	B3_CHECK_INPUT_RETURN( hull->version == B3_HULL_VERSION, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( hull->hash != 0, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( b3IsValidTransform( transform ), b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( b3IsValidVec3( scale ), b3_nullShapeId );
 
 	b3ShapeId shapeId = b3CreateShape( bodyId, def, hull, b3_hullShape, transform, scale, true );
 	if ( shapeId.index1 != 0 )
@@ -404,14 +419,11 @@ b3ShapeId b3CreateTransformedHullShape( b3BodyId bodyId, const b3ShapeDef* def, 
 
 b3ShapeId b3CreateMeshShape( b3BodyId bodyId, const b3ShapeDef* def, const b3MeshData* mesh, b3Vec3 scale )
 {
+	B3_CHECK_INPUT_RETURN( mesh != NULL, b3_nullShapeId );
 	B3_VALIDATE( b3IsValidMesh( mesh ) );
-	B3_ASSERT( mesh->version == B3_MESH_VERSION );
-	B3_ASSERT( mesh->hash != 0 );
-
-	if ( mesh->version != B3_MESH_VERSION )
-	{
-		return b3_nullShapeId;
-	}
+	B3_CHECK_INPUT_RETURN( mesh->version == B3_MESH_VERSION, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( mesh->hash != 0, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( b3IsValidVec3( scale ), b3_nullShapeId );
 
 	b3ShapeId shapeId = b3CreateShape( bodyId, def, mesh, b3_meshShape, b3Transform_identity, scale, true );
 	if ( shapeId.index1 != 0 )
@@ -429,13 +441,9 @@ b3ShapeId b3CreateMeshShape( b3BodyId bodyId, const b3ShapeDef* def, const b3Mes
 
 b3ShapeId b3CreateHeightFieldShape( b3BodyId bodyId, const b3ShapeDef* def, const b3HeightFieldData* heightField )
 {
-	B3_ASSERT( heightField->version == B3_HEIGHT_FIELD_VERSION );
-	B3_ASSERT( heightField->hash != 0 );
-
-	if ( heightField->version != B3_HEIGHT_FIELD_VERSION )
-	{
-		return b3_nullShapeId;
-	}
+	B3_CHECK_INPUT_RETURN( heightField != NULL, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( heightField->version == B3_HEIGHT_FIELD_VERSION, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( heightField->hash != 0, b3_nullShapeId );
 
 	b3ShapeId shapeId = b3CreateShape( bodyId, def, heightField, b3_heightShape, b3Transform_identity, b3Vec3_one, false );
 	if ( shapeId.index1 != 0 )
@@ -453,12 +461,8 @@ b3ShapeId b3CreateHeightFieldShape( b3BodyId bodyId, const b3ShapeDef* def, cons
 
 b3ShapeId b3CreateBakedCompoundShape( b3BodyId bodyId, b3ShapeDef* def, const b3CompoundData* compound )
 {
-	B3_ASSERT( compound->version == B3_COMPOUND_VERSION );
-
-	if ( compound->version != B3_COMPOUND_VERSION )
-	{
-		return b3_nullShapeId;
-	}
+	B3_CHECK_INPUT_RETURN( compound != NULL, b3_nullShapeId );
+	B3_CHECK_INPUT_RETURN( compound->version == B3_COMPOUND_VERSION, b3_nullShapeId );
 
 	b3ShapeId shapeId = b3CreateShape( bodyId, def, compound, b3_compoundShape, b3Transform_identity, b3Vec3_one, false );
 	if ( shapeId.index1 != 0 )
@@ -1198,8 +1202,8 @@ bool b3Shape_IsSensor( b3ShapeId shapeId )
 // todo no tests
 b3WorldCastOutput b3Shape_RayCast( b3ShapeId shapeId, b3Pos origin, b3Vec3 translation )
 {
-	B3_ASSERT( b3IsValidPosition( origin ) );
-	B3_ASSERT( b3IsValidVec3( translation ) );
+	B3_CHECK_INPUT_RETURN( b3IsValidPosition( origin ), (b3WorldCastOutput){ 0 } );
+	B3_CHECK_INPUT_RETURN( b3IsValidVec3( translation ), (b3WorldCastOutput){ 0 } );
 
 	b3World* world = b3GetWorld( shapeId.world0 );
 	b3Shape* shape = b3GetShape( world, shapeId );
@@ -1230,7 +1234,7 @@ b3WorldCastOutput b3Shape_RayCast( b3ShapeId shapeId, b3Pos origin, b3Vec3 trans
 
 void b3Shape_SetDensity( b3ShapeId shapeId, float density, bool updateBodyMass )
 {
-	B3_ASSERT( b3IsValidFloat( density ) && density >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( density ) && density >= 0.0f );
 
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
 	if ( world == NULL )
@@ -1263,14 +1267,34 @@ float b3Shape_GetDensity( b3ShapeId shapeId )
 	return shape->density;
 }
 
+static void b3InvalidateContactRecycling( b3World* world, b3Shape* shape )
+{
+	b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
+	int edgeKey = body->headContactKey;
+	while ( edgeKey != B3_NULL_INDEX )
+	{
+		int contactId = edgeKey >> 1;
+		int edgeIndex = edgeKey & 1;
+
+		b3Contact* contact = b3Array_Get( world->contacts, contactId );
+		if ( contact->shapeIdA == shape->id || contact->shapeIdB == shape->id )
+		{
+			contact->flags &= ~b3_relativeTransformValid;
+		}
+
+		edgeKey = contact->edges[edgeIndex].nextKey;
+	}
+}
+
 void b3Shape_SetFriction( b3ShapeId shapeId, float friction )
 {
-	B3_ASSERT( b3IsValidFloat( friction ) && friction >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( friction ) && friction >= 0.0f );
 	b3World* world = b3GetWorld( shapeId.world0 );
 	B3_REC( world, ShapeSetFriction, shapeId, friction );
 	b3Shape* shape = b3GetShape( world, shapeId );
 	B3_ASSERT( shape->type != b3_compoundShape );
 	b3GetShapeMaterials( shape )[0].friction = friction;
+	b3InvalidateContactRecycling( world, shape );
 }
 
 float b3Shape_GetFriction( b3ShapeId shapeId )
@@ -1282,12 +1306,13 @@ float b3Shape_GetFriction( b3ShapeId shapeId )
 
 void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution )
 {
-	B3_ASSERT( b3IsValidFloat( restitution ) && restitution >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( restitution ) && restitution >= 0.0f );
 	b3World* world = b3GetWorld( shapeId.world0 );
 	B3_REC( world, ShapeSetRestitution, shapeId, restitution );
 	b3Shape* shape = b3GetShape( world, shapeId );
 	B3_ASSERT( shape->type != b3_compoundShape );
 	b3GetShapeMaterials( shape )[0].restitution = restitution;
+	b3InvalidateContactRecycling( world, shape );
 }
 
 float b3Shape_GetRestitution( b3ShapeId shapeId )
@@ -1299,16 +1324,14 @@ float b3Shape_GetRestitution( b3ShapeId shapeId )
 
 void b3Shape_SetSurfaceMaterial( b3ShapeId shapeId, b3SurfaceMaterial surfaceMaterial )
 {
-	B3_ASSERT( b3IsValidFloat( surfaceMaterial.friction ) && surfaceMaterial.friction >= 0.0f );
-	B3_ASSERT( b3IsValidFloat( surfaceMaterial.restitution ) && surfaceMaterial.restitution >= 0.0f );
-	B3_ASSERT( b3IsValidFloat( surfaceMaterial.rollingResistance ) && surfaceMaterial.rollingResistance >= 0.0f );
-	B3_ASSERT( b3IsValidVec3( surfaceMaterial.tangentVelocity ) );
+	B3_CHECK_INPUT( b3IsValidMaterial( &surfaceMaterial ) );
 
 	b3World* world = b3GetWorld( shapeId.world0 );
 	B3_REC( world, ShapeSetSurfaceMaterial, shapeId, surfaceMaterial );
 	b3Shape* shape = b3GetShape( world, shapeId );
 	B3_ASSERT( shape->type != b3_compoundShape );
 	b3GetShapeMaterials( shape )[0] = surfaceMaterial;
+	b3InvalidateContactRecycling( world, shape );
 }
 
 b3SurfaceMaterial b3Shape_GetSurfaceMaterial( b3ShapeId shapeId )
@@ -1327,10 +1350,7 @@ int b3Shape_GetMeshMaterialCount( b3ShapeId shapeId )
 
 void b3Shape_SetMeshMaterial( b3ShapeId shapeId, b3SurfaceMaterial surfaceMaterial, int index )
 {
-	B3_ASSERT( b3IsValidFloat( surfaceMaterial.friction ) && surfaceMaterial.friction >= 0.0f );
-	B3_ASSERT( b3IsValidFloat( surfaceMaterial.restitution ) && surfaceMaterial.restitution >= 0.0f );
-	B3_ASSERT( b3IsValidFloat( surfaceMaterial.rollingResistance ) && surfaceMaterial.rollingResistance >= 0.0f );
-	B3_ASSERT( b3IsValidVec3( surfaceMaterial.tangentVelocity ) );
+	B3_CHECK_INPUT( b3IsValidMaterial( &surfaceMaterial ) );
 
 	b3World* world = b3GetWorld( shapeId.world0 );
 	b3Shape* shape = b3GetShape( world, shapeId );
@@ -1340,6 +1360,7 @@ void b3Shape_SetMeshMaterial( b3ShapeId shapeId, b3SurfaceMaterial surfaceMateri
 
 	B3_REC( world, ShapeSetMeshMaterial, shapeId, surfaceMaterial, index );
 	b3GetShapeMaterials( shape )[index] = surfaceMaterial;
+	b3InvalidateContactRecycling( world, shape );
 }
 
 b3SurfaceMaterial b3Shape_GetMeshSurfaceMaterial( b3ShapeId shapeId, int index )
@@ -1519,6 +1540,7 @@ void b3Shape_EnableHitEvents( b3ShapeId shapeId, bool flag )
 
 	b3Shape* shape = b3GetShape( world, shapeId );
 	shape->flags = flag ? shape->flags | b3_enableHitEvents : shape->flags & ~b3_enableHitEvents;
+	b3InvalidateContactRecycling( world, shape );
 }
 
 bool b3Shape_AreHitEventsEnabled( b3ShapeId shapeId )
@@ -1585,6 +1607,8 @@ const b3CompoundData* b3Shape_GetCompound( b3ShapeId shapeId )
 
 void b3Shape_SetSphere( b3ShapeId shapeId, const b3Sphere* sphere )
 {
+	B3_CHECK_INPUT( sphere != NULL && b3IsValidSphere( sphere ) );
+
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
 	if ( world == NULL )
 	{
@@ -1601,6 +1625,7 @@ void b3Shape_SetSphere( b3ShapeId shapeId, const b3Sphere* sphere )
 
 	shape->sphere = *sphere;
 	shape->type = b3_sphereShape;
+	shape->localCentroid = b3GetShapeCentroid( shape );
 	shape->aabbMargin = b3ComputeShapeMargin( shape );
 
 	// need to wake bodies so they can react to the shape change
@@ -1613,6 +1638,8 @@ void b3Shape_SetSphere( b3ShapeId shapeId, const b3Sphere* sphere )
 
 void b3Shape_SetCapsule( b3ShapeId shapeId, const b3Capsule* capsule )
 {
+	B3_CHECK_INPUT( capsule != NULL && b3IsValidCapsule( capsule ) );
+
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
 	if ( world == NULL )
 	{
@@ -1629,6 +1656,7 @@ void b3Shape_SetCapsule( b3ShapeId shapeId, const b3Capsule* capsule )
 
 	shape->capsule = *capsule;
 	shape->type = b3_capsuleShape;
+	shape->localCentroid = b3GetShapeCentroid( shape );
 	shape->aabbMargin = b3ComputeShapeMargin( shape );
 
 	// need to wake bodies so they can react to the shape change
@@ -1641,8 +1669,9 @@ void b3Shape_SetCapsule( b3ShapeId shapeId, const b3Capsule* capsule )
 
 void b3Shape_SetHull( b3ShapeId shapeId, const b3HullData* hull )
 {
+	B3_CHECK_INPUT( hull != NULL );
 	B3_VALIDATE( b3IsValidHull( hull ) );
-	B3_VALIDATE( hull->hash != 0 );
+	B3_CHECK_INPUT( hull->hash != 0 );
 
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
 	if ( world == NULL )
@@ -1678,6 +1707,7 @@ void b3Shape_SetHull( b3ShapeId shapeId, const b3HullData* hull )
 
 	shape->hull = data;
 	shape->type = b3_hullShape;
+	shape->localCentroid = b3GetShapeCentroid( shape );
 	shape->aabbMargin = b3ComputeShapeMargin( shape );
 
 	// need to wake bodies so they can react to the shape change
@@ -1690,8 +1720,8 @@ void b3Shape_SetHull( b3ShapeId shapeId, const b3HullData* hull )
 
 void b3Shape_SetMesh( b3ShapeId shapeId, const b3MeshData* meshData, b3Vec3 scale )
 {
-	B3_ASSERT( b3IsValidVec3( scale ) );
-	B3_ASSERT( meshData != NULL && b3IsValidMesh( meshData ) );
+	B3_CHECK_INPUT( b3IsValidVec3( scale ) );
+	B3_CHECK_INPUT( meshData != NULL && b3IsValidMesh( meshData ) );
 
 	b3World* world = b3GetUnlockedWorld( shapeId.world0 );
 	if ( world == NULL )
@@ -1715,6 +1745,7 @@ void b3Shape_SetMesh( b3ShapeId shapeId, const b3MeshData* meshData, b3Vec3 scal
 	shape->mesh.data = meshData;
 	shape->mesh.scale = b3SafeScale( scale );
 	shape->type = b3_meshShape;
+	shape->localCentroid = b3GetShapeCentroid( shape );
 	shape->aabbMargin = b3ComputeShapeMargin( shape );
 
 	// need to wake bodies so they can react to the shape change
@@ -1898,15 +1929,21 @@ b3Vec3 b3Shape_GetClosestPoint( b3ShapeId shapeId, b3Vec3 target )
 // https://www.engineeringtoolbox.com/wind-load-d_1775.html
 // force = 0.5 * air_density * velocity^2 * area
 // https://en.wikipedia.org/wiki/Lift_(force)
-void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, float maxSpeed, bool wake )
+void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, bool wake )
 {
+	B3_CHECK_INPUT( b3IsValidVec3( wind ) );
+	B3_CHECK_INPUT( b3IsValidFloat( drag ) );
+	B3_CHECK_INPUT( b3IsValidFloat( lift ) );
+
 	b3World* world = b3GetWorld( shapeId.world0 );
-	if ( world == NULL )
+
+	// Don't apply a force if there is a zero time step. This may delay the force for one time step.
+	if ( world == NULL || world->inv_dt == 0.0f )
 	{
 		return;
 	}
 
-	B3_REC( world, ShapeApplyWind, shapeId, wind, drag, lift, maxSpeed, wake );
+	B3_REC( world, ShapeApplyWind, shapeId, wind, drag, lift, wake );
 
 	b3Shape* shape = b3GetShape( world, shapeId );
 
@@ -1933,8 +1970,6 @@ void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, 
 		return;
 	}
 
-	b3BodySim* sim = b3GetBodySim( world, body );
-
 	if ( body->setIndex != b3_awakeSet )
 	{
 		// Must wake for state to exist
@@ -1943,6 +1978,7 @@ void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, 
 
 	B3_ASSERT( body->setIndex == b3_awakeSet );
 
+	b3BodySim* sim = b3GetBodySim( world, body );
 	b3BodyState* state = b3GetBodyState( world, body );
 	// Only the rotation is used below, so the demoted world transform is exact
 	b3Transform transform = b3ToRelativeTransform( sim->transform, b3Pos_zero );
@@ -1952,6 +1988,13 @@ void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, 
 
 	float airDensity = 1.2250f / ( volumeUnits );
 
+	b3Vec3 centroid = shape->localCentroid;
+	b3Vec3 lever = b3RotateVector( transform.q, b3Sub( centroid, sim->localCenter ) );
+	b3Vec3 shapeVelocity = b3Add( state->linearVelocity, b3Cross( state->angularVelocity, lever ) );
+	b3Vec3 relativeVelocity = b3MulSub( wind, drag, shapeVelocity );
+	float speed;
+	b3Vec3 direction = b3GetLengthAndNormalize( &speed, relativeVelocity );
+
 	b3Vec3 force = { 0 };
 	b3Vec3 torque = { 0 };
 
@@ -1960,13 +2003,6 @@ void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, 
 		case b3_sphereShape:
 		{
 			float radius = shape->sphere.radius;
-			b3Vec3 centroid = shape->localCentroid;
-			b3Vec3 lever = b3RotateVector( transform.q, b3Sub( centroid, sim->localCenter ) );
-			b3Vec3 shapeVelocity = b3Add( state->linearVelocity, b3Cross( state->angularVelocity, lever ) );
-			b3Vec3 relativeVelocity = b3MulSub( wind, drag, shapeVelocity );
-			float speed;
-			b3Vec3 direction = b3GetLengthAndNormalize( &speed, relativeVelocity );
-			speed = b3MinFloat( speed, maxSpeed );
 			float projectedArea = B3_PI * radius * radius;
 			force = b3MulSV( 0.5f * airDensity * projectedArea * speed * speed, direction );
 			torque = b3Cross( lever, force );
@@ -1975,14 +2011,6 @@ void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, 
 
 		case b3_capsuleShape:
 		{
-			b3Vec3 centroid = shape->localCentroid;
-			b3Vec3 lever = b3RotateVector( transform.q, b3Sub( centroid, sim->localCenter ) );
-			b3Vec3 shapeVelocity = b3Add( state->linearVelocity, b3Cross( state->angularVelocity, lever ) );
-			b3Vec3 relativeVelocity = b3MulSub( wind, drag, shapeVelocity );
-			float speed;
-			b3Vec3 direction = b3GetLengthAndNormalize( &speed, relativeVelocity );
-			speed = b3MinFloat( speed, maxSpeed );
-
 			b3Vec3 d = b3Sub( shape->capsule.center2, shape->capsule.center1 );
 			d = b3RotateVector( transform.q, d );
 
@@ -2045,28 +2073,28 @@ void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, 
 					b3Vec3 localCenter = b3MulSV( 0.333333f, b3Add( localPoint1, b3Add( localPoint2, localPoint3 ) ) );
 
 					// Lever arm from center of mass to triangle center in world space
-					b3Vec3 lever = b3MulMV( matrix, b3Sub( localCenter, localCenterOfMass ) );
+					b3Vec3 triangleLever = b3MulMV( matrix, b3Sub( localCenter, localCenterOfMass ) );
 
 					// Velocity of the triangle center in world space
-					b3Vec3 centerVelocity = b3Add( linearVelocity, b3Cross( angularVelocity, lever ) );
+					b3Vec3 centerVelocity = b3Add( linearVelocity, b3Cross( angularVelocity, triangleLever ) );
 
-					b3Vec3 relativeVelocity = b3MulSub( wind, drag, centerVelocity );
-					float speed;
-					b3Vec3 direction = b3GetLengthAndNormalize( &speed, relativeVelocity );
+					b3Vec3 triangleRelativeVelocity = b3MulSub( wind, drag, centerVelocity );
+					float triangleSpeed;
+					b3Vec3 triangleDirection = b3GetLengthAndNormalize( &triangleSpeed, triangleRelativeVelocity );
 
 					// Check for back-side
-					if ( b3Dot( normal, direction ) < -FLT_EPSILON )
+					if ( b3Dot( normal, triangleDirection ) < -FLT_EPSILON )
 					{
-						float projectedArea = -0.5f * b3Dot( b3Cross( b3Sub( v2, v1 ), b3Sub( v3, v1 ) ), direction );
+						float projectedArea =
+							-0.5f * b3Dot( b3Cross( b3Sub( v2, v1 ), b3Sub( v3, v1 ) ), triangleDirection );
 						B3_VALIDATE( projectedArea >= -FLT_EPSILON );
 
-						b3Vec3 liftDirection = b3Cross( b3Cross( normal, direction ), direction );
+						b3Vec3 liftDirection = b3Cross( b3Cross( normal, triangleDirection ), triangleDirection );
 
-						speed = b3MinFloat( speed, maxSpeed );
-
-						float forceMagnitude = 0.5f * airDensity * projectedArea * speed * speed;
-						b3Vec3 deltaForce = b3MulSV( forceMagnitude, b3MulAdd( direction, lift, liftDirection ) );
-						b3Vec3 deltaTorque = b3Cross( lever, deltaForce );
+						float forceMagnitude = 0.5f * airDensity * projectedArea * triangleSpeed * triangleSpeed;
+						b3Vec3 deltaForce =
+							b3MulSV( forceMagnitude, b3MulAdd( triangleDirection, lift, liftDirection ) );
+						b3Vec3 deltaTorque = b3Cross( triangleLever, deltaForce );
 
 						force = b3Add( force, deltaForce );
 						torque = b3Add( torque, deltaTorque );
@@ -2097,6 +2125,584 @@ void b3Shape_ApplyWind( b3ShapeId shapeId, b3Vec3 wind, float drag, float lift, 
 
 		default:
 			break;
+	}
+
+	// Clamp wind for stability. Don't let it stop the velocity in one step.
+	if ( drag > 0.0f )
+	{
+		b3Vec3 relativeCenterVelocity = b3MulSub( wind, drag, state->linearVelocity );
+		float work = b3Dot( force, relativeCenterVelocity ) - drag * b3Dot( torque, state->angularVelocity );
+		float energyRate =
+			drag * ( sim->invMass * b3LengthSquared( force ) + b3Dot( torque, b3MulMV( sim->invInertiaWorld, torque ) ) );
+		float limit = work * world->inv_dt;
+		if ( work > 0.0f && energyRate > limit )
+		{
+			float scale = limit / energyRate;
+			force = b3MulSV( scale, force );
+			torque = b3MulSV( scale, torque );
+		}
+	}
+
+	sim->force = b3Add( sim->force, force );
+	sim->torque = b3Add( sim->torque, torque );
+}
+
+b3SubmergedVolume b3ComputeSubmergedSphere( const b3Sphere* sphere, b3Plane plane )
+{
+	float radius = sphere->radius;
+	float separation = b3Dot( plane.normal, sphere->center ) - plane.offset;
+
+	b3SubmergedVolume result = { 0 };
+	if ( separation >= radius || radius <= 0.0f )
+	{
+		return result;
+	}
+
+	if ( separation <= -radius )
+	{
+		result.volume = ( 4.0f / 3.0f ) * B3_PI * radius * radius * radius;
+		result.center = sphere->center;
+		return result;
+	}
+
+	// https://en.wikipedia.org/wiki/Spherical_cap
+	// https://mathworld.wolfram.com/SphericalCap.html
+	float depth = radius - separation;
+	float a = 2.0f * radius - depth;
+	float b = 3.0f * radius - depth;
+	result.volume = ( B3_PI / 3.0f ) * depth * depth * b;
+	result.center = b3MulSub( sphere->center, 0.75f * a * a / b, plane.normal );
+	return result;
+}
+
+b3SubmergedVolume b3ComputeSubmergedHull( const b3HullData* hull, b3Plane plane )
+{
+	B3_ASSERT( hull->vertexCount <= B3_MAX_HULL_VERTICES );
+
+	const b3Vec3* points = b3GetHullPoints( hull );
+	int vertexCount = hull->vertexCount;
+
+	float depths[B3_MAX_HULL_VERTICES];
+	int deepestIndex = 0;
+	float minDepth = FLT_MAX;
+	float maxDepth = -FLT_MAX;
+	for ( int i = 0; i < vertexCount; ++i )
+	{
+		float depth = b3Dot( plane.normal, points[i] ) - plane.offset;
+		depths[i] = depth;
+		if ( depth < minDepth )
+		{
+			minDepth = depth;
+			deepestIndex = i;
+		}
+		maxDepth = b3MaxFloat( maxDepth, depth );
+	}
+
+	b3SubmergedVolume result = { 0 };
+	if ( minDepth >= 0.0f )
+	{
+		return result;
+	}
+
+	if ( maxDepth <= 0.0f )
+	{
+		result.volume = hull->volume;
+		result.center = hull->center;
+		return result;
+	}
+
+	// Exact Buoyancy for Polyhedra, Game Programming Gems 6.
+	b3Vec3 origin = b3MulSub( points[deepestIndex], minDepth, plane.normal );
+
+	const b3HullFace* faces = b3GetHullFaces( hull );
+	const b3HullHalfEdge* edges = b3GetHullEdges( hull );
+	int faceCount = hull->faceCount;
+
+	float volume = 0.0f;
+	b3Vec3 moment = b3Vec3_zero;
+
+	for ( int i = 0; i < faceCount; ++i )
+	{
+		int firstEdge = faces[i].edge;
+		int edgeIndex = firstEdge;
+
+		b3Vec3 fanFirst = b3Vec3_zero;
+		b3Vec3 fanPrevious = b3Vec3_zero;
+		int fanCount = 0;
+
+		do
+		{
+			const b3HullHalfEdge* edge = edges + edgeIndex;
+			int nextIndex = edge->next;
+			int index1 = edge->origin;
+			int index2 = edges[nextIndex].origin;
+			float depth1 = depths[index1];
+			float depth2 = depths[index2];
+
+			// https://en.wikipedia.org/wiki/Sutherland%E2%80%93Hodgman_algorithm
+			b3Vec3 clipPoints[2];
+			int clipCount = 0;
+
+			if ( depth1 < 0.0f )
+			{
+				clipPoints[clipCount++] = b3Sub( points[index1], origin );
+			}
+
+			if ( ( depth1 < 0.0f ) != ( depth2 < 0.0f ) )
+			{
+				b3Vec3 p1 = b3Sub( points[index1], origin );
+				b3Vec3 p2 = b3Sub( points[index2], origin );
+				float fraction = depth1 / ( depth1 - depth2 );
+				clipPoints[clipCount++] = b3Lerp( p1, p2, fraction );
+			}
+
+			for ( int j = 0; j < clipCount; ++j )
+			{
+				b3Vec3 p = clipPoints[j];
+				if ( fanCount == 0 )
+				{
+					fanFirst = p;
+				}
+				else if ( fanCount >= 2 )
+				{
+					// https://en.wikipedia.org/wiki/Tetrahedron#Volume
+					// https://en.wikipedia.org/wiki/Centroid#Of_a_tetrahedron_and_n-dimensional_simplex
+					float tetVolume = b3Dot( fanFirst, b3Cross( fanPrevious, p ) ) / 6.0f;
+					volume += tetVolume;
+					moment = b3MulAdd( moment, 0.25f * tetVolume, b3Add( fanFirst, b3Add( fanPrevious, p ) ) );
+				}
+
+				fanPrevious = p;
+				fanCount += 1;
+			}
+
+			edgeIndex = nextIndex;
+		}
+		while ( edgeIndex != firstEdge );
+	}
+
+	if ( volume <= FLT_EPSILON * hull->volume )
+	{
+		return result;
+	}
+
+	result.volume = volume;
+	result.center = b3MulAdd( origin, 1.0f / volume, moment );
+	return result;
+}
+
+typedef struct b3CapsuleSlicer
+{
+	float radius;
+	float phi0;
+	float axialSlope;
+	float lateralSlope;
+	float volume;
+	float axialMoment;
+	float lateralMoment;
+} b3CapsuleSlicer;
+
+// For a slice region along the capsule axis, compute a sliced disc and add its contribution
+// to the volume and centroid (via moments).
+// https://en.wikipedia.org/wiki/Circular_segment
+// https://en.wikipedia.org/wiki/List_of_centroids
+static void b3AddCapsuleSlice( b3CapsuleSlicer* slicer, float t, float rho, float weight )
+{
+	float phi = slicer->phi0 + slicer->axialSlope * t;
+	float extent = slicer->lateralSlope * rho;
+	if ( phi >= extent )
+	{
+		return;
+	}
+
+	if ( phi <= -extent )
+	{
+		float area = B3_PI * rho * rho;
+		slicer->volume += weight * area;
+		slicer->axialMoment += weight * t * area;
+		return;
+	}
+
+	float y = phi / extent;
+	float q2 = b3MaxFloat( 0.0f, ( 1.0f - y ) * ( 1.0f + y ) );
+	float q = sqrtf( q2 );
+	float segment;
+	if ( y > 0.99f )
+	{
+		segment = q * q2 * ( ( 2.0f / 3.0f ) + q2 * ( 0.2f + q2 * ( 3.0f / 28.0f ) ) );
+	}
+	else
+	{
+		float theta = b3Atan2( q, y );
+		segment = b3MaxFloat( 0.0f, theta - y * q );
+	}
+
+	float area = rho * rho * segment;
+	slicer->volume += weight * area;
+	slicer->axialMoment += weight * t * area;
+	slicer->lateralMoment -= weight * ( 2.0f / 3.0f ) * rho * rho * rho * q * q2;
+}
+
+static float b3GetCapsuleSliceRadius( float radius, float tau )
+{
+	return sqrtf( b3MaxFloat( 0.0f, ( radius - tau ) * ( radius + tau ) ) );
+}
+
+// This integrates the submerged volume of a capsule region: the hemisphere or cylinder.
+static void b3SliceCapsulePiece( b3CapsuleSlicer* slicer, float lower, float upper, float capCenter, bool isCap,
+								 const float* breaks, int breakCount )
+{
+	// A partially submerged wedge region is integrated numerically using Gauss-Legendre quadrature.
+	// This is quite accurate at 3 samples. At 2 samples the centroid gets a few percent error.
+	// https://en.wikipedia.org/wiki/Gauss%E2%80%93Legendre_quadrature
+	const float node = 0.774596669f;
+	const float outerWeight = 5.0f / 9.0f;
+	const float innerWeight = 8.0f / 9.0f;
+
+	float radius = slicer->radius;
+
+	float points[4];
+	int pointCount = 0;
+	points[pointCount++] = lower;
+
+	// Sort the axial fraction divisions (breaks).
+	for ( int i = 0; i < breakCount; ++i )
+	{
+		float b = breaks[i];
+		if ( b <= lower || upper <= b )
+		{
+			continue;
+		}
+
+		int j = pointCount;
+		while ( j > 1 && points[j - 1] > b )
+		{
+			points[j] = points[j - 1];
+			j -= 1;
+		}
+		points[j] = b;
+		pointCount += 1;
+	}
+
+	points[pointCount++] = upper;
+
+	for ( int i = 0; i < pointCount - 1; ++i )
+	{
+		float a = points[i];
+		float b = points[i + 1];
+		if ( b <= a )
+		{
+			continue;
+		}
+
+		float mid = 0.5f * ( a + b );
+		float half = 0.5f * ( b - a );
+
+		// isCap to distinguish between hemisphere and cylinder.
+		float rhoMid = isCap ? b3GetCapsuleSliceRadius( radius, mid - capCenter ) : radius;
+		float phi = slicer->phi0 + slicer->axialSlope * mid;
+		float extent = slicer->lateralSlope * rhoMid;
+
+		if ( phi >= extent )
+		{
+			continue;
+		}
+
+		if ( phi <= -extent )
+		{
+			if ( isCap )
+			{
+				// https://en.wikipedia.org/wiki/Solid_of_revolution#Disc_method
+				float ta = a - capCenter;
+				float tb = b - capCenter;
+				float tm = mid - capCenter;
+				float ra2 = b3MaxFloat( 0.0f, ( radius - ta ) * ( radius + ta ) );
+				float rm2 = b3MaxFloat( 0.0f, ( radius - tm ) * ( radius + tm ) );
+				float rb2 = b3MaxFloat( 0.0f, ( radius - tb ) * ( radius + tb ) );
+				float scale = ( B3_PI / 6.0f ) * ( tb - ta );
+				float volume = scale * ( ra2 + 4.0f * rm2 + rb2 );
+				float tauMoment = scale * ( ta * ra2 + 4.0f * tm * rm2 + tb * rb2 );
+				slicer->volume += volume;
+				slicer->axialMoment += capCenter * volume + tauMoment;
+			}
+			else
+			{
+				float volume = B3_PI * radius * radius * ( b - a );
+				slicer->volume += volume;
+				slicer->axialMoment += mid * volume;
+			}
+			continue;
+		}
+
+		float t1 = mid - node * half;
+		float t3 = mid + node * half;
+		float rho1 = isCap ? b3GetCapsuleSliceRadius( radius, t1 - capCenter ) : radius;
+		float rho3 = isCap ? b3GetCapsuleSliceRadius( radius, t3 - capCenter ) : radius;
+
+		b3AddCapsuleSlice( slicer, t1, rho1, half * outerWeight );
+		b3AddCapsuleSlice( slicer, mid, rhoMid, half * innerWeight );
+		b3AddCapsuleSlice( slicer, t3, rho3, half * outerWeight );
+	}
+}
+
+// Get the capsule axis coordinates in a hemisphere for the divisions (breaks) between three regions:
+// 1. fully submerged spherical slice
+// 2. partially submerged spherical wedge
+// 3. fully dry spherical slice
+// This works for both ends of the capsule.
+static int b3GetCapBreaks( float* breaks, const b3CapsuleSlicer* slicer, float capCenter )
+{
+	float radius = slicer->radius;
+	float c = slicer->axialSlope;
+	float phiCap = slicer->phi0 + c * capCenter;
+	float discriminant = ( radius - phiCap ) * ( radius + phiCap );
+	if ( discriminant <= 0.0f )
+	{
+		return 0;
+	}
+
+	float root = slicer->lateralSlope * sqrtf( discriminant );
+	float tau = -phiCap * c;
+	breaks[0] = capCenter + tau - root;
+	breaks[1] = capCenter + tau + root;
+	return 2;
+}
+
+b3SubmergedVolume b3ComputeSubmergedCapsule( const b3Capsule* capsule, b3Plane plane )
+{
+	float radius = capsule->radius;
+
+	// phi is the water surface separation of a point. phi1 and phi2 are the separations of the
+	// sphere centers. These are negative when below the water surface.
+	float phi1 = b3Dot( plane.normal, capsule->center1 ) - plane.offset;
+	float phi2 = b3Dot( plane.normal, capsule->center2 ) - plane.offset;
+
+	b3SubmergedVolume result = { 0 };
+	if ( b3MinFloat( phi1, phi2 ) >= radius || radius <= 0.0f )
+	{
+		return result;
+	}
+
+	b3Vec3 center = b3Lerp( capsule->center1, capsule->center2, 0.5f );
+
+	float length;
+	b3Vec3 axis = b3GetLengthAndNormalize( &length, b3Sub( capsule->center2, capsule->center1 ) );
+	if ( length == 0.0f )
+	{
+		b3Sphere sphere = { center, radius };
+		return b3ComputeSubmergedSphere( &sphere, plane );
+	}
+
+	float halfLength = 0.5f * length;
+
+	if ( b3MaxFloat( phi1, phi2 ) <= -radius )
+	{
+		result.volume = B3_PI * radius * radius * ( length + ( 4.0f / 3.0f ) * radius );
+		result.center = center;
+		return result;
+	}
+
+	// The capsule axis and the water normal define a plane.
+	// theta: the angle between the axis and normal.
+	// c: cosine theta, zero when the capsule is horizontal
+	// s: sine theta, zero when the capsule is vertical
+	float c = b3Dot( plane.normal, axis );
+	float s;
+	b3Vec3 lateral = b3GetLengthAndNormalize( &s, b3MulSub( plane.normal, c, axis ) );
+
+	b3CapsuleSlicer slicer = {
+		.radius = radius,
+		.phi0 = 0.5f * ( phi1 + phi2 ),
+		.axialSlope = c,
+		.lateralSlope = s,
+	};
+
+	float breaks[2];
+
+	// integrate hemisphere 1
+	int breakCount = b3GetCapBreaks( breaks, &slicer, -halfLength );
+	b3SliceCapsulePiece( &slicer, -halfLength - radius, -halfLength, -halfLength, true, breaks, breakCount );
+
+	// integrate cylinder
+	breakCount = 0;
+	if ( c != 0.0f )
+	{
+		float sr = s * radius;
+		breaks[0] = ( -sr - slicer.phi0 ) / c;
+		breaks[1] = ( sr - slicer.phi0 ) / c;
+		breakCount = 2;
+	}
+	b3SliceCapsulePiece( &slicer, -halfLength, halfLength, 0.0f, false, breaks, breakCount );
+
+	// integrate hemisphere 2
+	breakCount = b3GetCapBreaks( breaks, &slicer, halfLength );
+	b3SliceCapsulePiece( &slicer, halfLength, halfLength + radius, halfLength, true, breaks, breakCount );
+
+	if ( slicer.volume <= FLT_MIN )
+	{
+		return result;
+	}
+
+	float invVolume = 1.0f / slicer.volume;
+	result.volume = slicer.volume;
+	result.center = b3MulAdd( center, slicer.axialMoment * invVolume, axis );
+	result.center = b3MulAdd( result.center, slicer.lateralMoment * invVolume, lateral );
+	return result;
+}
+
+void b3Shape_ApplyBuoyancy( b3ShapeId shapeId, b3Vec3 waterNormal, b3Pos waterPosition, float density,
+							b3Vec3 waterVelocity, float linearDrag, float angularDrag, bool wake )
+{
+	B3_CHECK_INPUT( b3IsValidVec3( waterNormal ) && b3IsNormalized( waterNormal ) );
+	B3_CHECK_INPUT( b3IsValidPosition( waterPosition ) );
+	B3_CHECK_INPUT( b3IsValidFloat( density ) && density >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidVec3( waterVelocity ) );
+	B3_CHECK_INPUT( b3IsValidFloat( linearDrag ) && linearDrag >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( angularDrag ) && angularDrag >= 0.0f );
+
+	b3World* world = b3GetWorld( shapeId.world0 );
+
+	// Don't apply a force if there is a zero time step. This may delay the force for one time step.
+	if ( world == NULL || world->inv_dt == 0.0f )
+	{
+		return;
+	}
+
+	B3_REC( world, ShapeApplyBuoyancy, shapeId, waterNormal, waterPosition, density, waterVelocity, linearDrag,
+			angularDrag, wake );
+
+	b3Shape* shape = b3GetShape( world, shapeId );
+
+	b3ShapeType shapeType = shape->type;
+	if ( shapeType != b3_sphereShape && shapeType != b3_capsuleShape && shapeType != b3_hullShape )
+	{
+		return;
+	}
+
+	b3Body* body = b3Array_Get( world->bodies, shape->bodyId );
+
+	if ( body->type != b3_dynamicBody || body->setIndex == b3_disabledSet )
+	{
+		return;
+	}
+
+	if ( body->setIndex >= b3_firstSleepingSet && wake == false )
+	{
+		return;
+	}
+
+	b3WorldTransform transform = b3GetBodyTransformQuick( world, body );
+
+	b3Plane localPlane = {
+		.normal = b3InvRotateVector( transform.q, waterNormal ),
+		.offset = (float)( waterNormal.x * ( waterPosition.x - transform.p.x ) +
+						   waterNormal.y * ( waterPosition.y - transform.p.y ) +
+						   waterNormal.z * ( waterPosition.z - transform.p.z ) ),
+	};
+
+	b3SubmergedVolume submerged;
+	switch ( shapeType )
+	{
+		case b3_sphereShape:
+			submerged = b3ComputeSubmergedSphere( &shape->sphere, localPlane );
+			break;
+
+		case b3_capsuleShape:
+			submerged = b3ComputeSubmergedCapsule( &shape->capsule, localPlane );
+			break;
+
+		default:
+			submerged = b3ComputeSubmergedHull( shape->hull, localPlane );
+			break;
+	}
+
+	if ( submerged.volume <= 0.0f )
+	{
+		return;
+	}
+
+	if ( body->setIndex != b3_awakeSet )
+	{
+		b3WakeBodyWithLock( world, body );
+	}
+
+	B3_ASSERT( body->setIndex == b3_awakeSet );
+
+	b3BodySim* sim = b3GetBodySim( world, body );
+	b3BodyState* state = b3GetBodyState( world, body );
+
+	float displacedMass = density * submerged.volume;
+	b3Vec3 lever = b3RotateVector( transform.q, b3Sub( submerged.center, sim->localCenter ) );
+
+	// Weight of the displaced fluid acting at the center of buoyancy, the centroid of the submerged volume
+	// https://en.wikipedia.org/wiki/Archimedes%27_principle
+	// https://en.wikipedia.org/wiki/Buoyancy
+	b3Vec3 buoyancyForce = b3MulSV( -displacedMass, world->gravity );
+
+	// Linear drag scaled by displaced mass.
+	// https://en.wikipedia.org/wiki/Drag_(physics)#Low_Reynolds_numbers:_Stokes'_drag
+	b3Vec3 angularVelocity = state->angularVelocity;
+	b3Vec3 pointVelocity = b3Add( state->linearVelocity, b3Cross( angularVelocity, lever ) );
+	float linearDragCoefficient = linearDrag * displacedMass;
+
+	// Clamp the drag for stability. It should not bring velocity to zero in one step.
+	float leverSquared = b3LengthSquared( lever );
+	float invInertiaBound = b3MaxAbsRowSum( sim->invInertiaWorld );
+	float k = sim->invMass + invInertiaBound * leverSquared;
+	if ( k > 0.0f )
+	{
+		linearDragCoefficient = b3MinFloat( linearDragCoefficient, world->inv_dt / k );
+	}
+
+	b3Vec3 dragForce = b3MulSV( linearDragCoefficient, b3Sub( waterVelocity, pointVelocity ) );
+
+	b3Vec3 force = b3Add( buoyancyForce, dragForce );
+	b3Vec3 torque = b3Cross( lever, force );
+
+	if ( angularDrag > 0.0f )
+	{
+		float shapeVolume;
+		b3Matrix3 unitInertia;
+		switch ( shapeType )
+		{
+			case b3_sphereShape:
+			{
+				b3MassData massData = b3ComputeSphereMass( &shape->sphere, 1.0f );
+				shapeVolume = massData.mass;
+				unitInertia = massData.inertia;
+			}
+			break;
+
+			case b3_capsuleShape:
+			{
+				b3MassData massData = b3ComputeCapsuleMass( &shape->capsule, 1.0f );
+				shapeVolume = massData.mass;
+				unitInertia = massData.inertia;
+			}
+			break;
+
+			default:
+				shapeVolume = shape->hull->volume;
+				unitInertia = shape->hull->centralInertia;
+				break;
+		}
+
+		if ( shapeVolume > 0.0f )
+		{
+			// Heuristic rotational damping using the inertia of the displaced fluid.
+			b3Matrix3 submergedInertia =
+				b3MulSM( displacedMass / shapeVolume, b3RotateInertia( transform.q, unitInertia ) );
+			float angularDragCoefficient = angularDrag;
+			float inertiaBound = b3MaxAbsRowSum( submergedInertia );
+			if ( invInertiaBound > 0.0f && inertiaBound > 0.0f )
+			{
+				float maxAngular = world->inv_dt / invInertiaBound - linearDragCoefficient * leverSquared;
+				float maxCoefficient = b3MaxFloat( 0.0f, maxAngular ) / inertiaBound;
+				angularDragCoefficient = b3MinFloat( angularDragCoefficient, maxCoefficient );
+			}
+
+			torque = b3MulSub( torque, angularDragCoefficient, b3MulMV( submergedInertia, angularVelocity ) );
+		}
 	}
 
 	sim->force = b3Add( sim->force, force );

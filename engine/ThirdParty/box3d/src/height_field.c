@@ -529,6 +529,7 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 	float cos5Deg = 0.9962f;
 	b3Vec3 scale = hf->scale;
 
+	int triangleIndex = 0;
 	for ( int row = 0; row < rowCount - 1; ++row )
 	{
 		for ( int column = 0; column < columnCount - 1; ++column )
@@ -539,13 +540,11 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 			// - consider clockwise winding
 			// - consider borders where there is no adjacent triangle
 
+			int triangleIndex1 = triangleIndex;
+			int triangleIndex2 = triangleIndex + 1;
+			triangleIndex += 2;
+
 			int cellIndex = row * ( columnCount - 1 ) + column;
-
-			int triangleIndex1 = 2 * cellIndex;
-			int triangleIndex2 = triangleIndex1 + 1;
-
-			flags[triangleIndex1] = 0;
-			flags[triangleIndex2] = 0;
 
 			if ( materialIndices[cellIndex] == B3_HEIGHT_FIELD_HOLE )
 			{
@@ -801,6 +800,8 @@ void b3UpdateHeightFieldDataRegion( b3HeightFieldData* hf, int rowBegin, int col
 			flags[triangleIndex2] = (uint8_t)flags2;
 		}
 	}
+
+	B3_ASSERT( triangleIndex == triangleCount );
 
 	// b3MeshVertexFlags
 	uint8_t* vertexFlags = (uint8_t*)b3Alloc( heightCount * sizeof( uint8_t ) );

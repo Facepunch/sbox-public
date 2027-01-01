@@ -120,17 +120,6 @@ internal struct b3WorldDef
 }
 
 [StructLayout( LayoutKind.Sequential )]
-internal struct b3MotionLocks
-{
-	public byte linearX;
-	public byte linearY;
-	public byte linearZ;
-	public byte angularX;
-	public byte angularY;
-	public byte angularZ;
-}
-
-[StructLayout( LayoutKind.Sequential )]
 internal struct b3BodyDef
 {
 	public b3BodyType type;
@@ -145,7 +134,7 @@ internal struct b3BodyDef
 	public float safetyFactor;
 	public nint name;
 	public nint userData;
-	public b3MotionLocks motionLocks;
+	public byte fixedRotation;
 	public byte enableSleep;
 	public byte isAwake;
 	public byte isBullet;
@@ -369,6 +358,10 @@ internal struct b3ContactHitEvent
 	public b3Vec3 point;
 	public b3Vec3 normal;
 	public float approachSpeed;
+	public b3Vec3 linearVelocityA;
+	public b3Vec3 angularVelocityA;
+	public b3Vec3 linearVelocityB;
+	public b3Vec3 angularVelocityB;
 	public ulong userMaterialIdA;
 	public ulong userMaterialIdB;
 }
