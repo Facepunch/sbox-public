@@ -1,7 +1,7 @@
 namespace Sandbox.UI;
 
 /// <summary>
-/// Controls whether the font's optical size follows the text size.
+/// Controls the font's optical size (<c>opsz</c>) when <see cref="FontVariationSettings.OpticalSize"/> is unset.
 /// </summary>
 public enum FontOpticalSizing
 {
@@ -11,7 +11,7 @@ public enum FontOpticalSizing
 	Auto,
 
 	/// <summary>
-	/// Use the font's own optical size unless explicitly overridden.
+	/// Use the default value declared for the <c>opsz</c> axis in the font file.
 	/// </summary>
 	None
 }
