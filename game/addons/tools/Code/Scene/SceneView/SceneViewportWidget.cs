@@ -312,7 +312,6 @@ public partial class SceneViewportWidget : Widget
 		//
 		if ( wantOrtho )
 		{
-			// todo: fog?
 			if ( !was2d )
 			{
 				float distance = (_activeCamera.WorldRotation.Forward * State.CameraPosition).Length;
@@ -372,6 +371,7 @@ public partial class SceneViewportWidget : Widget
 			}
 		}
 
+		_activeCamera.SetEditorFog( SourceCamera is not null || TransitionBlend == 0 );
 		_activeCamera.DebugMode = State.RenderMode;
 		_activeCamera.WireframeMode = State.WireframeMode || Use2DWireframe;
 		_activeCamera.CustomSize = Renderer.Size * DpiScale;

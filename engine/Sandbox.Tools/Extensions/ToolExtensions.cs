@@ -21,6 +21,14 @@ public static partial class SandboxToolExtensions
 	}
 
 	/// <summary>
+	/// Set whether the scene viewport draws gradient, cubemap and <see cref="Fog"/> component fog.
+	/// </summary>
+	public static void SetEditorFog( this CameraComponent camera, bool enabled )
+	{
+		camera.SceneCamera.DisableFog = !enabled;
+	}
+
+	/// <summary>
 	/// Render this camera to the target widget. Once you do this the target widget becomes "externally painted", so you
 	/// won't be able to paint on it anymore with <see cref="Paint"/>.
 	/// </summary>
