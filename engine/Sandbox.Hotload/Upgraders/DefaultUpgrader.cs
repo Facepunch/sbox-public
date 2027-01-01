@@ -38,7 +38,17 @@ public class DefaultUpgrader : Hotload.InstanceUpgrader
 	private Stack<CompletionTask> CompletionTasks { get; } = new Stack<CompletionTask>();
 	private List<Dictionary<string, object?>> StateDictPool { get; } = new List<Dictionary<string, object?>>();
 
-	private Dictionary<(Type? OldType, Type NewType, bool CanSkip), (FieldInfo? SrcField, FieldInfo DstField)[]> FieldCache { get; } = new();
+	private sealed class CachedFields
+	{
+		public (FieldInfo? SrcField, FieldInfo DstField)[]? InPlace, Copy;
+		public HashSet<Type>? SkippedTypes;
+	}
+
+	// FieldInfo refers back to its declaring type. Weak keys let a temporary script or a generic
+	// containing it unload while live types keep their field lists across hotloads.
+	private ConditionalWeakTable<Type, CachedFields> Fields { get; } = new();
+	private Dictionary<(Type? OldType, Type NewType, bool CanSkip), (FieldInfo? SrcField, FieldInfo DstField)[]> WalkFields { get; } = new();
+	private bool ReuseFields { get; set; }
 
 	private const int StateDictPoolCapacity = 1024;
 
@@ -51,34 +61,16 @@ public class DefaultUpgrader : Hotload.InstanceUpgrader
 		AutoSkipUpgrader = GetUpgraderOrDefault<AutoSkipUpgrader>();
 	}
 
-	private bool TypeHasChanged( Type type )
+	internal void PrepareFields( bool onlyCollectible )
 	{
-		return GetNewType( type ) != type;
-	}
-
-	protected override void OnHotloadStart()
-	{
-		var toRemove = FieldCache.Keys
-			.Where( x => TypeHasChanged( x.NewType ) )
-			.ToArray();
-
-		foreach ( var key in toRemove )
-		{
-			FieldCache.Remove( key );
-		}
+		WalkFields.Clear();
+		ReuseFields = onlyCollectible;
 	}
 
 	protected override void OnClearCache()
 	{
-		// An unchanged type can still disappear between walks, e.g. a task wrapping a temporary script.
-		var toRemove = FieldCache.Keys
-			.Where( x => x.OldType != x.NewType || x.NewType.IsCollectible )
-			.ToArray();
-
-		foreach ( var key in toRemove )
-		{
-			FieldCache.Remove( key );
-		}
+		WalkFields.Clear();
+		ReuseFields = false;
 	}
 
 	public override bool ShouldProcessType( Type type )
@@ -292,17 +284,60 @@ public class DefaultUpgrader : Hotload.InstanceUpgrader
 	internal (FieldInfo? SrcField, FieldInfo DstField)[] GetFieldsToProcess( Type? oldType, Type newType, bool canSkip )
 	{
 		var key = (oldType, newType, canSkip);
-
-		if ( FieldCache.TryGetValue( key, out var cached ) )
-		{
+		if ( WalkFields.TryGetValue( key, out var cached ) )
 			return cached;
+
+		if ( ReuseFields && oldType == newType && (!newType.IsCollectible || GetNewType( newType ) == newType) )
+		{
+			var entry = Fields.GetOrCreateValue( newType );
+			ref var fields = ref (canSkip ? ref entry.InPlace : ref entry.Copy);
+
+			// A field or base type can change even if its owner survives. Check once per walk.
+			if ( fields is null || (newType.IsCollectible && !FieldsMatch( fields, canSkip ? entry.SkippedTypes : null )) )
+			{
+				fields = null;
+				if ( canSkip ) entry.SkippedTypes?.Clear();
+				fields = GetFieldsToProcessUncached( oldType, newType, canSkip, entry ).ToArray();
+			}
+
+			cached = fields;
+		}
+		else
+		{
+			cached = GetFieldsToProcessUncached( oldType, newType, canSkip ).ToArray();
 		}
 
-		cached = GetFieldsToProcessUncached( oldType, newType, canSkip ).ToArray();
-
-		FieldCache.Add( key, cached );
-
+		WalkFields.Add( key, cached );
 		return cached;
+	}
+
+	private bool FieldsMatch( (FieldInfo? SrcField, FieldInfo DstField)[] fields, HashSet<Type>? skipped )
+	{
+		foreach ( var (src, dst) in fields )
+		{
+			if ( src != dst || GetNewType( dst.DeclaringType! ) != dst.DeclaringType || GetNewType( dst.FieldType ) != dst.FieldType )
+				return false;
+		}
+
+		if ( skipped is not null )
+		{
+			foreach ( var type in skipped )
+				if ( !CanSkip( type ) ) return false;
+		}
+
+		return true;
+	}
+
+	private bool CanSkip( Type type, CachedFields? entry = null )
+	{
+		if ( !SkipUpgrader.ShouldProcessType( type ) && AutoSkipUpgrader?.ShouldProcessType( type ) != true )
+			return false;
+
+		// A sealed field or its entire owner may stop being skippable when a package changes.
+		if ( entry is not null && type.IsCollectible )
+			(entry.SkippedTypes ??= []).Add( type );
+
+		return true;
 	}
 
 	/// <summary>
@@ -357,13 +392,9 @@ public class DefaultUpgrader : Hotload.InstanceUpgrader
 	/// For each field in <paramref name="newType"/>, try to find the matching field in <paramref name="oldType"/>. If no match is found,
 	/// yields <c>(null, dstField)</c>, so we can initialize the new field to a default value.
 	/// </summary>
-	private IEnumerable<(FieldInfo? SrcField, FieldInfo DstField)> GetFieldsToProcessUncached( Type? oldType, Type newType, bool canSkip )
+	private IEnumerable<(FieldInfo? SrcField, FieldInfo DstField)> GetFieldsToProcessUncached( Type? oldType, Type newType, bool canSkip, CachedFields? entry = null )
 	{
-		if ( canSkip && oldType != null )
-		{
-			if ( SkipUpgrader.ShouldProcessType( oldType ) ) yield break;
-			if ( AutoSkipUpgrader?.ShouldProcessType( oldType ) ?? false ) yield break;
-		}
+		if ( canSkip && oldType != null && CanSkip( oldType, entry ) ) yield break;
 
 		const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
@@ -378,11 +409,7 @@ public class DefaultUpgrader : Hotload.InstanceUpgrader
 				if ( canSkip && oldBaseType != null )
 				{
 					if ( dstField.FieldType.IsPrimitive ) continue;
-					if ( dstField.FieldType.IsValueType || dstField.FieldType.IsSealed )
-					{
-						if ( SkipUpgrader.ShouldProcessType( dstField.FieldType ) ) continue;
-						if ( AutoSkipUpgrader?.ShouldProcessType( dstField.FieldType ) ?? false ) continue;
-					}
+					if ( (dstField.FieldType.IsValueType || dstField.FieldType.IsSealed) && CanSkip( dstField.FieldType, entry ) ) continue;
 				}
 
 				var srcField = oldBaseType == newBaseType ? dstField : oldBaseType?.GetField( dstField.Name, flags );
