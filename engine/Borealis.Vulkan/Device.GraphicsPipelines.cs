@@ -1033,6 +1033,13 @@ public sealed unsafe partial class Device
 			next = &linked;
 		}
 
+		var cache = Volatile.Read( ref pipelineCache );
+		var compilesShaders = libraryCount == 0 && stageCount > 0;
+		var checkEntry = compilesShaders && ChecksCacheEntries;
+		VkPipelineCreationFeedback feedback = default;
+		var feedbackInfo = new VkPipelineCreationFeedbackCreateInfo { sType = VkStructureType.PipelineCreationFeedbackCreateInfo, pNext = next, pPipelineCreationFeedback = &feedback };
+		if ( checkEntry ) next = &feedbackInfo;
+
 		var create = new VkGraphicsPipelineCreateInfo
 		{
 			sType = VkStructureType.GraphicsPipelineCreateInfo,
@@ -1053,7 +1060,9 @@ public sealed unsafe partial class Device
 		};
 
 		ulong pipeline;
-		using ( Enter( "vkCreateGraphicsPipelines" ) ) using ( InCall( libraryCount > 0 ? "vkCreateGraphicsPipelines (link libraries)"u8 : "vkCreateGraphicsPipelines"u8, info.Name ) ) Vk.vkCreateGraphicsPipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateGraphicsPipelines ({info.Name ?? "link"}, {DescribeGraphicsStages( info, parts )})" );
+		var sizeBefore = checkEntry ? CacheSize( cache ) : 0;
+		using ( Enter( "vkCreateGraphicsPipelines" ) ) using ( InCall( libraryCount > 0 ? "vkCreateGraphicsPipelines (link libraries)"u8 : "vkCreateGraphicsPipelines"u8, info.Name ) ) Vk.vkCreateGraphicsPipelines( Vk.Device, cache, 1, &create, null, &pipeline ).Check( $"vkCreateGraphicsPipelines ({info.Name ?? "link"}, {DescribeGraphicsStages( info, parts )})" );
+		if ( checkEntry ) CheckCacheEntry( cache, feedback.flags, sizeBefore );
 		return pipeline;
 	}
 

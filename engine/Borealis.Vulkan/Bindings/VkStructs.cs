@@ -785,6 +785,26 @@ internal unsafe struct VkPipelineCacheCreateInfo
 }
 
 [StructLayout( LayoutKind.Sequential )]
+internal struct VkPipelineCreationFeedback
+{
+	public const uint Valid = 1;
+	public const uint CacheHit = 2;
+
+	public uint flags;
+	public ulong duration;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkPipelineCreationFeedbackCreateInfo
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public VkPipelineCreationFeedback* pPipelineCreationFeedback;
+	public uint pipelineStageCreationFeedbackCount;
+	public VkPipelineCreationFeedback* pPipelineStageCreationFeedbacks;
+}
+
+[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct VkSpecializationMapEntry
 {
 	public uint constantID;
