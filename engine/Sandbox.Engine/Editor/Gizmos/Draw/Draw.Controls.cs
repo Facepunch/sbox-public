@@ -11,11 +11,11 @@ public static partial class Gizmo
 			if ( Settings.GlobalSpace && axisRotation is null )
 				Transform = Transform.WithRotation( Rotation.Identity );
 			IgnoreDepth = true;
-			Color = Colors.Up;
+			Color = Colors.TransformZ;
 			Arrow( "up", Vector3.Up );
-			Color = Colors.Left;
+			Color = Colors.TransformY;
 			Arrow( "left", Vector3.Left );
-			Color = Colors.Forward;
+			Color = Colors.TransformX;
 			Arrow( "forward", Vector3.Forward );
 			if ( squareSize <= 0 ) return;
 
@@ -36,19 +36,19 @@ public static partial class Gizmo
 			using ( PushScope() )
 			{
 				Transform = Transform.ToWorld( new Transform( (Vector3.Up + Vector3.Left) * offset ) );
-				Color = Colors.Up;
+				Color = Colors.TransformZ;
 				DragSquare( "left-up", size, Rotation.LookAt( Vector3.Backward, Vector3.Up ) );
 			}
 			using ( PushScope() )
 			{
 				Transform = Transform.ToWorld( new Transform( (Vector3.Forward + Vector3.Left) * offset ) );
-				Color = Colors.Left;
+				Color = Colors.TransformY;
 				DragSquare( "forward-left", size, Rotation.LookAt( Vector3.Up, Vector3.Forward ) );
 			}
 			using ( PushScope() )
 			{
 				Transform = Transform.ToWorld( new Transform( (Vector3.Forward + Vector3.Up) * offset ) );
-				Color = Colors.Forward;
+				Color = Colors.TransformX;
 				DragSquare( "forward-up", size, Rotation.LookAt( Vector3.Left, Vector3.Down ) );
 			}
 		}

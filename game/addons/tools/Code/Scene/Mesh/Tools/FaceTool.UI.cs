@@ -196,7 +196,7 @@ partial class FaceTool
 				("Grow Selection", "Numpad +"),
 				("Shrink Selection", "Numpad -"),
 				("Hide Faces", EditorShortcuts.GetDisplayKeys( "mesh.hide-faces" )),
-				("Hide Unselected Faces", EditorShortcuts.GetDisplayKeys( "mesh.hide-unselected-faces" )),
+				("Hide Unselected Faces", EditorShortcuts.GetDisplayKeys( "editor.isolate-selection" )),
 				("Unhide All Faces", EditorShortcuts.GetDisplayKeys( "mesh.unhide-faces" )),
 				("Apply Material", "Shift+T"),
 				("Wrap Material", "Alt+RMB"),
@@ -247,14 +247,12 @@ partial class FaceTool
 			HideWithUndo( _faces.Where( x => x.IsValid() ).ToArray(), "Hide Faces" );
 		}
 
-		[Shortcut( "mesh.hide-unselected-faces", "Shift+H", typeof( SceneViewWidget ) )]
-		private void HideUnselectedFaces()
+		internal static void HideUnselectedFaces()
 		{
-			using var scope = SceneEditorSession.Scope();
-			var selected = _faces.Where( x => x.IsValid() ).ToHashSet();
+			var selected = EditorScene.Selection.OfType<MeshFace>().Where( x => x.IsValid() ).ToHashSet();
 			if ( selected.Count == 0 ) return;
 
-			var faces = _components.Where( x => x.IsValid() )
+			var faces = selected.Select( x => x.Component ).Distinct()
 				.SelectMany( x => x.Mesh.FaceHandles
 					.Where( h => !x.Mesh.IsFaceHidden( h ) )
 					.Select( h => new MeshFace( x, h ) ) )

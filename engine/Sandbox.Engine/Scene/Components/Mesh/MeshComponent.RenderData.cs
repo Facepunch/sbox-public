@@ -38,7 +38,8 @@ public sealed partial class MeshComponent
 		Subdivision = 4,
 
 		/// <summary>Draw topology edits without replacing the model or its collision until the tool finishes.</summary>
-		Preview = 8
+		Preview = 8,
+		Selection = 16
 	}
 
 	[Hide, JsonIgnore]
@@ -115,7 +116,7 @@ public sealed partial class MeshComponent
 		}
 
 		_editorWireframe ??= new ToolRenderable( RenderEditorWireframe );
-		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Wireframe ) )
+		if ( (EditorRenderFlags & (MeshRenderFlags.Wireframe | MeshRenderFlags.Selection)) != 0 )
 			_editorEdges ??= new ToolRenderable( RenderEditorEdges );
 		else
 		{
@@ -176,8 +177,15 @@ public sealed partial class MeshComponent
 	{
 		context.Component = this;
 		context.Tag = "editor_overlay";
-		context.Color = new Color( 0.3137f, 0.7843f, 1, 1 );
 		context.IgnoreDepth = false;
+		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Selection ) )
+		{
+			context.Color = Color.Yellow.WithAlpha( 0.3f );
+			_editorMesh.DrawSelection( context );
+		}
+
+		if ( !EditorRenderFlags.HasFlag( MeshRenderFlags.Wireframe ) ) return;
+		context.Color = new Color( 0.3137f, 0.7843f, 1, 1 );
 		context.RenderOrder = 1;
 		context.LineThickness = 2;
 		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
@@ -213,7 +221,7 @@ public sealed partial class MeshComponent
 
 		context.Component = this;
 		context.Tag = "editor_overlay";
-		context.Color = new Color( 1, 1, 0.3f, 1 );
+		context.Color = new Color( 0.3137f, 0.7843f, 1, 1 );
 		context.IgnoreDepth = false;
 		context.RenderOrder = 3;
 		context.DrawPoints( positions );

@@ -116,7 +116,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		AddMenuOption( sel, "Invert Selection", "swap_vert", InvertCurrentSelection, "mesh.invert-selection", true );
 		sel.AddOption( "Select All", "select_all", () => InvokeShortcut( "mesh.select-all" ), "mesh.select-all" );
 		AddMenuOption( sel, "Hide Faces", "visibility_off", "mesh.hide-faces", true );
-		AddMenuOption( sel, "Hide Unselected Faces", "filter_center_focus", "mesh.hide-unselected-faces", true );
+		AddMenuOption( sel, "Hide Unselected Faces", "filter_center_focus", "editor.isolate-selection", true );
 
 		var util = menu.AddMenu( "Face Tools", "tune" );
 		AddMenuOption( util, "Invert Mesh", "meshtools/face_tool/flip_all_faces.png", "mesh.flip-all-faces", true );

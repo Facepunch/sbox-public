@@ -22,6 +22,14 @@ public static partial class Gizmo
 		public static Color Up => Blue;
 		public static Color Roll => Blue;
 
+		internal static Color TransformX => Settings?.GlobalSpace == false ? LocalX : Red;
+		internal static Color TransformY => Settings?.GlobalSpace == false ? LocalY : Green;
+		internal static Color TransformZ => Settings?.GlobalSpace == false ? LocalZ : Blue;
+
+		static readonly Color LocalX = "#ef5a58";
+		static readonly Color LocalY = "#52d574";
+		static readonly Color LocalZ = "#9852ff";
+
 		public static Color Selected { get; } = "#fbfbfb";
 		public static Color Hovered { get; } = "#90f1ef";
 		public static Color Active { get; } = "#ffc600";

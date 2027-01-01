@@ -140,8 +140,22 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 		return default;
 	}
 
+	bool _duplicated;
+	internal bool DuplicateOnDrag { get; private set; }
+
 	public void StartDrag()
 	{
+		if ( !DragStarted )
+			_duplicated = Gizmo.IsShiftPressed;
+		BeginDrag( _duplicated );
+	}
+
+	// Numeric edits adjust the current copy. Repeat makes another copy.
+	internal void StartAdjustment( bool repeat ) => BeginDrag( repeat && _duplicated );
+
+	void BeginDrag( bool duplicate )
+	{
+		DuplicateOnDrag = duplicate;
 		if ( !DragStarted )
 			Pivot.BeginDrag();
 
@@ -311,6 +325,9 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 {
+	[Shortcut( "mesh.lasso-select", "", typeof( SceneViewWidget ) )]
+	void LassoSelect() { }
+
 	[Shortcut( "mesh.project-mesh", "", typeof( SceneViewWidget ) )]
 	void ProjectMesh() => ProjectMeshTool.Open( tool );
 
@@ -508,9 +525,8 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 	protected virtual void RenderSelection( ToolRenderContext context )
 	{
 		context.RenderOrder = 10;
-		context.Color = Color.White;
-		context.DrawPoints( CollectionsMarshal.AsSpan( _selectedPoints ) );
 		context.Color = Color.Yellow;
+		context.DrawPoints( CollectionsMarshal.AsSpan( _selectedPoints ), 12 );
 		context.LineThickness = 4;
 		context.DrawLines( CollectionsMarshal.AsSpan( _selectedEdges ) );
 		context.LineThickness = 2;
@@ -1635,6 +1651,8 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 	//All the meshtools want the lasso selection mode
 	public override bool HasLassoSelectionMode() => true;
+
+	internal override bool WantsLasso => base.WantsLasso || EditorShortcuts.IsDown( "mesh.lasso-select" );
 
 	public override bool HasBoxSelectionMode() => true;
 

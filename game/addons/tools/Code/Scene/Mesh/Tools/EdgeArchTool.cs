@@ -22,10 +22,10 @@ public record struct EdgeArchParameters
 		set => _steps = Math.Clamp( value, 1, 32 );
 	}
 
-	[Title( "Arc Height" ), Range( -256.0f, 256.0f ), WideMode]
+	[Title( "Arc Height" ), Editor( "mesh.distance" ), Range( -256.0f, 256.0f ), WideMode]
 	public float Height { get; set; } = 16.0f;
 
-	[Title( "Arc Offset" ), Range( -256.0f, 256.0f ), WideMode]
+	[Title( "Arc Offset" ), Editor( "mesh.distance" ), Range( -256.0f, 256.0f ), WideMode]
 	public float Offset { get; set; } = 0.0f;
 
 	public EdgeArchParameters() : this( 4, 16.0f, 0.0f )

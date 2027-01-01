@@ -83,7 +83,7 @@ public static partial class Gizmo
 
 				using ( Sandbox.Gizmo.PushScope( "pitch", 0, Rotation.LookAt( Vector3.Left ) ) )
 				{
-					if ( RotateSingle( "pitch", Sandbox.Gizmo.Colors.Pitch, out var angleDelta ) )
+					if ( RotateSingle( "pitch", Sandbox.Gizmo.Colors.TransformX, out var angleDelta ) )
 					{
 						outValue += new Angles( angleDelta, 0, 0 );
 						hasValueChanged = true;
@@ -92,7 +92,7 @@ public static partial class Gizmo
 
 				using ( Sandbox.Gizmo.PushScope( "yaw", 0, Rotation.LookAt( Vector3.Up ) ) )
 				{
-					if ( RotateSingle( "yaw", Sandbox.Gizmo.Colors.Yaw, out var angleDelta ) )
+					if ( RotateSingle( "yaw", Sandbox.Gizmo.Colors.TransformY, out var angleDelta ) )
 					{
 						outValue += new Angles( 0, angleDelta, 0 );
 						hasValueChanged = true;
@@ -101,7 +101,7 @@ public static partial class Gizmo
 
 				using ( Sandbox.Gizmo.PushScope( "roll", 0, Rotation.LookAt( Vector3.Forward ) ) )
 				{
-					if ( RotateSingle( "roll", Sandbox.Gizmo.Colors.Roll, out var angleDelta ) )
+					if ( RotateSingle( "roll", Sandbox.Gizmo.Colors.TransformZ, out var angleDelta ) )
 					{
 						outValue += new Angles( 0, 0, angleDelta );
 						hasValueChanged = true;
@@ -164,11 +164,11 @@ public static partial class Gizmo
 			using var scope = PushScope( name );
 			IgnoreDepth = true;
 			using ( PushScope( "pitch", 0, Rotation.LookAt( Vector3.Left ) ) )
-				RotationAxis( "pitch", Colors.Pitch );
+				RotationAxis( "pitch", Colors.TransformX );
 			using ( PushScope( "yaw", 0, Rotation.LookAt( Vector3.Up ) ) )
-				RotationAxis( "yaw", Colors.Yaw );
+				RotationAxis( "yaw", Colors.TransformY );
 			using ( PushScope( "roll", 0, Rotation.LookAt( Vector3.Forward ) ) )
-				RotationAxis( "roll", Colors.Roll );
+				RotationAxis( "roll", Colors.TransformZ );
 			using ( PushScope( "view", 0, Transform.Rotation.Inverse * Camera.Rotation ) )
 				RotationAxis( "view", Color.White, 22, false );
 		}

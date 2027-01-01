@@ -59,6 +59,22 @@ public class HotspotTests
 	}
 
 	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void LongFacesChooseTheTiledStripWithMatchingThickness( bool vertical )
+	{
+		int[] Point( int u, int v ) => vertical ? [v, u] : [u, v];
+		var layout = Layout(
+			new() { Min = Point( 0, 0 ), Max = Point( 32768, 4096 ), Properties = new() { AllowTiling = true } },
+			new() { Min = Point( 0, 8192 ), Max = Point( 32768, 16384 ), Properties = new() { AllowTiling = true } } );
+
+		var size = vertical ? new Vector2( 32, 384 ) : new Vector2( 384, 32 );
+		Assert.IsTrue( layout.TryFindSubrect( size, 128, 0, 1, true, out var strip ) );
+		Assert.AreEqual( vertical ? 0.25f : 0f, strip.Min.x );
+		Assert.AreEqual( vertical ? 0f : 0.25f, strip.Min.y );
+	}
+
+	[TestMethod]
 	public void MatchesNonSquareMaterialsInWorldUnitsAndRespectsRotationAndTiling()
 	{
 		var rect = new RectAssetData.Subrect { Min = [0, 0], Max = [32768, 8192], Properties = new() { AllowTiling = true } };

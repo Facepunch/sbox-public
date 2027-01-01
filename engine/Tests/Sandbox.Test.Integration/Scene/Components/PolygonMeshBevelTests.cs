@@ -7,6 +7,28 @@ namespace SceneTests.Components;
 [TestClass]
 public class PolygonMeshBevelTests
 {
+	[TestMethod]
+	[DataRow( 0f )]
+	[DataRow( 1f )]
+	public void BevelFlatCornerPreservesOneFace( float shape )
+	{
+		var mesh = new PolygonMesh();
+		var vertices = mesh.AddVertices( [Vector3.Zero, new Vector3( 16, 0, 0 ), new Vector3( 16, 16, 0 ), new Vector3( 0, 16, 0 )] );
+		mesh.AddFace( vertices );
+
+		Assert.IsTrue( mesh.BevelVertices( [vertices[0]], 4, 8, shape, out var cuts ) );
+		Assert.AreEqual( 1, mesh.FaceHandles.Count() );
+		Assert.AreEqual( 12, mesh.VertexHandles.Count() );
+		Assert.AreEqual( 9, cuts.Distinct().Count() );
+
+		foreach ( var vertex in cuts )
+		{
+			var p = mesh.GetVertexPosition( vertex );
+			var distance = shape == 0 ? p.x + p.y : p.Distance( new Vector3( 4, 4, 0 ) );
+			Assert.AreEqual( 4f, distance, 0.001f );
+		}
+	}
+
 	/// <summary>
 	/// A bevel that stops partway along an edge closes each end with a corner face. Every face it adds takes the bevelled
 	/// faces' material, at one segment as at two.

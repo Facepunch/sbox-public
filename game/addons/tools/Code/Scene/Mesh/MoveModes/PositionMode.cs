@@ -68,7 +68,7 @@ public sealed class PositionMode : MoveMode
 		var delta = value.HasValue ? move - _lastMove : move;
 		if ( delta.IsNearZeroLength ) return;
 
-		tool.StartDrag();
+		tool.StartAdjustment( !value.HasValue );
 		tool.Translate( delta );
 		_lastMove = move;
 	}

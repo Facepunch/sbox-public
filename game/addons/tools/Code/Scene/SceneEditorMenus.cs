@@ -551,10 +551,17 @@ public static class SceneEditorMenus
 	{
 		using var scope = SceneEditorSession.Scope();
 
+		// The hierarchy can select objects while Face Mode is still active.
+		var selection = EditorScene.Selection.OfType<GameObject>().ToHashSet();
+		if ( selection.Count == 0 && SceneViewWidget.Current?.Tools.CurrentSubTool is MeshEditor.FaceTool )
+		{
+			MeshEditor.FaceTool.FaceSelectionWidget.HideUnselectedFaces();
+			return;
+		}
+
 		// Only siblings along the path to a selected object need to be hidden.
 		var show = new HashSet<GameObject>();
 		var parents = new HashSet<GameObject>();
-		var selection = EditorScene.Selection.OfType<GameObject>().ToHashSet();
 		foreach ( var go in selection )
 		{
 			// Reveal every selection path, but keep siblings inside selected groups visible.

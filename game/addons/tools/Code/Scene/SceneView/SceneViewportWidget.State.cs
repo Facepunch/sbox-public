@@ -261,6 +261,18 @@ public partial class SceneViewportWidget
 		_ => "Perspective"
 	};
 
+	[Shortcut( "scene.view-front", "ALT+KP_1" )]
+	void ViewFront() => SetViewMode( ViewMode.Front2d );
+
+	[Shortcut( "scene.view-side", "ALT+KP_3" )]
+	void ViewSide() => SetViewMode( ViewMode.Side2d );
+
+	[Shortcut( "scene.view-top", "ALT+KP_7" )]
+	void ViewTop() => SetViewMode( ViewMode.Top2d );
+
+	[Shortcut( "scene.view-perspective", "ALT+KP_5" )]
+	void ViewPerspective() => SetViewMode( ViewMode.Perspective );
+
 	[Shortcut( "scene.cycle-viewmode", "CTRL+SPACE" )]
 	public void CycleViewmode() => SetViewMode( (ViewMode)(((int)State.View + 1) % ((int)ViewMode.Flat2d + 1)) );
 

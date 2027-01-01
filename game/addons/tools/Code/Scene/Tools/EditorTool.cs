@@ -120,7 +120,7 @@ public class EditorTool : IDisposable
 		{
 			if ( Manager.IsCurrentViewFocused )
 			{
-				if ( HasLassoSelectionMode() && (IsLassoSelecting || (Gizmo.IsAltPressed && (Gizmo.IsShiftPressed || Gizmo.IsCtrlPressed) && Gizmo.IsLeftMouseDown && Gizmo.Pressed.CursorDelta.Length > 0.1f)) )
+				if ( HasLassoSelectionMode() && (IsLassoSelecting || (Gizmo.IsLeftMouseDown && Gizmo.Pressed.CursorDelta.Length > 0.1f && WantsLasso)) )
 				{
 					UpdateLassoSelection();
 				}
@@ -334,6 +334,8 @@ public class EditorTool : IDisposable
 	/// If true then this mode uses lasso selection (Alt+Shift+Drag to add, Alt+Ctrl+Drag to remove)
 	/// </summary>
 	public virtual bool HasLassoSelectionMode() => false;
+
+	internal virtual bool WantsLasso => Gizmo.IsAltPressed && (Gizmo.IsShiftPressed || Gizmo.IsCtrlPressed);
 
 	Vector2? _boxStart;
 	List<Vector2> _lassoPoints = new();
