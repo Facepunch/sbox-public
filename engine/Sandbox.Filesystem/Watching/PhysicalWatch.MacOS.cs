@@ -76,7 +76,6 @@ internal static partial class PhysicalWatch
 		public const uint FlagItemCreated = 0x100;
 		public const uint FlagItemRemoved = 0x200;
 		public const uint FlagItemRenamed = 0x800;
-		const uint FlagItemModified = 0x1000;
 		const uint FlagItemIsFile = 0x10000;
 		public const uint FlagItemIsDir = 0x20000;
 
@@ -193,13 +192,16 @@ internal static partial class PhysicalWatch
 		// immediate rewrite coalesced with a write from before the watch.
 		bool PredatesWatch( string path, uint flags )
 		{
-			if ( (flags & FlagItemIsFile) == 0 || (flags & (FlagItemCreated | FlagItemModified)) == 0 ) return false;
-			if ( (flags & (FlagMustScanSubDirs | FlagRootChanged | FlagItemRemoved | FlagItemRenamed)) != 0 ) return false;
+			if ( (flags & FlagItemIsFile) == 0 ) return false;
+			if ( (flags & (FlagMustScanSubDirs | FlagRootChanged)) != 0 ) return false;
 
 			const ushort ATTR_BIT_MAP_COUNT = 5;
 			const uint ATTR_CMN_CHGTIME = 0x800;
 			const uint FSOPT_NOFOLLOW = 1;
 			var attributes = new AttributeList { BitmapCount = ATTR_BIT_MAP_COUNT, Common = ATTR_CMN_CHGTIME };
+
+			// An atomic save can report a write as a rename, or combine it with a removal.
+			// If the file really went away, the lookup fails and we deliver the event.
 			if ( getattrlist( path, ref attributes, out var time, (nuint)sizeof( ChangeTime ), FSOPT_NOFOLLOW ) != 0 ) return false;
 
 			// Keep the event if the filesystem only reports whole seconds.
