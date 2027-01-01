@@ -323,6 +323,8 @@ internal sealed partial class SurfaceCompiler
 				header.AppendLine( "[TwoLobeSpecular]" );
 		}
 		if ( usesMeshColor ) header.AppendLine( "[Stream( Stream.Color )]" );
+		if ( usesPaintTint ) header.AppendLine( "[Stream( Stream.VertexPaintTint ), ShaderFlag( \"VertexPaintUIPickColor\" )]" );
+		if ( usesPaintBlend ) header.AppendLine( "[Stream( Stream.VertexPaintBlend ), ShaderFlag( \"VertexPaintUI4Layer\" )]" );
 		if ( ReadsFrameBuffer ) header.AppendLine( "[ShaderFlag( \"bWantsFBCopyTexture\" )]" );
 		if ( usesDerivatives ) header.AppendLine( "[ShaderFlag( \"ScreenDerivatives\" )]" );
 		if ( !preview && settings.Faces == RenderFace.Both ) header.AppendLine( "[TwoSided]" );
@@ -460,13 +462,14 @@ internal sealed partial class SurfaceCompiler
 	private void WriteVertex( GraphNode material )
 	{
 		var displaced = previewSocket == null && HasMaterialWire( material, "PositionOffset" );
-		if ( !displaced && objectSpaceVaryings == null ) return;
+		if ( !displaced && objectSpaceVaryings == null && !usesPaintTint ) return;
 		vertexStage = true;
 		BeginStage();
 		body.AppendLine( "    public void Vertex( inout WorldVertexInput i, inout Varyings varyings )" );
 		body.AppendLine( "    {" );
 		if ( objectSpaceVaryings != null )
 			foreach ( var field in objectSpaceVaryings ) body.AppendLine( $"        varyings.{field} = i.{field};" );
+		if ( usesPaintTint ) body.AppendLine( "        if ( varyings.PaintTint.a == 0 ) varyings.PaintTint = 1;" );
 		if ( displaced )
 		{
 			Program?.BeginVertex();

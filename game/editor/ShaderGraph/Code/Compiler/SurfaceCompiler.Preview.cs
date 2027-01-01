@@ -278,6 +278,8 @@ internal sealed partial class SurfaceCompiler
 						return Call( width );
 					case "VertexColor":
 						return Emit( width == 1 ? "VertexAlpha" : key, width );
+					case "VertexPaint":
+						return Emit( key + output, width );
 					case "Depth":
 						return Emit( key, width, [Input( "UV", "ScreenPosition", 2 ), Option( CameraNodes.DepthUnits.Name )] );
 					case "LinearDepth":

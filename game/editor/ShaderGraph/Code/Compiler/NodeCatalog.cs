@@ -313,7 +313,8 @@ internal static class NodeCatalog
 		new( "WorldNormal", [], Result, (_, _, _) => new( "i.Normal", 3 ), ResultWidth: 3, Category: "Input" )
 		{ Domain = NodeDomain.Surface, Description = "Read the surface normal in world space. Use it to mask surfaces by slope." },
 		new( "VertexColor", [], ["RGB", "Alpha"], (c, _, output) => c.MeshColor( output ), OutputWidths: [3, 1], Category: "Input" )
-		{ Domain = NodeDomain.Surface, Description = "Read the mesh's painted vertex colors and alpha, interpolated across each triangle." },
+		{ Domain = NodeDomain.Surface, Description = "Read the vertex colors and alpha imported with a model, interpolated across each triangle." },
+		SurfaceCompiler.VertexPaintNode,
 		new( "Tint", [], ["RGBA"], (_, _, _) => new( "i.VertexTint", 4 ), ResultWidth: 4, Category: "Input" )
 		{ Domain = NodeDomain.Surface, PixelOnly = true, Description = "Read the model tint, including alpha. Multiply it into the surface color to apply the tint." },
 		new( "WorldTangent", [], ["U", "V"], (_, _, axis) => new( axis == "U" ? "i.TangentU" : "i.TangentV", 3 ), ResultWidth: 3, Category: "Input" )
