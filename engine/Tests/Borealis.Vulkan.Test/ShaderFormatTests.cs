@@ -1,4 +1,5 @@
 using Borealis.Content;
+using Borealis.ShaderRuntime;
 using Borealis.Slang;
 using System.IO;
 
@@ -69,6 +70,75 @@ public class ShaderFormatTests
 			File.WriteAllText( vfx, "#include \"sbox/pass.slangh\"\nMode( Default );\n" );
 			File.SetLastWriteTimeUtc( vfx, DateTime.UtcNow.AddMinutes( 1 ) );
 			Assert.AreEqual( ShaderFileKind.Slang, ShaderFormat.Classify( vfx ) );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>What a shader declares says whether materials can be made with it, which is what the material editor's picker lists.</summary>
+	[TestMethod]
+	public void MaterialShadersAreToldByWhatTheyDeclare()
+	{
+		static bool Material( string text ) => ShaderFormat.IsMaterialShader( "x.shader", text );
+		const string Entries = "[shader( \"vertex\" )] float4 MainVs() : SV_Position { return 0; }\n[shader( \"pixel\" )] float4 MainPs() : SV_Target0 { return 1; }\n";
+		const string Kernel = "[shader( \"compute\" )] [numthreads( 8, 8, 1 )] void MainCs() {}\n";
+
+		Assert.IsTrue( Material( "import sbox.surface.v1;\npublic struct S : ISurface {}\n" ), "a surface, with or without fields" );
+		Assert.IsTrue( Material( "[Material] struct P { float X; };\n" + Entries ), "a raw material module" );
+		Assert.IsFalse( Material( "import sbox.surface.v1;\n[Hide, TwoSided]\npublic struct S : ISurface {}\n" ), "a hidden surface" );
+		Assert.IsTrue( Material( "import sbox.surface.v1;\n// [Hide]\npublic struct S : ISurface {}\n" ), "a comment hides nothing" );
+
+		Assert.IsFalse( Material( "import sbox.compute.v1;\n" + Kernel ), "compute" );
+		Assert.IsFalse( Material( "import sbox.post.v1;\npublic struct P : IPostProcess { public float4 Shade( PostInput i ) { return 1; } }\n" ), "a post effect" );
+		Assert.IsFalse( Material( "import sbox.pass.v1;\n[Feature] bool Lit;\nfloat Amount = 1;\n" + Entries ), "a pass the draw sets up" );
+		Assert.IsTrue( Material( "import sbox.pass.v1;\n[Group( \"Grid\" ), Range( 0, 1 )] float Amount = 1;\n" + Entries ), "a pass with material values" );
+
+		// Neither of the older forms says what it's for
+		const string Pass = "#include \"sbox/pass.slangh\"\nMode( Forward );\n";
+		Assert.IsTrue( Material( Pass + Entries ) );
+		Assert.IsFalse( Material( Pass + Kernel ) );
+		Assert.IsFalse( Material( "// HEADER: DevShader = true;\n" + Pass + Entries ) );
+		Assert.IsTrue( Material( "// HEADER: DevShader = false;\n" + Pass + Entries ) );
+		Assert.IsTrue( Material( "HEADER\n{\n\tDescription = \"x\";\n}\nPS\n{\n}\n" ) );
+		Assert.IsFalse( Material( "HEADER\n{\n\tDevShader = true;\n}\nPS\n{\n}\n" ) );
+		Assert.IsFalse( Material( "COMMON\n{\n}\nCS\n{\n}\n" ) );
+
+		Assert.IsFalse( Material( "" ) );
+	}
+
+	/// <summary>The engine shaders every project's material editor lists. A pass, tool or stand-in surface turning up here needs hiding.</summary>
+	[TestMethod]
+	public void EngineMaterialShadersAreTheOnesToPick()
+	{
+		var shaders = Path.Combine( Checkout(), "game", "core", "shaders" );
+		var listed = Directory.GetFiles( shaders, "*.shader", SearchOption.AllDirectories ).Where( ShaderFormat.IsMaterialShaderFile )
+			.Select( f => Path.GetRelativePath( shaders, f ).Replace( '\\', '/' ).Replace( ".shader", "" ) ).Order( StringComparer.Ordinal );
+
+		Assert.AreEqual( "blendable eyeball foliage fur glass line skin sky standard static_overlay vertex_color water water_simple", string.Join( ' ', listed ) );
+	}
+
+	/// <summary>A shader shipped compiled, without its source, is told by the module it embeds.</summary>
+	[TestMethod]
+	public void CompiledMaterialShadersAreToldByTheSourceTheyEmbed()
+	{
+		var folder = Path.Combine( Path.GetTempPath(), $"borealis-format-{Guid.NewGuid():N}" );
+		Directory.CreateDirectory( folder );
+		try
+		{
+			bool Material( string name, string text )
+			{
+				var path = Path.Combine( folder, name + SlangOutput.Suffix );
+				var source = text is null ? null : new ShaderSourceBundle { ApiLevel = 1, Files = [(name, text), ("shared.slangh", "import sbox.surface.v1;\npublic struct S : ISurface {}\n")] };
+				File.WriteAllBytes( path, PrecompiledShaderArchive.Write( new RuntimeShader { Name = name }, source ) );
+				return ShaderFormat.IsMaterialShaderFile( path );
+			}
+
+			Assert.IsTrue( Material( "surface.shader", "import sbox.surface.v1;\npublic struct S : ISurface {}\n" ) );
+			Assert.IsFalse( Material( "post.shader", "import sbox.post.v1;\npublic struct P : IPostProcess {}\n" ), "only its module counts" );
+			Assert.IsTrue( Material( "sourceless.shader", null ), "can't be told, so it's listed" );
+			Assert.IsFalse( ShaderFormat.IsMaterialShaderFile( Path.Combine( folder, "missing.shader" ) ) );
 		}
 		finally
 		{

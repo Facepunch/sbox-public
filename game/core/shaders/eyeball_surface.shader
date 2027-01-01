@@ -1,7 +1,7 @@
 import sbox.surface.v1;
 import eyeball.eyeball_surface_layers;
 
-[Features( FeatureSet.None ), VertexLayout( VertexLayout.None ), Subsurface( SubsurfaceModel.Wrap )]
+[Hide, Features( FeatureSet.None ), VertexLayout( VertexLayout.None ), Subsurface( SubsurfaceModel.Wrap )]
 public struct Eyeball : ISurface
 {
 	[Group( "Features" ), Source( "F_SELF_ILLUM" )] bool UseSelfIllum;

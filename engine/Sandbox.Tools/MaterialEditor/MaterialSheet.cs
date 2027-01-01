@@ -442,7 +442,7 @@ public sealed partial class MaterialSheet : Panel
 		var box = _body.AddChild<Panel>( "shader" );
 		var property = Property<string>( "shader", "Shader", "The shader the material is drawn with",
 			() => Session.ResolvedShader ?? ShaderSource( Session.Document.Shader ), value => { if ( !string.IsNullOrWhiteSpace( value ) ) Session.Document.Shader = value; },
-			new ShaderAssetPathAttribute() );
+			new MaterialShaderPathAttribute() );
 
 		if ( BaseControl.CreateFor( property ) is { } control ) box.AddChild( control );
 		return box;
@@ -665,10 +665,12 @@ public sealed partial class MaterialSheet : Panel
 		row.Initialize( property );
 		return row;
 	}
+}
 
-	/// <summary>A shader for the shader row's picker.</summary>
-	sealed class ShaderAssetPathAttribute : AssetPathAttribute
-	{
-		public override string AssetTypeExtension => "shader";
-	}
+/// <summary>
+/// The path of a material's shader. Its picker only lists shaders materials can be made with (<see cref="Asset.IsMaterialShader"/>).
+/// </summary>
+public sealed class MaterialShaderPathAttribute : AssetPathAttribute
+{
+	public override string AssetTypeExtension => "shader";
 }

@@ -66,9 +66,6 @@ public abstract class SimplePicker : AssetPicker
 		_assetList.ItemScrollEnter = OnItemScrollEnter;
 		_assetList.ItemScrollExit = OnItemScrollExit;
 
-		Log.Info( $"Searching for {_search.Value} type:{AssetType.FileExtension} showCloud:{_showCloud.ToString()}" );
-
-
 		Refresh();
 	}
 
@@ -83,7 +80,7 @@ public abstract class SimplePicker : AssetPicker
 		var items = new List<IAssetListEntry>();
 
 		if ( _tabSelect.SelectedIndex == 0 || !_showCloudTab )
-			items.AddRange( AssetSystem.All.Where( x => x.AssetType == AssetType && x.RelativePath.Contains( _search.Value ) && !ShouldFilterAsset( x ) ).Select( x => new AssetEntry( x ) ) );
+			items.AddRange( AssetSystem.All.Where( x => x.AssetType == AssetType && x.RelativePath.Contains( _search.Value, StringComparison.OrdinalIgnoreCase ) && !ShouldFilterAsset( x ) ).Select( x => new AssetEntry( x ) ) );
 
 		if ( _tabSelect.SelectedIndex == 1 || (!_showCloudTab && _showCloud && !string.IsNullOrEmpty( _search.Value )) )
 		{
@@ -94,9 +91,10 @@ public abstract class SimplePicker : AssetPicker
 			items.AddRange( result.Packages.Select( x => new PackageEntry( x ) ) );
 		}
 
-		_assetList.SetItems( items.OrderBy( x => x.Name ) );
-
+		_assetList.SetItems( Sort( items ) );
 	}
+
+	protected virtual IEnumerable<IAssetListEntry> Sort( IEnumerable<IAssetListEntry> items ) => items.OrderBy( x => x.Name );
 
 	public override void Show()
 	{
