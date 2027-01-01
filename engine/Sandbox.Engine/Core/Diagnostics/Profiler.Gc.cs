@@ -36,7 +36,7 @@ internal static partial class Profiler
 		GcPauseListener listener = null;
 		try
 		{
-			listener = new GcPauseListener( Native.Frequency() );
+			listener = new GcPauseListener( Native.Frequency(), _gcPauseScopes );
 			listener.Calibrate();
 			return listener;
 		}
@@ -57,7 +57,7 @@ internal static partial class Profiler
 		var (pauses, allocations, cutoff) = listener.Finish( end );
 		allocationCutoff = cutoff;
 
-		var scopes = _gcPauseScopes;
+		var scopes = listener.Scopes;
 
 		// The lane and its sites only exist in captures that had a pause
 		var state = new ThreadState { Info = new NativeThread { Id = 0, Key = GcThreadKey } };
@@ -319,8 +319,12 @@ internal static partial class Profiler
 
 		ulong _lastSeen;
 
-		public GcPauseListener( ulong frequency )
+		// Capture finalization runs on a worker that can outlive this native registry.
+		public readonly uint[] Scopes;
+
+		public GcPauseListener( ulong frequency, uint[] scopes )
 		{
+			Scopes = scopes;
 			// Events delivered by the base constructor are ignored until the clocks are paired
 			_ticksPerDateTimeTick = frequency / (double)TimeSpan.TicksPerSecond;
 			_syncTime = DateTime.UtcNow;

@@ -64,6 +64,9 @@ internal sealed class MacTestAppSystem : TestAppSystem
 		{
 			var name = Path.GetFileName( file );
 			var copy = Path.Combine( destination, name );
+
+			// tier0 locates modules beside itself and registers commands of its own.
+			// Profiler.Initialize also renews the IDs from its native profiler registry.
 			if ( name is not ("libengine2.dylib" or "libtier0.dylib" or "libfilesystem_stdio.dylib" or
 				"libmaterialsystem2.dylib" or "libschemasystem.dylib" or "libmeshsystem.dylib" or "libanimationsystem.dylib") )
 			{

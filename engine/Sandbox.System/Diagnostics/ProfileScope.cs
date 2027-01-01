@@ -11,7 +11,13 @@ public sealed class ProfileScope
 {
 	readonly string _name, _file;
 	readonly int _line;
-	int _id;
+	int _id, _registeredGeneration;
+
+	// Scopes and worker threads can outlive the native registry they registered with.
+	static int _generation = 1;
+	[ThreadStatic] static int t_attachedGeneration;
+
+	internal static void ResetRegistrations() => Interlocked.Increment( ref _generation );
 
 	/// <summary>
 	/// Define a reusable scope for a fixed operation at the caller's source location.
@@ -61,26 +67,30 @@ public sealed class ProfileScope
 
 	ulong Begin( string label )
 	{
-		var id = Volatile.Read( ref _id );
-		if ( id == 0 ) id = Register();
+		var generation = Volatile.Read( ref _generation );
+		var id = Volatile.Read( ref _registeredGeneration ) == generation ? _id : Register( generation );
 		if ( id < 0 ) return 0;
-		if ( !t_attached && ProfileServices.IsRecording() && !Attach() ) return 0;
+		if ( t_attachedGeneration != generation && ProfileServices.IsRecording() && !Attach( generation ) ) return 0;
 		return ProfileServices.Begin( (uint)id, ProfileServices.Label( label ) );
 	}
 
-	[ThreadStatic] static bool t_attached;
-
 	// Begin runs without a GC transition, so a recording thread's ring is claimed and allocated here first
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	static bool Attach() => t_attached = ProfileServices.AttachThread();
+	static bool Attach( int generation )
+	{
+		if ( !ProfileServices.AttachThread() ) return false;
+		t_attachedGeneration = generation;
+		return true;
+	}
 
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	int Register()
+	int Register( int generation )
 	{
 		// Native registration deduplicates racing threads and hotloaded copies
 		var id = (int)ProfileServices.RegisterScope( _name, _file, _line );
 		if ( id == 0 ) id = -1; // Registry full, don't retry every time
-		Volatile.Write( ref _id, id );
+		_id = id;
+		Volatile.Write( ref _registeredGeneration, generation );
 		return id;
 	}
 
