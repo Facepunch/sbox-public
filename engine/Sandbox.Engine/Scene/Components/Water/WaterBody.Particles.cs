@@ -81,5 +81,6 @@ public sealed partial class WaterBody
 		attributes.Set( "ParticleWaterDepth", WorldDepth );
 		attributes.Set( "ParticleFog", new Vector3( UnderwaterFogNearDistance, UnderwaterFogAttenuationDistance, UnderwaterFogMaximumOpacity ) );
 		SetWaveAttributes( attributes );
+		BindCutoutAttributes( attributes );
 	}
 }

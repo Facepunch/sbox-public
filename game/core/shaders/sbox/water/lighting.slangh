@@ -169,6 +169,8 @@ float WaterPlanarVisibility( float2 uv )
 
 	float3 mirrored = g_vCameraPositionWs + Vector3VsToWs( point * float3( -1, 1, 1 ) );
 	float3 world = mirrored - 2 * dot( mirrored - Origin, SurfaceNormal ) * SurfaceNormal;
+	if ( WaterIsCutOut( world ) )
+		return 1;
 	float3 local = WaterLocal( world );
 	if ( !ReflectionWaterInfinite && any( abs( local.xy ) > ReflectionWaterHalfSize ) )
 		return 1;

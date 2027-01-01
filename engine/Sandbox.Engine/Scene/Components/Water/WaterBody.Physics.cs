@@ -53,6 +53,9 @@ public sealed partial class WaterBody
 	/// </summary>
 	bool IntersectsFluid( BBox bounds )
 	{
+		if ( IsCutOut( bounds.Center ) )
+			return false;
+
 		var point = ToSurface( bounds.Center );
 		float height = SampleHeight( point );
 		float radius = Vector3.Dot( bounds.Extents, WorldRotation.Up.Abs() );

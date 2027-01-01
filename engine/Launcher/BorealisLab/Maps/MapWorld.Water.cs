@@ -340,6 +340,7 @@ internal sealed partial class MapWorld
 			a.Set( "ReflectionWaterHalfSize", half );
 			a.Set( "ReflectionWaterInfinite", ocean );
 			a.Set( "WaterOverlayCount", 0 );
+			a.Set( "WaterCutoutCount", 0 );
 
 			// The view sees the water when its bounds, waves included, are in the frustum
 			var bounds = Object.Mesh.Bounds;

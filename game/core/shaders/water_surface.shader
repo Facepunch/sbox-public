@@ -17,7 +17,7 @@ public struct WaterVaryings
 	nointerpolation float Underside;
 }
 
-[Features( FeatureSet.None ), DiffuseTwoSided]
+[Features( FeatureSet.None ), DiffuseTwoSided, AlphaTest]
 public struct Water : ISurface
 {
 	public typealias VertexInput = WaterVertex;
@@ -179,11 +179,16 @@ public struct Water : ISurface
 		return normal;
 	}
 
-	/// The alpha-tested depth pass uses opacity for sample coverage.
+	/// The alpha-tested depth pass uses opacity for sample coverage and discards cutout holes.
 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
 		float3 normal = WaveNormal( i, o.Roughness );
 		o.Normal = i.Varyings.Underside > 0.5 ? -normal : normal;
+		if ( WaterIsCutOut( i.Position ) )
+		{
+			o.Opacity = 0;
+			o.Coverage = 0;
+		}
 	}
 
 	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
@@ -192,6 +197,13 @@ public struct Water : ISurface
 		float3 normal = WaveNormal( i, o.Roughness );
 		o.Normal = underwater ? -normal : normal;
 		float4 overlay = SampleWaterOverlays( i.Varyings.Point, normal, o.Roughness );
+		// Clip after screen derivatives in WaveNormal and SampleWaterOverlays have run uniformly.
+		if ( WaterIsCutOut( i.Position ) )
+		{
+			o.Opacity = 0;
+			o.Coverage = 0;
+			return 0;
+		}
 
 		float3 position = i.Position;
 		float3 view = WaterSurfaceToEye( i, position );

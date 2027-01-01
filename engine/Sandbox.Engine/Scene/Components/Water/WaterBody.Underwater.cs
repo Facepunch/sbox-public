@@ -115,7 +115,7 @@ public sealed partial class WaterBody
 	internal bool ContainsViewBounds( Vector3 position )
 	{
 		return Active && WorldScale.x != 0 && WorldScale.y != 0 && WorldScale.z != 0
-			&& InFootprint( position ) && SurfaceDistance( position ) >= -WorldDepth;
+			&& InFootprint( position ) && SurfaceDistance( position ) >= -WorldDepth && !IsCutOut( position );
 	}
 
 	/// <summary>
