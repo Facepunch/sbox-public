@@ -2,6 +2,7 @@
 	<PropertyGroup>
 		<TargetFramework>netstandard2.0</TargetFramework>
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<DebugType>full</DebugType>
 		<LangVersion>15</LangVersion>
 		<EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>

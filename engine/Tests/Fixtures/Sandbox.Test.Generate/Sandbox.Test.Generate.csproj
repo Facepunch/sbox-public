@@ -5,6 +5,7 @@
 	<PropertyGroup>
 		<IsTestProject>false</IsTestProject>
 		<NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<OutputType>Exe</OutputType>
 	</PropertyGroup>
 

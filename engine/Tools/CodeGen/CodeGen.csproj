@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
+    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	<OutputPath>bin</OutputPath>
 	<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 	<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>

@@ -9,16 +9,9 @@
     <AssemblyName>Sandbox.Compiling</AssemblyName>
     <PackageId>Sandbox.Compiling</PackageId>
     <NoWarn>1701;1702;1591;RS2008</NoWarn>
+    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	<LangVersion>latest</LangVersion>
 	<SatelliteResourceLanguages></SatelliteResourceLanguages>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>

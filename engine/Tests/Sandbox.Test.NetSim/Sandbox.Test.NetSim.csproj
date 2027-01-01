@@ -6,6 +6,10 @@
 		Code generation runs on this project like on Sandbox.Engine, so [Sync] and [Rpc] in the workload components are real.
 	-->
 
+	<PropertyGroup>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<PackageReference Include="Facepunch.ActionGraphs" />
 	</ItemGroup>

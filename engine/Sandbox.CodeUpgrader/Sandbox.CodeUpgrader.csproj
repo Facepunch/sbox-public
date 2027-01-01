@@ -6,6 +6,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AssemblyName>Sandbox.CodeUpgrader</AssemblyName>
     <NoWarn>1701;1702;1591;RS1038;RS2008</NoWarn>
+    <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	<LangVersion>11</LangVersion>
 	<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
   </PropertyGroup>
