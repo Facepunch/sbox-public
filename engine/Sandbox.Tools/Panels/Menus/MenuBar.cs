@@ -22,6 +22,16 @@ public partial class MenuBar : Widget
 
 	List<Menu> Menus = new();
 
+	/// <summary>
+	/// Whether there's anything on the bar.
+	/// </summary>
+	internal bool HasItems => _items.Count > 0;
+
+	/// <summary>
+	/// Something was added to the bar, taken off it or changed.
+	/// </summary>
+	internal Action ItemsChanged { get; set; }
+
 	public MenuBar( Widget parent ) : base( false )
 	{
 		_items = new OptionList( OnItemsChanged );
@@ -167,6 +177,7 @@ public partial class MenuBar : Widget
 
 		UpdateGeometry();
 		Update();
+		ItemsChanged?.Invoke();
 	}
 
 	private protected override void OnStyleChanged()
