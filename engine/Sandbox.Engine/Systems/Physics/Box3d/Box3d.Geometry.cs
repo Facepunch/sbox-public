@@ -200,6 +200,7 @@ internal struct b3SATCache
 
 unsafe partial class Box3d
 {
+	[LibraryImport( Library ), SuppressGCTransition] internal static partial b3ShapeType b3Shape_GetType( b3ShapeId shapeId );
 	[LibraryImport( Library ), SuppressGCTransition] internal static partial b3Sphere b3Shape_GetSphere( b3ShapeId shapeId );
 	[LibraryImport( Library ), SuppressGCTransition] internal static partial b3Capsule b3Shape_GetCapsule( b3ShapeId shapeId );
 	[LibraryImport( Library ), SuppressGCTransition] internal static partial b3HullData* b3Shape_GetHull( b3ShapeId shapeId );
