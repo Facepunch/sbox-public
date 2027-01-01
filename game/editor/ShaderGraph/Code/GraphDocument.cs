@@ -46,6 +46,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		childrenByParent = null;
 		if ( kind == GroupType && model.GroupSource != model.Id ) History.UpdateInstances = UpdateInstances;
 		if ( kind == "SubgraphNode" ) hasFunctionCalls = true;
+		if ( kind == "SceneColor" ) sceneColorCount++;
 		if ( kind == ChannelNodes.Append.Name ) (appends ??= new()).Add( model );
 		if ( model.IsOutput ) outputs.Add( model );
 		if ( kind is "SubgraphInput" or "FunctionResult" ) InterfaceChanged( model );
@@ -296,6 +297,7 @@ internal sealed partial class GraphDocument : IShaderGraph
 		byId.Remove( model.Id );
 		childrenByParent = null;
 		if ( model.Kind == "SubgraphNode" ) hasFunctionCalls = null;
+		if ( model.Kind == "SceneColor" ) sceneColorCount--;
 		if ( model.Kind == ChannelNodes.Append.Name && appends.Remove( model ) && appends.Count == 0 ) constraints = null;
 		if ( model.IsOutput ) outputs.Remove( model );
 		if ( model.Kind is "SubgraphInput" or "FunctionResult" ) InterfaceChanged( model );
@@ -374,6 +376,11 @@ internal sealed partial class GraphDocument : IShaderGraph
 		if ( model.Source( port ).HasValue ) throw new ArgumentException( $"Disconnect {port} before changing its default." );
 		if ( values.Length != input.Width || !GraphNumbers.AreFinite( values ) )
 			throw new ArgumentException( $"Supply {input.Width} finite components for {port}." );
+		if ( input.MaxIndex is int max && float.IsInteger( values[0] ) )
+		{
+			History.SetInput( this, model, input, [Math.Clamp( values[0], 0, max )] );
+			return;
+		}
 		if ( input.IsInteger && !ShaderInput.ValidIntegers( values, input.IsIndex ) )
 		{
 			// A vector edit can leave an older fractional component untouched.

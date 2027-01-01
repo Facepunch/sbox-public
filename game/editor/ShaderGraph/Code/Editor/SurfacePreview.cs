@@ -871,7 +871,7 @@ internal sealed partial class SurfacePreview : IDisposable
 				SyncFunctionDrafts();
 				lock ( dependencies ) dependencies.Clear();
 				var output = target;
-				var surface = Flat && document.HasSurfaceSettings
+				var surface = Flat && document.HasSurfaceSettings && !document.RequiresTranslucency
 					? new SurfaceSettings( NodeDomain.OpaqueOrMasked, ShadingModel.Unlit, BlendMode.Opaque )
 					: document.Surface;
 				var functionPath = FunctionPath;

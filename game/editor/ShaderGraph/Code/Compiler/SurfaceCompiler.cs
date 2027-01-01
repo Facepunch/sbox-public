@@ -299,7 +299,7 @@ internal sealed partial class SurfaceCompiler
 			WriteLightingHook( material, MaterialInputs.Light, "float3 Light( SurfaceOutput o, SurfaceInput<Varyings> i, LightSample light )" );
 			WriteLightingHook( material, MaterialInputs.Composite, "float4 Composite( float4 shaded, SurfaceOutput o, SurfaceInput<Varyings> i )" );
 		}
-		if ( Program != null && !Program.Finish( lit ) ) Program = null;
+		if ( Program != null && !Program.Finish( lit, blendMode ) ) Program = null;
 		WriteVertex( material );
 		body.Append( '}' );
 		WriteTextureFields();

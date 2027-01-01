@@ -42,6 +42,7 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 	public bool IsRgb { get; init; }
 	/// <summary>Edit unplugged components as non-negative integers. Connected values retain their precision.</summary>
 	public bool IsIndex { get; init; }
+	internal int? MaxIndex { get; init; }
 	/// <summary>Increment when scrubbing an unplugged value. Zero uses continuous adjustment. Indices always step by one.</summary>
 	public float DragStep { get => IsInteger ? 1 : field; init; }
 
@@ -126,6 +127,7 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 
 		if ( count == 1 )
 		{
+			if ( MaxIndex is int max ) values[0] = Math.Clamp( values[0], 0, max );
 			values.Fill( values[0] );
 			return 1;
 		}

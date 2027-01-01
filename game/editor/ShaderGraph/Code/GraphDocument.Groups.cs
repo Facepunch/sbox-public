@@ -91,7 +91,7 @@ internal sealed partial class GraphDocument
 			if ( node.IsOutput ) throw new InvalidDataException( "The graph output must stay in its document." );
 			if ( node.Kind == "SubgraphInput" && !IsSubgraph )
 				throw new InvalidDataException( "Function inputs can only be pasted into a function." );
-			if ( NodeCatalog.Find( node.Kind ) is {} type && !type.Supports( Domain ) )
+			if ( NodeCatalog.Find( node.Kind ) is {} type && !type.CanAddTo( this ) )
 				throw new InvalidDataException( $"{type.DisplayName} is unavailable in this graph." );
 
 			PrepareLayout( node );

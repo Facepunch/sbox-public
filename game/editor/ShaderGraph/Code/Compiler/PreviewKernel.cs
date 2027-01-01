@@ -94,6 +94,8 @@ internal sealed class PreviewKernel
 		var pixel = post ? "i.Position" : "i.ScreenPosition";
 		var size = post ? "g_vViewportSize" : "i.ViewportSize";
 		var uv = post ? "i.Uv" : "((i.ScreenPosition.xy - i.ViewportOffset) / i.ViewportSize)";
+		functions.AppendLine( SurfaceCompiler.SceneSizeFunction );
+		Add( "SceneSize", SurfaceCompiler.SceneSize( post ), "" );
 		Add( "SceneUV", post ? "float4( i.Uv, 0, 0 )" : "float4( i.ScreenUv, 0, 0 )", "" );
 		var addressed = "float2( addressUV( a.x, uint( b.x ) ), addressUV( a.y, uint( c.x ) ) )";
 		Add( "SceneColor", post ? $"g_tPostSceneColor.Sample( g_sAniso, {addressed} )" :

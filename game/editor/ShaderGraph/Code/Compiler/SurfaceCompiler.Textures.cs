@@ -47,8 +47,40 @@ internal sealed partial class SurfaceCompiler
 		  SettingsKey = settingsKey, Preview = settingsKey == null ? ChoicePreview.Uniform : ChoicePreview.Declaration };
 
 	internal bool ReadsFrameBuffer { get; private set; }
-	internal Value SceneColor( GraphNode node )
+	internal const string SceneSizeFunction = """
+		float4 sg_sceneSize( Texture2D image, float2 uvScale )
+		{
+		    uint w, h;
+		    image.GetDimensions( w, h );
+		    float2 size = round( float2( w, h ) * uvScale );
+		    return float4( size, 1.0 / size );
+		}
+		""";
+
+	// The frame-buffer copy can extend beyond the view. Measure only the region sampled by screen UVs.
+	internal static string SceneSize( bool post ) => post
+		? "sg_sceneSize( g_tPostSceneColor, 1.0 )"
+		: "sg_sceneSize( sg_frameBuffer, i.FrameBufferUvScale )";
+
+	internal static int SceneSizeChannel( string output ) => output switch
 	{
+		"Width" => 0, "Height" => 1, "TexelWidth" => 2, "TexelHeight" => 3,
+		_ => throw new ArgumentOutOfRangeException( nameof(output) )
+	};
+
+	internal Value SceneColor( GraphNode node, string output )
+	{
+		if ( !PostProcess && !surface.ReadsFrameBuffer )
+		{
+			surface.ReadsFrameBuffer = true;
+			surface.fields.AppendLine( "    [Engine( EngineResource.FrameBufferCopy )] Texture2D sg_frameBuffer;" );
+		}
+		if ( output != "Result" )
+		{
+			Declare( "sg_sceneSize", SceneSizeFunction );
+			return new( $"{SceneSize( PostProcess )}[{SceneSizeChannel( output )}]", 1 );
+		}
+
 		var uv = ConnectedInput( node, "Coords" )?.As( 2 ) ?? (PostProcess ? "i.Uv" : "i.ScreenUv");
 		string Address( ShaderChoice choice, string axis )
 		{
@@ -64,11 +96,6 @@ internal sealed partial class SurfaceCompiler
 		}
 		var coords = $"float2( {Address( SceneAddressModes[0], "x" )}, {Address( SceneAddressModes[1], "y" )} )";
 		if ( PostProcess ) return new( $"g_tPostSceneColor.Sample( g_sAniso, {coords} ).rgb", 3 );
-		if ( !surface.ReadsFrameBuffer )
-		{
-			surface.ReadsFrameBuffer = true;
-			surface.fields.AppendLine( "    [Engine( EngineResource.FrameBufferCopy )] Texture2D sg_frameBuffer;" );
-		}
 		return new( $"sg_frameBuffer.Sample( g_MaterialFiltering, {coords} * i.FrameBufferUvScale ).rgb", 3 );
 	}
 

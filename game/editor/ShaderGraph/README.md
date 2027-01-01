@@ -241,8 +241,8 @@ Custom Slang reads the source texture in previews. Material image processors run
 
 Connect the **Texture** output of a sampler or a Blackboard reference to a matching node to reuse its image.
 
-- **Texture LOD**, **Texture Cube LOD** and **Texture Array LOD** sample a specific **Mip Level**. Zero is full resolution. Each node has its own coordinates and sampler settings. You can use these nodes in Position Offset.
-- **Texture2D Size**, **Texture Cube Size** and **Texture Array Size** return the selected mip's dimensions in pixels, the size of one texel in UV units and the total number of levels. The array version also returns **Elements**. For a one-pixel horizontal offset, add **Texel Width** to U.
+- **Texture LOD**, **Texture Cube LOD**, **Volume Texture LOD** and **Texture Array LOD** sample a specific **Mip Level**. Zero is full resolution. Unconnected mip levels range from 0 to 11 for volumes and 0 to 15 for other textures. Each node has its own coordinates and sampler settings. You can use these nodes in Position Offset.
+- **Texture2D Size**, **Texture Cube Size**, **Volume Texture Size** and **Texture Array Size** return the selected mip's dimensions in pixels, the size of one texel in UV units and the total number of levels. The array version also returns **Elements**. **Depth** on a volume counts slices at the chosen mip. For a one-pixel horizontal offset, add **Texel Width** to U.
 
 Both operations use whole mip levels. A wired fraction rounds down and levels outside the available chain clamp to the closest level.
 
@@ -275,6 +275,8 @@ Use `shadergraph_repair_material_settings` to remove malformed settings while ke
 **Parallax UV** offsets surface textures from one height sample. Sample the height map at the original UVs, connect its red channel to Height and route Result to the color and normal samplers. Pivot defaults to mid-gray. Scale sets depth in UV units. The offset is limited at grazing angles.
 
 ## Screen coordinates and scene depth
+
+**Scene Color** reads the scene behind a surface or the input to a post-process effect. **Width** and **Height** give the dimensions of the viewport or post-process input in texels. **Texel Width** and **Texel Height** give the UV offset for one pixel along each axis of **Coords**. A surface uses translucent blending while it contains a Scene Color node. Remove the last one to restore its previous blend mode.
 
 **Screen Coordinate** starts in **UV** mode with the top left at (0, 0) and the bottom right at (1, 1). Choose **Center** for a gradient from -1 to 1 across each axis, **Tiled** for repeating squares that keep their shape as the view resizes, or **Pixel** for render target coordinates. **Screen Position** also provides a projective **Raw** output. Divide its XY by its own W to recover viewport UVs.
 
