@@ -21,12 +21,12 @@ internal sealed class FileTransaction : IDisposable
 	{
 		if ( !File.Exists( file ) ) return;
 
+		// What's taken away can itself be the backup of something. That still goes in the end, but not what gets its name
+		_backups.RemoveAll( x => IsSamePath( x, file ) );
+
 		var backup = BackupOf( file );
 		File.Move( file, backup );
 		_undo.Push( () => File.Move( backup, file ) );
-
-		// What's taken away can itself be the backup of something. That still goes in the end, but not what gets its name
-		_backups.RemoveAll( x => IsSamePath( x, file ) );
 		_backups.Add( backup );
 	}
 
@@ -136,9 +136,20 @@ internal sealed class FileTransaction : IDisposable
 		}
 	}
 
-	/// <summary>Only the case of a name changing is the same file on Windows.</summary>
-	internal static bool IsSamePath( string a, string b ) =>
-		string.Equals( Path.GetFullPath( a ), Path.GetFullPath( b ), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal );
+	/// <summary>
+	/// Whether two paths are the same file, going by their names. Only their case being different is the same one on Windows, and on a Mac
+	/// whose disk finds it by either, so call this while it's still there.
+	/// </summary>
+	internal static bool IsSamePath( string a, string b )
+	{
+		a = Path.GetFullPath( a );
+		b = Path.GetFullPath( b );
+		if ( string.Equals( a, b, StringComparison.Ordinal ) ) return true;
+		if ( !string.Equals( a, b, StringComparison.OrdinalIgnoreCase ) ) return false;
+
+		// Macs usually ignore case, but a disk can be formatted not to
+		return OperatingSystem.IsWindows() || (OperatingSystem.IsMacOS() && Path.Exists( a ) && Path.Exists( b ));
+	}
 
 	// Never one that's there, which may have what nothing else does
 	static string BackupOf( string file )
