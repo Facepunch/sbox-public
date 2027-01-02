@@ -112,6 +112,17 @@ internal sealed class ContourBuilder
 			RemoveDegenerateSegments();
 			if ( simpleCount < 3 * 4 ) continue;
 
+			// The two sides of something a cell or two wide can simplify past one another, which turns its outline
+			// inside out: ground passes for a hole, or a hole for ground. Keep every corner of its walls then. Edges
+			// shared with another region still simplify the same from both sides.
+			if ( SignedArea( simple, 0, simpleCount / 4 ) < 0 != SignedArea( raw, 0, rawCount / 4 ) < 0 )
+			{
+				simpleCount = 0;
+				Simplify( maxError, maxEdgeLength, keepWalls: true );
+				RemoveDegenerateSegments();
+				if ( simpleCount < 3 * 4 ) continue;
+			}
+
 			if ( Count == Start.Length )
 			{
 				Array.Resize( ref Start, Count * 2 );
@@ -385,8 +396,9 @@ internal sealed class ContourBuilder
 	}
 
 	// Keeps the raw points where the neighbouring region changes, then adds points until every raw point
-	// is within maxError of the outline, then splits wall edges longer than maxEdgeLength.
-	void Simplify( float maxError, int maxEdgeLength )
+	// is within maxError of the outline, then splits wall edges longer than maxEdgeLength. keepWalls keeps
+	// every corner of the walls instead.
+	void Simplify( float maxError, int maxEdgeLength, bool keepWalls = false )
 	{
 		int pointCount = rawCount / 4;
 		bool hasConnections = false;
@@ -464,7 +476,8 @@ internal sealed class ContourBuilder
 			}
 
 			// Only walls and area borders are tessellated
-			if ( (raw[current * 4 + 3] & RegionMask) == 0 || (raw[current * 4 + 3] & AreaBorder) != 0 )
+			bool wall = (raw[current * 4 + 3] & RegionMask) == 0;
+			if ( wall || (raw[current * 4 + 3] & AreaBorder) != 0 )
 			{
 				while ( current != last )
 				{
@@ -478,7 +491,7 @@ internal sealed class ContourBuilder
 				}
 			}
 
-			if ( furthestPoint != -1 && furthest > maxErrorSquared ) InsertSimple( i + 1, furthestPoint );
+			if ( furthestPoint != -1 && furthest > (wall && keepWalls ? 0 : maxErrorSquared) ) InsertSimple( i + 1, furthestPoint );
 			else i++;
 		}
 
@@ -533,16 +546,15 @@ internal sealed class ContourBuilder
 		simpleCount = write * 4;
 	}
 
-	int SignedArea( int contour )
+	// Twice the area inside the points, negative for a hole. Not halved, which would round a sliver to nothing.
+	static int SignedArea( int[] verts, int start, int count )
 	{
-		int start = Start[contour];
-		int count = VertCount[contour];
 		int area = 0;
 		for ( int i = 0, j = count - 1; i < count; j = i++ )
 		{
-			area += Verts[start + i * 4] * Verts[start + j * 4 + 1] - Verts[start + j * 4] * Verts[start + i * 4 + 1];
+			area += verts[start + i * 4] * verts[start + j * 4 + 1] - verts[start + j * 4] * verts[start + i * 4 + 1];
 		}
-		return (area + 1) / 2;
+		return area;
 	}
 
 	bool MergeHoles( int regionCount, out string? error )
@@ -553,7 +565,7 @@ internal sealed class ContourBuilder
 		int holeTotal = 0;
 		for ( int i = 0; i < Count; i++ )
 		{
-			winding[i] = SignedArea( i ) < 0 ? -1 : 1;
+			winding[i] = SignedArea( Verts, Start[i], VertCount[i] ) < 0 ? -1 : 1;
 			if ( winding[i] < 0 ) holeTotal++;
 		}
 		if ( holeTotal == 0 ) return true;
