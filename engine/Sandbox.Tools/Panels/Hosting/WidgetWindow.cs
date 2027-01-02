@@ -204,8 +204,16 @@ internal sealed class WidgetWindow : PanelWindow, IWidgetWindow, ISurfaceInputHa
 		if ( !IsShown ) return;
 
 		PostedEvents.Flush();
-		Frame();
-		if ( !_disposed ) Core.Show();
+		if ( SurfaceWindow.ShowsBeforePresent )
+		{
+			if ( !_disposed ) Core.Show();
+			if ( !_disposed ) Frame();
+		}
+		else
+		{
+			Frame();
+			if ( !_disposed ) Core.Show();
+		}
 	}
 
 	const float FadeTime = 0.09f;
@@ -234,6 +242,7 @@ internal sealed class WidgetWindow : PanelWindow, IWidgetWindow, ISurfaceInputHa
 
 	void IWidgetWindow.Hide()
 	{
+		BorealisVulkanRenderBackend.JoinRenderThread();
 		Hide();
 
 		// Nobody can see it, so there's no hurry to draw it
