@@ -184,6 +184,30 @@ public sealed partial class SurfaceShaders : IDisposable
 
 	readonly Dictionary<string, string> gameSurfaces = new( StringComparer.OrdinalIgnoreCase );
 
+	// Shader files by name, none for a missing one, under gameSurfaces' lock, until a mount or a shader file changes: every
+	// material of a shader asks for it, and finding one tries each mount on disk
+	readonly Dictionary<string, (string File, (int, long) Content, long Written)> foundSources = new( StringComparer.OrdinalIgnoreCase );
+
+	string FindSource( string name )
+	{
+		var content = device.Content;
+		var (version, written, failures) = (content.Version, device.Shaders.FilesGeneration, content.ResolveFailures);
+		bool cached;
+		(string File, (int, long) Content, long Written) known;
+		lock ( gameSurfaces ) cached = foundSources.TryGetValue( name, out known );
+		if ( cached && known.Content == version && known.Written == written && (known.File is null || File.Exists( known.File )) ) return known.File;
+
+		var file = content.FindSource( name );
+
+		// A failed mount read can hide the file that comes first
+		if ( content.ResolveFailures == failures )
+		{
+			lock ( gameSurfaces ) foundSources[name] = (file, version, written);
+		}
+
+		return file;
+	}
+
 	/// <summary>
 	/// Looks up a game's Slang surface or raw module by resource path, keeping it beside its offline compile. Pass
 	/// modules use <see cref="PassModules"/>.
@@ -196,11 +220,10 @@ public sealed partial class SurfaceShaders : IDisposable
 
 		// A package's surface shipped compiled alone (its Slang .shader_c, no .shader) is kept by the source path its mount
 		// compiles it under (Mount), and declared by the module its compile embeds
-		var content = device.Content;
 		string path;
 		var compiledAlone = false;
-		if ( content.FindSource( name ) is { } found ) path = Path.GetFullPath( found );
-		else if ( content.FindSource( name + SlangOutput.Suffix ) is { } compiled ) (path, compiledAlone) = (Path.GetFullPath( compiled )[..^SlangOutput.Suffix.Length], true);
+		if ( FindSource( name ) is { } found ) path = Path.GetFullPath( found );
+		else if ( FindSource( name + SlangOutput.Suffix ) is { } compiled ) (path, compiledAlone) = (Path.GetFullPath( compiled )[..^SlangOutput.Suffix.Length], true);
 		else return null;
 
 		lock ( gameSurfaces )
@@ -708,6 +731,7 @@ public sealed partial class SurfaceShaders : IDisposable
 	{
 		path = Path.GetFullPath( path );
 		if ( !UseOffline ) SlangCompiler.SourceChanged();
+		lock ( gameSurfaces ) foundSources.Clear();
 		if ( path.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) )
 		{
 			lock ( gameSurfaces ) gameSurfaces.Clear();
