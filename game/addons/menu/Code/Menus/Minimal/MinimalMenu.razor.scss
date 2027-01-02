@@ -1,0 +1,22 @@
+﻿MinimalMenu {
+	position: absolute;
+	width: 100%;
+	height: 100%;
+	flex-direction: column;
+	justify-content: center;
+	padding-left: 120px;
+	font-family: Poppins;
+	color: white;
+	background-image: linear-gradient( to right, rgb( 10, 11, 15 ), rgb( 30, 44, 79 ) );
+
+	.game { font-size: 72px; font-weight: 800; }
+
+	.play {
+		margin-top: 24px;
+		font-size: 36px;
+		pointer-events: all;
+		cursor: pointer;
+
+		&:hover { color: #639dff; }
+	}
+}
