@@ -64,6 +64,28 @@ public class PartyJoinTests
 		Assert.AreEqual( PartyRoom.JoinStage.Failed, join.Stage );
 	}
 
+	/// <summary>
+	/// A server can let someone wait for a slot, that's not a stalled join.
+	/// </summary>
+	[TestMethod]
+	public void WaitingInAServersQueueDoesNotTimeOut()
+	{
+		var connection = new TaskCompletionSource();
+		var held = true;
+		using var join = new PartyJoinController( ( _, _, _ ) => Task.CompletedTask, ( _, _, _ ) => connection.Task, () => { }, null, () => held );
+		join.Update( Ready(), 0 );
+		join.Update( Ready(), 1 );
+		Assert.AreEqual( PartyRoom.JoinStage.Connecting, join.Stage );
+
+		for ( var now = 100; now <= 900; now += 100 )
+			join.Update( Ready(), now );
+		Assert.AreEqual( PartyRoom.JoinStage.Connecting, join.Stage );
+
+		held = false;
+		join.Update( Ready(), 1021 );
+		Assert.AreEqual( PartyRoom.JoinStage.Failed, join.Stage );
+	}
+
 	[TestMethod]
 	public async Task RetryDuringConnectionDoesNotRestartTheAttempt()
 	{

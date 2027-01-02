@@ -198,6 +198,10 @@ public partial class PartyRoom : ILobby
 		if ( IGameInstanceDll.Current?.IsSoloLaunch == true && IGameInstance.Current is { IsLoading: false } && !LoadingScreen.IsVisible )
 			return OwnerJoinState.None;
 
+		// In a server's queue, which can take a while. The party waits without giving up
+		if ( IsHeldByHost() )
+			return OwnerJoinState.Unavailable;
+
 		// Still connecting until the host will let the party in, or they'd race our invites and be kicked from a private game
 		var connecting = Networking.IsConnecting || !(Networking.System?.IsReadyForParty ?? true);
 

@@ -45,6 +45,7 @@ public static class LoadingScreen
 			{
 				Progress = null;
 				StepFraction = null;
+				IsWaiting = false;
 				Package = null;
 				LoadProgress.Stop();
 				Navigation.NavMesh.LoadEnded();
@@ -217,9 +218,16 @@ public static class LoadingScreen
 	static double _stepFraction = double.NaN;
 
 	/// <summary>
-	/// How far the whole load is, 0 to 1, across all its stages - for a bar that keeps moving once the downloads are done.
+	/// The server lets us wait before it decides whether we get in, like in a queue. <see cref="Title"/> says for what.
+	/// Cleared when the loading screen is hidden.
 	/// </summary>
-	public static double? LoadFraction => LoadProgress.Completed ? 1 : LoadProgress.Running ? LoadProgress.Fraction : null;
+	public static bool IsWaiting { get; internal set; }
+
+	/// <summary>
+	/// How far the whole load is, 0 to 1, across all its stages - for a bar that keeps moving once the downloads are done.
+	/// Null while <see cref="IsWaiting"/>, which says nothing of how far it is.
+	/// </summary>
+	public static double? LoadFraction => IsWaiting ? null : LoadProgress.Completed ? 1 : LoadProgress.Running ? LoadProgress.Fraction : null;
 
 	/// <summary>
 	/// The caller's downloads are all done: any still waiting in <see cref="Downloads"/> was sized up in advance but turned
@@ -323,7 +331,11 @@ public static class LoadingScreen
 	/// <summary>
 	/// We've left the session, or are about to join one. What was being downloaded for the last isn't the next join's.
 	/// </summary>
-	internal static void EndJoin() => AbandonDownloads( _join );
+	internal static void EndJoin()
+	{
+		IsWaiting = false;
+		AbandonDownloads( _join );
+	}
 
 	/// <summary>
 	/// The caller's download of a package, added if it isn't there yet. Null while the loading screen's hidden -
