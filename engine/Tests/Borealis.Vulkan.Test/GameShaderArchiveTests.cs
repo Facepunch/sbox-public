@@ -268,6 +268,37 @@ public class GameShaderArchiveTests
 	}
 
 	[TestMethod]
+	public async Task CookingASurfaceCompilesItOnce()
+	{
+		var core = ContentFiles.FindGame().Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
+		var folder = Directory.CreateTempSubdirectory( "borealis-cook-once-" ).FullName;
+		try
+		{
+			var source = Path.Combine( folder, "once.shader" );
+			File.WriteAllText( source, """
+				import sbox.surface.v1;
+				[VertexLayout( VertexLayout.Standard )]
+				public struct Once : ISurface
+				{
+					public float Roughness;
+					public void Evaluate( SurfaceInput i, inout SurfaceOutput o ) { o.Roughness = Roughness; }
+				}
+				""" );
+			var shaders = Path.Combine( core, "shaders" );
+			var compiler = new SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [shaders] ) { CacheFolder = Path.Combine( folder, "build" ), UseOffline = false };
+			var log = new List<string>();
+			var before = SlangCompiler.Counts.Surfaces;
+			Assert.AreEqual( OfflineResult.Compiled, await OfflineShaders.CompileArchive( compiler, source, null, shaders, log.Add ), string.Join( "\n", log ) );
+			Assert.AreEqual( 1, SlangCompiler.Counts.Surfaces - before, "The archive is written from the stages the cache compile kept." );
+			Assert.IsNotNull( PrecompiledShaderArchive.Load( source + "_c" ).Surface );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
 	public async Task CookedArchivesNeverCompileEmbeddedSource()
 	{
 		var content = ContentFiles.FindGame();
