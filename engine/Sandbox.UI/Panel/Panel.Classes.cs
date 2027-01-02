@@ -46,6 +46,7 @@ public partial class Panel
 
 			_class?.Clear();
 			_classes = null;
+			_selfBloomDirty = true;
 
 			if ( had )
 				StyleSelectorsChanged( true, true );
@@ -75,6 +76,7 @@ public partial class Panel
 
 		_class.Add( classname );
 		_classes = null;
+		_selfBloomDirty = true;
 
 		// Adding a class changes the selector so children
 		// may have rules that now match - need to update those too.
@@ -151,6 +153,7 @@ public partial class Panel
 
 		if ( _class.Remove( classname ) )
 		{
+			_selfBloomDirty = true;
 			// Removing a class changes the selector so children
 			// may have rules that now match - need to update those too.
 			StyleSelectorsChanged( true, true );

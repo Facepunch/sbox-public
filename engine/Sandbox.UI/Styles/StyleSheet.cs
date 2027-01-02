@@ -92,6 +92,9 @@ public class StyleSheet
 	// parsing finishes (main thread); only read during the threaded style build.
 	Dictionary<string, List<StyleBlock>> _byClass;
 	List<StyleBlock> _other;
+	bool _hasHasSelectors;
+
+	internal bool HasHasSelectors => _byClass == null ? Nodes.Count > 0 : _hasHasSelectors;
 
 	public string FileName { get; internal set; }
 	internal FileWatch Watcher { get; private set; }
@@ -222,6 +225,7 @@ public class StyleSheet
 		if ( failSilently && !ctx.FileMount.FileExists( name ) )
 		{
 			Nodes = new();
+			_hasHasSelectors = false;
 			return true;
 		}
 
@@ -243,6 +247,7 @@ public class StyleSheet
 			}
 
 			Nodes = new();
+			_hasHasSelectors = false;
 		}
 
 		return false;
@@ -264,6 +269,7 @@ public class StyleSheet
 			Mixins = sheet.Mixins;
 			_byClass = sheet._byClass;
 			_other = sheet._other;
+			_hasHasSelectors = sheet._hasHasSelectors;
 
 			// Don't overwrite the included files if the stylesheet
 			// failed to load, because it won't be able to hotload
@@ -284,6 +290,7 @@ public class StyleSheet
 			}
 
 			Nodes = new();
+			_hasHasSelectors = false;
 		}
 
 		return false;
@@ -401,6 +408,7 @@ public class StyleSheet
 	{
 		_byClass = new Dictionary<string, List<StyleBlock>>( StringComparer.OrdinalIgnoreCase );
 		_other = new List<StyleBlock>();
+		_hasHasSelectors = false;
 
 		foreach ( var block in Nodes )
 		{
@@ -409,6 +417,9 @@ public class StyleSheet
 
 			foreach ( var sel in block.Selectors )
 			{
+				if ( !_hasHasSelectors && SelectorContainsHas( sel ) )
+					_hasHasSelectors = true;
+
 				// Bucket by the subject's first class. A panel must have that class to match, so this is
 				// a safe narrowing - rules without a class subject always get tested.
 				if ( sel.Classes != null && sel.Classes.Length > 0 )
@@ -425,6 +436,42 @@ public class StyleSheet
 				}
 			}
 		}
+	}
+
+	static bool SelectorContainsHas( StyleSelector sel )
+	{
+		if ( sel == null ) return false;
+		if ( sel.Has != null && sel.Has.Length > 0 ) return true;
+		if ( sel.Parent != null && SelectorContainsHas( sel.Parent ) ) return true;
+
+		if ( sel.DecendantOf != null )
+		{
+			for ( int i = 0; i < sel.DecendantOf.Length; i++ )
+			{
+				if ( SelectorContainsHas( sel.DecendantOf[i] ) )
+					return true;
+			}
+		}
+
+		if ( sel.AnyOf != null )
+		{
+			for ( int i = 0; i < sel.AnyOf.Length; i++ )
+			{
+				if ( SelectorContainsHas( sel.AnyOf[i] ) )
+					return true;
+			}
+		}
+
+		if ( sel.Not != null )
+		{
+			for ( int i = 0; i < sel.Not.Count; i++ )
+			{
+				if ( SelectorContainsHas( sel.Not[i] ) )
+					return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>

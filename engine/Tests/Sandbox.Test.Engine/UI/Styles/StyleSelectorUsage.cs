@@ -824,6 +824,197 @@ public class StyleSelectorUsageTest
 		Assert.AreEqual( new Color( 1, 0, 0, 1 ), kid.ComputedStyle.BackgroundColor.Value );
 		Assert.IsTrue( deep.ComputedStyle.IsDefault( "background-color" ) );
 	}
+
+	[TestMethod]
+	public void AncestorBloomFilterMatchesAllCombinatorsAndMutations()
+	{
+		var r = new RootPanel();
+		r.StyleSheet.Parse( """
+			#TopRoot.theme-a .section > .row .leaf { background-color: red; }
+			.nested-a {
+				.nested-b {
+					.target { color: green; }
+					.target:hover { color: yellow; }
+				}
+			}
+			.branch-a.shared, .branch-b.shared {
+				.item { opacity: 0.5; }
+			}
+			.sib-a + .sib-b { z-index: 3; }
+			.sib-a ~ .sib-c { z-index: 4; }
+			.guard .item:not(.blocked .item) { width: 50px; }
+			.pseudo-host .pseudo-child::before { content: "hi"; color: blue; }
+			""" );
+
+		// Confirm selector masks are populated for descendant/nested rules and left 0 across sibling combinators.
+		var sheet = r.StyleSheet.List[0];
+		Assert.IsFalse( sheet.HasHasSelectors );
+		Assert.IsTrue( sheet.Nodes.Any( b => b.Selectors.Any( s => s._requiredAncestorMask != 0 ) ) );
+
+		var top = new Panel { Parent = r, Id = "toproot" }; // different case than #TopRoot
+		top.AddClass( "Theme-A" );
+		var section = new Panel { Parent = top };
+		section.AddClass( "section" );
+		var row = new Panel { Parent = section };
+		row.AddClass( "row" );
+		var wrap = new Panel { Parent = row };
+		var leaf = new Panel { Parent = wrap };
+		leaf.AddClass( "leaf" );
+
+		var nestedA = new Panel { Parent = r };
+		nestedA.AddClass( "nested-a" );
+		var nestedB = new Panel { Parent = nestedA };
+		nestedB.AddClass( "nested-b" );
+		var target = new Panel { Parent = nestedB };
+		target.AddClass( "target" );
+
+		var branchB = new Panel { Parent = r };
+		branchB.AddClass( "branch-b" );
+		branchB.AddClass( "shared" );
+		var sharedItem = new Panel { Parent = branchB };
+		sharedItem.AddClass( "item" );
+
+		var sibHost = new Panel { Parent = r };
+		var sibA = new Panel { Parent = sibHost };
+		sibA.AddClass( "sib-a" );
+		var sibB = new Panel { Parent = sibHost };
+		sibB.AddClass( "sib-b" );
+		var sibC = new Panel { Parent = sibHost };
+		sibC.AddClass( "sib-c" );
+
+		var guard = new Panel { Parent = r };
+		guard.AddClass( "guard" );
+		var guardItem = new Panel { Parent = guard };
+		guardItem.AddClass( "item" );
+
+		var pseudoHost = new Panel { Parent = r };
+		pseudoHost.AddClass( "pseudo-host" );
+		var pseudoChild = new Panel { Parent = pseudoHost };
+		pseudoChild.AddClass( "pseudo-child" );
+
+		r.Layout();
+
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), leaf.ComputedStyle.BackgroundColor.Value );
+		Assert.AreEqual( new Color( 0, 128f / 255f, 0, 1 ), target.ComputedStyle.FontColor.Value );
+		Assert.AreEqual( 0.5f, sharedItem.ComputedStyle.Opacity );
+		Assert.AreEqual( 3, sibB.ComputedStyle.ZIndex );
+		Assert.AreEqual( 4, sibC.ComputedStyle.ZIndex );
+		Assert.AreEqual( Length.Pixels( 50 ), guardItem.ComputedStyle.Width );
+		Assert.IsTrue( pseudoChild.Style.HasBeforeElement );
+
+		// Hover mutation on nested & rule
+		target.PseudoClass |= PseudoClass.Hover;
+		r.Layout();
+		Assert.AreEqual( new Color( 1, 1, 0, 1 ), target.ComputedStyle.FontColor.Value );
+
+		// Mutate ancestor class and ID -> Bloom mask updates and rejects stale match
+		top.RemoveClass( "theme-a" );
+		r.Layout();
+		Assert.IsTrue( leaf.ComputedStyle.IsDefault( "background-color" ) );
+
+		top.AddClass( "Theme-A" );
+		r.Layout();
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), leaf.ComputedStyle.BackgroundColor.Value );
+
+		top.Id = "other";
+		top.StyleSelectorsChanged( true, true );
+		r.Layout();
+		Assert.IsTrue( leaf.ComputedStyle.IsDefault( "background-color" ) );
+
+		top.Id = "TOPROOT";
+		top.StyleSelectorsChanged( true, true );
+		r.Layout();
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), leaf.ComputedStyle.BackgroundColor.Value );
+
+		// :not(.blocked .item) stops matching once ancestor gets .blocked
+		guard.AddClass( "blocked" );
+		r.Layout();
+		Assert.IsTrue( guardItem.ComputedStyle.IsDefault( "width" ) );
+
+		// Reparenting leaf out of #TopRoot clears match; reparenting back restores it
+		leaf.Parent = r;
+		r.Layout();
+		Assert.IsTrue( leaf.ComputedStyle.IsDefault( "background-color" ) );
+
+		leaf.Parent = wrap;
+		r.Layout();
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), leaf.ComputedStyle.BackgroundColor.Value );
+
+		// Panel starting with zero ancestor-constrained rules (NeedsAncestorBloom == false)
+		// must still match accurately on the first frame it acquires a descendant-rule class.
+		var plain = new Panel { Parent = wrap };
+		r.Layout();
+		Assert.IsFalse( plain.Style.NeedsAncestorBloom );
+		Assert.IsTrue( plain.ComputedStyle.IsDefault( "background-color" ) );
+
+		plain.AddClass( "leaf" );
+		r.Layout();
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), plain.ComputedStyle.BackgroundColor.Value );
+		Assert.IsTrue( plain.Style.NeedsAncestorBloom );
+	}
+
+	[TestMethod]
+	public void HasSelectorGuardRespectsNestedNotAndDynamicSheets()
+	{
+		var plainSheet = StyleSheet.FromString( ".a .b { color: red; }" );
+		Assert.IsFalse( plainSheet.HasHasSelectors );
+
+		var nestedHasSheet = StyleSheet.FromString( ".card { &:has(.err) { color: red; } }" );
+		Assert.IsTrue( nestedHasSheet.HasHasSelectors );
+
+		var notHasSheet = StyleSheet.FromString( ".card:not(:has(.ok)) { color: red; }" );
+		Assert.IsTrue( notHasSheet.HasHasSelectors );
+
+		var ancestorHasSheet = StyleSheet.FromString( ".card:has(.err) .badge { color: red; }" );
+		Assert.IsTrue( ancestorHasSheet.HasHasSelectors );
+
+		// Component-scoped :has() sheet on an intermediate ancestor (root has no :has())
+		var r = new RootPanel();
+		r.StyleSheet.Parse( ".outer { padding: 4px; }" );
+
+		var outer = new Panel { Parent = r };
+		outer.AddClass( "outer" );
+
+		var card = new Panel { Parent = outer };
+		card.AddClass( "card" );
+		card.StyleSheet.Parse( ".card:has(.err) { background-color: red; } .body:has(.err) { opacity: 0.5; }" );
+
+		var body = new Panel { Parent = card };
+		body.AddClass( "body" );
+
+		var input = new Panel { Parent = body };
+		r.Layout();
+
+		Assert.IsTrue( card.ComputedStyle.IsDefault( "background-color" ) );
+		Assert.IsTrue( body.ComputedStyle.IsDefault( "opacity" ) );
+
+		input.AddClass( "err" );
+		r.Layout();
+
+		Assert.AreEqual( new Color( 1, 0, 0, 1 ), card.ComputedStyle.BackgroundColor.Value );
+		Assert.AreEqual( 0.5f, body.ComputedStyle.Opacity );
+
+		input.RemoveClass( "err" );
+		r.Layout();
+
+		Assert.IsTrue( card.ComputedStyle.IsDefault( "background-color" ) );
+		Assert.IsTrue( body.ComputedStyle.IsDefault( "opacity" ) );
+
+		// Dynamically hotloading a sheet from no-:has() to :has() via FromInline
+		var key = "test:has-guard-hotload";
+		var r2 = new RootPanel();
+		r2.StyleSheet.AddInline( ".box { background-color: green; }", key );
+		var box = new Panel { Parent = r2 };
+		box.AddClass( "box" );
+		var flag = new Panel { Parent = box };
+		r2.Layout();
+		Assert.AreEqual( new Color( 0, 128f / 255f, 0, 1 ), box.ComputedStyle.BackgroundColor.Value );
+
+		StyleSheet.FromInline( ".box { background-color: green; } .box:has(.active) { background-color: blue; }", key );
+		flag.AddClass( "active" );
+		r2.Layout();
+		Assert.AreEqual( new Color( 0, 0, 1, 1 ), box.ComputedStyle.BackgroundColor.Value );
+	}
 }
 
 public class MySpecialPanel : Panel
