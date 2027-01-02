@@ -285,23 +285,48 @@ public sealed class ShaderLibrary : IDisposable
 	public bool Add( string path, byte[] compiled )
 	{
 		ArgumentNullException.ThrowIfNull( compiled );
-		var key = path.Replace( '\\', '/' );
+		var key = path.Replace( '\\', '/' ).TrimStart( '/' );
 		if ( key.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) key = key[..^2];
+		key = ShaderAliases.ResolveMoved( key );
 		var hash = System.Security.Cryptography.SHA256.HashData( compiled );
 		lock ( files )
 		{
 			if ( added.TryGetValue( key, out var known ) && known.AsSpan().SequenceEqual( hash ) ) return false;
 		}
 
-		var shader = ReadCompiled( compiled, key );
+		ShaderFile shader;
+		if ( CompiledShaderFormat.IsSlang( compiled ) )
+		{
+			if ( Modules is null ) throw new NotSupportedException( $"No Slang shader module provider is installed for {key}." );
+			System.Threading.Interlocked.Increment( ref written );
+			InvalidateModuleFiles( key );
+			shader = Modules.Describe( key, compiled );
+		}
+		else
+		{
+			shader = ReadCompiled( compiled, key );
+		}
+
 		lock ( files )
 		{
-			files[key] = new Found( shader, false, default );
+			if ( shader is not null ) files[key] = new Found( shader, false, default );
+			else files.Remove( key );
 			added[key] = hash;
 			missing.Remove( key );
 		}
 
 		return true;
+	}
+
+	void InvalidateModuleFiles( string key )
+	{
+		if ( Modules is not { } modules ) return;
+		var bare = !key.Contains( '/' ) && !key.EndsWith( ".shader", StringComparison.OrdinalIgnoreCase );
+		var shaderPath = bare ? $"shaders/{key}.shader" : key;
+		if ( Files.Find( key, out _ ) is { } found ) modules.Invalidate( found );
+		if ( bare && Files.Find( shaderPath, out _ ) is { } bareFound ) modules.Invalidate( bareFound );
+		if ( Files.FindSource( shaderPath + "_c" ) is { } compiledSource ) modules.Invalidate( compiledSource );
+		if ( Files.FindSource( shaderPath ) is { } source ) modules.Invalidate( source );
 	}
 
 	Look LoadUncached( string key, Found before )

@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using Borealis.Backend;
+using Sandbox.Engine.Shaders;
+using Sandbox.Tasks;
 
 namespace EngineTests;
 
@@ -131,6 +133,66 @@ public class BorealisVulkanShaderReplacementTest
 		{
 			Borealis.RenderHost.Current = host;
 			folder.Delete( recursive: true );
+		}
+
+		Assert.AreEqual( 0, borealis.ValidationErrors );
+	}
+
+	/// <summary>
+	/// Recompiled SLGC <c>.shader_c</c> bytes handed to <see cref="BorealisVulkanRenderBackend.ShaderCompiled"/>
+	/// must reach the running backend without throwing a legacy VFX header error and must rebind live materials.
+	/// </summary>
+	[TestMethod]
+	public void RecompiledSlangShaderReachesRunningBackendAndUpdatesMaterials()
+	{
+		TestGraphics.Require();
+		var folder = EngineFileSystem.Root.GetFullPath( $"/.source2/shadercache/compiled/tests/slang_hotload_{Guid.NewGuid():N}" );
+		Directory.CreateDirectory( folder );
+		var sourcePath = Path.Combine( folder, "slang_hotload_live.shader" );
+		const string relativePath = "shaders/slang_hotload_live.shader";
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+		var host = Borealis.RenderHost.Current;
+		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
+		try
+		{
+			ShaderCompile.Results CompileSlang( string color )
+			{
+				File.WriteAllText( sourcePath, $$"""
+					#include "sbox/pass.slangh"
+					Mode( Default );
+					[shader( "pixel" )]
+					float4 MainPs() : SV_Target0 { return float4( {{color}} ); }
+					""" );
+				return AsyncPump.RunSynchronously( () => ShaderCompile.Compile( sourcePath, relativePath, new ShaderCompileOptions { ForceRecompile = true, ConsoleOutput = false }, default ) );
+			}
+
+			var v1 = CompileSlang( "1, 0, 0, 1" );
+			Assert.IsTrue( v1.Success && v1.Slang && v1.CompiledShader is not null );
+
+			borealis.ShaderCompiled( relativePath, v1.CompiledShader );
+
+			var material = Material.Create( "slang_hotload_live", relativePath );
+			material.Set( "g_vKeepValue", new Vector4( 1, 2, 3, 4 ) );
+			var (before, _) = borealis.PrepareDraw( material );
+			Assert.IsNotNull( before, "SLGC shader handed via ShaderCompiled must load on the running backend." );
+			Assert.AreSame( before, (borealis.MaterialFile( material ) as BackendMaterial)?.Shader );
+
+			var v2 = CompileSlang( "0, 1, 0, 1" );
+			Assert.IsTrue( v2.Success && v2.Slang && v2.CompiledShader is not null );
+
+			borealis.ShaderCompiled( relativePath, v2.CompiledShader );
+
+			var (after, _) = borealis.PrepareDraw( material );
+			Assert.IsNotNull( after );
+			Assert.AreNotSame( before, after, "Recompiled SLGC shader must replace the previous shader instance." );
+			Assert.AreSame( after, (borealis.MaterialFile( material ) as BackendMaterial)?.Shader, "Live material must rebind to the recompiled SLGC shader." );
+			CollectionAssert.AreEqual( new float[] { 1, 2, 3, 4 }, Value( borealis, material, "g_vKeepValue" ) );
+			GC.KeepAlive( material );
+		}
+		finally
+		{
+			Borealis.RenderHost.Current = host;
+			if ( Directory.Exists( folder ) ) Directory.Delete( folder, recursive: true );
 		}
 
 		Assert.AreEqual( 0, borealis.ValidationErrors );

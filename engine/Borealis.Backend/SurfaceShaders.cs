@@ -741,6 +741,73 @@ public sealed partial class SurfaceShaders : IDisposable
 	}
 
 	/// <summary>
+	/// Invalidates cached surface discovery, layouts and programs matching a relative or full shader path after an
+	/// offline recompile notifies the running device.
+	/// </summary>
+	internal void Invalidate( string shaderPath )
+	{
+		var name = ShaderPath( shaderPath );
+		var suffix = "/" + name;
+		var paths = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		if ( device.Content.Find( name, out _ ) is { } foundCompiled ) paths.Add( Path.GetFullPath( foundCompiled ) );
+		if ( device.Content.FindSource( name ) is { } foundSource ) paths.Add( Path.GetFullPath( foundSource ) );
+		if ( device.Content.FindSource( name + SlangOutput.Suffix ) is { } foundAlone ) paths.Add( Path.GetFullPath( foundAlone ) );
+		if ( ConversionFor( name ) is { } converted )
+		{
+			var full = Path.GetFullPath( converted );
+			paths.Add( full );
+			paths.Add( PrecompiledSurfaceShaders.PathOf( full ) );
+		}
+
+		if ( !UseOffline ) SlangCompiler.SourceChanged();
+		lock ( gameSurfaces ) gameSurfaces.Clear();
+		if ( CoreName( name ) is not null )
+		{
+			lock ( defaultPaths ) defaultPaths.Clear();
+		}
+
+		bool MatchesKey( string key )
+		{
+			if ( paths.Contains( key ) ) return true;
+			var normalized = key.Replace( '\\', '/' );
+			if ( normalized.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) normalized = normalized[..^2];
+			return normalized.Equals( name, StringComparison.OrdinalIgnoreCase ) || normalized.EndsWith( suffix, StringComparison.OrdinalIgnoreCase );
+		}
+
+		bool MatchesCompiled( CompiledShader compiled ) =>
+			compiled is null || compiled.Dependencies.Any( d => paths.Contains( d ) || MatchesKey( d ) );
+
+		lock ( programs )
+		{
+			foreach ( var p in paths )
+			{
+				foreach ( var changes in changedWhileCompiling.Values ) changes.Add( p );
+			}
+
+			foreach ( var (file, layout) in layouts.ToArray() )
+			{
+				if ( MatchesKey( file ) || MatchesCompiled( layout ) ) layouts.Remove( file );
+			}
+
+			foreach ( var (file, program) in programs.ToArray() )
+			{
+				if ( program is null )
+				{
+					programs.Remove( file );
+					continue;
+				}
+
+				if ( !MatchesKey( file ) && !MatchesCompiled( program.Compiled ) ) continue;
+				programs.Remove( file );
+				program.Stale = true;
+				program.QuietSince = 0;
+				retired.Add( program );
+				hotloads++;
+			}
+		}
+	}
+
+	/// <summary>
 	/// A package's shader folder: searched like <see cref="AddFolder"/>, watched for changes, and every surface and raw
 	/// module in it loaded now on a worker, so its materials' first draws find them ready. Runtime loading requires a cooked
 	/// <c>.shader_c</c>; explicit source authoring mode compiles sources instead.

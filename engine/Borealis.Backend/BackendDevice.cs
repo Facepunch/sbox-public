@@ -1,4 +1,4 @@
-﻿using Borealis.Gpu;
+using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Content;
 using Borealis.Source2.Materials;
@@ -345,17 +345,78 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// </summary>
 	public int ReloadMaterialsOfShader( string shaderPath )
 	{
-		var key = shaderPath.Replace( '\\', '/' );
+		var key = shaderPath.Replace( '\\', '/' ).TrimStart( '/' );
 		if ( key.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) key = key[..^2];
-		if ( Shaders.Load( key ) is not { } shader ) return 0;
 
 		// A file shader is named by its full path, an added one by its relative path
 		static bool Names( string name, string key )
 		{
-			name = name.Replace( '\\', '/' );
+			name = name.Replace( '\\', '/' ).TrimStart( '/' );
 			if ( name.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) name = name[..^2];
 			return name.Equals( key, StringComparison.OrdinalIgnoreCase ) || name.EndsWith( "/" + key, StringComparison.OrdinalIgnoreCase );
 		}
+
+		var surfaceCount = 0;
+		if ( surfaces is not null )
+		{
+			surfaces.Invalidate( key );
+			List<string> convertedPaths = null;
+			List<string> fallbackPaths = null;
+			lock ( sharedMaterials )
+			{
+				foreach ( var (matPath, loaded) in sharedMaterials )
+				{
+					if ( loaded is ConvertedMaterial { File.Shader: { } surfaceShader } && Names( surfaceShader, key ) )
+						(convertedPaths ??= new()).Add( matPath );
+					else if ( loaded is BackendMaterial { FellBack: not null } backend )
+					{
+						object value;
+						lock ( tracked ) tracked.TryGetValue( backend, out value );
+						if ( value is AskedFor { File.Shader: { } wanted } && Names( wanted, key ) )
+							(fallbackPaths ??= new()).Add( matPath );
+					}
+				}
+			}
+
+			foreach ( var matPath in convertedPaths ?? [] )
+			{
+				if ( ReloadMaterial( matPath ) ) surfaceCount++;
+			}
+
+			if ( fallbackPaths is not null && surfaces.ConversionFor( key ) is not null )
+			{
+				foreach ( var matPath in fallbackPaths )
+				{
+					List<string> release = null;
+					lock ( sharedMaterials )
+					{
+						if ( !sharedMaterials.TryGetValue( matPath, out var existing ) || existing is not BackendMaterial { FellBack: not null } ) continue;
+						var life = LifeOf( matPath );
+#pragma warning disable CA2000 // Owned by sharedMaterials when converted, retired otherwise
+						var fresh = LoadHolding( matPath, out var holds );
+#pragma warning restore CA2000
+						if ( fresh is not ConvertedMaterial )
+						{
+							if ( fresh is not null ) lock ( freedMaterials ) freedMaterials.Add( fresh );
+							release = holds;
+						}
+						else
+						{
+							sharedMaterials[matPath] = fresh;
+							lock ( freedMaterials ) freedMaterials.Add( existing );
+							release = life.Textures;
+							life.Textures = holds;
+							MaterialFallbacks.TryRemove( matPath, out _ );
+							surfaceCount++;
+						}
+					}
+
+					if ( release is not null ) ReleaseTextures( release );
+				}
+			}
+		}
+
+		if ( Shaders.Load( key ) is not { } shader ) return surfaceCount;
 
 		List<BackendMaterial> reload = null;
 		List<(BackendMaterial Material, AskedFor Asked)> remake = null;
@@ -410,7 +471,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 			if ( release is not null ) ReleaseTextures( release );
 		}
 
-		return (reload?.Count ?? 0) + (remake?.Count ?? 0);
+		return surfaceCount + (reload?.Count ?? 0) + (remake?.Count ?? 0);
 	}
 
 	/// <summary>

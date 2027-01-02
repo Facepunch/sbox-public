@@ -45,6 +45,17 @@ public interface IShaderModules
 	ShaderFile Describe( string compiledPath );
 
 	/// <summary>
+	/// Describe a compiled Slang shader archive (<c>SLGC</c>) held in memory under <paramref name="name"/>, or null when
+	/// the archive is not a pass module (for example a surface shader).
+	/// </summary>
+	ShaderFile Describe( string name, byte[] compiled ) => null;
+
+	/// <summary>
+	/// Invalidate cached module and precompiled records for <paramref name="compiledPath"/> after its archive changed.
+	/// </summary>
+	void Invalidate( string compiledPath ) { }
+
+	/// <summary>
 	/// A shader whose module is standalone (it declares its modes): what the module declares, even with a compiled file at
 	/// <paramref name="compiledPath"/> (that one is only Source 2's renderer's), or null when the module there isn't one.
 	/// </summary>
