@@ -1,10 +1,9 @@
 namespace Borealis;
 
 /// <summary>
-/// Draws unfaded opaque viewmodels at the front of the depth range (<c>CRenderingPipelineStandard::AddLayersToView</c>), where
-/// they're shaded: the world's forward pass leaves them out (<see cref="OpaqueLayer"/>), and <see cref="GameOverlayDepthLayer"/>
-/// gives the range their depth first, so each pixel shades once. Runs before <c>AfterTransparent</c> so depth of field reads
-/// their remapped depth.
+/// Redraws unfaded opaque viewmodels at the front of the depth range (<c>CRenderingPipelineStandard::AddLayersToView</c>),
+/// after <see cref="GameOverlayDepthLayer"/> gives the range their depth first so each pixel shades once there. Runs before
+/// <c>AfterTransparent</c> so depth of field reads their remapped depth.
 /// </summary>
 internal class GameOverlayLayer : MeshLayer
 {

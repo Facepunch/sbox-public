@@ -38,12 +38,15 @@ public class LayerTests
 		Assert.AreEqual( 1, runs.OverlayTranslucent.Count, "the translucent one over it" );
 
 		var layers = system.Layers;
+		var opaque = layers.OfType<OpaqueLayer>().Single();
+		Assert.AreEqual( 1, system.RunCount( system.MainPass, opaque ), "the opaque one in the world's forward pass" );
 		Assert.IsTrue( layers.OfType<GameOverlayLayer>().All( l => l.IsNeeded( system.Frame ) ), "both overlay layers draw" );
 	}
 
 	/// <summary>
 	/// An overlay in the prepass prepasses on its own, first, as native's overlay prepass does, and the world's prepass then
-	/// tests the overlay stencil bit; it isn't drawn in the world's forward pass.
+	/// tests the overlay stencil bit; the world's forward pass shades both, so passes before GameOverlay never see the clear
+	/// colour where the overlay's prepass hid the world.
 	/// </summary>
 	[TestMethod]
 	public void OverlayPrepassesFirst()
@@ -63,17 +66,17 @@ public class LayerTests
 		var overlayPrepass = system.Layers.OfType<OverlayDepthPrepassLayer>().Single();
 		var opaque = system.Layers.OfType<OpaqueLayer>().Single();
 		Assert.IsTrue( overlayPrepass.IsNeeded( system.Frame ) );
-		Assert.AreEqual( 1, system.RunCount( view, opaque ), "only the world in forward: the overlay is shaded in GameOverlay" );
+		Assert.AreEqual( 2, system.RunCount( view, opaque ), "the world and the overlay in forward, as native's" );
 		var worldPrepass = system.Layers.OfType<DepthPrepassLayer>().Single( l => l.GetType() == typeof( DepthPrepassLayer ) );
 		Assert.IsTrue( System.Array.IndexOf( system.Layers, overlayPrepass ) < System.Array.IndexOf<RenderLayer>( system.Layers, worldPrepass ), "overlays first" );
 	}
 
 	/// <summary>
-	/// An opaque overlay is shaded once, in GameOverlay, after its depth alone in the overlay's range, so each of its pixels
-	/// shades once there.
+	/// An opaque overlay shades in the world's forward pass (matching its prepass) and again in GameOverlay, after its depth
+	/// alone in the overlay's range so each pixel shades once there.
 	/// </summary>
 	[TestMethod]
-	public void OverlayShadesOnceAfterItsDepth()
+	public void OverlayShadesInTheWorldAndOnceOverIt()
 	{
 		var world = new RenderWorld();
 		world.Add( new MeshObject( TestMesh( false ), new Transform( new Vector3( 20, 0, 0 ) ) ) { Overlay = true } );
@@ -86,7 +89,7 @@ public class LayerTests
 		var opaque = layers.OfType<OpaqueLayer>().Single();
 		var depth = layers.OfType<GameOverlayDepthLayer>().Single();
 		var overlay = layers.OfType<GameOverlayLayer>().Single( l => l.GetType() == typeof( GameOverlayLayer ) );
-		Assert.AreEqual( 0, system.RunCount( view, opaque ), "not in the world's forward pass" );
+		Assert.AreEqual( 1, system.RunCount( view, opaque ), "in the world's forward pass" );
 		Assert.AreEqual( 1, system.RunCount( view, depth ) );
 		Assert.AreEqual( 1, system.RunCount( view, overlay ) );
 		Assert.IsTrue( depth.Depth && depth.IsNeeded( system.Frame ), "its depth alone" );

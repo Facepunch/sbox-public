@@ -12,8 +12,10 @@ internal sealed class OpaqueLayer : MeshLayer
 	public OpaqueLayer() : base( "Opaque Forward" )
 	{
 		ShaderMode = ForwardMode;
-		// Not the overlays the prepass drew in the world (OverlayPrepass): they're shaded once, in GameOverlay
-		Runs = MeshRuns.Opaque | MeshRuns.OpaqueNoPrepass | MeshRuns.Faded;
+		// Viewmodels the overlay prepass drew shade here too, as native's forward pass does: their prepass depth hides the
+		// world behind them, so anything reading colour before GameOverlay (SSR history, AfterOpaque/AfterSkybox camera
+		// commands, translucent frame copies) would otherwise see the clear colour.
+		Runs = MeshRuns.Opaque | MeshRuns.OpaqueNoPrepass | MeshRuns.Faded | MeshRuns.OverlayPrepass;
 		OcclusionPhase = OcclusionPhase.Final;
 		TakesToolsPass = true;
 		CutoutsDepthDrawnFirst = true;
