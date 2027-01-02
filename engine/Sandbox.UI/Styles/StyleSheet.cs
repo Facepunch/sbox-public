@@ -87,10 +87,12 @@ public class StyleSheet
 
 	public List<StyleBlock> Nodes { get; set; } = new List<StyleBlock>();
 
-	// Rules bucketed by the class their subject needs, so a panel only tests rules for its own classes
-	// instead of every rule. Rules without a class subject (element/id/*) go in _other. Built once when
-	// parsing finishes (main thread); only read during the threaded style build.
+	// Rules bucketed by their subject's most selective key (id, first class, or element tag) so a
+	// panel only tests rules that can match it. Selectors without any of those (*, bare pseudo-classes)
+	// go in _other. Built once when parsing finishes (main thread); only read during the threaded style build.
+	Dictionary<string, List<StyleBlock>> _byId;
 	Dictionary<string, List<StyleBlock>> _byClass;
+	Dictionary<string, List<StyleBlock>> _byElement;
 	List<StyleBlock> _other;
 
 	public string FileName { get; internal set; }
@@ -262,7 +264,9 @@ public class StyleSheet
 			Variables = sheet.Variables;
 			KeyFrames = sheet.KeyFrames;
 			Mixins = sheet.Mixins;
+			_byId = sheet._byId;
 			_byClass = sheet._byClass;
+			_byElement = sheet._byElement;
 			_other = sheet._other;
 
 			// Don't overwrite the included files if the stylesheet
@@ -395,11 +399,13 @@ public class StyleSheet
 	}
 
 	/// <summary>
-	/// Build the class index from Nodes. Call after Nodes is finalised (parse/hotload).
+	/// Build the selector index from Nodes. Call after Nodes is finalised (parse/hotload).
 	/// </summary>
 	internal void BuildIndex()
 	{
+		_byId = null;
 		_byClass = new Dictionary<string, List<StyleBlock>>( StringComparer.OrdinalIgnoreCase );
+		_byElement = null;
 		_other = new List<StyleBlock>();
 
 		foreach ( var block in Nodes )
@@ -409,29 +415,46 @@ public class StyleSheet
 
 			foreach ( var sel in block.Selectors )
 			{
-				// Bucket by the subject's first class. A panel must have that class to match, so this is
-				// a safe narrowing - rules without a class subject always get tested.
-				if ( sel.Classes != null && sel.Classes.Length > 0 )
+				// Bucket by the subject's most selective required key (id > class > element).
+				// A panel must satisfy that key in TestBroadphase, so narrowing is exact; only
+				// universal or bare pseudo-class rules fall into _other.
+				if ( sel.Id != null )
 				{
-					var key = sel.Classes[0];
-					if ( !_byClass.TryGetValue( key, out var list ) )
-						_byClass[key] = list = new List<StyleBlock>();
-
-					list.Add( block );
+					AddToBucket( ref _byId, sel.Id, block, StringComparer.OrdinalIgnoreCase );
+				}
+				else if ( sel.Classes != null && sel.Classes.Length > 0 )
+				{
+					AddToBucket( ref _byClass, sel.Classes[0], block, StringComparer.OrdinalIgnoreCase );
+				}
+				else if ( sel.Element != null )
+				{
+					AddToBucket( ref _byElement, sel.Element, block, StringComparer.Ordinal );
 				}
 				else
 				{
-					_other.Add( block );
+					if ( _other.Count == 0 || _other[^1] != block )
+						_other.Add( block );
 				}
 			}
 		}
 	}
 
+	static void AddToBucket( ref Dictionary<string, List<StyleBlock>> map, string key, StyleBlock block, StringComparer comparer )
+	{
+		map ??= new Dictionary<string, List<StyleBlock>>( comparer );
+
+		if ( !map.TryGetValue( key, out var list ) )
+			map[key] = list = new List<StyleBlock>();
+
+		if ( list.Count == 0 || list[^1] != block )
+			list.Add( block );
+	}
+
 	/// <summary>
-	/// Add the rules that could match a target with these classes to <paramref name="output"/>. The exact
+	/// Add the rules that could match <paramref name="selectorTarget"/> to <paramref name="output"/>. The exact
 	/// TestBroadphase still runs, so the result is the same as testing every rule - just cheaper.
 	/// </summary>
-	internal void GatherCandidates( HashSet<string> classes, IStyleTarget target, HashSet<StyleBlock> seen, List<StyleBlock> output )
+	internal void GatherCandidates( Panel selectorTarget, IStyleTarget target, HashSet<StyleBlock> seen, List<StyleBlock> output )
 	{
 		if ( _byClass == null )
 		{
@@ -441,7 +464,14 @@ public class StyleSheet
 
 		Take( _other, target, seen, output );
 
-		if ( classes == null )
+		if ( _byId != null && selectorTarget.Id is { } id && _byId.TryGetValue( id, out var idList ) )
+			Take( idList, target, seen, output );
+
+		if ( _byElement != null && selectorTarget.ElementName is { } element && _byElement.TryGetValue( element, out var elementList ) )
+			Take( elementList, target, seen, output );
+
+		var classes = selectorTarget._class;
+		if ( classes == null || _byClass.Count == 0 )
 			return;
 
 		foreach ( var c in classes )

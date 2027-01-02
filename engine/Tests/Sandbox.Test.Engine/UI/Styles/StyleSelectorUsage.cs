@@ -824,6 +824,52 @@ public class StyleSelectorUsageTest
 		Assert.AreEqual( new Color( 1, 0, 0, 1 ), kid.ComputedStyle.BackgroundColor.Value );
 		Assert.IsTrue( deep.ComputedStyle.IsDefault( "background-color" ) );
 	}
+
+	[TestMethod]
+	public void IndexedSelectorBucketingMatchesBruteForce()
+	{
+		var sheet = StyleSheet.FromString( """
+			* { opacity: 0.9; }
+			:hover { opacity: 0.8; }
+			label { color: red; }
+			button { color: blue; }
+			#hero { width: 100px; }
+			#Hero.active { height: 50px; }
+			.card { padding: 4px; }
+			label.card { margin: 2px; }
+			#other, button, .badge { border-radius: 3px; }
+			label::before { content: "x"; }
+			#hero::after { content: "y"; }
+			panel:not(.disabled) { opacity: 1; }
+		""" );
+
+		var root = new RootPanel();
+		var panels = new Panel[]
+		{
+			new Panel { Parent = root },
+			new Panel { Parent = root, Id = "HERO" },
+			new Panel { Parent = root, Id = "hero", ElementName = "label" },
+			new Panel { Parent = root, ElementName = "button" },
+			new Panel { Parent = root, ElementName = "label" },
+		};
+		panels[1].AddClass( "active" );
+		panels[2].AddClass( "card" );
+		panels[4].AddClass( "badge" );
+
+		var seen = new System.Collections.Generic.HashSet<StyleBlock>();
+		var gathered = new System.Collections.Generic.List<StyleBlock>();
+
+		foreach ( var panel in panels )
+		{
+			seen.Clear();
+			gathered.Clear();
+			sheet.GatherCandidates( panel, panel, seen, gathered );
+
+			var expected = sheet.Nodes.Where( b => b.TestBroadphase( panel ) ).ToHashSet();
+			Assert.AreEqual( expected.Count, gathered.Count, $"Mismatch for {panel.ElementName}#{panel.Id}" );
+			Assert.IsTrue( expected.SetEquals( gathered ), $"Candidate set differed for {panel.ElementName}#{panel.Id}" );
+		}
+	}
 }
 
 public class MySpecialPanel : Panel

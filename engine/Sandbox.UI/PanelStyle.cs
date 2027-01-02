@@ -133,7 +133,7 @@ public sealed class PanelStyle : Styles
 				if ( sheets == null ) continue;
 
 				foreach ( var sheet in sheets )
-					sheet.GatherCandidates( selectorTarget._class, panel, seen, _styleBlocks );
+					sheet.GatherCandidates( selectorTarget, panel, seen, _styleBlocks );
 			}
 		}
 		finally
