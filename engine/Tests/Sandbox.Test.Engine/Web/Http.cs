@@ -104,6 +104,31 @@ public class HttpTest
 		Assert.AreEqual( expected, Http.IsResolvedAllowed( new Uri( uri, UriKind.Absolute ), parsed ) );
 	}
 
+	// https through a local proxy opens a CONNECT tunnel to the proxy itself (#12425).
+	// Only the proxy the system picked for that destination counts as a tunnel.
+	[TestMethod]
+	[DataRow( "CONNECT", "http://127.0.0.1:7897/", "sbox.game:443", "", true )]
+	[DataRow( "CONNECT", "http://127.0.0.1:7897/", "api.facepunch.com:443", "", true )]
+	// Not the proxy the system would use.
+	[DataRow( "CONNECT", "http://127.0.0.1:1337/", "sbox.game:443", "", false )]
+	[DataRow( "CONNECT", "http://192.168.1.1:7897/", "sbox.game:443", "", false )]
+	// The system would go direct for this destination.
+	[DataRow( "CONNECT", "http://127.0.0.1:7897/", "sbox.game:443", "sbox\\.game", false )]
+	// Only CONNECT opens a tunnel.
+	[DataRow( "GET", "http://127.0.0.1:7897/", "sbox.game:443", "", false )]
+	public void IsProxyTunnel( string method, string requestUri, string destination, string bypass, bool expected )
+	{
+		var proxy = new WebProxy( "http://127.0.0.1:7897/" )
+		{
+			BypassList = string.IsNullOrEmpty( bypass ) ? Array.Empty<string>() : new[] { bypass }
+		};
+
+		using var request = new HttpRequestMessage( new HttpMethod( method ), requestUri );
+		request.Headers.Host = destination;
+
+		Assert.AreEqual( expected, Http.IsProxyTunnel( request, proxy ) );
+	}
+
 	// The range table is what actually decides, so pin it directly - no DNS involved.
 	[TestMethod]
 	[DataRow( "127.0.0.1", true )]
