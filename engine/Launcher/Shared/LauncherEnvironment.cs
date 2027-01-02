@@ -96,8 +96,10 @@ public static class LauncherEnvironment
 		UpdateNativeDllPath( nativeDllPath );
 
 		// Don't update the user-level FACEPUNCH_ENGINE env var if we're running an exported standalone game!
+		// EnvironmentVariableTarget.User is Windows-registry-only (a no-op on Linux/macOS).
 #if !SBOX_STANDALONE
-		_ = UpdateEnginePathAsync( GamePath );
+		if ( OperatingSystem.IsWindows() )
+			_ = UpdateEnginePathAsync( GamePath );
 #endif
 	}
 
