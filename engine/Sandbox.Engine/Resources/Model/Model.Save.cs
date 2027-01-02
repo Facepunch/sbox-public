@@ -1,6 +1,7 @@
 using NativeEngine;
 using Sandbox.Resources;
 using Borealis.Source2.Models;
+using System.Collections.Immutable;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Sandbox;
@@ -9,7 +10,7 @@ partial class Model
 {
 	public byte[] SaveToVmdl()
 	{
-		var writer = new VmdlWriter( this );
+		using var writer = CreateWriter( render: false ) ?? throw new InvalidOperationException( $"Model {Name} was destroyed" );
 		return writer.Write();
 	}
 
@@ -21,25 +22,38 @@ partial class Model
 	/// <summary>
 	/// Read the parts of a procedural model needed for drawing. Safe on a worker: this does not serialize physics.
 	/// Builder meshes already have buffers in managed memory, so only their metadata goes through VMDL.
+	/// Null once the model is destroyed.
 	/// </summary>
 	internal ModelFile ReadRenderModel( Func<string, byte[]> external )
 	{
-		var meshes = BuilderMeshes;
-		if ( meshes is not null )
-		{
-			var metadata = new VmdlWriter( this ) { WritePhysics = false, WriteMeshBuffers = false }.Write();
-			return ModelFile.ReadWithMeshBuffers( metadata, external, i => meshes[i].SnapshotRenderBuffers(), i => (uint)i < (uint)meshes.Length ? meshes[i].RenderMorphs() : null );
-		}
+		if ( SaveMeshesToVmdl() is not { } saved ) return null;
+
+		if ( BuilderMeshes is { } meshes )
+			return ModelFile.ReadWithMeshBuffers( saved, external, i => meshes[i].SnapshotRenderBuffers(), i => (uint)i < (uint)meshes.Length ? meshes[i].RenderMorphs() : null );
 
 		var weak = new WeakReference<Model>( this );
-		return ModelFile.Read( SaveMeshesToVmdl(), external,
-			() => weak.TryGetTarget( out var alive ) && !alive.native.IsNull ? alive.SaveMeshesToVmdl() : null );
+		return ModelFile.Read( saved, external, () => weak.TryGetTarget( out var alive ) ? alive.SaveMeshesToVmdl() : null );
 	}
 
-	byte[] SaveMeshesToVmdl() => new VmdlWriter( this ) { WritePhysics = false }.Write();
+	byte[] SaveMeshesToVmdl()
+	{
+		using var writer = CreateWriter( render: true );
+		return writer?.Write();
+	}
+
+	/// <summary>A writer of the whole model, or of only what the renderer reads from it. Null once the model is destroyed.</summary>
+	internal VmdlWriter CreateWriter( bool render )
+	{
+		lock ( nativeLock )
+		{
+			if ( native.IsNull ) return null;
+			return new VmdlWriter( this ) { WritePhysics = !render, WriteMeshBuffers = !render || BuilderMeshes is null };
+		}
+	}
 }
 
-sealed class VmdlWriter
+/// <summary>Writes a model as a compiled file. It holds its own handle, so the model can be destroyed while it writes.</summary>
+sealed class VmdlWriter : IDisposable
 {
 	const ushort RESOURCE_VERSION = 1;
 
@@ -53,7 +67,8 @@ sealed class VmdlWriter
 	const uint RESOURCE_BLOCK_ID_PHYS = 0x53594850; // 'PHYS'
 
 	readonly IModel _native;
-	readonly Model _model;
+	readonly MeshBuffers[] _meshes;
+	readonly ImmutableArray<Material> _materials;
 	readonly ResourceWriter _resource;
 
 	/// <summary>Whether the physics block is written (the renderer leaves it out).</summary>
@@ -64,14 +79,17 @@ sealed class VmdlWriter
 
 	public VmdlWriter( Model model )
 	{
-		_native = model.native;
-		_model = model;
+		_meshes = model.BuilderMeshes;
+		_materials = model.Materials;
+		_native = model.native.CopyStrongHandle();
 
 		_resource = new ResourceWriter
 		{
 			ResourceVersion = RESOURCE_VERSION
 		};
 	}
+
+	public void Dispose() => _native.DestroyStrongHandle();
 
 	public byte[] Write()
 	{
@@ -86,7 +104,7 @@ sealed class VmdlWriter
 
 	void WriteExternalReferences()
 	{
-		foreach ( var material in _model.Materials )
+		foreach ( var material in _materials )
 		{
 			if ( material.IsValid() )
 				_resource.AddExternalReference( material.ResourcePath );
@@ -136,7 +154,7 @@ sealed class VmdlWriter
 	int WriteVBIBBlock( int meshIndex )
 	{
 		// A model made in code keeps its buffers in its meshes
-		if ( _model.BuilderMeshes is { } built )
+		if ( _meshes is { } built )
 		{
 			if ( (uint)meshIndex >= (uint)built.Length ) return -1;
 			return RegisterMeshBuffers( _resource, built[meshIndex] );
@@ -233,7 +251,7 @@ sealed class VmdlWriter
 	{
 		var bytes = MeshGlue.SerializeMeshData( _native, meshIndex );
 		if ( bytes is not { Length: > 0 } ) return -1;
-		var buffers = _model.BuilderMeshes?[meshIndex];
+		var buffers = _meshes?[meshIndex];
 		var streams = buffers?.AdditionalStreams;
 		if ( streams is { Count: > 0 } || buffers?.BonePalette is not null || buffers?.BoneWeightCount is not (null or 4) )
 		{
@@ -305,7 +323,7 @@ sealed class VmdlWriter
 	{
 		var bytes = MeshGlue.SerializeModelData( _native );
 		if ( bytes is not { Length: > 0 } ) return;
-		if ( _model.BuilderMeshes is { } meshes && meshes.Any( m => m.BonePalette is not null ) )
+		if ( _meshes is { } meshes && meshes.Any( m => m.BonePalette is not null ) )
 		{
 			KeyValues3 data;
 			fixed ( byte* p = bytes ) data = ResourceReaderGlue.LoadKV3( (IntPtr)p, bytes.Length );

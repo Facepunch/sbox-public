@@ -140,7 +140,7 @@ internal static class MirrorContent
 		return runtimeReads.GetValue( model, m =>
 		{
 			var weak = new WeakReference<Model>( m );
-			var started = gpu.ReadModelAsync( external => weak.TryGetTarget( out var alive ) && !alive.native.IsNull ? alive.ReadRenderModel( external ) : null,
+			var started = gpu.ReadModelAsync( external => weak.TryGetTarget( out var alive ) ? alive.ReadRenderModel( external ) : null,
 				SceneObject.ModelDraws.For( m ).Draws, static ( draws, mesh, draw ) => RuntimeDrawSource( draws, mesh, draw ) is not null );
 			lock ( readOrder ) readOrder.Enqueue( (weak, started, System.Diagnostics.Stopwatch.GetTimestamp()) );
 			return started;

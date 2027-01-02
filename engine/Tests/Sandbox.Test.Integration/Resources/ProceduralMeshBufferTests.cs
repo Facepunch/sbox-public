@@ -321,6 +321,24 @@ public class ProceduralMeshBufferTests
 		Assert.AreEqual( 6, mesh.DrawCalls.Single().IndexCount );
 	}
 
+	/// <summary>A model being saved on a worker can be destroyed on the main thread: the writer has its own handle.</summary>
+	[TestMethod]
+	public void WriterSurvivesModelDestruction()
+	{
+		var model = Model.Builder.AddMesh( MeshOf( Strip( 4 ), [0, 1, 2, 2, 1, 3] ) ).AddBone( "root", Vector3.Zero, Rotation.Identity ).Create();
+		using var writer = model.CreateWriter( render: true );
+		model.Destroy();
+		MainThread.RunQueues();
+
+		var saved = Task.Run( writer.Write ).GetAwaiter().GetResult();
+		var mesh = ModelFile.ReadWithMeshBuffers( saved, null, i => model.BuilderMeshes[i].SnapshotRenderBuffers() ).Meshes.Single();
+		Assert.AreEqual( "root", mesh.Bones.Single().Name );
+		Assert.AreEqual( 6, mesh.DrawCalls.Single().IndexCount );
+
+		Assert.IsNull( model.ReadRenderModel( null ), "a destroyed model has nothing to read" );
+		Assert.ThrowsException<InvalidOperationException>( () => model.SaveToVmdl() );
+	}
+
 	[TestMethod]
 	[DataRow( false )]
 	[DataRow( true )]

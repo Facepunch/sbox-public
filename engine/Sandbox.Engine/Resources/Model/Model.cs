@@ -29,13 +29,20 @@ public sealed partial class Model : Resource
 		RegisterWeakResourceId( Name, native.GetGuid() );
 	}
 
+	/// <summary>Held to take <see cref="native"/> away or to copy its handle: a worker saves a model the main thread can destroy.</summary>
+	readonly System.Threading.Lock nativeLock = new();
+
 	internal override void Destroy()
 	{
-		if ( !native.IsNull )
+		IModel n;
+		lock ( nativeLock )
 		{
-			var n = native;
+			n = native;
 			native = default;
+		}
 
+		if ( !n.IsNull )
+		{
 			MainThread.Queue( () =>
 			{
 				// A new wrapper may already own this binding by the time a finalizer runs here.
