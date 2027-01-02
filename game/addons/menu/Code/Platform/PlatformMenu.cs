@@ -21,6 +21,7 @@ public static class PlatformMenu
 		Current = null;
 		Details = null;
 		PackageFailed = false;
+		menuLoadFailed = false;
 		IsSwitching = false;
 		IsCovering = false;
 		LocalGames = [];
@@ -454,18 +455,44 @@ public static class PlatformMenu
 	}
 
 	/// <summary>
+	/// Whether the selected game should have its own <c>MenuScene</c> loaded right now.
+	/// </summary>
+	static bool WantsOwnMenu => HasGame && CurrentHasOwnMenu && !PackageFailed && MenuHelpers.HasAuthority;
+
+	static bool menuLoadFailed;
+
+	/// <summary>
 	/// Back onto <see cref="Current"/>'s menu after a game closed itself - once it's gone. Its teardown runs a tick
 	/// after it closes, and would reset everything under a load started before then.
 	/// </summary>
 	public static void ReturnAfterClose( Package closing )
 	{
+		if ( !Game.InGame && !WantsOwnMenu )
+			return;
+
 		Run( async () =>
 		{
 			await WaitUntil( () => !Game.InGame );
+			await WaitUntil( () => !MenuUtility.IsJoining || Game.InGame );
+
+			if ( Game.InGame || MenuUtility.IsJoining )
+				return;
 
 			if ( CurrentId != 0 ) await Switch( CurrentId );
 			else await Switch( Current ?? closing );
 		} );
+	}
+
+	/// <summary>
+	/// Reload the selected game's <c>MenuScene</c> if a connection or launch tore it down and ended without
+	/// loading a game.
+	/// </summary>
+	public static void EnsureMenuLoaded()
+	{
+		if ( !WantsOwnMenu || menuLoadFailed || IsSwitching || Game.InGame || MenuUtility.IsGameLaunchInProgress )
+			return;
+
+		ReturnAfterClose( null );
 	}
 
 	/// <summary>
@@ -478,6 +505,7 @@ public static class PlatformMenu
 		CurrentId = 0;
 		Details = null;
 		PackageFailed = false;
+		menuLoadFailed = false;
 		Current = package;
 		package = await Package.FetchAsync( package.FullIdent, false ) ?? package;
 
@@ -517,6 +545,7 @@ public static class PlatformMenu
 		Current = null;
 		Details = null;
 		PackageFailed = false;
+		menuLoadFailed = false;
 
 		Remember( id );
 
@@ -624,8 +653,13 @@ public static class PlatformMenu
 		}
 
 		// Couldn't load it - not a join that took over, and not Sandbox's own, or we'd go round again
-		if ( !MenuUtility.IsJoining && package.FullIdent != MenuUtility.DefaultGameIdent )
-			await SwitchDefault();
+		if ( !MenuUtility.IsJoining )
+		{
+			menuLoadFailed = true;
+
+			if ( package.FullIdent != MenuUtility.DefaultGameIdent )
+				await SwitchDefault();
+		}
 	}
 
 	/// <summary>
