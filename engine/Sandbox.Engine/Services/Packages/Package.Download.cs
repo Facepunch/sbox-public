@@ -347,7 +347,9 @@ public partial class Package
 				}
 			}
 
-			await Task.Delay( 16 );
+			// Woken by the workers finishing too: a package whose files are all on disk already shouldn't wait out a
+			// timer tick (about 31 ms on Windows), a server's hundreds of them install a few at a time
+			await Task.WhenAny( task, Task.Delay( 16 ) );
 		}
 
 		// Wait for the cancelled workers to finish writing

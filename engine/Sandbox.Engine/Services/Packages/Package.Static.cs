@@ -184,7 +184,9 @@ public partial class Package
 		}
 
 		// A fetch already in flight for this ident answers everyone who asks meanwhile
-		var fetch = Fetching.GetOrAdd( packageIdent, _ => FetchFromBackendAsync( identString, packageIdent, ident.version ) );
+		var fetch = Fetching.GetOrAdd( packageIdent, _ => useCache && ident.version is { } revision
+			? FetchRevisionAsync( identString, packageIdent, revision )
+			: FetchFromBackendAsync( identString, packageIdent, ident.version ) );
 		try
 		{
 			var remote = await fetch;
@@ -209,6 +211,20 @@ public partial class Package
 	}
 
 	static readonly ConcurrentDictionary<string, Task<Package>> Fetching = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// A pinned revision: what the backend told us about it last time if we have it (read on a worker, a server
+	/// can name hundreds), otherwise the backend.
+	/// </summary>
+	static async Task<Package> FetchRevisionAsync( string identString, string packageIdent, int revision )
+	{
+		var known = await Task.Run( () => FetchKnownRevision( StripVersion( packageIdent ), revision ) );
+		if ( known is null )
+			return await FetchFromBackendAsync( identString, packageIdent, revision );
+
+		Cache( known, false, revision );
+		return known;
+	}
 
 	static async Task<Package> FetchFromBackendAsync( string identString, string packageIdent, int? version )
 	{

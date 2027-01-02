@@ -25,12 +25,29 @@ internal sealed class PackageRevision : Package.IRevision
 	ManifestSchema _manifest;
 	Task _manifestDownload;
 
-	string ManifestCacheKey => $"manifest.{AssetVersionId}";
+	/// <summary>
+	/// Where the manifest went on disk before its URL was part of the name; still read when offline.
+	/// </summary>
+	string RevisionCacheKey => $"manifest.{AssetVersionId}";
+
+	/// <summary>
+	/// The revision and the manifest URL's query, which carries the revision's hash and the manifest's schema
+	/// (<c>?v=6ae3a506&amp;s=2</c>): the same name is the same manifest. Null when the URL has no query.
+	/// </summary>
+	string ManifestCacheKey
+	{
+		get
+		{
+			var query = ManifestUrl?.IndexOf( '?' ) ?? -1;
+			return query < 0 || query == ManifestUrl.Length - 1 ? null : $"manifest.{AssetVersionId}.{ManifestUrl[(query + 1)..]}";
+		}
+	}
 
 	/// <summary>
 	/// The manifest might not be immediately available until you've downloaded it. Callers that
 	/// overlap, like a prefetch and the install it runs ahead of, share the one download. A download
 	/// that fails leaves no manifest, so the next caller tries again instead of installing nothing.
+	/// The same revision's manifest from an earlier install is read from disk instead.
 	/// </summary>
 	public Task DownloadManifestAsync( CancellationToken token )
 	{
@@ -49,17 +66,30 @@ internal sealed class PackageRevision : Package.IRevision
 			return;
 		}
 
+		var key = AssetVersionId > 0 ? ManifestCacheKey : null;
+
 		try
 		{
+			// Revisions don't change, so one we've had before is the one we'd download
+			if ( key is not null )
+			{
+				var known = await Task.Run( () => ServiceCache.TryReadDisk<ManifestSchema>( key, out var m ) && m.Files is not null ? m : null );
+				if ( known is not null )
+				{
+					_manifest = known;
+					return;
+				}
+			}
+
 			_manifest = await Utility.Web.DownloadJson<ManifestSchema>( ManifestUrl );
 
-			// Revisions don't change, so this is good for installing offline later
+			// Good for installing again without downloading it, or offline
 			if ( _manifest is not null && AssetVersionId > 0 )
-				ServiceCache.WriteDisk( ManifestCacheKey, _manifest );
+				ServiceCache.WriteDisk( key ?? RevisionCacheKey, _manifest );
 		}
 		catch ( System.Exception e )
 		{
-			if ( AssetVersionId > 0 && ServiceCache.TryReadDisk<ManifestSchema>( ManifestCacheKey, out var cached ) )
+			if ( AssetVersionId > 0 && (TryReadKnown( key, out var cached ) || TryReadKnown( RevisionCacheKey, out cached )) )
 			{
 				Log.Info( $"Manifest: Couldn't download, using the one we had for revision {AssetVersionId} ({e.Message})" );
 				_manifest = cached;
@@ -72,6 +102,12 @@ internal sealed class PackageRevision : Package.IRevision
 		{
 			_manifestDownload = null;
 		}
+	}
+
+	static bool TryReadKnown( string key, out ManifestSchema manifest )
+	{
+		manifest = null;
+		return key is not null && ServiceCache.TryReadDisk( key, out manifest );
 	}
 
 	internal static PackageRevision FromDto( Sandbox.Services.PackageVersion x )
