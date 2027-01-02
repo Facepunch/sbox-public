@@ -129,6 +129,34 @@ public class MemberAttributesTest
 		tl.RemoveAssembly( ThisAssembly );
 	}
 
+	[TestMethod]
+	public void EventDisplayInfoUsesEventAttributes()
+	{
+		var tl = new Sandbox.Internal.TypeLibrary();
+		tl.AddAssembly( ThisAssembly, true );
+
+		try
+		{
+			var target = new ClassWithAttributedEvents();
+			var so = tl.GetSerializedObject( target );
+
+			var attributed = so.GetProperty( nameof( ClassWithAttributedEvents.Attributed ) );
+			Assert.AreEqual( "My Group", attributed.GroupName );
+			Assert.AreEqual( "My Title", attributed.DisplayName );
+			Assert.AreEqual( 5, attributed.Order );
+			Assert.IsFalse( attributed.IsEditable );
+
+			var plain = so.GetProperty( nameof( ClassWithAttributedEvents.PlainEvent ) );
+			Assert.IsNull( plain.GroupName );
+			Assert.AreEqual( "Plain Event", plain.DisplayName );
+			Assert.IsTrue( plain.IsEditable );
+		}
+		finally
+		{
+			tl.RemoveAssembly( ThisAssembly );
+		}
+	}
+
 	static T AssertFirstMatch<T>( MemberDescription member, bool expectMatch ) where T : Attribute
 	{
 		var expected = member.Attributes?.OfType<T>().FirstOrDefault();
@@ -160,4 +188,14 @@ public class ClassWithAttributedProps
 {
 	[Other, Marker( 1 ), DerivedMarker( 2 ), Marker( 3 ), GenericMarker<int>, GenericMarker<string>]
 	public int Marked { get; set; }
+}
+
+[Expose]
+public class ClassWithAttributedEvents
+{
+	[Property, Group( "My Group" ), Title( "My Title" ), Order( 5 ), ReadOnly]
+	public event Action Attributed = () => { };
+
+	[Property]
+	public event Action PlainEvent = () => { };
 }

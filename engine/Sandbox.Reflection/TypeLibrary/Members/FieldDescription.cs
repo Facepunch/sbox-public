@@ -58,6 +58,7 @@ public sealed class FieldDescription : MemberDescription
 		{
 			IsInheritableEvent = eventInfo.AddMethod is { IsPrivate: false };
 			CaptureAttributes( eventInfo );
+			displayInfo = DisplayInfo.ForMember( x, false, Attributes );
 		}
 	}
 
