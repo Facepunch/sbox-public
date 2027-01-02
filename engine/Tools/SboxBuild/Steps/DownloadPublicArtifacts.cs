@@ -66,6 +66,9 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 
 			using var httpClient = CreateHttpClient();
 			var requireMatchingNativeInputs = nativeBinariesOnly && !string.IsNullOrEmpty( Environment.GetEnvironmentVariable( "GITHUB_BASE_REF" ) );
+			var platform = shadersOnly ? null : NativePlatform.Current.DirectoryName;
+			string incompleteManifestCommit = null;
+			string missingPlatformBinary = null;
 
 			ArtifactManifest manifest = null;
 			for ( var candidateIndex = 0; candidateIndex < commitCandidates.Count; candidateIndex++ )
@@ -84,6 +87,14 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 					return ExitCode.Failure;
 				}
 
+				if ( !PublicArtifactManifestCheck.HasPlatformEngineBinary( candidateManifest.Files?.Select( entry => entry?.Path ), platform, shadersOnly, out var missingBinary ) )
+				{
+					Log.Warning( $"Skipping incomplete artifact manifest for commit {candidate}: missing '{missingBinary}' for platform '{platform}'." );
+					incompleteManifestCommit ??= candidate;
+					missingPlatformBinary ??= missingBinary;
+					continue;
+				}
+
 				// PR bindings are generated from HEAD, not from the downloaded artifact revision.
 				if ( requireMatchingNativeInputs && !Utility.NativeInputsMatch( candidate ) )
 				{
@@ -97,7 +108,15 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 
 			if ( manifest is null )
 			{
-				Log.Error( $"Unable to locate a compatible manifest within the last {commitCandidates.Count} commit(s)." );
+				if ( missingPlatformBinary is not null )
+				{
+					Log.Error( $"Unable to locate a complete artifact manifest for platform '{platform}' within the last {commitCandidates.Count} commit(s): missing '{missingPlatformBinary}' (latest incomplete manifest: {incompleteManifestCommit})." );
+				}
+				else
+				{
+					Log.Error( $"Unable to locate a compatible manifest within the last {commitCandidates.Count} commit(s)." );
+				}
+
 				return ExitCode.Failure;
 			}
 
