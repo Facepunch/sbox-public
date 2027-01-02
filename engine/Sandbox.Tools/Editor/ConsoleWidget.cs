@@ -278,6 +278,7 @@ internal class ConsoleWidget : Widget
 	void AddConsoleMessage( LogEvent e )
 	{
 		e = e.WithWeakArguments();
+		e.Exception = null; // Its stack trace holds the methods it was thrown from, which keeps a game's old assemblies loaded
 		Events.Add( e );
 
 		if ( e.Level == LogLevel.Trace && Message.Button.IsValid() ) Message.Button.Text = GetCount( ++Message.Count );

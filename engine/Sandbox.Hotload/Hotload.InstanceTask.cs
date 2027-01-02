@@ -25,14 +25,8 @@ namespace Sandbox
 			{
 				Assert.NotNull( member );
 
-				if ( _roots.TryGetValue( member, out var root ) )
-				{
-					return root;
-				}
-
-				_roots.Add( member, root = new ReferencePath( null, member ) );
-
-				return root;
+				// Atomic: checking then adding throws when two hotloads ask for the same new root
+				return _roots.GetValue( member, static m => new ReferencePath( null, m ) );
 			}
 
 			/// <summary>
