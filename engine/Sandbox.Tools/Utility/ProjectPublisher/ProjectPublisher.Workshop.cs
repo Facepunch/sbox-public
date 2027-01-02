@@ -221,13 +221,13 @@ public partial class ProjectPublisher
 	/// Why publishing to this item might not work, or null. Someone else's item can still be published to by its
 	/// contributors, so that's worth checking rather than a dead end.
 	/// </summary>
-	static string WarningFor( ulong id, Storage.QueryItem item )
+	internal static string WarningFor( ulong id, Storage.QueryItem item )
 	{
 		if ( item?.Owner is null || item.Owner.Id == 0 )
 			return $"Couldn't find workshop item {id}. If it's been deleted or hidden, Steam won't accept the upload.";
 
 		if ( item.Owner.Id != Game.SteamId )
-			return $"Workshop item {id} belongs to {item.Owner.Name}. Steam will only accept the upload if you're one of its contributors.";
+			return $"Workshop item {id} belongs to {item.OwnerName ?? item.Owner.Id.ToString()}. Steam will only accept the upload if you're one of its contributors.";
 
 		return null;
 	}

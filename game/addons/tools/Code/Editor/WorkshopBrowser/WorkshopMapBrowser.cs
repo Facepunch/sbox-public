@@ -193,7 +193,7 @@ public class WorkshopMapBrowser : Widget
 		textRect.Top += 12;
 
 		Paint.SetPen( Theme.Text.WithAlpha( 0.5f ) );
-		Paint.DrawText( textRect, Paint.GetElidedText( map.Owner?.Name ?? "", textRect.Width ), TextFlag.LeftTop );
+		Paint.DrawText( textRect, Paint.GetElidedText( map.OwnerName ?? "", textRect.Width ), TextFlag.LeftTop );
 	}
 
 	/// <summary>
