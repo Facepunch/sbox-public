@@ -4,6 +4,7 @@ using Sandbox.Engine;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Threading;
 using AssemblyMetadata = Microsoft.CodeAnalysis.AssemblyMetadata;
@@ -72,7 +73,67 @@ internal static class ScriptTools
 		}
 	}
 
-	internal static unsafe byte[] Compile( string code, Assembly[] assemblies, CancellationToken cancellation )
+	// Weakly keyed by Assembly so collectible game AssemblyLoadContexts still unload cleanly;
+	// CachedReference holds no reference back to Assembly and disposes AssemblyMetadata when finalized.
+	static readonly ConditionalWeakTable<Assembly, CachedReference> referenceCache = new();
+
+	sealed class CachedReference
+	{
+		internal static readonly CachedReference Empty = new( null, null );
+
+		readonly AssemblyMetadata metadata;
+		internal readonly MetadataReference Reference;
+
+		CachedReference( AssemblyMetadata metadata, MetadataReference reference )
+		{
+			this.metadata = metadata;
+			Reference = reference;
+
+			if ( metadata is null )
+				GC.SuppressFinalize( this );
+		}
+
+		~CachedReference()
+		{
+			metadata?.Dispose();
+		}
+
+		internal static unsafe CachedReference Create( Assembly assembly )
+		{
+			if ( !assembly.TryGetRawMetadata( out var pointer, out var length ) )
+				return Empty;
+
+			ModuleMetadata module = null;
+			AssemblyMetadata assemblyMetadata = null;
+			try
+			{
+				module = ModuleMetadata.CreateFromMetadata( (IntPtr)pointer, length );
+				assemblyMetadata = AssemblyMetadata.Create( module );
+				module = null; // AssemblyMetadata owns and disposes the module.
+				var reference = assemblyMetadata.GetReference();
+				var cached = new CachedReference( assemblyMetadata, reference );
+				assemblyMetadata = null; // CachedReference owns and disposes the metadata.
+				return cached;
+			}
+			finally
+			{
+				assemblyMetadata?.Dispose();
+				module?.Dispose();
+			}
+		}
+	}
+
+	static CachedReference GetCachedReference( Assembly assembly )
+	{
+		return referenceCache.GetValue( assembly, static asm => CachedReference.Create( asm ) );
+	}
+
+	internal static MetadataReference GetMetadataReference( Assembly assembly )
+	{
+		return GetCachedReference( assembly ).Reference;
+	}
+
+	internal static byte[] Compile( string code, Assembly[] assemblies, CancellationToken cancellation )
 	{
 		var source = """
 			using System;
@@ -89,30 +150,23 @@ internal static class ScriptTools
 			#line 1 "mcp-script.cs"
 			""" + "\n" + code + "\n#line default\nreturn null;\n}\n}";
 
-		var metadata = new List<AssemblyMetadata>();
+		var cached = new List<CachedReference>( assemblies.Length );
+		var references = new List<MetadataReference>( assemblies.Length );
 		try
 		{
 			foreach ( var assembly in assemblies )
 			{
-				if ( !assembly.TryGetRawMetadata( out var pointer, out var length ) )
+				var entry = GetCachedReference( assembly );
+				if ( entry.Reference is null )
 					continue;
 
-				ModuleMetadata module = null;
-				try
-				{
-					module = ModuleMetadata.CreateFromMetadata( (IntPtr)pointer, length );
-					metadata.Add( AssemblyMetadata.Create( module ) );
-					module = null; // AssemblyMetadata owns and disposes the module.
-				}
-				finally
-				{
-					module?.Dispose();
-				}
+				cached.Add( entry );
+				references.Add( entry.Reference );
 			}
 
 			var compilation = CSharpCompilation.Create( $"sbox-mcp-script-{Guid.NewGuid():N}",
 				[CSharpSyntaxTree.ParseText( source, cancellationToken: cancellation )],
-				metadata.Select( item => item.GetReference() ),
+				references,
 				new CSharpCompilationOptions( OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release ) );
 			using var output = new MemoryStream();
 			var result = compilation.Emit( output, cancellationToken: cancellation );
@@ -123,7 +177,8 @@ internal static class ScriptTools
 		}
 		finally
 		{
-			foreach ( var item in metadata ) item.Dispose();
+			// Keep both the assemblies (raw metadata memory) and cached wrappers (metadata lifetime) alive until Emit completes.
+			GC.KeepAlive( cached );
 			GC.KeepAlive( assemblies );
 		}
 	}
