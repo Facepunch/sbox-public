@@ -3563,6 +3563,147 @@ public class SurfaceTests : GpuTest
 	}
 
 	/// <summary>
+	/// A surface with its own <c>Shade</c> hook that sets <c>o.ScreenReflections = false</c> (or <c>o.Specular = false</c>)
+	/// before calling <c>lighting.LightMaterial( o )</c> suppresses screen-space reflections (and specular) just as an
+	/// <c>Evaluate</c>-only surface does through <c>SurfaceShadeCombiner</c>.
+	/// </summary>
+	[TestMethod]
+	public void ShadedSurfaceRespectsScreenReflectionsAndSpecularFlags()
+	{
+		Compiler();
+		var folder = Path.Combine( Path.GetTempPath(), "borealis-surface-shade-ssr-" + Guid.NewGuid().ToString( "N" ) );
+		Directory.CreateDirectory( folder );
+		using var backend = new BackendDevice( Device ) { TimeDraws = true };
+		backend.Surfaces.UseOffline = false;
+		backend.Surfaces.CacheFolder = Path.Combine( folder, "cache" );
+		backend.Surfaces.AddFolder( folder );
+		var errors = new List<string>();
+		backend.Surfaces.Error = errors.Add;
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+
+		TextureHandle ssrTexture = default;
+		BufferHandle pipelineTextures = default;
+		try
+		{
+			File.WriteAllText( Path.Combine( folder, "eval_ssr.shader" ), """
+				import sbox.surface.v1;
+
+				public struct EvalSsr : ISurface
+				{
+					bool UseScreenReflections = true;
+					bool UseSpecular = true;
+
+					public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+					{
+						o.Albedo = float3( 0.05, 0.05, 0.05 );
+						o.Roughness = 0.05;
+						o.Metalness = 0;
+						o.ScreenReflections = UseScreenReflections;
+						o.Specular = UseSpecular;
+					}
+				}
+				""" );
+			File.WriteAllText( Path.Combine( folder, "shade_ssr.shader" ), """
+				import sbox.surface.v1;
+
+				public struct ShadeSsr : ISurface
+				{
+					bool UseScreenReflections = true;
+					bool UseSpecular = true;
+
+					public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+					{
+						o.Albedo = float3( 0.05, 0.05, 0.05 );
+						o.Roughness = 0.05;
+						o.Metalness = 0;
+						o.ScreenReflections = UseScreenReflections;
+						o.Specular = UseSpecular;
+					}
+
+					public float4 Shade<L : ISurfaceLighting>( SurfaceInput i, L lighting, inout SurfaceOutput o )
+					{
+						Evaluate( i, o );
+						return float4( lighting.LightMaterial( o ).Color( o ), o.Opacity );
+					}
+				}
+				""" );
+
+			backend.Surfaces.Convert( "shaders/eval_ssr.shader", "eval_ssr.shader" );
+			backend.Surfaces.Convert( "shaders/shade_ssr.shader", "shade_ssr.shader" );
+
+			// When core textures aren't built in the checkout, the BRDF LUT placeholder is black, which zeroes out
+			// CalcBRDFReflectionFactor; fill the placeholder so SSR reflects regardless of core .vtex_c presence.
+			if ( backend.Content.Find( "textures/dev/ggx_integrate_brdf_lut_schlick.vtex" ) is null )
+				backend.Clear( backend.LoadTexture( "textures/dev/ggx_integrate_brdf_lut_schlick.vtex" ), Color.White );
+
+			// Bind a bright green texture to PipelineTextureSlotSSR (slot 1) so DynamicReflections::IsEnabled() is true.
+			ssrTexture = Device.CreateTexture( TextureInfo.Texture2D( 4, 4, Format.RGBA16Float, name: "SSR test" ) with { Usage = TextureUsage.Sampled | TextureUsage.ColorTarget } );
+			var init = Device.BeginCommandList( QueueType.Graphics, "Clear SSR test" );
+			init.Barrier( TextureBarrier.Transition( ssrTexture, ImageLayout.Undefined, ImageLayout.ColorTarget, PipelineStage.TopOfPipe, MemoryAccess.None, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
+			init.BeginRendering( [ColorTarget.Of( ssrTexture, new Vector4( 0, 8, 0, 1 ) )] );
+			init.EndRendering();
+			init.Barrier( TextureBarrier.Transition( ssrTexture, ImageLayout.ColorTarget, ImageLayout.ShaderRead, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.FragmentShader, MemoryAccess.ShaderRead ) );
+			Device.Wait( Device.Submit( init ) );
+
+			pipelineTextures = Device.CreateBuffer( new BufferInfo { Size = 16, Usage = BufferUsage.Storage, Name = "SSR test pipeline textures" } );
+			Device.WriteBuffer<uint>( pipelineTextures, [0u, (uint)Device.BindlessIndex( ssrTexture ), 0u, 0u] );
+			Device.SetBindlessBuffer( ShaderAbi.BindlessPipelineTextures, pipelineTextures );
+
+			static MaterialFile FlagsMaterial( string name, string shader, int screenReflections, int specular ) => new()
+			{
+				Name = name,
+				Shader = shader,
+				Ints = new Dictionary<string, int>
+				{
+					["UseScreenReflections"] = screenReflections,
+					["UseSpecular"] = specular,
+				},
+				Floats = new Dictionary<string, float>(),
+				Vectors = new Dictionary<string, float[]>(),
+				Textures = new Dictionary<string, string>(),
+				IntAttributes = new Dictionary<string, int>(),
+			};
+
+			using var evalSsrOn = backend.LoadMaterial( "materials/test_eval_ssr_on.vmat", FlagsMaterial( "eval_ssr_on", "shaders/eval_ssr.shader", 1, 1 ) );
+			using var evalSsrOff = backend.LoadMaterial( "materials/test_eval_ssr_off.vmat", FlagsMaterial( "eval_ssr_off", "shaders/eval_ssr.shader", 0, 1 ) );
+			using var evalSpecOff = backend.LoadMaterial( "materials/test_eval_spec_off.vmat", FlagsMaterial( "eval_spec_off", "shaders/eval_ssr.shader", 1, 0 ) );
+			using var shadeSsrOn = backend.LoadMaterial( "materials/test_shade_ssr_on.vmat", FlagsMaterial( "shade_ssr_on", "shaders/shade_ssr.shader", 1, 1 ) );
+			using var shadeSsrOff = backend.LoadMaterial( "materials/test_shade_ssr_off.vmat", FlagsMaterial( "shade_ssr_off", "shaders/shade_ssr.shader", 0, 1 ) );
+			using var shadeSpecOff = backend.LoadMaterial( "materials/test_shade_spec_off.vmat", FlagsMaterial( "shade_spec_off", "shaders/shade_ssr.shader", 1, 0 ) );
+
+			var stages = new ScreenSpaceEffectsStages();
+			var fromEvalOn = Draw( backend, evalSsrOn, stages: stages );
+			var fromEvalOff = Draw( backend, evalSsrOff, stages: stages );
+			var fromEvalSpecOff = Draw( backend, evalSpecOff, stages: stages );
+			var fromShadeOn = Draw( backend, shadeSsrOn, stages: stages );
+			var fromShadeOff = Draw( backend, shadeSsrOff, stages: stages );
+			var fromShadeSpecOff = Draw( backend, shadeSpecOff, stages: stages );
+
+			Assert.AreEqual( 0, errors.Count, string.Join( "\n", errors ) );
+			Assert.AreEqual( 0, backend.DrawTimes.Failed.Count, "Draws failed: " + string.Join( ", ", backend.DrawTimes.Failed.Select( f => $"{f.Key} x{f.Value}" ) ) );
+
+			var same = Device.Adapter.Software ? 1.5 : 0.5;
+			Assert.IsTrue( Mean( fromEvalOn, fromEvalOff ) > 5, $"Evaluate path did not show SSR difference ({Mean( fromEvalOn, fromEvalOff ):F3})" );
+			Assert.IsTrue( Mean( fromShadeOn, fromShadeOff ) > 5, $"Shade path ignored ScreenReflections = false ({Mean( fromShadeOn, fromShadeOff ):F3})" );
+			Assert.IsTrue( Mean( fromEvalOn, fromShadeOn ) < same, $"Shade with ScreenReflections = true differs from Evaluate by {Mean( fromEvalOn, fromShadeOn ):F3}" );
+			Assert.IsTrue( Mean( fromEvalOff, fromShadeOff ) < same, $"Shade with ScreenReflections = false differs from Evaluate by {Mean( fromEvalOff, fromShadeOff ):F3}" );
+			Assert.IsTrue( Mean( fromEvalSpecOff, fromShadeSpecOff ) < same, $"Shade with Specular = false differs from Evaluate by {Mean( fromEvalSpecOff, fromShadeSpecOff ):F3}" );
+			Assert.IsTrue( Mean( fromShadeOn, fromShadeSpecOff ) > 5, $"Shade path ignored Specular = false ({Mean( fromShadeOn, fromShadeSpecOff ):F3})" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			Device.SetBindlessBuffer( ShaderAbi.BindlessPipelineTextures, backend.Defaults.Storage );
+			if ( pipelineTextures.IsValid ) Device.Destroy( pipelineTextures );
+			if ( ssrTexture.IsValid ) Device.Destroy( ssrTexture );
+			RenderHost.Current = previousHost;
+			try { Directory.Delete( folder, true ); }
+			catch { }
+		}
+	}
+
+	/// <summary>
 	/// The converter turns a .shader of the final combiner shape (simple.shader, kept under Data: the standard processing,
 	/// lit by the final combiner) into a combiner surface with its features as fields, colour-alpha occlusion included;
 	/// shaders that do more than that shape stay as they are. simple's materials load as standard's surface by default.
@@ -4763,7 +4904,12 @@ public class SurfaceTests : GpuTest
 		}
 	}
 
-	byte[] Draw( BackendDevice backend, GpuMaterial material, Color? tint = null, int boxes = 1, RenderMesh model = null, ShaderParameters attributes = null, bool? parallel = null, int toolsVisMode = 0 )
+	sealed class ScreenSpaceEffectsStages : IRenderStages
+	{
+		public void Render( RenderStage stage, in StageTarget target ) { }
+	}
+
+	byte[] Draw( BackendDevice backend, GpuMaterial material, Color? tint = null, int boxes = 1, RenderMesh model = null, ShaderParameters attributes = null, bool? parallel = null, int toolsVisMode = 0, IRenderStages stages = null )
 	{
 		using var system = new RenderSystem { ParallelRecording = parallel ?? boxes > 1 };
 		using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "Surface test" );
@@ -4786,7 +4932,7 @@ public class SurfaceTests : GpuTest
 		{
 			backend.BeginFrame();
 			RenderHost.Current.NextFrame();
-			system.Render( world, view, target );
+			system.Render( world, view, target, stages );
 
 			// The pictures compared are the optimised links': fast-linked ones may draw some surfaces differently until then
 			if ( frame == 0 ) Assert.IsTrue( Device.WaitForOptimisedPipelines( TimeSpan.FromSeconds( 60 ) ), "the optimised pipeline links finish" );
