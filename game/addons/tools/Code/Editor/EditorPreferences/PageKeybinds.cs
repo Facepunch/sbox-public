@@ -40,7 +40,7 @@ internal sealed class PageKeybinds : Widget
 
 		search.TextChanged += _ => Filter();
 		filter.OnSelectedChanged = _ => Filter();
-		search.ReturnPressed += () => Rows.FirstOrDefault( r => r.Visible )?.Focus();
+		search.ReturnPressed += () => Rows.FirstOrDefault( r => r.Visible && r.Parent.Visible )?.Focus();
 	}
 
 	protected override void OnVisibilityChanged( bool visible )
