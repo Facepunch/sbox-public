@@ -24,6 +24,7 @@ public static class PlatformMenu
 		IsSwitching = false;
 		IsCovering = false;
 		LocalGames = [];
+		followed = null;
 		lastBackdrops.Clear();
 	}
 
@@ -339,6 +340,34 @@ public static class PlatformMenu
 		return true;
 	}
 
+	static Package followed;
+
+	/// <summary>
+	/// A game joined on a server can leave it for its own menu, instead of closing. It's the one the platform's on then -
+	/// left on the game picked before the join, that one couldn't be gone back to: picking it again only closes the shelf.
+	/// </summary>
+	internal static void FollowGame()
+	{
+		if ( !Game.InGame || !Game.IsOnMenu )
+		{
+			followed = null;
+			return;
+		}
+
+		if ( IsSwitching || MenuUtility.IsJoining ) return;
+		if ( MenuUtility.GamePackage is not { } playing || ReferenceEquals( playing, followed ) ) return;
+
+		followed = playing;
+		if ( IsCurrent( playing ) ) return;
+
+		SelectionSource = null;
+		CurrentId = 0;
+		Details = null;
+		PackageFailed = false;
+		Current = playing;
+		_ = AdoptAsync( playing );
+	}
+
 	/// <summary>
 	/// The game being played when the platform came on - its Workshop item, to show it by
 	/// </summary>
@@ -347,12 +376,14 @@ public static class PlatformMenu
 		var id = await MenuUtility.GetWorkshopIdAsync( playing );
 		if ( id == 0 || Current != playing ) return;
 
-		CurrentId = id;
 		Remember( id );
 
 		var page = await new Storage.Query { FileIds = [id] }.Run();
-		var details = page.Items.FirstOrDefault();
-		if ( CurrentId == id ) Details = details;
+		if ( Current != playing || page.Items.FirstOrDefault() is not { } details ) return;
+
+		// Both at once - with the id alone, the default front would come up over the game's own menu
+		CurrentId = id;
+		Details = details;
 	}
 
 	/// <summary>
