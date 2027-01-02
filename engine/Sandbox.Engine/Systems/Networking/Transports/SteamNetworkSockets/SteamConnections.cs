@@ -1,6 +1,7 @@
 ﻿using NativeEngine;
 using Sandbox.Engine;
 using Sandbox.SteamApi;
+using System.Diagnostics;
 using System.Threading.Channels;
 
 namespace Sandbox.Network;
@@ -250,15 +251,50 @@ internal static partial class SteamNetwork
 		protected void InitHandle( HSteamNetConnection h )
 		{
 			handle = h;
-			UpdateSendRate();
+			UpdateSendRate( force: true );
 		}
 
 		private int appliedSendRate;
+		private int lastDirectRate;
+		private int lastSdrRate;
+		private double nextSendRateRefresh;
 
-		private void UpdateSendRate()
+		internal const double SendRateRefreshInterval = 0.5;
+
+		internal static bool ShouldRefreshSendRate(
+			double now,
+			int directRate,
+			int sdrRate,
+			ref int previousDirectRate,
+			ref int previousSdrRate,
+			ref double nextRefresh,
+			bool force )
 		{
-			if ( IsValid )
-				appliedSendRate = SteamNative.NetworkingSockets.UpdateSendRate( handle, Networking.SendRateBytes, Networking.SendRateSdrBytes, appliedSendRate );
+			if ( !force && now < nextRefresh && previousDirectRate == directRate && previousSdrRate == sdrRate )
+				return false;
+
+			previousDirectRate = directRate;
+			previousSdrRate = sdrRate;
+			nextRefresh = now + SendRateRefreshInterval;
+			return true;
+		}
+
+		internal void UpdateSendRate( bool force = false )
+		{
+			if ( !IsValid )
+				return;
+
+			var now = (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
+			if ( !ShouldRefreshSendRate( now, Networking.SendRateBytes, Networking.SendRateSdrBytes, ref lastDirectRate, ref lastSdrRate, ref nextSendRateRefresh, force ) )
+				return;
+
+			appliedSendRate = SteamNative.NetworkingSockets.UpdateSendRate( handle, lastDirectRate, lastSdrRate, appliedSendRate );
+		}
+
+		internal override void Tick( NetworkSystem parent )
+		{
+			base.Tick( parent );
+			UpdateSendRate();
 		}
 
 		public override void Kick( string reason )
@@ -348,6 +384,10 @@ internal static partial class SteamNetwork
 			else SteamNative.NetworkingSockets.CloseConnection( handle, closeCode, closeReason );
 
 			handle = default;
+			appliedSendRate = 0;
+			lastDirectRate = 0;
+			lastSdrRate = 0;
+			nextSendRateRefresh = 0;
 		}
 	}
 }
