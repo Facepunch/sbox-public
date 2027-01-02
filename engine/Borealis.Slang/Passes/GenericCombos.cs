@@ -107,16 +107,150 @@ public static partial class GenericCombos
 		var parameters = entry.Groups["parameters"].Value.Trim();
 		var arguments = ShaderDeclaration.ParameterNames( parameters );
 		if ( arguments is null ) return null;
+		var bodyEnd = FindBodyEnd( text, entry.Index + entry.Length );
+		if ( bodyEnd < 0 ) return null;
 
-		// The entry keeps its line (its attribute goes, its name gains a suffix); the one that calls it goes at the end
+		// The entry keeps its line (its attribute goes, its name gains a suffix); the one that calls it follows the body's
+		// closing brace on the same line so it stays under the same preprocessor conditionals without shifting later lines
 		var type = entry.Groups["type"].Value;
 		var entryName = entry.Groups["name"].Value;
-		var renamed = text[..entry.Index] + $"{type} {entryName}StandIn" + text[(entry.Groups["name"].Index + entry.Groups["name"].Length)..];
+		var nameEnd = entry.Groups["name"].Index + entry.Groups["name"].Length;
 		var call = $"{entryName}StandIn( {string.Join( ", ", arguments )} )";
 		var with = parameters.Length == 0 ? "out uint standInCoverage : SV_Coverage" : $"{parameters}, out uint standInCoverage : SV_Coverage";
 		var result = type == "void" ? $"{call};" : $"{type} result = {call};";
 		var returned = type == "void" ? "" : " return result;";
-		return renamed + $"\n[shader( \"pixel\" )] {type} {entryName}( {with} ){entry.Groups["semantic"].Value} {{ {Killed} = false; {result} standInCoverage = {Killed} ? 0u : 0xFFFFFFFFu;{returned} }}\n";
+		var wrapper = $" [shader( \"pixel\" )] {type} {entryName}( {with} ){entry.Groups["semantic"].Value} {{ {Killed} = false; {result} standInCoverage = {Killed} ? 0u : 0xFFFFFFFFu;{returned} }}";
+		return text[..entry.Index] + $"{type} {entryName}StandIn" + text[nameEnd..(bodyEnd + 1)] + wrapper + text[(bodyEnd + 1)..];
+	}
+
+	/// <summary>
+	/// The index of the closing brace matching the entry's opening brace at <paramref name="openBrace"/>, skipping comments,
+	/// literals and preprocessor directives; -1 if an enclosing conditional ends inside the body or a branch's braces diverge.
+	/// </summary>
+	static int FindBodyEnd( string text, int openBrace )
+	{
+		if ( openBrace >= text.Length || text[openBrace] != '{' ) return -1;
+
+		var depth = 0;
+		var inComment = false;
+		var lineStart = false;
+		var branches = new Stack<(int Before, int? After, bool HasElse)>();
+
+		for ( int i = openBrace; i < text.Length; i++ )
+		{
+			var ch = text[i];
+			if ( inComment )
+			{
+				if ( ch == '*' && i + 1 < text.Length && text[i + 1] == '/' )
+				{
+					inComment = false;
+					i++;
+				}
+
+				continue;
+			}
+
+			if ( ch == '\n' )
+			{
+				lineStart = true;
+				continue;
+			}
+
+			if ( lineStart && ch is ' ' or '\t' ) continue;
+
+			if ( lineStart && ch == '#' )
+			{
+				var end = i;
+				while ( end < text.Length )
+				{
+					var nl = text.IndexOf( '\n', end );
+					if ( nl < 0 )
+					{
+						end = text.Length;
+						break;
+					}
+
+					end = nl;
+					if ( nl == 0 || text[nl - 1] != '\\' ) break;
+					end = nl + 1;
+				}
+
+				var directiveMatch = Directive().Match( text[i..end] );
+				if ( directiveMatch.Success )
+				{
+					switch ( directiveMatch.Groups["directive"].Value )
+					{
+						case "if":
+						case "ifdef":
+						case "ifndef":
+							branches.Push( (depth, null, false) );
+							break;
+						case "elif":
+						case "else":
+							if ( branches.Count == 0 ) return -1;
+							var current = branches.Pop();
+							if ( current.After is { } expected && expected != depth ) return -1;
+							branches.Push( (current.Before, depth, current.HasElse || directiveMatch.Groups["directive"].Value == "else") );
+							depth = current.Before;
+							break;
+						case "endif":
+							if ( branches.Count == 0 ) return -1;
+							var finished = branches.Pop();
+							if ( finished.HasElse )
+							{
+								if ( finished.After is { } expectedElse && expectedElse != depth ) return -1;
+							}
+							else if ( depth != finished.Before || (finished.After is { } expectedIf && expectedIf != finished.Before) )
+							{
+								return -1;
+							}
+							break;
+					}
+				}
+
+				i = end - 1;
+				lineStart = false;
+				continue;
+			}
+
+			lineStart = false;
+
+			if ( ch == '/' && i + 1 < text.Length && text[i + 1] == '/' )
+			{
+				var nl = text.IndexOf( '\n', i + 2 );
+				if ( nl < 0 ) break;
+				i = nl - 1;
+				continue;
+			}
+
+			if ( ch == '/' && i + 1 < text.Length && text[i + 1] == '*' )
+			{
+				inComment = true;
+				i++;
+				continue;
+			}
+
+			if ( ch is '"' or '\'' )
+			{
+				for ( i++; i < text.Length && text[i] != ch && text[i] != '\n'; i++ )
+				{
+					if ( text[i] == '\\' && i + 1 < text.Length ) i++;
+				}
+
+				continue;
+			}
+
+			if ( ch == '{' )
+			{
+				depth++;
+			}
+			else if ( ch == '}' )
+			{
+				if ( --depth == 0 ) return branches.Count == 0 ? i : -1;
+			}
+		}
+
+		return -1;
 	}
 
 	// A pixel entry: its [shader] attribute, return type, name, parameters on any lines and return semantic
