@@ -121,6 +121,46 @@ public class MountIndexTests
 		Assert.AreEqual( 1, b.Loads );
 	}
 
+	sealed class AsyncLoader : ResourceLoader
+	{
+		public readonly TaskCompletionSource<object> Result = new( TaskCreationOptions.RunContinuationsAsynchronously );
+		public int Loads;
+		protected override Task<object> LoadAsync()
+		{
+			Loads++;
+			return Result.Task;
+		}
+	}
+
+	/// <summary>An asynchronous load finishes on whichever thread it likes. Only a cached one is shared with who waits for it.</summary>
+	[TestMethod, Timeout( 10000 )]
+	[DataRow( true, 1 )]
+	[DataRow( false, 2 )]
+	public async Task AsynchronousLoadFinishesOnAnotherThread( bool cached, int loads )
+	{
+		var loader = new AsyncLoader();
+		var first = await Task.Factory.StartNew( () => loader.GetOrCreate( cached ), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default );
+		var second = loader.GetOrCreate();
+		var value = new object();
+		loader.Result.SetResult( value );
+
+		Assert.AreSame( value, await first );
+		Assert.AreSame( value, await second );
+		Assert.AreSame( value, await loader.GetOrCreate() );
+		Assert.AreEqual( loads, loader.Loads );
+	}
+
+	[TestMethod, Timeout( 10000 )]
+	public async Task FailedLoadIsNotRetriedByEveryoneWaiting()
+	{
+		var loader = new AsyncLoader();
+		var waiting = Enumerable.Range( 0, 10 ).Select( _ => loader.GetOrCreate() ).ToArray();
+		loader.Result.SetException( new InvalidOperationException( "broken" ) );
+
+		CollectionAssert.AreEqual( new object[10], await Task.WhenAll( waiting ) );
+		Assert.AreEqual( 1, loader.Loads );
+	}
+
 	[TestMethod]
 	public async Task ConcurrentFirstLoadsShareTheCacheAndCanBeInvalidated()
 	{

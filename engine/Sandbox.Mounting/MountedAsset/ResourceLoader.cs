@@ -172,59 +172,51 @@ public abstract class ResourceLoader
 	/// <summary>
 	/// A bulk preview bake can reuse an existing resource without retaining every model it loads.
 	/// </summary>
-	internal async Task<object> GetOrCreate( bool cacheResult )
+	internal Task<object> GetOrCreate( bool cacheResult )
 	{
-		if ( _loadTask is not null && !_loadTask.IsCompleted )
-		{
-			await _loadTask;
-		}
-
-		var loadLock = LoadLock;
 		// A synchronous dependency can recurse before LoadAsync returns its task.
-		if ( loadLock.IsHeldByCurrentThread )
-			return null;
+		if ( LoadLock.IsHeldByCurrentThread )
+			return Task.FromResult<object>( null );
 
-		loadLock.Enter();
-
-		object result = _cachedResult;
-		if ( _cachedResult is not null && (_cachedResult is not IValid v || v.IsValid) )
+		// Only held while a load starts: an asynchronous one can finish on another thread
+		lock ( LoadLock )
 		{
-			loadLock.Exit();
-			return _cachedResult;
-		}
+			if ( _cachedResult is not null && (_cachedResult is not IValid v || v.IsValid) )
+				return Task.FromResult( _cachedResult );
 
+			if ( _loadTask is { } pending )
+				return GetOrCreateAfter( pending, cacheResult );
+
+			var load = LoadAndCache( cacheResult );
+			if ( !load.IsCompleted ) _loadTask = load;
+			return load;
+		}
+	}
+
+	/// <summary>A failed load failed for everyone waiting. One that isn't cached belongs to whoever started it, so this loads again.</summary>
+	async Task<object> GetOrCreateAfter( Task<object> pending, bool cacheResult )
+	{
+		return await pending is null ? null : await GetOrCreate( cacheResult );
+	}
+
+	async Task<object> LoadAndCache( bool cacheResult )
+	{
+		object result = null;
 		try
 		{
-			var previous = CurrentLifetime.Value;
 			CurrentLifetime.Value = lifetime;
-			try
-			{
-				_loadTask = LoadAsync();
-			}
-			finally
-			{
-				CurrentLifetime.Value = previous;
-			}
-
-			if ( _loadTask is not null )
-			{
-				await _loadTask;
-
-				result = _loadTask.Result;
-				if ( cacheResult && Type != ResourceType.GameResource )
-					_cachedResult = result;
-			}
+			if ( LoadAsync() is { } task ) result = await task;
 		}
 		catch ( System.Exception e )
 		{
 			Log.Warning( e, $"Exception when loading '{Path}'" );
 		}
-		finally
-		{
-			loadLock.Exit();
-		}
 
-		_loadTask = default;
+		lock ( LoadLock )
+		{
+			if ( cacheResult && Type != ResourceType.GameResource ) _cachedResult = result;
+			_loadTask = null;
+		}
 
 		return result;
 	}
