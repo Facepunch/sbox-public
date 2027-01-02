@@ -664,7 +664,8 @@ internal sealed partial class FrameRecorder : IDisposable
 	}
 
 	/// <summary>
-	/// Split work by draw count, allowing splits within views. Empty work still clears its target;
+	/// Split work by draw count, allowing splits within views where the device gains from them
+	/// (<see cref="GpuDevice.SplitsViews"/>). Empty work still clears its target;
 	/// segments containing custom objects stay on the main thread.
 	/// </summary>
 	void AddDrawSegments( RenderFrame frame, int from, int to, int maxSegments )
@@ -677,6 +678,7 @@ internal sealed partial class FrameRecorder : IDisposable
 
 		var share = maxSegments <= 1 ? int.MaxValue : Math.Max( MinDrawsPerSplit, (total + maxSegments - 1) / maxSegments );
 		var firstSegment = segmentCount;
+		var splitsViews = frame.System.Device.SplitsViews;
 		int segWork = from, segFirst = 0, taken = 0;
 		var onMain = false;
 
@@ -703,7 +705,7 @@ internal sealed partial class FrameRecorder : IDisposable
 
 				onMain |= runOnMain;
 				taken += DrawsIn( w, r, r + 1 );
-				if ( taken < share ) continue;
+				if ( taken < share || (!splitsViews && r + 1 < runs) ) continue;
 
 				AddDrawSegment( frame, segWork, w, segFirst, r + 1, onMain, taken );
 				taken = 0;

@@ -296,6 +296,12 @@ public abstract class GpuDevice
 	/// </summary>
 	public abstract bool SupportsDrawIndirectCount { get; }
 
+	/// <summary>
+	/// Whether one view's draws are split by count to record in parallel. Each part is a rendering scope that loads and stores
+	/// the whole targets again, which costs a tile-based GPU more than the split saves. Different views still record in parallel.
+	/// </summary>
+	internal virtual bool SplitsViews => true;
+
 	/// <summary>Allocate vertex-cache space this frame and return its first vertex, or -1 when the frame has none left.</summary>
 	public abstract int AllocateVertexCache( int vertices );
 
