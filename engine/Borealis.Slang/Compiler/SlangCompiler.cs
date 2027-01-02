@@ -159,7 +159,7 @@ public sealed partial class SlangCompiler
 	internal Action<string, Native.SlangWorkers.Tally> JobTimes { get; init; }
 
 	/// <summary>
-	/// Pass stages compiling or compiled, by what decides their code (<see cref="PassModule.CodeKey"/>): a stage whose values
+	/// Pass stages compiling or compiled, by what decides their code (<see cref="CodeKey"/>): a stage whose values
 	/// give the same code as one here is that one's, kept under its own key, rather than another compile. Set for offline
 	/// compiles, which ask for every combination.
 	/// </summary>
@@ -326,22 +326,36 @@ public sealed partial class SlangCompiler
 	sealed class ReadFiles( string first, bool keepTexts = false, string varyingType = null )
 	{
 		readonly HashSet<string> files = new( StringComparer.OrdinalIgnoreCase ) { first };
-		readonly StringBuilder texts = keepTexts ? new() : null;
+		readonly Dictionary<string, SourceFile> kept = keepTexts ? new( StringComparer.OrdinalIgnoreCase ) : null;
+		readonly List<string> texts = keepTexts ? [] : null;
 
-		public void Add( string path, string text )
+		public void Add( string path, SourceFile file )
 		{
 			lock ( files )
 			{
 				files.Add( path );
-				if ( texts is not null && (varyingType is null || text.Contains( varyingType, StringComparison.Ordinal )) )
-					texts.Append( text ).Append( '\n' );
+				if ( texts is null ) return;
+				kept[path] = file;
+				if ( varyingType is null || file.Text.Contains( varyingType, StringComparison.Ordinal ) ) texts.Add( file.Text );
 			}
+		}
+
+		/// <summary>A file as it was read; null when it wasn't, or isn't kept.</summary>
+		public SourceFile Find( string path )
+		{
+			lock ( files ) return kept?.GetValueOrDefault( path );
 		}
 
 		/// <summary>The texts read, one after another; empty unless they're kept.</summary>
 		public string Texts()
 		{
-			lock ( files ) return texts?.ToString() ?? "";
+			lock ( files ) return texts is null ? "" : string.Join( '\n', texts );
+		}
+
+		/// <summary>Whether one of the texts kept is as <paramref name="condition"/> says.</summary>
+		public bool Any( Predicate<string> condition )
+		{
+			lock ( files ) return texts.Exists( condition );
 		}
 
 		public List<string> Sorted()
@@ -619,7 +633,7 @@ public sealed partial class SlangCompiler
 	sealed record SourceFile( string Hash, string Text, string Rewritten, KeyValuePair<string, Annotations>[] Annotations );
 	static readonly Dictionary<string, SourceFile> sources = new( StringComparer.OrdinalIgnoreCase );
 
-	SlangRequest Request( StageKind stage, IReadOnlyList<string> extraSearchPaths, ReadFiles read, IReadOnlyDictionary<string, string> extraDefines = null, bool legacy = false, bool validateUniformity = false, IReadOnlyList<string> packageFolders = null, Func<string, string> transform = null )
+	SlangRequest Request( StageKind stage, IReadOnlyList<string> extraSearchPaths, ReadFiles read, IReadOnlyDictionary<string, string> extraDefines = null, bool legacy = false, bool validateUniformity = false, IReadOnlyList<string> packageFolders = null, Func<string, string> transform = null, bool preprocess = false, ReadFiles sources = null )
 	{
 		Dictionary<string, Annotations> annotations = null;
 		var defines = Defines( stage );
@@ -629,13 +643,13 @@ public sealed partial class SlangCompiler
 		if ( legacy && legacyFolder is not null ) paths.Add( legacyFolder );
 		var request = new SlangRequest( slangDirectory, paths, defines, stage == StageKind.Vertex, path =>
 		{
-			var file = Source( path );
-			read?.Add( path, file.Text );
+			var file = sources?.Find( path ) ?? Source( path );
+			read?.Add( path, file );
 			// In load order, as the rewrite added them: a later file's global of the same name wins
 			foreach ( var (name, annotation) in file.Annotations ) annotations[name] = annotation;
 			// A compile's own rewrite of what it reads (a generated GPU-driven form's declarations), after the shared one
 			return transform is null ? file.Rewritten : transform( file.Rewritten );
-		}, validateUniformity );
+		}, validateUniformity, preprocess );
 		annotations = request.Annotations;
 		if ( Warning is not null )
 		{

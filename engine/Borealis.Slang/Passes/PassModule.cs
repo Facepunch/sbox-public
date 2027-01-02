@@ -1034,28 +1034,11 @@ public sealed partial class PassModule
 	[GeneratedRegex( @"^\s*(?:\[[^\]]*\]\s*)*[A-Za-z_][\w<>:]*\s+MainMs\s*\([^;]*$" )]
 	private static partial Regex MeshDefinition();
 
-	/// <summary>
-	/// What decides a stage's code for these values: the module, the stage, the lines its compile sees with them (each active
-	/// directive but the conditionals kept, so a define's value and an <c>#error</c> count; no lines of comments alone, blank lines
-	/// or calls of macros defined empty, such as <c>RenderState</c>) and each value one of those lines names. Values that give the same key compile to the same code: a combo only a render state or an <c>#if</c> that picks
-	/// the same lines reads changes nothing. Null when only the compile can tell: a condition doesn't evaluate here, a
-	/// directive's comment goes on past its line, or code reads <c>__LINE__</c>.
-	/// </summary>
-	internal string CodeKey( StageKind stage, IReadOnlyDictionary<string, int> values )
-	{
-		var own = LinesKey( stage, values );
-		if ( own is null || !GeneratesForm( stage, values ) ) return own;
-
-		// The generated entry also depends on the CPU stage's record layout and whether the pixel stage writes ids.
-		var cpu = LinesKey( stage, new Dictionary<string, int>( values, StringComparer.Ordinal ) { [GpuDrivenCombo] = 0 } );
-		var writesIds = stage == StageKind.Pixel && values.GetValueOrDefault( "S_MODE_DEPTH" ) != 0;
-		return cpu is null ? null : $"{cpu}|{own}|{writesIds}";
-	}
-
+	/// <summary>Whether a stage's GPU-driven form with these values is generated from its CPU-driven one (<see cref="GeneratesGpuDriven"/>).</summary>
 	internal bool GeneratesForm( StageKind stage, IReadOnlyDictionary<string, int> values ) =>
 		values.GetValueOrDefault( GpuDrivenCombo ) == 1 && stage is StageKind.Vertex or StageKind.Pixel && GeneratesGpuDriven;
 
-	// Select the same branches for stage sharing and annotation lookup as for the Slang request.
+	// What the stage's Slang request defines
 	Dictionary<string, int> CompileValues( StageKind stage, IReadOnlyDictionary<string, int> values )
 	{
 		var all = ProgramValues( stage );
@@ -1071,52 +1054,6 @@ public sealed partial class PassModule
 		foreach ( var (name, value) in values ) all[name] = value;
 		if ( GeneratesForm( stage, values ) ) all["SURFACE_GPU_DRIVEN"] = all[EmbeddedGpuDriven.Define] = 1;
 		return all;
-	}
-
-	string LinesKey( StageKind stage, IReadOnlyDictionary<string, int> values )
-	{
-		var all = CompileValues( stage, values );
-		List<string> lines;
-		try
-		{
-			lines = PassPreprocessor.ActiveLines( Path, StageText( stage ), all, Include, directives: true );
-		}
-		catch ( FormatException )
-		{
-			return null;
-		}
-
-		var named = new HashSet<string>( StringComparer.Ordinal );
-		var key = new System.Text.StringBuilder( Path ).Append( '|' ).Append( stage );
-		var stripped = new System.Text.StringBuilder();
-		var comment = false;
-		foreach ( var line in lines )
-		{
-			var code = line;
-			if ( comment || line.Contains( '/' ) )
-			{
-				stripped.Clear();
-				PassPreprocessor.Code( line, ref comment, stripped, keepStrings: true );
-				code = stripped.ToString();
-			}
-
-			// A line of comments alone is no code: a block of render states keeps its own (// Multiply) without changing what
-			// compiles. Any other keeps its comments, and so does one that reads as an annotation: the source rewrites see them
-			if ( string.IsNullOrWhiteSpace( code ) && !(line.Contains( '(' ) && VfxIncludes.Parse( line ) is not null) ) continue;
-			PassPreprocessor.AddIdentifiers( code, named );
-			key.Append( '\n' ).Append( line.AsSpan().Trim() );
-		}
-
-		// The key has no line numbers
-		if ( named.Contains( "__LINE__" ) ) return null;
-
-		key.Append( '\0' );
-		foreach ( var (name, value) in all.OrderBy( v => v.Key, StringComparer.Ordinal ) )
-		{
-			if ( name == GpuDrivenCombo || named.Contains( name ) ) key.Append( name ).Append( '=' ).Append( value ).Append( ';' );
-		}
-
-		return CompileCache.Hash( key.ToString() );
 	}
 
 	/// <summary>
@@ -1170,40 +1107,13 @@ internal static partial class PassPreprocessor
 	/// <summary>An include's path and text, given the including file and the name it includes; null when it isn't found.</summary>
 	public delegate (string Path, string Text)? Includer( string from, string name );
 
-	/// <remarks>
-	/// With <paramref name="directives"/>, each active directive but the conditionals (<c>#define</c>, <c>#include</c>, <c>#error</c>, ...)
-	/// is kept among the lines, and a block comment left open by a directive or at a file's end is a <see cref="FormatException"/>:
-	/// the directive goes on after it, which isn't read here.
-	/// </remarks>
-	public static List<string> ActiveLines( string path, string text, IReadOnlyDictionary<string, int> values, Includer include = null, int capacity = 0, bool directives = false )
+	public static List<string> ActiveLines( string path, string text, IReadOnlyDictionary<string, int> values, Includer include = null, int capacity = 0 )
 	{
 		var defines = new Dictionary<string, string>( StringComparer.Ordinal );
 		foreach ( var (name, value) in values ) defines[name] = value.ToString( CultureInfo.InvariantCulture );
 		var lines = new List<string>( Math.Max( capacity, Split( text ).Length ) );
-		Process( path, text, defines, include, lines, 0, directives ? new HashSet<string>( StringComparer.Ordinal ) : null );
+		Process( path, text, defines, include, lines, 0 );
 		return lines;
-	}
-
-	/// <summary>Whether a line is one call of a macro in <paramref name="empty"/> (its arguments on the line, a <c>;</c> after it or not) and nothing else.</summary>
-	static bool CallsEmpty( string line, HashSet<string> empty )
-	{
-		if ( empty.Count == 0 ) return false;
-		var code = StripComment( line ).Trim().TrimEnd( ';' ).TrimEnd();
-		var name = 0;
-		while ( name < code.Length && IsWordChar( code[name] ) ) name++;
-		if ( name == 0 || code.IsEmpty || code[^1] != ')' ) return false;
-		var open = code[name..].TrimStart();
-		if ( open.IsEmpty || open[0] != '(' || !empty.Contains( code[..name].ToString() ) ) return false;
-
-		// The parenthesis the line ends with closes the call's
-		var depth = 0;
-		for ( int i = code.Length - open.Length; i < code.Length; i++ )
-		{
-			if ( code[i] == '(' ) depth++;
-			else if ( code[i] == ')' && --depth == 0 ) return i == code.Length - 1;
-		}
-
-		return false;
 	}
 
 	internal static void AddIdentifiers( ReadOnlySpan<char> code, HashSet<string> found )
@@ -1225,11 +1135,8 @@ internal static partial class PassPreprocessor
 		}
 	}
 
-	// With empty (the directives kept), the function-like macros defined now as nothing or an empty statement: a line that only
-	// calls one (RenderState( ... ), DynamicCombo( ... ) under sbox/pass.slangh) is no code, and is left out
-	static void Process( string path, string text, Dictionary<string, string> defines, Includer include, List<string> lines, int depth, HashSet<string> empty = null )
+	static void Process( string path, string text, Dictionary<string, string> defines, Includer include, List<string> lines, int depth )
 	{
-		var directives = empty is not null;
 		if ( depth > 32 ) return;
 
 		// (this branch is active, some branch of this #if was taken, the enclosing block is active)
@@ -1249,11 +1156,9 @@ internal static partial class PassPreprocessor
 			var trimmed = line.AsSpan().TrimStart();
 			if ( commented || trimmed.IsEmpty || trimmed[0] != '#' )
 			{
-				if ( active && !(directives && !commented && !comment && CallsEmpty( line, empty )) ) lines.Add( defines.ContainsKey( EntryRenamed ) ? RenameEntries( line, defines ) : line );
+				if ( active ) lines.Add( defines.ContainsKey( EntryRenamed ) ? RenameEntries( line, defines ) : line );
 				continue;
 			}
-
-			if ( directives && comment ) throw new FormatException( $"{path}: a directive's comment goes on past its line: {line}" );
 
 			var directive = trimmed[1..].TrimStart();
 			var length = 0;
@@ -1262,7 +1167,6 @@ internal static partial class PassPreprocessor
 
 			// Inside an inactive block only what nests or ends it counts
 			if ( !active && word is not ("if" or "ifdef" or "ifndef" or "elif" or "else" or "endif") ) continue;
-			if ( directives && active && word is not ("if" or "ifdef" or "ifndef" or "elif" or "else" or "endif") ) lines.Add( line );
 
 			// Read in place: a module's lines with every include are preprocessed for each set of values a load meets
 			var rest = StripComment( directive[length..] ).Trim();
@@ -1318,35 +1222,23 @@ internal static partial class PassPreprocessor
 							var defined = rest[..name].ToString();
 							defines[defined] = name == rest.Length ? "1" : rest[name..].Trim().ToString();
 							if ( Array.IndexOf( Entries, defined ) >= 0 ) defines[EntryRenamed] = "1";
-							empty?.Remove( defined );
 						}
 						else if ( rest[name] == '(' )
 						{
-							var defined = rest[..name].ToString();
-							defines[defined] = "1";
-							if ( empty is not null )
-							{
-								var close = rest.IndexOf( ')' );
-								var body = close < 0 ? "?" : rest[(close + 1)..].Trim();
-								if ( body.IsEmpty || body is ";" ) empty.Add( defined );
-								else empty.Remove( defined );
-							}
+							defines[rest[..name].ToString()] = "1";
 						}
 						break;
 					}
 				case "undef" when active:
 					named.Remove( rest );
-					empty?.Remove( rest.ToString() );
 					break;
 				case "include" when active && include is not null:
 					{
-						if ( IncludeName( rest ) is { } name && include( path, name ) is { } found ) Process( found.Path, found.Text, defines, include, lines, depth + 1, empty );
+						if ( IncludeName( rest ) is { } name && include( path, name ) is { } found ) Process( found.Path, found.Text, defines, include, lines, depth + 1 );
 						break;
 					}
 			}
 		}
-
-		if ( directives && comment ) throw new FormatException( $"{path}: a comment isn't closed" );
 	}
 
 	/// <summary>An <c>#include</c>'s name, from what follows the word: <c>"name"</c> or <c>&lt;name&gt;</c> (<c>^["&lt;]([^"&gt;]+)["&gt;]</c>).</summary>

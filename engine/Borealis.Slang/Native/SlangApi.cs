@@ -11,6 +11,7 @@ internal static unsafe class SlangApi
 {
 	public const int LanguageSlang = 1;
 	public const uint CompileFlagNoCodegen = 1 << 4;
+	public const int WriterStandardOutput = 1;
 	public const int StageVertex = 1, StagePixel = 5, StageCompute = 6, StageMesh = 13, StageAmplification = 14;
 	public const int TypeKindStruct = 1, TypeKindArray = 2, TypeKindMatrix = 3, TypeKindVector = 4, TypeKindScalar = 5;
 	public const int ScalarBool = 2, ScalarInt32 = 3, ScalarUInt32 = 4, ScalarFloat32 = 8;
@@ -35,6 +36,7 @@ internal static unsafe class SlangApi
 	public static delegate* unmanaged< IntPtr, void > DestroyCompileRequest;
 	public static delegate* unmanaged< IntPtr, IntPtr, void > SetFileSystem;
 	public static delegate* unmanaged< IntPtr, uint, void > SetCompileFlags;
+	public static delegate* unmanaged< IntPtr, int, IntPtr, void > SetWriter;
 	public static delegate* unmanaged< IntPtr, byte**, int, int > ProcessCommandLineArguments;
 	public static delegate* unmanaged< IntPtr, int, byte*, int > AddTranslationUnit;
 	public static delegate* unmanaged< IntPtr, int, byte*, byte*, void > AddTranslationUnitSourceString;
@@ -227,6 +229,7 @@ internal static unsafe class SlangApi
 			DestroyCompileRequest = (delegate* unmanaged< IntPtr, void >)Export( "spDestroyCompileRequest" );
 			SetFileSystem = (delegate* unmanaged< IntPtr, IntPtr, void >)Export( "spSetFileSystem" );
 			SetCompileFlags = (delegate* unmanaged< IntPtr, uint, void >)Export( "spSetCompileFlags" );
+			SetWriter = (delegate* unmanaged< IntPtr, int, IntPtr, void >)Export( "spSetWriter" );
 			ProcessCommandLineArguments = (delegate* unmanaged< IntPtr, byte**, int, int >)Export( "spProcessCommandLineArguments" );
 			AddTranslationUnit = (delegate* unmanaged< IntPtr, int, byte*, int >)Export( "spAddTranslationUnit" );
 			AddTranslationUnitSourceString = (delegate* unmanaged< IntPtr, int, byte*, byte*, void >)Export( "spAddTranslationUnitSourceString" );
