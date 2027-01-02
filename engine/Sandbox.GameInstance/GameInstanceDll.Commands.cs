@@ -62,6 +62,12 @@ internal partial class GameInstanceDll
 		LoadingScreen.Media = null;
 		LoadingScreen.Title = null;
 
+		if ( Application.IsDedicatedServer )
+		{
+			await Current.LoadDedicatedServerGameAsync( gameIdent, mapIdent );
+			return;
+		}
+
 		await Current.LoadGamePackageAsync( gameIdent, GameLoadingFlags.Host, default );
 	}
 }

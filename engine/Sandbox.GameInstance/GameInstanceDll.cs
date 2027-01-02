@@ -36,6 +36,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	// PackageManager.MountGeneration when the last reset finished
 	int resetMountGeneration = -1;
 	private CancellationTokenSource _loadGameCts;
+	private CancellationTokenSource _serverRetryCts;
 	private Task<bool> _loadGameTask;
 
 	/// <summary>
@@ -102,6 +103,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 	public void Exiting()
 	{
+		CancelServerLoadRetry();
 		Networking.Disconnect();
 		Networking.StopThread();
 
@@ -633,6 +635,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		Api.Activity.LoadAbandoned( string.IsNullOrEmpty( message ) ? null : message );
 
 		// cancel any in-progress load right now instead of waiting for tick
+		CancelServerLoadRetry();
 		CancelLoad();
 		Game.CloseGame();
 
@@ -652,13 +655,131 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		_loadGameCts = null;
 	}
 
+	private void CancelServerLoadRetry()
+	{
+		_serverRetryCts?.Cancel();
+		_serverRetryCts?.Dispose();
+		_serverRetryCts = null;
+	}
+
+	internal static readonly TimeSpan[] DedicatedServerRetryDelays =
+	[
+		TimeSpan.FromSeconds( 5 ),
+		TimeSpan.FromSeconds( 15 ),
+		TimeSpan.FromSeconds( 30 ),
+		TimeSpan.FromSeconds( 60 ),
+		TimeSpan.FromSeconds( 60 ),
+	];
+
+	/// <summary>
+	/// Loads a game on a dedicated server and retries with backoff (or immediately when Steam
+	/// finishes installing a Workshop item) if startup loading fails transiently.
+	/// </summary>
+	internal async Task<bool> LoadDedicatedServerGameAsync( string gameIdent, string mapIdent )
+	{
+		ThreadSafe.AssertIsMainThread();
+
+		CancelServerLoadRetry();
+		var retryCts = new CancellationTokenSource();
+		_serverRetryCts = retryCts;
+
+		try
+		{
+			return await RunDedicatedServerLoadWithRetryAsync(
+				gameIdent,
+				token =>
+				{
+					LaunchArguments.Map = mapIdent;
+					return LoadGamePackageCoreAsync( gameIdent, GameLoadingFlags.Host, token, solo: false );
+				},
+				static ( delay, token ) => Task.Delay( delay, token ),
+				static handler =>
+				{
+					Storage.ItemInstalled += handler;
+					return new DisposeAction( () => Storage.ItemInstalled -= handler );
+				},
+				retryCts.Token );
+		}
+		finally
+		{
+			if ( _serverRetryCts == retryCts )
+				_serverRetryCts = null;
+
+			retryCts.Dispose();
+		}
+	}
+
+	internal static async Task<bool> RunDedicatedServerLoadWithRetryAsync(
+		string gameIdent,
+		Func<CancellationToken, Task<bool>> loadAttempt,
+		Func<TimeSpan, CancellationToken, Task> waitDelay,
+		Func<Action<ulong>, IDisposable> subscribeItemInstalled,
+		CancellationToken token )
+	{
+		if ( await loadAttempt( token ) )
+			return true;
+
+		for ( var i = 0; i < DedicatedServerRetryDelays.Length; i++ )
+		{
+			if ( token.IsCancellationRequested || Application.WantsExit )
+				return false;
+
+			var delay = DedicatedServerRetryDelays[i];
+			Log.Warning( $"Dedicated server failed to load '{gameIdent}'; retrying in {delay.TotalSeconds:0}s (attempt {i + 1}/{DedicatedServerRetryDelays.Length}) or sooner when a Workshop item finishes installing." );
+
+			var itemInstalled = new TaskCompletionSource<ulong>( TaskCreationOptions.RunContinuationsAsynchronously );
+			using var waitCts = CancellationTokenSource.CreateLinkedTokenSource( token );
+			using ( subscribeItemInstalled( id => itemInstalled.TrySetResult( id ) ) )
+			{
+				var delayTask = waitDelay( delay, waitCts.Token );
+				var completed = await Task.WhenAny( delayTask, itemInstalled.Task );
+
+				if ( completed == itemInstalled.Task )
+				{
+					waitCts.Cancel();
+					try { await delayTask; }
+					catch ( OperationCanceledException ) { }
+
+					Log.Info( $"Workshop item {itemInstalled.Task.Result} finished installing; retrying dedicated server load for '{gameIdent}'." );
+				}
+				else
+				{
+					try
+					{
+						await delayTask;
+					}
+					catch ( OperationCanceledException )
+					{
+						return false;
+					}
+				}
+			}
+
+			if ( token.IsCancellationRequested || Application.WantsExit )
+				return false;
+
+			if ( await loadAttempt( token ) )
+				return true;
+		}
+
+		Log.Error( $"Dedicated server gave up loading '{gameIdent}' after {DedicatedServerRetryDelays.Length} retries." );
+		return false;
+	}
+
 	public bool IsSoloLaunch => gameInstance?.IsSoloLaunch == true;
 
 	/// <summary>
 	/// Loads the game asynchronously. Only one game loads at a time: any load still in
 	/// flight is cancelled, and this one waits for it to finish tearing down before it starts.
 	/// </summary>
-	public async Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false )
+	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false )
+	{
+		ThreadSafe.AssertIsMainThread();
+		CancelServerLoadRetry();
+		return LoadGamePackageCoreAsync( ident, flags, ct, solo );
+	}
+
+	private async Task<bool> LoadGamePackageCoreAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo )
 	{
 		ThreadSafe.AssertIsMainThread();
 		ClosedGameMemory.GameLoading();

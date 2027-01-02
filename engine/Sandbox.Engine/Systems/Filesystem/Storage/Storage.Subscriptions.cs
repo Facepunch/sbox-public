@@ -13,6 +13,11 @@ public static partial class Storage
 
 	internal static event Action SubscriptionsChanged;
 
+	/// <summary>
+	/// Fired when Steam reports that a Workshop item has finished installing.
+	/// </summary>
+	internal static event Action<ulong> ItemInstalled;
+
 	// Local actions update subscribed optimistically. Compare Steam's confirmed lists to refresh item statistics.
 	static HashSet<ulong> confirmedSubscriptions;
 
@@ -106,10 +111,29 @@ public static partial class Storage
 
 	internal static void OnItemInstalled( ulong id )
 	{
-		if ( !subscriptionsInitialized ) return;
+		// Complete any pending download waiter if Steam reports installation directly.
+		if ( requested.ContainsKey( id ) )
+			OnDownloadResult( id, Result.OK );
 
-		Log.Info( $"Workshop item {NameOf( id )} downloaded" );
-		MarkInstalled( id );
+		if ( subscriptionsInitialized )
+		{
+			Log.Info( $"Workshop item {NameOf( id )} downloaded" );
+			MarkInstalled( id );
+		}
+
+		if ( ItemInstalled is not { } installedHandlers ) return;
+
+		foreach ( var notify in Delegate.EnumerateInvocationList( installedHandlers ) )
+		{
+			try
+			{
+				notify( id );
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, $"Workshop item-installed handler failed for {id}" );
+			}
+		}
 	}
 
 	/// <summary>
