@@ -682,39 +682,45 @@ public class StoragePublish
 			}
 		}
 
-		// Save thumbnail to a temp file
-		if ( preview != null )
-		{
-			_imagePath = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"{Guid.NewGuid()}.{extension}" );
-			System.IO.File.WriteAllBytes( _imagePath, preview );
-			item.SetPreviewImage( _imagePath );
-		}
-
-		// Copy files from virtual filesystem to a temp folder
-		if ( FileSystem != null )
-		{
-			_dataPath = System.IO.Path.GetTempPath() + "/" + System.Guid.NewGuid().ToString();
-			var files = FileSystem.FindFile( "/", "*", true );
-
-			foreach ( var file in files )
-			{
-				var srcPath = System.IO.Path.Combine( "/", file );
-				var destPath = System.IO.Path.Combine( _dataPath, file );
-
-				System.IO.Directory.CreateDirectory( System.IO.Path.GetDirectoryName( destPath ) );
-				System.IO.File.WriteAllBytes( destPath, FileSystem.ReadAllBytes( srcPath ) );
-			}
-
-			item.SetContentFile( _dataPath );
-		}
-
 		item.SetKeyValue( "package", Game.Ident ); // TODO - walk the stack to determine what called it?
 		item.SetKeyValue( "version", Application.Version );
 
-		await item.Submit();
+		try
+		{
+			// Save thumbnail to a temp file
+			if ( preview != null )
+			{
+				_imagePath = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"{Guid.NewGuid()}.{extension}" );
+				System.IO.File.WriteAllBytes( _imagePath, preview );
+				item.SetPreviewImage( _imagePath );
+			}
 
-		if ( _imagePath != null ) System.IO.File.Delete( _imagePath );
-		if ( _dataPath != null ) System.IO.Directory.Delete( _dataPath, true );
+			// Copy files from virtual filesystem to a temp folder
+			if ( FileSystem != null )
+			{
+				_dataPath = System.IO.Path.GetTempPath() + "/" + System.Guid.NewGuid().ToString();
+				var files = FileSystem.FindFile( "/", "*", true );
+
+				foreach ( var file in files )
+				{
+					var srcPath = System.IO.Path.Combine( "/", file );
+					var destPath = System.IO.Path.Combine( _dataPath, file );
+
+					System.IO.Directory.CreateDirectory( System.IO.Path.GetDirectoryName( destPath ) );
+					System.IO.File.WriteAllBytes( destPath, FileSystem.ReadAllBytes( srcPath ) );
+				}
+
+				item.SetContentFile( _dataPath );
+			}
+
+			// Throws saying why if Steam doesn't accept it
+			await item.Submit();
+		}
+		finally
+		{
+			if ( _imagePath != null ) System.IO.File.Delete( _imagePath );
+			if ( _dataPath != null && System.IO.Directory.Exists( _dataPath ) ) System.IO.Directory.Delete( _dataPath, true );
+		}
 	}
 
 	public float PercentComplete => item?.PercentComplete ?? 0f;

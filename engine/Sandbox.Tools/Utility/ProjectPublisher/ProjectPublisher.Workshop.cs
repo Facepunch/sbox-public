@@ -771,11 +771,6 @@ public partial class ProjectPublisher
 	/// </summary>
 	internal void CompleteWorkshopUpload( ulong itemId )
 	{
-		if ( itemId == 0 )
-			throw new Exception( WorkshopItemId != 0
-				? $"Steam didn't accept the upload to workshop item {WorkshopItemId}. Only its owner and contributors can publish to it."
-				: $"Couldn't create a workshop item for {Project.Config.Title}." );
-
 		WorkshopItemId = itemId;
 
 		// Kept for the next publish - a map or clothing's in its asset's metadata, a game or addon's in its project

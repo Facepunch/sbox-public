@@ -177,7 +177,6 @@ public sealed class AssetPackPublisher
 
 				cancel.ThrowIfCancellationRequested();
 				var id = await submit( ItemId, stagedFolder, preview, details, id => Remember( id, false ), cancel );
-				if ( id == 0 ) throw new IOException( $"Steam didn't accept the upload to Workshop item {ItemId}." );
 				if ( item?.NeedsLegalAgreement == true ) ProjectPublisher.PromptLegalAgreement( id );
 				if ( id == linked && receipt is null )
 				{

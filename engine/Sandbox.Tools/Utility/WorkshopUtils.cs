@@ -32,31 +32,19 @@ static class WorkshopUtils
 
 	/// <summary>
 	/// Upload a folder as the content of a workshop item, creating one if <paramref name="itemId"/>
-	/// is 0. Returns the item id, or 0 if it failed.
+	/// is 0. Returns the item id. Throws an <see cref="System.IO.IOException"/> saying why if Steam doesn't accept it.
 	/// </summary>
 	internal static async Task<ulong> Upload( ulong itemId, string contentFolder, bool microtransaction, Action<Storage.Publisher> configure, string changeNote = "" )
 	{
-		var item = await Storage.OpenPublisherAsync( itemId, microtransaction );
-
-		if ( item is null )
-		{
-			Log.Warning( $"Couldn't create a workshop item for {contentFolder}" );
-			return 0;
-		}
+		var item = await Storage.OpenPublisherAsync( itemId, microtransaction )
+			?? throw new System.IO.IOException( "Couldn't create a workshop item. Check Steam is running and logged in." );
 
 		configure?.Invoke( item );
 		item.SetContentFile( contentFolder );
 
-		var result = await item.Submit( changeNote );
+		await item.Submit( changeNote );
 
 		g_bNeedsLegalAgreement = item.NeedsLegalAgreement;
-
-		if ( !result )
-		{
-			Log.Warning( $"Couldn't upload {contentFolder} to workshop item {item.ItemId}" );
-			return 0;
-		}
-
 		return item.ItemId;
 	}
 }
