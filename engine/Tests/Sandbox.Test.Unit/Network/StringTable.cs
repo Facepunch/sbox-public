@@ -1,3 +1,4 @@
+using System;
 using Sandbox.Network;
 
 namespace NetworkTests;
@@ -121,6 +122,134 @@ public class StringTableTest
 		a.Set( "OtherAssembly", new byte[0] );
 		DoSnapshotExchange( a, b );
 		StringTablesMatch( a, b );
+	}
+
+	[TestMethod]
+	public void ReadUpdateAllowsPayloadOver8MiB()
+	{
+		Sandbox.Network.StringTable a = new( "Assembly", true );
+		Sandbox.Network.StringTable b = new( "Assembly", true );
+
+		var payload = new byte[9 * 1024 * 1024];
+		payload[0] = 0x11;
+		payload[payload.Length / 2] = 0x22;
+		payload[^1] = 0x33;
+
+		a.Set( "LargeAssembly", payload );
+		DoUpdateExchange( a, b );
+
+		Assert.AreEqual( 1, b.Entries.Count );
+		Assert.IsTrue( b.Entries.TryGetValue( "LargeAssembly", out var entry ) );
+		Assert.AreEqual( payload.Length, entry.Data.Length );
+		Assert.IsTrue( payload.AsSpan().SequenceEqual( entry.Data ) );
+	}
+
+	[TestMethod]
+	public void ReadUpdateTruncatedSecondEntryIsAtomic()
+	{
+		Sandbox.Network.StringTable table = new( "Assembly", true );
+		table.Set( "Existing", new byte[] { 1, 2, 3 } );
+		table.ClearChanges();
+
+		int added = 0, removed = 0, postUpdate = 0;
+		table.OnChangeOrAdd = _ => added++;
+		table.OnRemoved = _ => removed++;
+		table.PostNetworkUpdate = () => postUpdate++;
+
+		var bs = ByteStream.Create( 128 );
+		bs.Write( 1 ); // removed count
+		bs.Write( 1 ); // changed count
+		bs.Write( "Existing" ); // valid first removal
+		bs.Write( "Broken" );
+		bs.Write( 100 ); // claims 100 bytes
+		bs.Write( new byte[] { 1, 2, 3, 4 } ); // truncated payload
+		var data = bs.ToArray();
+		bs.Dispose();
+
+		Assert.ThrowsException<IndexOutOfRangeException>( () =>
+		{
+			var reader = ByteStream.CreateReader( data );
+			table.ReadUpdate( reader );
+			reader.Dispose();
+		} );
+
+		Assert.AreEqual( 1, table.Entries.Count );
+		Assert.IsTrue( table.Entries.TryGetValue( "Existing", out var entry ) );
+		CollectionAssert.AreEqual( new byte[] { 1, 2, 3 }, entry.Data );
+		Assert.AreEqual( 0, added );
+		Assert.AreEqual( 0, removed );
+		Assert.AreEqual( 0, postUpdate );
+	}
+
+	[TestMethod]
+	public void ReadUpdateNullKeySecondEntryIsAtomic()
+	{
+		Sandbox.Network.StringTable table = new( "Assembly", true );
+		table.Set( "Existing", new byte[] { 1, 2, 3 } );
+		table.ClearChanges();
+
+		int added = 0, removed = 0, postUpdate = 0;
+		table.OnChangeOrAdd = _ => added++;
+		table.OnRemoved = _ => removed++;
+		table.PostNetworkUpdate = () => postUpdate++;
+
+		var bs = ByteStream.Create( 128 );
+		bs.Write( 0 ); // removed count
+		bs.Write( 2 ); // changed count
+		bs.Write( "First" ); // valid first entry
+		bs.Write( 2 );
+		bs.Write( new byte[] { 9, 8 } );
+		bs.Write( (string)null ); // -1 length null key
+		bs.Write( 0 );
+		var data = bs.ToArray();
+		bs.Dispose();
+
+		Assert.ThrowsException<InvalidOperationException>( () =>
+		{
+			var reader = ByteStream.CreateReader( data );
+			table.ReadUpdate( reader );
+			reader.Dispose();
+		} );
+
+		Assert.AreEqual( 1, table.Entries.Count );
+		Assert.IsTrue( table.Entries.ContainsKey( "Existing" ) );
+		Assert.IsFalse( table.Entries.ContainsKey( "First" ) );
+		Assert.AreEqual( 0, added );
+		Assert.AreEqual( 0, removed );
+		Assert.AreEqual( 0, postUpdate );
+	}
+
+	[TestMethod]
+	public void ReadUpdateImpossibleCountsThrowBeforeMutating()
+	{
+		Sandbox.Network.StringTable table = new( "Assembly", true );
+		table.Set( "Existing", new byte[] { 1, 2, 3 } );
+		table.ClearChanges();
+
+		int added = 0, removed = 0, postUpdate = 0;
+		table.OnChangeOrAdd = _ => added++;
+		table.OnRemoved = _ => removed++;
+		table.PostNetworkUpdate = () => postUpdate++;
+
+		var bs = ByteStream.Create( 32 );
+		bs.Write( 1 ); // removed count (requires >= 4 bytes)
+		bs.Write( 0 ); // changed count
+		bs.Write( (ushort)0 ); // only 2 bytes remaining
+		var data = bs.ToArray();
+		bs.Dispose();
+
+		Assert.ThrowsException<System.IO.InvalidDataException>( () =>
+		{
+			var reader = ByteStream.CreateReader( data );
+			table.ReadUpdate( reader );
+			reader.Dispose();
+		} );
+
+		Assert.AreEqual( 1, table.Entries.Count );
+		Assert.IsTrue( table.Entries.ContainsKey( "Existing" ) );
+		Assert.AreEqual( 0, added );
+		Assert.AreEqual( 0, removed );
+		Assert.AreEqual( 0, postUpdate );
 	}
 
 }
