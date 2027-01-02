@@ -11,7 +11,8 @@ public sealed partial class PassModule
 	/// </summary>
 	public string DerivedCacheFolder { get; set; }
 
-	const int DerivedFormat = 1;
+	// Raise it with any change to how lines are preprocessed: kept reads don't depend on SlangCompiler.Version
+	const int DerivedFormat = 2;
 
 	readonly object derivedGate = new();
 	DerivedFile derived;

@@ -1036,9 +1036,10 @@ public sealed partial class PassModule
 
 	/// <summary>
 	/// What decides a stage's code for these values: the module, the stage, the lines its compile sees with them (each active
-	/// directive but the conditionals kept, so a define's value and an <c>#error</c> count; no inline comments, blank lines
+	/// directive but the conditionals kept, so a define's value and an <c>#error</c> count; no lines of comments alone, blank lines
 	/// or calls of macros defined empty, such as <c>RenderState</c>) and each value one of those lines names. Values that give the same key compile to the same code: a combo only a render state or an <c>#if</c> that picks
-	/// the same lines reads changes nothing. Null when a condition doesn't evaluate here, which only the compile can tell.
+	/// the same lines reads changes nothing. Null when only the compile can tell: a condition doesn't evaluate here, a
+	/// directive's comment goes on past its line, or code reads <c>__LINE__</c>.
 	/// </summary>
 	internal string CodeKey( StageKind stage, IReadOnlyDictionary<string, int> values )
 	{
@@ -1058,7 +1059,10 @@ public sealed partial class PassModule
 	Dictionary<string, int> CompileValues( StageKind stage, IReadOnlyDictionary<string, int> values )
 	{
 		var all = ProgramValues( stage );
-		all["__SLANG__"] = 1;
+		// What Slang itself defines for a Slang source
+		all["__SLANG__"] = all["__SLANG_COMPILER__"] = 1;
+		all["__HLSL__"] = 0;
+		all["__HLSL_VERSION"] = 2018;
 		foreach ( var (name, value) in SlangCompiler.Defines( stage ) )
 		{
 			if ( int.TryParse( value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number ) ) all[name] = number;
@@ -1082,18 +1086,34 @@ public sealed partial class PassModule
 			return null;
 		}
 
-		var named = PassPreprocessor.Identifiers( lines );
-		var key = new System.Text.StringBuilder( Path ).Append( '|' ).Append( stage ).Append( '|' );
+		var named = new HashSet<string>( StringComparer.Ordinal );
+		var key = new System.Text.StringBuilder( Path ).Append( '|' ).Append( stage );
+		var stripped = new System.Text.StringBuilder();
+		var comment = false;
+		foreach ( var line in lines )
+		{
+			var code = line;
+			if ( comment || line.Contains( '/' ) )
+			{
+				stripped.Clear();
+				PassPreprocessor.Code( line, ref comment, stripped, keepStrings: true );
+				code = stripped.ToString();
+			}
+
+			// A line of comments alone is no code: a block of render states keeps its own (// Multiply) without changing what
+			// compiles. Any other keeps its comments, and so does one that reads as an annotation: the source rewrites see them
+			if ( string.IsNullOrWhiteSpace( code ) && !(line.Contains( '(' ) && VfxIncludes.Parse( line ) is not null) ) continue;
+			PassPreprocessor.AddIdentifiers( code, named );
+			key.Append( '\n' ).Append( line.AsSpan().Trim() );
+		}
+
+		// The key has no line numbers
+		if ( named.Contains( "__LINE__" ) ) return null;
+
+		key.Append( '\0' );
 		foreach ( var (name, value) in all.OrderBy( v => v.Key, StringComparer.Ordinal ) )
 		{
 			if ( name == GpuDrivenCombo || named.Contains( name ) ) key.Append( name ).Append( '=' ).Append( value ).Append( ';' );
-		}
-
-		// A comment's no code: a block of render states keeps its own (// Multiply) without changing what compiles
-		foreach ( var line in lines )
-		{
-			var code = PassPreprocessor.StripComment( line ).Trim();
-			if ( !code.IsEmpty ) key.Append( '\n' ).Append( code );
 		}
 
 		return CompileCache.Hash( key.ToString() );
@@ -1150,7 +1170,11 @@ internal static partial class PassPreprocessor
 	/// <summary>An include's path and text, given the including file and the name it includes; null when it isn't found.</summary>
 	public delegate (string Path, string Text)? Includer( string from, string name );
 
-	/// <remarks>With <paramref name="directives"/>, each active directive but the conditionals (<c>#define</c>, <c>#include</c>, <c>#error</c>, ...) is kept among the lines.</remarks>
+	/// <remarks>
+	/// With <paramref name="directives"/>, each active directive but the conditionals (<c>#define</c>, <c>#include</c>, <c>#error</c>, ...)
+	/// is kept among the lines, and a block comment left open by a directive or at a file's end is a <see cref="FormatException"/>:
+	/// the directive goes on after it, which isn't read here.
+	/// </remarks>
 	public static List<string> ActiveLines( string path, string text, IReadOnlyDictionary<string, int> values, Includer include = null, int capacity = 0, bool directives = false )
 	{
 		var defines = new Dictionary<string, string>( StringComparer.Ordinal );
@@ -1180,15 +1204,6 @@ internal static partial class PassPreprocessor
 		}
 
 		return false;
-	}
-
-	/// <summary>Every identifier in the lines, outside inline comments.</summary>
-	public static HashSet<string> Identifiers( IEnumerable<string> lines )
-	{
-		var found = new HashSet<string>( StringComparer.Ordinal );
-		foreach ( var line in lines ) AddIdentifiers( StripComment( line ), found );
-
-		return found;
 	}
 
 	internal static void AddIdentifiers( ReadOnlySpan<char> code, HashSet<string> found )
@@ -1234,9 +1249,11 @@ internal static partial class PassPreprocessor
 			var trimmed = line.AsSpan().TrimStart();
 			if ( commented || trimmed.IsEmpty || trimmed[0] != '#' )
 			{
-				if ( active && !(directives && CallsEmpty( line, empty )) ) lines.Add( defines.ContainsKey( EntryRenamed ) ? RenameEntries( line, defines ) : line );
+				if ( active && !(directives && !commented && !comment && CallsEmpty( line, empty )) ) lines.Add( defines.ContainsKey( EntryRenamed ) ? RenameEntries( line, defines ) : line );
 				continue;
 			}
+
+			if ( directives && comment ) throw new FormatException( $"{path}: a directive's comment goes on past its line: {line}" );
 
 			var directive = trimmed[1..].TrimStart();
 			var length = 0;
@@ -1328,6 +1345,8 @@ internal static partial class PassPreprocessor
 					}
 			}
 		}
+
+		if ( directives && comment ) throw new FormatException( $"{path}: a comment isn't closed" );
 	}
 
 	/// <summary>An <c>#include</c>'s name, from what follows the word: <c>"name"</c> or <c>&lt;name&gt;</c> (<c>^["&lt;]([^"&gt;]+)["&gt;]</c>).</summary>
@@ -1467,7 +1486,7 @@ internal static partial class PassPreprocessor
 
 	static bool Truth( string expression, Dictionary<string, string> defines )
 	{
-		var value = new Parser( expression, defines, symbols: false ).Run();
+		var value = new Parser( expression, defines, symbols: false, integers: true ).Run();
 		return value.Number is double d && d != 0;
 	}
 
@@ -1515,10 +1534,11 @@ internal static partial class PassPreprocessor
 	}
 
 	/// <summary>
-	/// Precedence climbing over C's operators. Unknown identifiers are 0, or names when <c>symbols</c>. A define's value is
-	/// parsed by a nested parser <paramref name="depth"/> deep: past <see cref="MaxExpansion"/> it's taken as a cycle.
+	/// Precedence climbing over C's operators. Unknown identifiers are 0, or names when <c>symbols</c>. Division drops the
+	/// fraction when <c>integers</c>, as in an <c>#if</c>. A define's value is parsed by a nested parser
+	/// <paramref name="depth"/> deep: past <see cref="MaxExpansion"/> it's taken as a cycle.
 	/// </summary>
-	sealed class Parser( string text, Dictionary<string, string> defines, bool symbols, int depth = 0 )
+	sealed class Parser( string text, Dictionary<string, string> defines, bool symbols, bool integers = false, int depth = 0 )
 	{
 		/// <summary>Defines expanded inside one another before an expression counts as expanding without end.</summary>
 		public const int MaxExpansion = 32;
@@ -1567,7 +1587,7 @@ internal static partial class PassPreprocessor
 			return left;
 		}
 
-		static Value Apply( string op, Value a, Value b )
+		Value Apply( string op, Value a, Value b )
 		{
 			if ( op == "&&" ) return Value.Of( a.IsTrue && b.IsTrue ? 1 : 0 );
 			if ( op == "||" ) return Value.Of( a.IsTrue || b.IsTrue ? 1 : 0 );
@@ -1590,7 +1610,7 @@ internal static partial class PassPreprocessor
 				"+" => x + y,
 				"-" => x - y,
 				"*" => x * y,
-				"/" => y == 0 ? 0 : x / y,
+				"/" => y == 0 ? 0 : integers ? Math.Truncate( x / y ) : x / y,
 				"%" => y == 0 ? 0 : x % y,
 				_ => throw new FormatException( op ),
 			} );
@@ -1628,7 +1648,7 @@ internal static partial class PassPreprocessor
 			if ( defines.TryGetValue( token, out var definition ) )
 			{
 				if ( depth >= MaxExpansion ) throw new FormatException( $"{token} expands without end" );
-				return new Parser( definition.Length == 0 ? "1" : definition, defines, symbols, depth + 1 ).Run();
+				return new Parser( definition.Length == 0 ? "1" : definition, defines, symbols, integers, depth + 1 ).Run();
 			}
 
 			// A combo or feature that isn't set is 0; any other name in a render state's value is one of its constants

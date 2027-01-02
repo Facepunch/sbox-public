@@ -615,14 +615,6 @@ public class GpuDrivenGlobalsTests
 		var (sharing, _) = Compiler( useOffline: false, share: true );
 		var module = Converted( shaders, "embedded_shared_combos_test", PlainVertexProgram, SharedCombosPixelProgram );
 
-		static byte[] Bytes( CompiledPassStage stage )
-		{
-			var stream = new MemoryStream();
-			using var writer = new BinaryWriter( stream );
-			ShaderBinary.WritePassStage( writer, stage );
-			return stream.ToArray();
-		}
-
 		for ( var i = 0; i < 8; i++ )
 		{
 			var values = GpuDrivenValues( module, StageKind.Pixel, 1 );
@@ -635,6 +627,69 @@ public class GpuDrivenGlobalsTests
 
 		Assert.AreEqual( 0, separate.SharedStages );
 		Assert.AreEqual( 4, sharing.SharedStages, "the D_UNUSED=1 half is taken from the other" );
+	}
+
+	static byte[] Bytes( CompiledPassStage stage )
+	{
+		var stream = new MemoryStream();
+		using var writer = new BinaryWriter( stream );
+		ShaderBinary.WritePassStage( writer, stage );
+		return stream.ToArray();
+	}
+
+	/// <summary>
+	/// Code that D_PICK changes in a way its lines hide (a comment across lines, Slang's own defines and integer division,
+	/// <c>__LINE__</c>, an annotation in a comment) isn't shared between its values, in either form.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "#if VULKAN && ( 1 / 2 )\nreturn 0;\n#else\nreturn D_PICK;\n#endif", DisplayName = "integer division" )]
+	[DataRow( "#if __SLANG__ == 1 && __SLANG_COMPILER__ == 1 && defined( __HLSL__ ) && __HLSL__ == 0 && __HLSL_VERSION == 2018 && D_PICK\nreturn 1;\n#else\nreturn 0;\n#endif", DisplayName = "Slang's own defines" )]
+	[DataRow( "/*\n/*/ return D_PICK; /**/\nreturn 0;", DisplayName = "a comment closed by /*/" )]
+	[DataRow( "/*\n// */ return D_PICK;\nreturn 0;", DisplayName = "a comment closed after //" )]
+	[DataRow( "RenderState( DepthEnable, true ); /*\n// */ return D_PICK;\nreturn 0;", DisplayName = "a comment opened after a render state" )]
+	[DataRow( "#if 0 /*\n*/ || D_PICK\nreturn 1;\n#else\nreturn 0;\n#endif", DisplayName = "a condition going on after a comment" )]
+	[DataRow( "#if D_PICK\nreturn __LINE__; /* a */\n#else\nreturn __LINE__; /* b */\n#endif", DisplayName = "__LINE__ beside comments" )]
+	[DataRow( "#if D_PICK\nreturn __LINE__;\n#else\nreturn __LINE__;\n#endif", DisplayName = "__LINE__ alone" )]
+	[DataRow( "return g_flTint;", "float g_flTint < Default( 1 ); /* Default( 2 ); */ >;", "float g_flTint < Default( 1 ); /* Default( 3 ); */ >;", DisplayName = "an annotation in a block comment" )]
+	[DataRow( "return g_flTint;", "float g_flTint < Default( 1 );\n// Default( 2 );\n>;", "float g_flTint < Default( 1 );\n// Default( 3 );\n>;", DisplayName = "an annotation in a line comment" )]
+	public void CodeAComboChangesIsNotShared( string body, string picked = "", string other = "" )
+	{
+		var (separate, shaders) = Compiler( useOffline: false );
+		var (sharing, _) = Compiler( useOffline: false, share: true );
+		var module = PassModule.FromText( Path.Combine( AuthorFolder(), "not_shared_test.shader" ), $$"""
+			#include "sbox/pass.slangh"
+			Mode( Forward );
+			#if ( PROGRAM == VFX_PROGRAM_VS )
+			[shader( "vertex" )] float4 MainVs( float3 p : POSITION ) : SV_Position { return float4( p, 1 ); }
+			#endif
+			#if ( PROGRAM == VFX_PROGRAM_PS )
+			DynamicCombo( D_PICK, 0..1, Sys( ALL ) );
+			#if D_PICK
+			{{picked}}
+			#else
+			{{other}}
+			#endif
+			[shader( "pixel" )] float4 MainPs() : SV_Target0
+			{
+			{{body}}
+			}
+			#endif
+			""", [shaders] );
+		Assert.IsTrue( module.GeneratesGpuDriven );
+
+		foreach ( var gpuDriven in new[] { 0, 1 } )
+		{
+			var compiled = new List<byte[]>();
+			foreach ( var pick in new[] { 0, 1 } )
+			{
+				var values = GpuDrivenValues( module, StageKind.Pixel, gpuDriven );
+				values["D_PICK"] = pick;
+				compiled.Add( Bytes( separate.CompilePass( module, StageKind.Pixel, values ) ) );
+				CollectionAssert.AreEqual( compiled[^1], Bytes( sharing.CompilePass( module, StageKind.Pixel, values ) ), $"GPU-driven {gpuDriven}, D_PICK {pick}" );
+			}
+
+			CollectionAssert.AreNotEqual( compiled[0], compiled[1], $"GPU-driven {gpuDriven}: D_PICK changes what compiles" );
+		}
 	}
 
 	// An engine module whose pixel code is the same in both forms, so only the form's define tells them apart
