@@ -251,7 +251,7 @@ public static partial class Networking
 	[ConVar( "maxplayers", ConVarFlags.Protected, Min = 0, Help = "Player limit when starting a dedicated server. 0 uses the game's setting." )]
 	internal static int MaxPlayersOverride { get; set; }
 
-	[ConCmd( "kick", ConVarFlags.Protected )]
+	[ConCmd( "kick", ConVarFlags.Protected | ConVarFlags.Admin )]
 	private static void Kick( string id, string reason = "" )
 	{
 		if ( !IsHost )
