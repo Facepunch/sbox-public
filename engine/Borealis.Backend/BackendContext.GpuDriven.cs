@@ -1031,6 +1031,7 @@ internal sealed partial class BackendContext
 		// Write the resident prefix into the plan's own array, then upload it once. Reading records
 		// or moved words back from uncached mapped memory can take milliseconds on large maps.
 		var keptRecords = checks is not null ? new uint[prefixRecords * (CullBatchBytes / 4)] : null;
+		var visibilityKeys = keptRecords is not null && (ids || lists) ? new object[prefixRecords] : null;
 		var cullBatches = MemoryMarshal.Cast<uint, BatchRecord>( keptRecords is not null ? keptRecords.AsSpan() : batchRecords );
 		var movedScratch = checks is not null && filter ? ArrayPool<uint>.Shared.Rent( totalFragments ) : null;
 		var movedWords = movedScratch is not null ? movedScratch.AsSpan( 0, totalFragments ) : movedTarget;
@@ -1220,13 +1221,14 @@ internal sealed partial class BackendContext
 							if ( lodModel.FirstLodRequest( batch.Draw.Mesh, batch.Draw.DrawCall, lodColor ) ) RequestLods( lods, pooled, lodModel, batch.Draw, geometry.BaseVertex, lodColor );
 						}
 
-						// Moving instances skip both Hi-Z and meshlet culling. Paired resident plans identify their
-						// prepass by vertex range, so these draws need no per-instance stamp or history.
-						var stride = (uint)pooled.VertexCount;
+						// Only paired plans can list moving instances without per-instance stamps.
 						var maskOnly = meshes.Placement is not null && (hiZFlags & BatchWhole) != 0 && device.GpuDrivenResidentCull && device.GpuDrivenResidentListsFromIds;
-						(visibilityFirst, vertexBase) = visibility is not null && stride < MaxBatchStride && (long)stride * fragmentCount < int.MaxValue && (uint)batch.FirstArg < (uint)keys.Length
-							? tables.Visibility( tables.VisibilityKey( meshes, batch.Lod, batch.FirstArg ), fragmentCount, (int)stride * fragmentCount, maskOnly )
-							: (GpuDrivenTables.NoVisibility, GpuDrivenTables.NoVisibility);
+						uint stride;
+						(visibilityFirst, vertexBase, stride) = visibility is not null && (uint)batch.FirstArg < (uint)keys.Length
+							? tables.ResidentVisibility( meshes, batch.Mesh, batch.Lod, batch.FirstArg, geometry, maskOnly )
+							: (GpuDrivenTables.NoVisibility, GpuDrivenTables.NoVisibility, 0u);
+						if ( vertexBase != GpuDrivenTables.NoVisibility && visibilityKeys is not null && record < prefixRecords )
+							visibilityKeys[record] = keys[batch.FirstArg];
 
 						// A material reload can make a previously moving draw eligible for meshlet culling.
 						// Don't pair it with a mask-only range that the meshlet prepass cannot mark.
@@ -1364,7 +1366,7 @@ internal sealed partial class BackendContext
 		{
 			// Upload before KeepPlan makes the moved offsets relative.
 			keptRecords.CopyTo( batchRecords );
-			KeepPlan( shaderMode, batches[..prefix], cull, color, depth, samples, totalFragments, checks, keptRecords, drawn[..prefix], compacted, prefixWritten, prefixCompact, prefixRuns, filter ? movedWords : default, movedBase );
+			KeepPlan( shaderMode, batches[..prefix], cull, color, depth, samples, totalFragments, checks, keptRecords, visibilityKeys, drawn[..prefix], compacted, prefixWritten, prefixCompact, prefixRuns, filter ? movedWords : default, movedBase );
 		}
 		if ( movedScratch is not null ) ArrayPool<uint>.Shared.Return( movedScratch );
 		if ( device.GpuDrivenRecordLog is { } log )
@@ -2381,7 +2383,7 @@ internal sealed partial class BackendContext
 	/// retain their moved words.
 	/// </summary>
 	void KeepPlan( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, in GpuDrivenCull cull, Format color, Format depth, int samples, int totalFragments,
-		(GpuMaterial, ShaderParameters, ShaderVariant, int, int)[] checks, uint[] records, ReadOnlySpan<bool> drawn, BufferHandle compactedBuffer, int written, int compactUsed, int runs,
+		(GpuMaterial, ShaderParameters, ShaderVariant, int, int)[] checks, uint[] records, object[] visibilityKeys, ReadOnlySpan<bool> drawn, BufferHandle compactedBuffer, int written, int compactUsed, int runs,
 		ReadOnlySpan<uint> moved, uint movedBase )
 	{
 		var (movedWords, movedAt) = KeptMoved( records, moved, movedBase );
@@ -2472,6 +2474,7 @@ internal sealed partial class BackendContext
 			Models = keptModels,
 			Geometries = keptGeometries,
 			BatchRecords = records,
+			VisibilityKeys = visibilityKeys,
 			Groups = key.KeepsOrder ? null : ResidentGroups( batches, records, checks.Length, written, key.Meshlets, compactUsed ),
 			Moved = movedWords,
 			MovedAt = movedAt,

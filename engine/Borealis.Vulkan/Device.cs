@@ -345,7 +345,7 @@ public sealed unsafe partial class Device : IDisposable
 			{
 				AsyncCompute = computeFamily,
 				DrawIndirectCount = features.drawIndirectCount,
-				CountedDrawsUnrolled = features.drawIndirectCount && UnrollsCountedDraws( driver.driverID ),
+				CountedDrawsUnrolled = features.drawIndirectCount && UnrollsCountedDraws( driver.driverID, driver.driverInfo ),
 				TextureCompressionBC = features.bc,
 				MaxAnisotropy = features.anisotropy ? Limits.maxSamplerAnisotropy : 1,
 				Timestamps = Limits.timestampComputeAndGraphics != 0,

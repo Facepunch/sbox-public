@@ -109,7 +109,7 @@ internal sealed partial class BackendContext
 	readonly List<GpuDrivenPlan.CallKey> residentKeys = new();
 	readonly List<(int View, GpuDrivenPlan Plan, bool Lists, BackendDevice.VisibilityView Visibility)> residentFound = new();
 	readonly Dictionary<GpuDrivenPlan, GpuDrivenPlan> residentPrepasses = new();
-	readonly HashSet<uint> residentIds = new();
+	readonly HashSet<(uint Base, object Draw)> residentIds = new();
 	readonly List<ResidentAssignment> residentWork = new();
 	readonly List<GpuDrivenPlan> residentItems = new();
 	readonly List<ResidentAssignment> residentOrdered = new();
@@ -1068,14 +1068,16 @@ internal sealed partial class BackendContext
 
 		if ( plan.Records.IsValid ) device.ResidentCulls.Release( plan.Records, Gpu );
 
-		// Every owner, LOD and draw has a unique vertex range, including those without stamps.
+		// Match the exact LOD and draw as well as the address: mask-only LODs can share storage.
+		// Aggregates still own unique unadjusted ranges and have no draw key.
 		residentIds.Clear();
 		if ( plan.Key.Lists && prepass is not null )
 		{
-			var prepassRecords = prepass.BatchRecords;
-			foreach ( var batch in MemoryMarshal.Cast<uint, BatchRecord>( prepassRecords.AsSpan() ) )
+			var prepassRecords = MemoryMarshal.Cast<uint, BatchRecord>( prepass.BatchRecords.AsSpan() );
+			for ( int b = 0; b < prepassRecords.Length; b++ )
 			{
-				if ( (batch.Flags & 1) != 0 && batch.FirstVertexBit != GpuDrivenTables.NoVisibility ) residentIds.Add( batch.FirstVertexBit );
+				ref readonly var batch = ref prepassRecords[b];
+				if ( (batch.Flags & 1) != 0 && batch.FirstVertexBit != GpuDrivenTables.NoVisibility ) residentIds.Add( (batch.FirstVertexBit, prepass.VisibilityKeys[b]) );
 			}
 
 			plan.IdsFrom = prepass;
@@ -1131,7 +1133,7 @@ internal sealed partial class BackendContext
 		for ( int b = 0; b < batches; b++ )
 		{
 			var batch = batchRecords[b];
-			var ids = (batch.Flags & 2) != 0 && residentIds.Contains( batch.FirstVertexBit ) ? ResidentCullEntry.PrepassIds : 0;
+			var ids = (batch.Flags & 2) != 0 && residentIds.Contains( (batch.FirstVertexBit, plan.VisibilityKeys[b]) ) ? ResidentCullEntry.PrepassIds : 0;
 			if ( plan.Packed )
 			{
 				// Only the uploaded copy reuses Count. The low bit elects one batch to write these placements.
