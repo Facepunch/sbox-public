@@ -318,7 +318,7 @@ file class ViewportToolBar : Widget
 			HorizontalSizeMode = SizeMode.Flexible,
 			VerticalSizeMode = SizeMode.Flexible,
 			HorizontalScrollbarMode = ScrollbarMode.Off,
-			Canvas = new Widget { Layout = Layout.Column() },
+			Canvas = new Widget { Layout = Layout.Column(), HorizontalSizeMode = SizeMode.Default | SizeMode.Ignore },
 			Visible = false
 		} );
 		_footer = Layout.AddRow();
@@ -339,7 +339,7 @@ file class ViewportToolBar : Widget
 		var toolWidget = subTool?.CreateToolSidebar() ?? rootTool?.CreateToolSidebar();
 
 		// The tool's own options are above what its mode has
-		var options = new ToolSidebarWidget { FixedWidth = SidebarWidth, VerticalSizeMode = SizeMode.CanShrink };
+		var options = new ToolSidebarWidget { VerticalSizeMode = SizeMode.CanShrink };
 		options.Layout.Margin = new Sandbox.UI.Margin( 8, 8, 8, 0 );
 		if ( rootTool?.CreateToolbarWidget() is { } forTool ) options.Layout.Add( forTool );
 		if ( subTool?.CreateToolbarWidget() is { } forMode ) options.Layout.Add( forMode );
@@ -359,7 +359,6 @@ file class ViewportToolBar : Widget
 		_sidebar.Visible = hasOptions || toolWidget.IsValid();
 		if ( toolWidget.IsValid() )
 		{
-			toolWidget.FixedWidth = SidebarWidth;
 			_sidebar.Canvas.Layout.Add( toolWidget );
 		}
 
