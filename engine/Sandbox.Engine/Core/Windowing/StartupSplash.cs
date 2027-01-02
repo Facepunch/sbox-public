@@ -102,7 +102,7 @@ internal sealed class StartupSplash : IDisposable
 		// and black is what SDL erases it to until the splash's first frame
 		using ( ProfileScope.Open( "StartupSplash.CreateWindow" ) )
 		{
-			Handle = Sdl.CreateWindow( title, width, height, Sdl.WindowFlags.Hidden | (borderless ? Sdl.WindowFlags.Borderless : Sdl.WindowFlags.Resizable) );
+			Handle = Sdl.CreateWindow( title, width, height, Sdl.WindowFlags.Hidden | (borderless ? Sdl.WindowFlags.Borderless : Sdl.WindowFlags.Resizable) | GameWindow.PixelDensityFlag );
 		}
 		if ( Handle == IntPtr.Zero )
 			throw new InvalidOperationException( $"Couldn't create the game window: {Sdl.GetError()}" );

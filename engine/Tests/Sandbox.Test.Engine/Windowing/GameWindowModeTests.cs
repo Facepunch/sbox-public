@@ -80,7 +80,7 @@ public unsafe class GameWindowModeTests
 			Assert.IsTrue( apply( mode ) );
 			Assert.AreEqual( 2, boundsQueries, "A user resize must allow the same mode to be applied again." );
 
-			if ( OperatingSystem.IsLinux() )
+			if ( GameWindow.UsesDesktopFullscreen )
 			{
 				foreach ( var requested in new[]
 				{
@@ -92,7 +92,7 @@ public unsafe class GameWindowModeTests
 					var previousBoundsQueries = boundsQueries;
 					Assert.IsTrue( apply( requested ) );
 					Assert.IsTrue( fullscreen );
-					Assert.AreEqual( IntPtr.Zero, displayMode, "Linux must use desktop fullscreen." );
+					Assert.AreEqual( IntPtr.Zero, displayMode, "Linux and macOS must use desktop fullscreen." );
 					Assert.AreEqual( previousBoundsQueries, boundsQueries, "Desktop fullscreen must not resize an ordinary window." );
 					Assert.IsTrue( apply( mode ), "Returning to a bordered window must still work." );
 					Assert.IsFalse( fullscreen );
