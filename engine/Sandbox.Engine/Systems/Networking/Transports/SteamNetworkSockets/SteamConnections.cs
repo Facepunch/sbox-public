@@ -295,6 +295,8 @@ internal static partial class SteamNetwork
 
 		internal override string RelayRoute => DescribeRelayRoute( SteamNative.NetworkingSockets.GetRelayPOP( Handle, out var remote ), remote );
 
+		internal override int FileUploadRateBytes => IsValid ? appliedSendRate : 0;
+
 		private Channel<OutgoingSteamMessage> OutgoingMessages { get; } = Channel.CreateUnbounded<OutgoingSteamMessage>();
 		private Channel<IncomingSteamMessage> IncomingMessages { get; } = Channel.CreateUnbounded<IncomingSteamMessage>();
 
