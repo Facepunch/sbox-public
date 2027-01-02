@@ -219,7 +219,11 @@ public class CloudAsset
 			if ( !Package.TryParseIdentParts( ident, out var parts ) )
 				continue;
 
-			var package = Project.FindByIdent( parts.org, parts.package )?.Package
+			var localProject = Project.FindByIdent( parts.org, parts.package );
+			if ( localProject is not null && (localProject == Project.Current || localProject.Config.Type is "addon" or "mount") )
+				continue;
+
+			var package = localProject?.Package
 				?? AssetSystem.CloudDirectory.FindPackage( Package.FormatIdent( parts.org, parts.package ) );
 			if ( package is null )
 				continue;

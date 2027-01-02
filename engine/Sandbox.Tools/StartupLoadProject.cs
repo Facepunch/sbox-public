@@ -216,7 +216,9 @@ static class StartupLoadProject
 			}
 
 			Log.Info( $"MountAsync" );
-			await project.Package.MountAsync();
+			// The open editor addon/mount project only exists locally (Workshop addons have no backend package),
+			// so mount it locally without adding a ServerPackages requirement for joining clients.
+			await ServerPackages.DownloadAndMount( project.Package.GetVersionedIdent(), ct, addRequirement: false );
 
 			// Mount our current project into the filesystem and make sure to load all assets
 			FileSystem.Mounted.Mount( project.AssetsFileSystem );

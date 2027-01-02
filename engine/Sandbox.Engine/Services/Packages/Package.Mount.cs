@@ -22,7 +22,12 @@ public partial class Package
 
 		SentrySdk.AddBreadcrumb( $"Mounting {source.FullIdent}", "package.mount" );
 
-		return await ServerPackages.DownloadAndMount( source.GetVersionedIdent() );
+		// Local addon/mount projects and the open editor project only exist locally (Workshop addons have no backend package),
+		// so mount them without requiring connecting clients to download them from the package backend.
+		var addRequirement = source is not LocalPackage local
+			|| (local.Project != Project.Current && local.TypeName is not ("addon" or "mount"));
+
+		return await ServerPackages.DownloadAndMount( source.GetVersionedIdent(), addRequirement: addRequirement );
 	}
 
 	/// <summary>

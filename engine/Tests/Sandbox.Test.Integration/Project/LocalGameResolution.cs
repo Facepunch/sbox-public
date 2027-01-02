@@ -686,6 +686,81 @@ public class LocalGameResolutionTest
 		Assert.IsTrue( FileSystem.Mounted.FileExists( asset + "_c" ), "The client must be able to resolve assets from its bundled map." );
 	}
 
+	/// <summary>
+	/// Mounting a local addon whose Org was changed from "local" (e.g. published to Steam Workshop with no
+	/// backend package) mounts it locally without registering it in ServerPackages, so a joining client that
+	/// does not have the project locally can still join while remote packages remain required.
+	/// </summary>
+	[TestMethod]
+	public void PublishedLocalAddonMountDoesNotRequireClientDownload()
+	{
+		using var game = new TestGame();
+		const string remoteIdent = "test.remotepackage";
+		var remote = new RemotePackage
+		{
+			Org = new Package.Organization { Ident = "test" },
+			Ident = "remotepackage",
+			TypeName = "model",
+			Version = new PackageRevision()
+		};
+		SyncContext.RunBlocking( remote.Revision.DownloadManifestAsync( default ) );
+		remote.Revision.Manifest.Files = [new ManifestSchema.File { Path = "remote-asset.txt", Crc = "0", Size = 0 }];
+		Package.Cache( remote, false );
+
+		try
+		{
+			WriteProject( game.Root, "parentgame", "game", ".sbproj", configure: config => config.Metadata["StartupScene"] = "test.scene" );
+			game.CopyAsset( "parentgame", "test.scene_c" );
+			WriteProject( game.Root, "publishedaddon", "addon", ".sbproj", org: "myorg", configure: config =>
+			{
+				config.Metadata["ParentPackage"] = "local.parentgame";
+				config.Metadata["WorkshopId"] = 98765UL;
+			} );
+			var addonAssets = Directory.CreateDirectory( Path.Combine( game.Root, "publishedaddon", "Assets" ) ).FullName;
+			File.WriteAllText( Path.Combine( addonAssets, "addon-asset.txt" ), "local-addon" );
+
+			Project.AddAddonPath( game.Root );
+			var addon = Project.FindByIdent( "myorg.publishedaddon" );
+			Assert.IsNotNull( addon );
+
+			Assert.IsTrue( SyncContext.RunBlocking( game.Dll.LoadGamePackageAsync( "local.parentgame", GameLoadingFlags.Host | GameLoadingFlags.Reload, default ) ) );
+			Assert.IsTrue( Networking.IsHost );
+
+			var addonFiles = SyncContext.RunBlocking( addon.Package.MountAsync() );
+			Assert.IsNotNull( addonFiles );
+			Assert.IsTrue( addon.Package.IsMounted() );
+			Assert.AreEqual( "local-addon", FileSystem.Mounted.ReadAllText( "addon-asset.txt" ) );
+			Assert.IsFalse( game.Dll.ServerPackages.StringTable.Entries.ContainsKey( addon.Package.GetVersionedIdent() ),
+				"A local addon project must not be registered in ServerPackages for joining clients." );
+
+			// Genuine remote packages still register as server package requirements.
+			var remoteFiles = SyncContext.RunBlocking( remote.MountAsync() );
+			Assert.IsNotNull( remoteFiles );
+			Assert.IsTrue( game.Dll.ServerPackages.StringTable.Entries.ContainsKey( remote.GetVersionedIdent() ) );
+
+			// A joining client without the local addon project completes handshake against the host's ServerPackages.
+			var hostEntries = game.Dll.ServerPackages.StringTable.Entries.Keys.ToArray();
+			Assert.IsFalse( hostEntries.Any( x => x.Equals( "myorg.publishedaddon", StringComparison.OrdinalIgnoreCase ) ) );
+
+			game.Dll.CloseGame();
+			Project.Remove( addon );
+
+			var system = Networking.System = new NetworkSystem( "joining client", game.Dll.TypeLibrary );
+			system.Connect( new TestConnection( Guid.NewGuid(), isHost: true ) );
+			Assert.IsTrue( SyncContext.RunBlocking( game.Dll.LoadGamePackageAsync( "local.parentgame", GameLoadingFlags.Remote | GameLoadingFlags.Reload, default ) ) );
+			game.Dll.InstallNetworkTables( system );
+			foreach ( var entry in hostEntries )
+				game.Dll.ServerPackages.StringTable.Set( entry, new ServerPackages.PackageInfo { ResourcesReady = true } );
+
+			Assert.IsTrue( SyncContext.RunBlocking( game.Dll.LoadNetworkTables( system ).WaitAsync( TimeSpan.FromSeconds( 10 ) ) ) );
+			Assert.IsTrue( ServerPackages.Get( remote.GetVersionedIdent() ).IsMounted );
+		}
+		finally
+		{
+			Package.ClearCache( remoteIdent );
+		}
+	}
+
 	static MapInstance OpenMap( Scene scene, string map = null, bool fromLaunch = false, bool expected = true )
 	{
 		var component = scene.CreateObject().Components.Create<MapInstance>();
