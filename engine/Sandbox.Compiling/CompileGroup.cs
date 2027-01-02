@@ -380,13 +380,11 @@ public class CompileGroup : IDisposable
 				return null;
 
 			//
-			// If we're relying on a compiler to build, and it's building,
-			// give it a few seconds to build..
+			// If we're relying on a compiler to build, and it's building, wait for it. The group waits for every
+			// compiler anyway, so giving up sooner would only fail the build on a slow machine.
 			//
 
-			const double timeoutSeconds = 120d;
-
-			var output = await compiler.GetCompileOutputAsync().WaitAsync( TimeSpan.FromSeconds( timeoutSeconds ) );
+			var output = await compiler.GetCompileOutputAsync();
 
 			if ( !output.Successful )
 				throw new System.Exception( $"Broken Reference: {reference} (the compiler failed)" );
