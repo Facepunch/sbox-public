@@ -182,7 +182,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	bool TrySkipStage( SceneCamera camera, Stage stage )
 	{
 		if ( MayDrawAt( camera, stage ) ) return false;
-		Scene.RenderThreadEventSkipped( this, stage );
+		Scene?.RenderThreadEventSkipped( this, stage );
 		return true;
 	}
 
@@ -235,7 +235,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	/// </summary>
 	StageInputs InputsAt( SceneCamera camera, Stage stage, StagePlan plan )
 	{
-		var inputs = Scene.RenderThreadEventInputsAt( this, stage, plan );
+		var inputs = Scene?.RenderThreadEventInputsAt( this, stage, plan ) ?? StageInputs.None;
 		if ( TakenFor( camera ) is { } taken )
 		{
 			// The view's copy: written only while nothing draws, so read without the lock
@@ -290,7 +290,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	}
 
 	/// <summary>Whether a command list or something that reacts to render stages may draw at <paramref name="stage"/> in the view drawn with <paramref name="camera"/>, of <paramref name="plan"/>.</summary>
-	bool MayDrawAt( SceneCamera camera, Stage stage, StagePlan plan ) => HasRunningCommandLists( camera, stage ) || Scene.RenderThreadEventDrawsAt( this, stage, plan );
+	bool MayDrawAt( SceneCamera camera, Stage stage, StagePlan plan ) => HasRunningCommandLists( camera, stage ) || (Scene?.RenderThreadEventDrawsAt( this, stage, plan ) ?? false);
 
 	/// <summary>
 	/// Called during the render pipeline on a worker thread. A view's command lists and stage events run again every frame it's
@@ -325,7 +325,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 	void RunCommandLists( Stage stage, SceneCamera currentCamera )
 	{
-		Scene.RunRenderThreadEvent( this, stage, currentCamera.StagePlan );
+		Scene?.RunRenderThreadEvent( this, stage, currentCamera.StagePlan );
 
 		if ( TakenFor( currentCamera ) is { } taken )
 		{

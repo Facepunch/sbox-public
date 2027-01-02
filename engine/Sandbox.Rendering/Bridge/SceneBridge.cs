@@ -178,12 +178,14 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		}
 	}
 
+	bool DrawingHere => rendering is not null || Graphics.IsActive;
+
 	/// <summary>
 	/// Free a disposed camera's renderers, targets and views.
 	/// </summary>
 	public void Forget( SceneCamera camera )
 	{
-		if ( camera is null ) return;
+		if ( camera is null || DrawingHere ) return;
 
 		foreach ( var (key, _) in views )
 		{
@@ -199,7 +201,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 	/// </summary>
 	public void Forget( SceneWorld world )
 	{
-		if ( world is null ) return;
+		if ( world is null || DrawingHere ) return;
 
 		renders.Remove( world, out var render );
 		foreach ( var (key, _) in extras )
