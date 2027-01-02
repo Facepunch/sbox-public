@@ -9,18 +9,25 @@ partial class StandaloneExporter
 		// DLLs that *aren't* needed for the game to boot
 		"assetsystem.dll",
 		"steamdatagram_gamecoordinator.dll",
-		"steamclient64.dll"
+		"steamclient64.dll",
+		"libassetsystem.so",
+		"steamclient.so"
 	];
 
 	private static IEnumerable<string> GetDllFiles( string engineDir )
 	{
-		var nativeDlls = GetBlacklistedFiles( DllBlacklist, Path.Combine( engineDir, "bin", "win64" ) );
+		var nativeDlls = GetBlacklistedFiles( DllBlacklist, Path.Combine( engineDir, NativeLibraryPaths.Default ) );
 		var managedDlls = GetBlacklistedFiles( [], Path.Combine( engineDir, "bin", "managed" ) );
 
 		var files = nativeDlls.Concat( managedDlls );
 
-		return files.Where( x => x.EndsWith( ".dll" ) );
+		return files.Where( x => x.EndsWith( ".dll" ) || IsLinuxLibrary( Path.GetFileName( x ) ) );
 	}
+
+	/// <summary>
+	/// A library, whose name can end with a version (<c>libfoo.so.1</c>), and not its debug info beside it.
+	/// </summary>
+	private static bool IsLinuxLibrary( string name ) => name.EndsWith( ".so" ) || (name.Contains( ".so." ) && !name.EndsWith( ".dbg" ));
 
 	/// <summary>
 	/// The .NET runtime in bin/dotnet, which every engine build restores and every install ships.

@@ -52,12 +52,20 @@ public static class Standalone
 	}
 
 	/// <summary>
-	/// Load the manifest and project config the exporter wrote into the game's executable as PE
-	/// resources. They're read from this process's own module, so nothing on disk decides what game
-	/// this is.
+	/// Load the manifest and project config the exporter wrote into the game's executable: as PE
+	/// resources on Windows, <see cref="StandaloneData"/> on Linux. They're read from this process's
+	/// own executable, so nothing else on disk decides what game this is.
 	/// </summary>
 	internal static void LoadFromExecutable()
 	{
+		if ( OperatingSystem.IsLinux() )
+		{
+			var data = StandaloneData.Read( Environment.ProcessPath );
+			ProjectConfigJson = data.ProjectConfig;
+			SetupFromManifest( data.Manifest );
+			return;
+		}
+
 		var manifestJson = ReadResource( ManifestResourceName );
 		ProjectConfigJson = ReadResource( ProjectConfigResourceName );
 
@@ -81,7 +89,7 @@ public static class Standalone
 	private static string ReadResource( string name )
 	{
 		if ( !OperatingSystem.IsWindows() )
-			throw new PlatformNotSupportedException( "Standalone games are currently exported for Windows only" );
+			throw new PlatformNotSupportedException( "Standalone games are only exported for Windows and Linux" );
 
 		// The main module - the exe itself, which is where the exporter put the resources
 		var module = IntPtr.Zero;

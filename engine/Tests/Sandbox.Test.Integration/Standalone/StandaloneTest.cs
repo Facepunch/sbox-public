@@ -29,7 +29,7 @@ public class StandaloneTest
 	[TestCategory( "Slow" )]
 	public async Task ExportAndRun()
 	{
-		Missing.Windows( "a standalone export is the launcher's Windows apphost with the game in its PE resources" );
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() ) Assert.Inconclusive( "Games can't be exported here" );
 
 		var config = new ExportConfig();
 		var tempFolderName = Guid.NewGuid().ToString();
@@ -58,12 +58,11 @@ public class StandaloneTest
 			}
 
 			//
-			// The game is the standalone launcher's apphost with the game's identity in its PE
-			// resources; the launcher assembly lives in bin/managed with the rest of the engine.
+			// The game is the standalone launcher's apphost with the game's identity in it; the launcher assembly lives in bin/managed with the rest of the engine.
 			// Nothing about the game's identity is a loose file in assets/.
 			//
 			{
-				var executable = Path.Combine( config.TargetDir, $"{config.ExecutableName}.exe" );
+				var executable = Executable( config );
 				Assert.IsTrue( File.Exists( executable ), "Export is missing its executable" );
 
 				foreach ( var file in new[] { "sbox-standalone.dll", "sbox-standalone.runtimeconfig.json" } )
@@ -90,17 +89,20 @@ public class StandaloneTest
 				Assert.IsTrue( binFiles.Length > 0, ".bin should contain the game's assemblies" );
 				CollectionAssert.AreEquivalent( binFiles.Where( f => f.EndsWith( ".dll" ) ).ToArray(), binFiles, $".bin should only contain assemblies, has: {string.Join( ", ", binFiles )}" );
 
-				// What Windows shows for the exe (Explorer, Defender, SmartScreen) is the game, not the template it was made from
-				var versionInfo = FileVersionInfo.GetVersionInfo( executable );
-				Assert.AreEqual( project.Config.Title, versionInfo.ProductName, "Executable's version info should name the game" );
-				Assert.AreEqual( project.Config.Title, versionInfo.FileDescription, "Executable's version info should name the game" );
-				Assert.IsFalse( (versionInfo.OriginalFilename ?? "").Contains( "sbox-standalone" ), "Executable still carries the template's version info" );
-
-				// Resource names are UTF-16 in the PE resource directory, RCDATA contents are our UTF-8 JSON
 				var image = File.ReadAllBytes( executable );
-				foreach ( var resource in new[] { Standalone.ManifestResourceName, Standalone.ProjectConfigResourceName } )
+				if ( OperatingSystem.IsWindows() )
 				{
-					Assert.IsTrue( image.AsSpan().IndexOf( System.Text.Encoding.Unicode.GetBytes( resource ) ) >= 0, $"Executable has no {resource} resource" );
+					// What Windows shows for the exe (Explorer, Defender, SmartScreen) is the game, not the template it was made from
+					var versionInfo = FileVersionInfo.GetVersionInfo( executable );
+					Assert.AreEqual( project.Config.Title, versionInfo.ProductName, "Executable's version info should name the game" );
+					Assert.AreEqual( project.Config.Title, versionInfo.FileDescription, "Executable's version info should name the game" );
+					Assert.IsFalse( (versionInfo.OriginalFilename ?? "").Contains( "sbox-standalone" ), "Executable still carries the template's version info" );
+
+					// Resource names are UTF-16 in the PE resource directory, RCDATA contents are our UTF-8 JSON
+					foreach ( var resource in new[] { Standalone.ManifestResourceName, Standalone.ProjectConfigResourceName } )
+					{
+						Assert.IsTrue( image.AsSpan().IndexOf( System.Text.Encoding.Unicode.GetBytes( resource ) ) >= 0, $"Executable has no {resource} resource" );
+					}
 				}
 				Assert.IsTrue( image.AsSpan().IndexOf( System.Text.Encoding.UTF8.GetBytes( $"\"Ident\":\"{project.Config.Ident}\"" ) ) >= 0, "Executable's manifest doesn't name the game" );
 
@@ -116,7 +118,7 @@ public class StandaloneTest
 				{
 					StartInfo = new ProcessStartInfo
 					{
-						FileName = Path.Combine( config.TargetDir, $"{config.ExecutableName}.exe" ),
+						FileName = Executable( config ),
 						WorkingDirectory = config.TargetDir,
 						Arguments = "-headless -test-standalone",
 						RedirectStandardError = true,
@@ -128,6 +130,9 @@ public class StandaloneTest
 				// The runtime it ships, not one these variables name: a player has neither
 				foreach ( var variable in process.StartInfo.Environment.Keys.Where( x => x.StartsWith( "DOTNET_ROOT", StringComparison.OrdinalIgnoreCase ) ).ToArray() )
 					process.StartInfo.Environment.Remove( variable );
+
+				// Nor the checkout's native libraries, which the test host is given (SboxBuild's Test.cs)
+				process.StartInfo.Environment.Remove( "LD_LIBRARY_PATH" );
 
 				// forward error output so we know why it's failed, and note the runtime it reports (SboxStandalone/Launcher.cs)
 				const string runtimeReport = "[test-standalone] runtime: ";
@@ -181,6 +186,8 @@ public class StandaloneTest
 
 		Assert.AreEqual( oldEnginePath, newEnginePath, "The standalone exe overwrote the user-level FACEPUNCH_ENGINE" );
 	}
+
+	static string Executable( ExportConfig config ) => Path.Combine( config.TargetDir, config.ExecutableName + (OperatingSystem.IsWindows() ? ".exe" : "") );
 
 	private void CleanOutput( ExportConfig config )
 	{

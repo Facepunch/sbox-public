@@ -77,6 +77,9 @@ public partial class StandaloneExporter
 	{
 		Logger.Info( $"Exporting {Project.Config.Title} to {_exportConfig.TargetDir}" );
 
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() )
+			throw new PlatformNotSupportedException( "Games can only be exported on Windows and Linux, each for itself" );
+
 		ValidateExecutableName( _exportConfig.ExecutableName );
 
 		Logger.Info( $"Compiling assemblies.." );

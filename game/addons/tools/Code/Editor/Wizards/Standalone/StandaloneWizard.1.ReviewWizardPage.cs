@@ -196,10 +196,11 @@ partial class StandaloneWizard
 							row.Margin = new Margin( 4, 4, 4, 4 );
 
 							//
-							// Icon
+							// Icon, which only Windows executables have
 							//
 							var iconInput = row.Add( new BrandingInput( group, [".ico"], new( 48, 48 ) ), 0 );
 							iconInput.IconSize = 16;
+							iconInput.Visible = OperatingSystem.IsWindows();
 							iconInput.Value = PublishConfig.TargetIcon;
 							iconInput.OnSelected = () =>
 							{

@@ -16,7 +16,9 @@ partial class StandaloneExporter
 	/// <summary>
 	/// Where, relative to the exported executable, the launcher assembly ends up.
 	/// </summary>
-	private const string LauncherAssemblyPath = "bin\\managed\\" + LauncherName + ".dll";
+	private static readonly string LauncherAssemblyPath = Path.Combine( "bin", "managed", LauncherName + ".dll" );
+
+	private static readonly string ExecutableExtension = OperatingSystem.IsWindows() ? ".exe" : "";
 
 	/// <summary>
 	/// Size of the assembly path buffer in an apphost (EMBED_MAX in the runtime's corehost).
@@ -25,14 +27,15 @@ partial class StandaloneExporter
 
 	/// <summary>
 	/// The game's executable is the standalone launcher's apphost: copied, pointed at the launcher
-	/// assembly in bin/managed, and given the game's manifest, project config, version info and
-	/// icon as PE resources. Nothing is compiled or bundled per game, and nothing loose in assets/
-	/// says what game this is - the runtime reads it back in <see cref="Standalone.LoadFromExecutable"/>.
+	/// assembly in bin/managed, and given the game's manifest and project config - with its version
+	/// info and icon as PE resources on Windows, or appended to it on Linux. Nothing is compiled or
+	/// bundled per game, and nothing loose in assets/ says what game this is - the runtime reads it
+	/// back in <see cref="Standalone.LoadFromExecutable"/>.
 	/// </summary>
 	private void WriteExecutable()
 	{
 		var launcherDir = Path.Combine( Environment.CurrentDirectory, "bin", "managed" );
-		var template = Path.Combine( launcherDir, LauncherName + ".exe" );
+		var template = Path.Combine( launcherDir, LauncherName + ExecutableExtension );
 		if ( !File.Exists( template ) )
 			throw new FileNotFoundException( $"No standalone launcher at {template} - build Sandbox-Engine.slnx (it's the Sbox-Standalone project's output)" );
 
@@ -45,10 +48,18 @@ partial class StandaloneExporter
 		}
 
 		// The executable is that apphost, told where its assembly went
-		var executablePath = Path.Combine( _exportConfig.TargetDir, $"{_exportConfig.ExecutableName}.exe" );
+		var executablePath = Path.Combine( _exportConfig.TargetDir, _exportConfig.ExecutableName + ExecutableExtension );
 		var image = File.ReadAllBytes( template );
 		SetAppHostAssemblyPath( image, LauncherName + ".dll", LauncherAssemblyPath );
 		File.WriteAllBytes( executablePath, image );
+		Logger.Info( $"Writing {executablePath}" );
+
+		if ( OperatingSystem.IsLinux() )
+		{
+			new StandaloneData( StandaloneManifest, Project.Config.ToJson() ).AppendTo( executablePath );
+			File.SetUnixFileMode( executablePath, File.GetUnixFileMode( template ) );
+			return;
+		}
 
 		// And the game is whatever its resources say
 		var title = Project.Config.Title ?? _exportConfig.ExecutableName;
@@ -59,8 +70,6 @@ partial class StandaloneExporter
 		};
 
 		PeResources.Write( executablePath, data, new PeResources.VersionInfo( title, Project.Config.Org, $"Built {_exportConfig.BuildDate:u} with s&box" ), _exportConfig.TargetIcon );
-
-		Logger.Info( $"Wrote {executablePath}" );
 	}
 
 	/// <summary>
@@ -77,6 +86,10 @@ partial class StandaloneExporter
 
 		if ( name.EndsWith( ".exe", StringComparison.OrdinalIgnoreCase ) )
 			throw new ArgumentException( $"Executable name '{name}' shouldn't include the .exe extension" );
+
+		// On Linux it has no extension, and the game's folders are beside it
+		if ( ExecutableExtension == "" && name is "bin" or "core" or "assets" )
+			throw new ArgumentException( $"The executable can't be called '{name}', as the game has a folder with that name" );
 	}
 
 	/// <summary>
