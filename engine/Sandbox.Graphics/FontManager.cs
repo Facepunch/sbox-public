@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using System.Threading.Tasks;
 using SkiaSharp;
 using System.IO;
@@ -58,7 +60,7 @@ internal class FontManager : FontMapper, ICharacterMatcher
 		{
 			lock ( _loadedFonts )
 			{
-				return _loadedFonts.Keys.Select( x => x.family ).Distinct().ToList();
+				return _loadedFonts.SelectMany( x => new[] { x.Key.family, x.Value.Typeface.FamilyName } ).Distinct().ToList();
 			}
 		}
 	}
@@ -118,7 +120,7 @@ internal class FontManager : FontMapper, ICharacterMatcher
 			: SKTypeface.FromStream( fileSystem.OpenRead( path ) );
 		if ( face is null ) return;
 
-		var key = (face.FamilyName, face.FontWeight, face.FontWidth, face.FontSlant);
+		var key = (FamilyName: GetFamilyName( face ), face.FontWeight, face.FontWidth, face.FontSlant);
 
 		lock ( _loadedFonts )
 		{
@@ -141,6 +143,37 @@ internal class FontManager : FontMapper, ICharacterMatcher
 		System.Threading.Interlocked.Increment( ref _version );
 
 		Log.Trace( $"Loaded font {key.FamilyName} weight {key.FontWeight} width {key.FontWidth} (IsMenu: {isMenu})" );
+	}
+
+	/// <summary>
+	/// The family name in the font file itself. Skia gets its name from the system, and DirectWrite moves words like "Condensed"
+	/// out of the name into the width and weight: on Windows, Roboto Condensed is a narrow "Roboto". The file says the same everywhere.
+	/// </summary>
+	static string GetFamilyName( SKTypeface face )
+	{
+		const uint NameTable = 0x6E616D65; // 'name'
+		const int Windows = 3, English = 0x409, Family = 1, TypographicFamily = 16;
+
+		var name = face.FamilyName;
+		if ( !face.TryGetTableData( NameTable, out var table ) || table.Length < 6 ) return name;
+
+		int Read( int at ) => BinaryPrimitives.ReadUInt16BigEndian( table.AsSpan( at ) );
+		int count = Read( 2 ), strings = Read( 4 ), best = 0;
+
+		for ( int i = 0, at = 6; i < count && at + 12 <= table.Length; i++, at += 12 )
+		{
+			// The typographic family is there when the plain one has the weight or width in it, like "Roboto Light"
+			int id = Read( at + 6 );
+			if ( Read( at ) != Windows || Read( at + 4 ) != English || id is not (Family or TypographicFamily) || id < best ) continue;
+
+			int length = Read( at + 8 ), start = strings + Read( at + 10 );
+			if ( length == 0 || start + length > table.Length ) continue;
+
+			best = id;
+			name = Encoding.BigEndianUnicode.GetString( table, start, length );
+		}
+
+		return name;
 	}
 
 	/// <summary>
@@ -214,7 +247,8 @@ internal class FontManager : FontMapper, ICharacterMatcher
 
 			foreach ( var (key, font) in _loadedFonts )
 			{
-				if ( !string.Equals( key.family, family, StringComparison.OrdinalIgnoreCase ) ) continue;
+				if ( !string.Equals( key.family, family, StringComparison.OrdinalIgnoreCase )
+					&& !string.Equals( font.Typeface.FamilyName, family, StringComparison.OrdinalIgnoreCase ) ) continue;
 
 				// Prefer the requested slant, then normal width, then the closest weight. Width and slant break ties.
 				bool italic = key.slant != SKFontStyleSlant.Upright;
