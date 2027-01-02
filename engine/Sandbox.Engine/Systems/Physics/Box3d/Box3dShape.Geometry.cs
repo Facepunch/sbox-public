@@ -119,7 +119,7 @@ unsafe partial class Box3dShape
 		if ( !IsHullShape ) throw new Exception( "PhysicsShape is not type hull" );
 		if ( !center.IsFinite || !rotation.IsFinite || !extents.IsFinite ) return;
 
-		var hull = Box3d.b3MakeTransformedBoxHull( extents.x, extents.y, extents.z, new b3Transform { p = center, q = rotation } );
+		var hull = Box3dBody.MakeBoxHull( center, rotation, extents );
 		Box3d.b3Shape_SetHull( Id, &hull.@base );
 		_body.RebuildMass();
 		Dirty();

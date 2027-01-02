@@ -37,6 +37,36 @@ public class ColliderShapeTest
 		Assert.AreEqual( 95f, TraceX( scene ).EndPosition.x, 0.5f );
 	}
 
+	[TestMethod]
+	[DataRow( 1000, 1000, 1f )]
+	[DataRow( 1001, 1001, 1f )]
+	[DataRow( 1024, 1024, 1f )]
+	[DataRow( 1024, 1024, 2f )]
+	[DataRow( 8000, 256, 8f )]
+	[DataRow( 8192, 256, 8f )]
+	[DataRow( 64, 64, 0.2f )]
+	[DataRow( 64, 64, 0.19f )]
+	public void ThinBoxesStaySolid( int width, int depth, float thickness )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var box = scene.CreateObject().Components.Create<BoxCollider>( false );
+		box.Static = true;
+		box.Scale = new Vector3( width, depth, thickness );
+		box.Enabled = true;
+
+		// Trace away from the origin so a fallback shape can't satisfy the test.
+		var point = Vector3.Forward * (width * 0.4f);
+		var hit = scene.Trace.Ray( point + Vector3.Up * 20, point + Vector3.Down * 20 ).Run();
+		Assert.IsTrue( hit.Hit );
+		Assert.AreEqual( thickness * 0.5f, hit.EndPosition.z, 0.01f );
+		Assert.IsTrue( box.GetWorldBounds().Size.AlmostEqual( box.Scale, 0.01f ) );
+
+		box.Scale = new Vector3( width, depth, thickness * 2 );
+		Assert.IsTrue( box.GetWorldBounds().Size.AlmostEqual( box.Scale, 0.01f ) );
+	}
+
 	/// <summary>
 	/// A sphere collider's surface sits at Radius from Center.
 	/// </summary>

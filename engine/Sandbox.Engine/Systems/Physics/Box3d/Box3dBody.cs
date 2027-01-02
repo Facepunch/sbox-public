@@ -608,12 +608,26 @@ internal sealed unsafe partial class Box3dBody : PhysicsBodyInternal
 	{
 		if ( !position.IsFinite || !rotation.IsFinite || !extent.IsFinite ) return null;
 
+		// Preserve the face order of existing boxes. Changing it changes contact points and simulation results.
 		Span<Vector3> points = stackalloc Vector3[8];
 		GetBoxPoints( points, position, rotation, extent.Abs() );
-		return CreateHull( points, rebuildMass );
+		var hull = BuildHull( points );
+		if ( hull != 0 ) return AddBuiltHull( hull, rebuildMass );
+
+		// The point cloud builder rejects thin hulls. A box has known topology, just as when resizing it.
+		var box = MakeBoxHull( position, rotation, extent );
+		var def = BeginShape( rebuildMass, out var settings, out var collisionClass );
+		var id = Box3d.b3CreateHullShape( Id, &def, (nint)(&box.@base) );
+		return FinishShape( id, collisionClass, settings, PhysicsShapeType.SHAPE_HULL )?.Owner;
 	}
 
 	public override PhysicsShape AddBoxShape( BBox box, Rotation rotation, bool rebuildMass = true ) => AddBoxShape( box.Center, rotation, box.Size * 0.5f, rebuildMass );
+
+	internal static b3BoxHull MakeBoxHull( Vector3 center, Rotation rotation, Vector3 extents )
+	{
+		var half = extents.Abs();
+		return Box3d.b3MakeTransformedBoxHull( half.x, half.y, half.z, new b3Transform { p = center, q = Normalize( rotation ) } );
+	}
 
 	internal static bool IsValidHull( Vector3 position, Rotation rotation, ReadOnlySpan<Vector3> points )
 	{
@@ -668,13 +682,16 @@ internal sealed unsafe partial class Box3dBody : PhysicsBodyInternal
 	/// </summary>
 	PhysicsShape CreateNullShape( string wanted, bool rebuildMass )
 	{
-		Log.Warning( $"Unable to create {wanted} shape" );
+		var owner = CreationCollider?.GameObject ?? GameObject;
+		Log.Warning( owner.IsValid() ? $"Unable to create {wanted} shape on '{owner.Name}'" : $"Unable to create {wanted} shape" );
 		return AddSphereShape( default, MinRadius, rebuildMass );
 	}
 
 	PhysicsShape CreateHull( ReadOnlySpan<Vector3> points, bool rebuildMass )
+		=> AddBuiltHull( BuildHull( points ), rebuildMass );
+
+	PhysicsShape AddBuiltHull( nint hull, bool rebuildMass )
 	{
-		var hull = BuildHull( points );
 		if ( hull == 0 )
 		{
 			return CreateNullShape( "hull", rebuildMass );
