@@ -90,7 +90,7 @@ public sealed partial class PlayerController : Component
 
 		using ( CpuHeadroom.Start() )
 		{
-			UpdateHeadroom();
+			if ( !TracedThisFrame( _headroomTraceTime ) ) UpdateHeadroom();
 			UpdateFalling();
 		}
 
@@ -108,8 +108,11 @@ public sealed partial class PlayerController : Component
 		UpdateEyeTransform();
 	}
 
+	double _headroomTraceTime = -1;
+
 	void UpdateHeadroom()
 	{
+		_headroomTraceTime = Scene.TimeNow;
 		var up = UpDirection;
 		var tr = TraceBody( WorldPosition + up * CurrentHeight * 0.5f, WorldPosition + up * (100 + CurrentHeight * 0.5f), 0.75f, 0.5f );
 		Headroom = tr.Distance;

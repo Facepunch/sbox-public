@@ -169,6 +169,29 @@ public partial class PlayerControllerTest
 		return pc;
 	}
 
+	[TestMethod]
+	public void StationaryProxyNoticesFloorAndCeilingChanges()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var connections = new ClientAndHost( Game.TypeLibrary );
+		connections.BecomeClient();
+		var floor = CreateFloor( scene );
+		var pc = CreatePlayer( scene, new Vector3( 0, 0, 1 ) );
+		pc.GameObject.NetworkSpawn( connections.Host );
+		Assert.IsTrue( pc.IsProxy );
+		TickUntilGrounded( scene, pc );
+		Assert.IsTrue( pc.IsOnGround );
+		Assert.AreEqual( 100, pc.Headroom, 1 );
+
+		var ceiling = CreateFloor( scene );
+		ceiling.WorldPosition = Vector3.Up * 130;
+		floor.WorldPosition -= Vector3.Up * 100;
+		scene.GameTick( 0.1 );
+		Assert.IsFalse( pc.IsOnGround );
+		Assert.IsTrue( pc.Headroom < 20 );
+	}
+
 	internal static void SimulateControllerPhysics( Scene scene, PlayerController player, float delta )
 	{
 		((IScenePhysicsEvents)player.Body).PrePhysicsStep();

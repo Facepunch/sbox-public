@@ -120,6 +120,10 @@ public sealed partial class PlayerController : Component
 		ApplyGroundStep( landing, ground );
 	}
 
+	double _groundTraceTime = -1;
+
+	bool TracedThisFrame( double traceTime ) => IsProxy && Scene.IsFixedUpdate && traceTime == Scene.TimeNow;
+
 	void CategorizeGround()
 	{
 		var up = UpDirection;
@@ -144,6 +148,13 @@ public sealed partial class PlayerController : Component
 			return;
 		}
 
+		if ( TracedThisFrame( _groundTraceTime ) && !Body.ShouldSimulatePhysics && _groundShape.IsValid() && !GroundUsesContactFriction )
+		{
+			TimeSinceGrounded = 0;
+			return;
+		}
+
+		_groundTraceTime = Scene.TimeNow;
 		var scale = MathF.Abs( WorldTransform.UniformScale );
 		var preciseGround = !IsOnGround || (!Scene.Is2D && !GroundUsesContactFriction && _groundShape.IsValid() && _groundShape.IsHullShape);
 		if ( !TryFindGround( WorldPosition, 4 * scale, 2 * scale, out var ground, out _, requireContact: !IsOnGround, preciseDrop: preciseGround ) )
