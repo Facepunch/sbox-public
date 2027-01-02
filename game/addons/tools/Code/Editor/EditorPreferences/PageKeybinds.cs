@@ -1,356 +1,344 @@
-﻿using System.Reflection;
+﻿namespace Editor.Preferences;
 
-namespace Editor.Preferences;
-
-internal class PageKeybinds : Widget
+internal sealed class PageKeybinds : Widget
 {
-	Widget KeybindList;
-	string Query = "";
+	readonly LineEdit search;
+	readonly SegmentedControl filter;
+	readonly ScrollArea scroll;
+	readonly Button reset;
+	readonly Label count;
+	readonly Label empty;
+	readonly List<Group> groups = [];
+	IEnumerable<Binding> Rows => groups.SelectMany( g => g.Rows );
 
 	public PageKeybinds( Widget parent ) : base( parent )
 	{
 		Layout = Layout.Column();
 		Layout.Margin = 32;
-		var scrollbox = new ScrollArea( this );
-		scrollbox.Canvas = new Widget( scrollbox );
-		scrollbox.Canvas.Layout = Layout.Column();
-		scrollbox.Canvas.VerticalSizeMode = SizeMode.Flexible;
-		scrollbox.Canvas.HorizontalSizeMode = SizeMode.Flexible;
-		scrollbox.Canvas.ContentMargins = new Sandbox.UI.Margin( 0, 0, 16, 0 );
-		Layout.Add( scrollbox );
+		Layout.Spacing = 12;
 
-		scrollbox.Canvas.Layout.Add( new Label.Subtitle( "Editor Keybinds" ) );
+		var header = Layout.AddRow();
+		header.Spacing = 10;
+		header.Add( new Label.Subtitle( "Editor Keybinds" ) );
+		count = header.Add( new Label { Color = Theme.TextLight } );
+		header.AddStretchCell();
+		reset = header.Add( new Button( "Reset All", "restore" ) );
+		reset.Clicked = ConfirmReset;
 
-		var searchbar = scrollbox.Canvas.Layout.Add( new LineEdit(), 1 );
-		searchbar.PlaceholderText = $"⌕  Search";
-		searchbar.TextChanged += OnTextChanged;
-		scrollbox.Canvas.Layout.AddSpacingCell( 4 );
+		var toolbar = Layout.AddRow();
+		toolbar.Spacing = 8;
+		search = toolbar.Add( new LineEdit { PlaceholderText = "Search actions, groups or shortcuts", ClearButtonEnabled = true }, 1 );
+		filter = toolbar.Add( new SegmentedControl { FixedWidth = 344 } );
+		filter.AddOption( "All" );
+		filter.AddOption( "Modified" );
+		filter.AddOption( "Unbound" );
+		filter.AddOption( "Shared" );
 
-		KeybindList = new Widget();
-		scrollbox.Canvas.Layout.Add( KeybindList );
-		scrollbox.Canvas.Layout.AddStretchCell();
+		scroll = Layout.Add( new ScrollArea( this ), 1 );
+		empty = Layout.Add( new Label { Alignment = TextFlag.Center, Color = Theme.TextLight }, 1 );
+		empty.Hide();
 
-		var resetBtn = new Button.Primary( "Reset to Default", "history" );
-		resetBtn.Clicked += () =>
-		{
-			var confirm = new PopupWindow(
-					$"Reset Editor Keybinds",
-					$"Are you sure you wish to reset all editor keybinds?\nThis process cannot be reverted.", "No",
-					new Dictionary<string, Action>() { { "Yes", () => {
-						EditorPreferences.ShortcutOverrides = new();
-						EditorEvent.Run( "keybinds.update" );
-						Rebuild();
-					} } }
-				);
-			confirm.Show();
-		};
+		search.TextChanged += _ => Filter();
+		filter.OnSelectedChanged = _ => Filter();
+		search.ReturnPressed += () => Rows.FirstOrDefault( r => r.Visible )?.Focus();
+	}
 
-		Layout.AddSpacingCell( 8 );
-		Layout.Add( resetBtn );
-
-		Rebuild();
+	protected override void OnVisibilityChanged( bool visible )
+	{
+		base.OnVisibilityChanged( visible );
+		if ( visible && scroll.Canvas is null ) Rebuild();
 	}
 
 	[EditorEvent.Hotload]
 	void Rebuild()
 	{
-		KeybindList.Layout?.Clear( true );
-		KeybindList.Layout ??= Layout.Column();
+		groups.Clear();
+		scroll.Canvas = null;
+		if ( !Visible ) return;
 
-		KeybindList.Layout.Margin = 0;
-		KeybindList.Layout.Spacing = 2;
+		var canvas = scroll.Canvas = new Widget();
+		canvas.HorizontalSizeMode = SizeMode.Flexible;
+		canvas.Layout = Layout.Column();
+		canvas.Layout.Spacing = 4;
+		canvas.ContentMargins = new Sandbox.UI.Margin( 0, 0, 12, 0 );
 
-		var groups = EditorShortcuts.Entries.GroupBy( x => x.Group ).OrderBy( x => x.Key );
+		var entries = EditorShortcuts.Entries.DistinctBy( e => e.Identifier ).OrderBy( e => e.Name );
+		foreach ( var entriesInGroup in entries.GroupBy( e => e.Group ).OrderBy( g => g.Key ) )
+		{
+			var group = new Group( entriesInGroup.Key );
+			groups.Add( group );
+			canvas.Layout.Add( group );
+			canvas.Layout.Add( group.Content );
+			foreach ( var entry in entriesInGroup )
+			{
+				var row = new Binding( entry, this );
+				group.Rows.Add( row );
+				group.Content.Layout.Add( row );
+			}
+		}
 
+		canvas.Layout.AddStretchCell();
+		canvas.Show();
+		RefreshBindings();
+	}
+
+	[Event( "keybinds.update" )]
+	void RefreshBindings()
+	{
+		var rows = Rows.ToArray();
+		foreach ( var row in rows ) row.RefreshKeys();
+		var byKey = rows.Where( r => r.Value.Length > 0 ).ToLookup( r => r.Value );
+		foreach ( var row in rows ) row.SetShared( byKey[row.Value] );
+		reset.Enabled = rows.Any( r => r.Modified );
+		Filter( false );
+	}
+
+	void Filter( bool scrollToTop = true )
+	{
+		var query = search.Text.Trim().Replace( " +", "+" ).Replace( "+ ", "+" );
+		var mode = filter.Selected;
+		int matches = 0;
+		using var updates = SuspendUpdates.For( this );
 		foreach ( var group in groups )
 		{
-			var collapsibleCategory = new CollapsibleCategory( null, group.Key );
-
-			List<string> idents = new();
-			foreach ( var entry in group.OrderBy( x => x.Name ) )
+			int found = 0;
+			foreach ( var row in group.Rows )
 			{
-				if ( idents.Contains( entry.Identifier ) ) continue;
-				if ( !string.IsNullOrEmpty( Query ) && !entry.Name.ToLower().Contains( Query.ToLower() ) && !EditorShortcuts.GetKeys( entry.Identifier ).ToLower().Contains( Query.ToLower() ) ) continue;
-				var keybindPanel = new KeybindPanel( entry.Identifier, entry.Name );
-				collapsibleCategory.Container.Layout.Add( keybindPanel );
-				idents.Add( entry.Identifier );
+				var match = row.Matches( query, mode );
+				row.Visible = match;
+				if ( match ) found++;
 			}
 
-			if ( idents.Count == 0 )
+			group.ShowMatches( found, query.Length > 0 || mode != "All", scrollToTop );
+			matches += found;
+		}
+
+		if ( scrollToTop ) scroll.VerticalScrollbar.Value = 0;
+		count.Text = matches == 1 ? "1 action" : $"{matches} actions";
+		scroll.Visible = matches > 0;
+		empty.Visible = matches == 0;
+		empty.Text = query.Length > 0 ? "No matching shortcuts" : $"No {mode.ToLowerInvariant()} shortcuts";
+	}
+
+	void ConfirmReset()
+	{
+		new PopupWindow( "Reset All Keybinds", "Restore the default shortcuts for all editor actions?", "Cancel",
+			new Dictionary<string, Action> { ["Reset All"] = ResetAll } ).Show();
+	}
+
+	void ResetAll()
+	{
+		var overrides = EditorPreferences.ShortcutOverrides;
+		foreach ( var row in Rows )
+			overrides.Remove( row.Identifier );
+
+		Save( overrides );
+	}
+
+	static void Save( Dictionary<string, string> overrides )
+	{
+		EditorPreferences.ShortcutOverrides = overrides;
+		EditorEvent.Run( "keybinds.update" );
+	}
+
+	sealed class Group : InspectorHeader
+	{
+		public readonly Widget Content = new() { Layout = Layout.Column() };
+		public readonly List<Binding> Rows = [];
+		readonly string cookie;
+		bool filtered;
+
+		public Group( string title )
+		{
+			Title = title;
+			Icon = "keyboard";
+			Color = Theme.TextLight;
+			cookie = $"keybinds.category.{title}";
+			IsExpanded = EditorCookie.Get( cookie, true );
+			BuildUI();
+		}
+
+		protected override void BuildRightIcons( Layout layout ) { }
+
+		protected override void OnExpandChanged()
+		{
+			Content.Visible = IsExpanded;
+			if ( !filtered ) EditorCookie.Set( cookie, IsExpanded );
+		}
+
+		public void ShowMatches( int found, bool filtering, bool changed )
+		{
+			if ( filtering != filtered || changed && filtering )
 			{
-				collapsibleCategory.Destroy();
-				continue;
+				IsExpanded = filtering || EditorCookie.Get( cookie, true );
+				Update();
 			}
 
-			KeybindList.Layout.Add( collapsibleCategory );
-			collapsibleCategory.StateCookieName = $"keybinds.category.{group.Key}";
-
-			KeybindList.Layout.Add( collapsibleCategory );
+			filtered = filtering;
+			Visible = found > 0;
+			Content.Visible = found > 0 && IsExpanded;
 		}
 	}
 
-	void OnTextChanged( string value )
+	sealed class Binding : KeyBind
 	{
-		Query = value;
-		Rebuild();
-	}
+		readonly PageKeybinds page;
+		public string Identifier { get; }
+		public bool Modified => Value != defaultKeys;
 
-	bool IsPropertyAcceptable( PropertyInfo x )
-	{
-		if ( !x.CanRead ) return false;
-		if ( x.GetMethod.IsStatic ) return false;
+		readonly string name;
+		readonly string defaultKeys;
+		readonly string searchText;
+		readonly string actionName;
+		bool isShared;
+		KeyCode? activationKey;
+		readonly IconButton shared;
+		readonly IconButton reset;
+		readonly IconButton clear;
+		string[] caps = [];
+		string displayKeys;
+		const int KeyWidth = 224;
 
-		var info = DisplayInfo.ForMember( x );
-		return info.Browsable;
-	}
-
-	partial class KeybindPanel : Widget
-	{
-		string Ident { get; }
-		string DisplayName { get; }
-		int Index { get; set; } = -1;
-
-		IconButton btnRevert;
-		IconButton btnClear;
-		Widget icoWarning;
-
-		public KeybindPanel( string ident, string name ) : base( null )
+		public Binding( EditorShortcuts.Entry entry, PageKeybinds page )
 		{
-			Ident = ident;
-			DisplayName = name;
-			MinimumHeight = 24;
-			VerticalSizeMode = SizeMode.CanGrow;
-
+			this.page = page;
+			Identifier = entry.Identifier;
+			name = entry.Name;
+			defaultKeys = entry.Attribute.Keys.Trim().ToUpperInvariant();
+			actionName = $"{entry.Group} / {name}";
+			searchText = $"{entry.Group} {name} {Identifier}";
+			FixedHeight = Theme.RowHeight + 9;
+			FocusMode = FocusMode.TabOrClick;
+			ToolTip = $"Click to change the shortcut for {name}";
 			Layout = Layout.Row();
-			Layout.Spacing = 1;
+			Layout.Margin = new Sandbox.UI.Margin( 10, 0, 6, 0 );
+			Layout.Spacing = 4;
+			Layout.AddStretchCell();
+			shared = Layout.Add( new IconButton( "link", ShowShared ) { Background = Color.Transparent, IconSize = 16 } );
+			Layout.AddSpacingCell( KeyWidth );
+			clear = Layout.Add( new IconButton( "close", () => SetValue( "" ) ) { ToolTip = "Clear shortcut", Background = Color.Transparent, IconSize = 15 } );
+			reset = Layout.Add( new IconButton( "restore", () => SetValue( defaultKeys ) ) { Background = Color.Transparent, IconSize = 15 } );
+			reset.ToolTip = defaultKeys.Length > 0 ? $"Restore default ({entry.Attribute.Keys})" : "Restore unbound default";
+		}
 
-			var keyboardStr = EditorShortcuts.GetKeys( Ident );
-			var keyboard = new ActionCellKeybind( this, keyboardStr, x =>
-			{
-				var overrides = EditorPreferences.ShortcutOverrides;
-				overrides[Ident] = x;
-				EditorPreferences.ShortcutOverrides = overrides;
-				btnRevert.Visible = true;
-				ActionChanged();
-			} );
-			keyboard.ToolTip = "Press to set the keyboard code for this shortcut.";
-			keyboard.FixedWidth = 180;
+		static string KeyLabel( string key ) => key switch
+		{
+			"MWHEELUP" => "Wheel Up",
+			"MWHEELDOWN" => "Wheel Down",
+			_ => System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase( key.Replace( "KP_", "Num " ).ToLowerInvariant() )
+		};
 
-			var lblName = new Label( this );
-			lblName.Text = DisplayName;
-			lblName.ContentMargins = new Sandbox.UI.Margin( 8, 0, 0, 0 );
-			Layout.Add( lblName, 2 );
+		public void RefreshKeys()
+		{
+			Value = EditorPreferences.ShortcutOverrides.GetValueOrDefault( Identifier, defaultKeys ).ToUpperInvariant();
+			caps = Value.Split( '+', StringSplitOptions.RemoveEmptyEntries ).Select( KeyLabel ).ToArray();
+			if ( Value.EndsWith( '+' ) ) caps = [.. caps, "+"];
+			displayKeys = string.Join( "+", caps );
+			reset.Enabled = Modified;
+			reset.Foreground = Modified ? Theme.TextButton : Color.Transparent;
+			clear.Enabled = Value.Length > 0;
+			clear.Foreground = clear.Enabled ? Theme.TextButton : Color.Transparent;
+			Update();
+		}
 
-			icoWarning = new Widget( this )
-			{
-				FixedWidth = 16,
-				FixedHeight = 16,
-				Cursor = CursorShape.Finger
-			};
-			icoWarning.OnPaintOverride = () =>
-			{
-				Paint.SetPen( Color.Transparent );
-				Paint.SetBrush( Pixmap.FromFile( "common/icon_warning_sm.png" ) );
-				Paint.DrawRect( LocalRect );
+		public void SetShared( IEnumerable<Binding> matches )
+		{
+			var others = string.Join( "\n", matches.Where( r => r != this ).Select( r => r.actionName ) );
+			shared.Visible = isShared = others.Length > 0;
+			shared.ToolTip = isShared ? $"Show actions that share this shortcut\n{others}" : null;
+		}
+
+		void ShowShared()
+		{
+			page.filter.SelectedIndex = 0;
+			page.search.Text = $"\"{Value}\"";
+		}
+
+		public bool Matches( string query, string mode )
+		{
+			if ( mode == "Modified" && !Modified || mode == "Unbound" && Value.Length > 0 || mode == "Shared" && !isShared )
 				return false;
-			};
-			Layout.Add( icoWarning );
-			Layout.AddSpacingCell( 4 );
-			UpdateWarnings();
 
-			btnRevert = new IconButton( "history" );
-			btnRevert.ToolTip = "Revert to default";
-			btnRevert.OnClick = () =>
+			if ( query.Length >= 2 && query[0] == '"' && query[^1] == '"' )
+				return Value.Equals( query[1..^1], StringComparison.OrdinalIgnoreCase );
+
+			return searchText.Contains( query, StringComparison.OrdinalIgnoreCase )
+				|| Value.Contains( query, StringComparison.OrdinalIgnoreCase )
+				|| displayKeys.Contains( query, StringComparison.OrdinalIgnoreCase );
+		}
+
+		protected override void OnBlur( FocusChangeReason reason )
+		{
+			base.OnBlur( reason );
+			activationKey = null;
+			IsTrapping = false;
+			Update();
+		}
+
+		protected override void OnKeyPress( KeyEvent e )
+		{
+			if ( !IsTrapping && e.Key is KeyCode.Enter or KeyCode.Return )
 			{
-				var overrides = EditorPreferences.ShortcutOverrides;
-				overrides.Remove( Ident );
-				EditorPreferences.ShortcutOverrides = overrides;
-				ActionChanged();
-				btnRevert.Visible = false;
-				btnClear.Visible = EditorShortcuts.GetDefaultKeys( Ident ) != "";
-				keyboard.Value = EditorShortcuts.GetKeys( Ident );
-			};
-			if ( !EditorPreferences.ShortcutOverrides.ContainsKey( Ident ) ) btnRevert.Visible = false;
-			Layout.Add( btnRevert );
+				// Enter in search moves focus here before its release.
+				if ( !e.IsAutoRepeat ) activationKey = e.Key;
+				e.Accepted = true;
+				return;
+			}
 
-			btnClear = new IconButton( "clear" );
-			btnClear.ToolTip = "Clear";
-			btnClear.OnClick = () =>
+			base.OnKeyPress( e );
+		}
+
+		protected override void OnKeyRelease( KeyEvent e )
+		{
+			if ( e.Key == activationKey )
 			{
-				var overrides = EditorPreferences.ShortcutOverrides;
-				overrides[Ident] = "";
-				EditorPreferences.ShortcutOverrides = overrides;
-				btnClear.Visible = false;
-				btnRevert.Visible = EditorShortcuts.GetDefaultKeys( Ident ) != "";
-				keyboard.Value = "N/A";
-				ActionChanged();
-			};
-			if ( string.IsNullOrEmpty( keyboardStr ) ) btnClear.Visible = false;
-			Layout.Add( btnClear );
+				activationKey = null;
+				IsTrapping = true;
+				Update();
+				e.Accepted = true;
+				return;
+			}
 
-			// Layout.Add( new ActionCellEditable( this, Action.GroupName, x => Action.GroupName = x ), 1 );
+			base.OnKeyRelease( e );
+		}
 
-			Layout.Add( keyboard, 1 );
+		protected override string GetKeyName( KeyEvent e ) => e.Name.ToUpperInvariant();
+
+		protected override void OnValueChanged( string keys )
+		{
+			var overrides = EditorPreferences.ShortcutOverrides;
+			if ( keys == defaultKeys ) overrides.Remove( Identifier );
+			else overrides[Identifier] = keys;
+			Save( overrides );
 		}
 
 		protected override void OnPaint()
 		{
-			if ( Index == -1 )
-				Index = Parent?.Children?.ToList()?.IndexOf( this ) ?? -1;
-
-			if ( Index % 2 == 1 )
-				Paint.SetBrushAndPen( Theme.WidgetBackground.Darken( 0.1f ) );
-			else
-				Paint.SetBrushAndPen( Theme.WidgetBackground );
+			Paint.Antialiasing = true;
+			Paint.ClearPen();
+			Paint.SetBrush( Paint.HasMouseOver || IsFocused ? Theme.HeaderBackground : Theme.WidgetBackground );
 			Paint.DrawRect( LocalRect );
 
-			base.OnPaint();
-		}
+			var field = new Rect( clear.Position.x - 4 - KeyWidth, 5, KeyWidth, Height - 10 );
+			Paint.SetDefaultFont();
+			Paint.SetPen( Modified ? Theme.Blue.Lighten( 0.16f ) : Theme.TextControl );
+			Paint.DrawText( LocalRect.Shrink( 12, 0 ), Paint.GetElidedText( name, field.Left - 50 ), TextFlag.LeftCenter );
 
-		internal void ActionChanged()
-		{
-			// Tell all our widgets to re-register their keybinds
-			EditorEvent.Run( "keybinds.update" );
-		}
-
-		[Event( "keybinds.update" )]
-		void UpdateWarnings()
-		{
-			var keys = EditorShortcuts.GetKeys( Ident );
-			if ( string.IsNullOrEmpty( keys ) )
+			if ( IsTrapping || caps.Length == 0 )
 			{
-				icoWarning.Visible = false;
+				Paint.SetPen( IsTrapping ? Theme.Blue.Lighten( 0.16f ) : Theme.TextLight );
+				Paint.DrawText( field.Shrink( 12, 0 ), IsTrapping ? "Press a key  ·  Esc to cancel" : "Unbound", TextFlag.LeftCenter );
 				return;
 			}
-			var entries = EditorShortcuts.Entries
-							.Where( x => x.Keys == keys )
-							.GroupBy( x => x.Identifier )
-							.Select( x => x.FirstOrDefault() ).ToList();
-			if ( entries.Count > 1 )
+
+			var x = field.Left + 12;
+			foreach ( var key in caps )
 			{
-				string str = "Shared with ";
-				List<string> conflicts = new();
-				int index = 0;
-				foreach ( var entry in entries )
-				{
-					if ( entry.Identifier == Ident ) continue;
-					if ( conflicts.Contains( entry.Identifier ) ) continue;
-					conflicts.Add( entry.Identifier );
-					if ( index > 0 ) str += ", ";
-					str += $"\"{entry.Identifier}\"";
-					index++;
-				}
-				icoWarning.ToolTip = str;
-				icoWarning.Visible = true;
-			}
-			else
-			{
-				icoWarning.Visible = false;
-			}
-		}
-
-		class ActionCellKeybind : KeyBind
-		{
-			string Icon = "keyboard";
-			protected override bool AllowModifiers => true;
-
-			public ActionCellKeybind( Widget parent, string bind, Action<string> onEdited = null )
-			{
-				Value = bind;
-				ValueChanged = onEdited;
-				MinimumWidth = 150;
-			}
-
-			protected override void OnPaint()
-			{
-				if ( IsTrapping )
-				{
-					// Paint base
-					base.OnPaint();
-					return;
-				}
-
-				var rect = LocalRect;
-
-				var pen = Theme.TextControl;
-
-				Paint.ClearPen();
-
-				var col = Color.Transparent;
-				if ( IsUnderMouse ) col = Color.White.WithAlpha( 0.2f );
-
-				Paint.SetBrush( col );
-				Paint.DrawRect( rect );
-
-				Paint.SetPen( pen );
-				Paint.SetDefaultFont();
-
-				var textRect = rect;
-
-				if ( Icon != null )
-				{
-					var iconRect = rect;
-					iconRect.Left += 8;
-
-					Paint.DrawIcon( iconRect, Icon, 16, TextFlag.LeftCenter );
-				}
-
-				Paint.DrawText( textRect, Value, TextFlag.Center );
-			}
-			protected override string GetKeyName( KeyEvent e )
-			{
-				return e.Name.ToUpperInvariant();
-			}
-		}
-
-		abstract class InputCell : Widget
-		{
-			public string Text { get; set; }
-			public string Icon { get; set; }
-
-			public InputCell( Widget parent, string text, string icon = null ) : base( parent )
-			{
-				MinimumSize = 24;
-
-				Text = text;
-				Icon = icon;
-				Cursor = CursorShape.Finger;
-			}
-
-			protected override void OnPaint()
-			{
-				var rect = LocalRect;
-				var pen = Theme.TextControl;
-
-				Paint.ClearPen();
-
-				var col = new Color( 0.23f, 0.224f, 0.238f, 1f );
-				if ( IsUnderMouse ) col = col.Lighten( 0.2f ).Saturate( 0.4f );
-
-				if ( Text == "None" )
-					pen = pen.WithAlpha( 0.5f );
-
-				Paint.SetBrush( col );
-				Paint.DrawRect( rect );
-
-				Paint.SetPen( pen );
-				Paint.SetDefaultFont();
-
-				var textRect = rect;
-
-				if ( Icon != null )
-				{
-					var iconRect = rect;
-					iconRect.Left += !string.IsNullOrEmpty( Text ) ? 8 : 0;
-
-					Paint.DrawIcon( iconRect, Icon, 16, (Text != null) ? TextFlag.LeftCenter : TextFlag.Center );
-				}
-				else
-				{
-					textRect.Left += 8;
-				}
-
-				Paint.DrawText( textRect, Text, Icon != null ? TextFlag.Center : TextFlag.LeftCenter );
+				var rect = new Rect( x, field.Top, Math.Max( 24, Paint.MeasureText( key ).x + 14 ), field.Height );
+				Theme.DrawField( rect, IsFocused );
+				Paint.SetPen( Theme.TextControl );
+				Paint.DrawText( rect, key, TextFlag.Center );
+				x = rect.Right + 4;
 			}
 		}
 	}
