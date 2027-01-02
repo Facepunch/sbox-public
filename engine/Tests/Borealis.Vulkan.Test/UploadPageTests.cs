@@ -273,7 +273,17 @@ public class UploadPageTests : GpuTest
 		for ( ulong i = 0; i <= 2 * Device.UploadPageIdleFrames; i++ ) Device.BeginFrame();
 		Assert.AreEqual( Device.KeptFreeCommandLists, Device.FreeCommandLists( QueueType.Graphics ) );
 		Assert.IsTrue( Device.CommandListsFreed - freedBefore >= lists.Length - Device.KeptFreeCommandLists );
-		Assert.AreEqual( Device.KeptFreeCommandLists, Device.CommandMemoryReleases - releasedBefore, "the lists kept gave back what the burst grew them to" );
+		var pools = Device.QueueFor( QueueType.Graphics ).Pools;
+
+		// One the worker reset late was only spare for some of those frames, and goes after the next ones
+		for ( ulong i = 0; pools.Count > CommandPools.Kept + 1 && i <= 4 * Device.UploadPageIdleFrames; i++ )
+		{
+			Device.BeginFrame();
+			if ( Device.ResettingLists ) System.Threading.Thread.Sleep( 1 );
+		}
+
+		Assert.IsTrue( pools.Count <= CommandPools.Kept + 1, $"so are its command pools ({pools.Count} left, {pools.Free} of them spare)" );
+		Assert.IsTrue( Device.CommandMemoryReleases > releasedBefore, "those kept gave back what the burst grew them to" );
 
 		// The lists kept still record
 		var again = Device.BeginCommandList( QueueType.Graphics, "Again" );
@@ -281,9 +291,8 @@ public class UploadPageTests : GpuTest
 	}
 
 	/// <summary>
-	/// The frame switch has a worker reset the lists it recycles and begin their command buffers, so the recorders that take
-	/// them next don't pay the driver's reset and begin in <see cref="CommandList"/>'s begin; a list begun that way records
-	/// and submits again.
+	/// The frame switch has a worker reset the pools of the lists it recycles, so the recorders that take them next don't pay
+	/// the driver's reset in <see cref="CommandList"/>'s begin; a list reset that way records and submits again.
 	/// </summary>
 	[TestMethod]
 	public void RecycledListsAreResetAhead()
@@ -303,11 +312,116 @@ public class UploadPageTests : GpuTest
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		while ( Device.ResettingLists && clock.Elapsed.TotalSeconds < 10 ) System.Threading.Thread.Sleep( 1 );
 		foreach ( var list in lists ) Assert.IsFalse( list.ResetPendingForTests, "reset before a recorder took it" );
-		foreach ( var list in lists ) Assert.IsTrue( list.BegunAheadForTests, "begun before a recorder took it" );
+		Assert.IsFalse( Device.QueueFor( QueueType.Graphics ).Pools.AnyToReset, "and their command pools" );
 
 		var again = Device.BeginCommandList( QueueType.Graphics, "Again" );
 		again.AllocateUpload( 4096 );
 		Device.Wait( Device.Submit( again ) );
+	}
+
+	/// <summary>
+	/// A driver takes megabytes for a command pool however little is recorded, so lists recorded one after another share one
+	/// (a map's probe captures record 600 in a frame), from any thread, and it's reset only once all of them are done. Lists
+	/// recording at once have one each.
+	/// </summary>
+	[TestMethod]
+	public void ListsRecordedInTurnShareACommandPool()
+	{
+		var pools = Device.QueueFor( QueueType.Graphics ).Pools;
+		var buffer = Device.CreateBuffer( new BufferInfo { Size = 4 * 400, Memory = MemoryLocation.Readback, Name = "In turn" } );
+
+		// Once to make what a frame needs, then again with nothing new
+		for ( uint round = 1; round <= 6; round++ )
+		{
+			var before = pools.Count;
+			for ( int i = 0; i < 400; i++ )
+			{
+				var at = i;
+				void Record()
+				{
+					var list = Device.BeginCommandList( QueueType.Graphics, "In turn" );
+					list.FillBuffer( buffer, round * 1000 + (uint)at, at * 4, 4 );
+					Device.SubmitLater( list );
+				}
+
+				if ( i % 50 == 0 ) System.Threading.Tasks.Task.Run( Record ).Wait();
+				else Record();
+			}
+
+			Device.BeginFrame();
+			Assert.IsTrue( pools.Count - before <= 400 / CommandPool.MaxLists + 1, $"{pools.Count - before} pools made for 400 lists" );
+			if ( round > 4 ) Assert.AreEqual( before, pools.Count, "the frames before it left enough" );
+			Device.WaitIdle();
+			var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>( Device.Map( buffer ) );
+			for ( int i = 0; i < 400; i++ ) Assert.AreEqual( round * 1000 + (uint)i, words[i], $"list {i} of round {round} ran" );
+
+			// One being reset right when a list needs it isn't spare yet, and another is made
+			while ( Device.ResettingLists ) System.Threading.Thread.Sleep( 1 );
+		}
+
+		var a = Device.BeginCommandList( QueueType.Graphics, "At once" );
+		var b = Device.BeginCommandList( QueueType.Graphics, "At once" );
+		Assert.AreNotSame( a.PoolForTests, b.PoolForTests, "one recording list a pool" );
+		a.Close();
+		var c = Device.BeginCommandList( QueueType.Graphics, "After" );
+		Assert.AreSame( a.PoolForTests, c.PoolForTests, "the closed list's pool is free for the next" );
+		foreach ( var list in new[] { a, b, c } ) Device.SubmitLater( list );
+		Device.WaitIdle();
+		Device.Destroy( buffer );
+	}
+
+	/// <summary>A pool with a list still waiting to be submitted isn't reset under it when its frame is recycled.</summary>
+	[TestMethod]
+	public void AListHeldPastItsFrameKeepsItsPool()
+	{
+		var buffer = Device.CreateBuffer( new BufferInfo { Size = 4, Memory = MemoryLocation.Readback, Name = "Held" } );
+		var held = Device.BeginCommandList( QueueType.Graphics, "Held" );
+		held.FillBuffer( buffer, 7 );
+		held.Close();
+		var beside = Device.BeginCommandList( QueueType.Graphics, "Beside" );
+		Assert.AreSame( held.PoolForTests, beside.PoolForTests );
+		Device.Submit( beside );
+		Device.BeginFrame();
+		for ( int i = 0; i < 8; i++ ) Device.Submit( Device.BeginCommandList( QueueType.Graphics, "Next frame" ) );
+		Device.Wait( Device.Submit( held ) );
+		Assert.AreEqual( 7u, System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>( Device.Map( buffer ) )[0] );
+		Device.Destroy( buffer );
+		for ( int i = 0; i <= Device.FramesInFlight; i++ ) Device.BeginFrame();
+	}
+
+	/// <summary>
+	/// A reset worker queued before the device was disposed, which the thread pool only starts while the pools are being
+	/// destroyed, leaves them alone.
+	/// </summary>
+	[TestMethod]
+	public void AResetWorkerStartingLateLeavesPoolsAlone()
+	{
+		Device.FinishResets();
+		Device.Wait( Device.Submit( Device.BeginCommandList( QueueType.Graphics, "Last" ) ) );
+		for ( int i = 0; i <= Device.FramesInFlight; i++ ) Device.BeginFrame();
+		var pools = Device.QueueFor( QueueType.Graphics ).Pools;
+		Assert.IsTrue( pools.AnyToReset );
+
+		Device.ResetQueued();
+		Assert.IsTrue( pools.AnyToReset, "nothing reset after the last reset" );
+	}
+
+	/// <summary>
+	/// Nothing goes into a list that's done: another may record into its pool, or the pool be gone. Labels, which the engine
+	/// puts on whatever list a context had last, are left out; anything else is an error.
+	/// </summary>
+	[TestMethod]
+	public void AFinishedListTakesNothingMore()
+	{
+		var done = Device.BeginCommandList( QueueType.Graphics, "Done" );
+		Device.Wait( Device.Submit( done ) );
+		for ( ulong i = 0; i <= 2 * Device.UploadPageIdleFrames; i++ ) Device.BeginFrame();
+
+		done.BeginLabel( "Late" );
+		done.EndLabel();
+		Assert.ThrowsException<InvalidOperationException>( () => done.SetViewport( 0, 0, 8, 8 ) );
+		Assert.ThrowsException<InvalidOperationException>( () => done.SetScissor( 0, 0, 8, 8 ) );
+		Assert.ThrowsException<InvalidOperationException>( () => done.SetStencilReference( 1 ) );
 	}
 
 	/// <summary>

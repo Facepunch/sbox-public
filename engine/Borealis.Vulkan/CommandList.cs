@@ -35,7 +35,11 @@ public sealed unsafe class CommandList
 
 	readonly Device device;
 	readonly VkDeviceApi vk;
-	readonly ulong pool;
+	readonly CommandPools commandPools;
+
+	// The pool its command buffer is from, until it's recycled, and whether it still records into it (other lists wait)
+	CommandPool pool;
+	bool inPool;
 
 	/// <summary>The queue it records for.</summary>
 	public QueueType Queue { get; }
@@ -43,7 +47,7 @@ public sealed unsafe class CommandList
 	/// <summary>Its name, for debuggers.</summary>
 	public string Name { get; private set; }
 
-	internal readonly nint Handle;
+	internal nint Handle;
 	internal SyncPoint Submitted;
 
 	/// <summary>The frame (<see cref="Device.FrameNumber"/>) it began in.</summary>
@@ -229,28 +233,20 @@ public sealed unsafe class CommandList
 		this.device = device;
 		vk = device.Vk;
 		Queue = type;
-
-		var poolInfo = new VkCommandPoolCreateInfo { sType = VkStructureType.CommandPoolCreateInfo, flags = Bindings.Vk.CommandPoolTransient, queueFamilyIndex = queue.Family };
-		ulong commandPool;
-		vk.vkCreateCommandPool( vk.Device, &poolInfo, null, &commandPool ).Check( "vkCreateCommandPool" );
-		pool = commandPool;
-
-		var allocate = new VkCommandBufferAllocateInfo { sType = VkStructureType.CommandBufferAllocateInfo, commandPool = pool, commandBufferCount = 1 };
-		nint buffer;
-		vk.vkAllocateCommandBuffers( vk.Device, &allocate, &buffer ).Check( "vkAllocateCommandBuffers" );
-		Handle = buffer;
+		commandPools = queue.Pools;
 	}
 
 	internal void Begin( string name, bool gate = true )
 	{
-		ResetPools();
+		ResetDescriptorPool();
 		Name = name;
 		gated = gate && device.EnterGate();
 		LayoutChangeCount = 0;
 		ClearPendingBarriers();
 
-		if ( Volatile.Read( ref resetState ) == BegunAhead ) Volatile.Write( ref resetState, ResetDone );
-		else BeginBuffer();
+		pool = commandPools.Take();
+		inPool = true;
+		Handle = pool.Begin();
 
 		recording = true;
 		rendering = false;
@@ -316,6 +312,7 @@ public sealed unsafe class CommandList
 			Marker( "end" );
 			EndsSuspended = suspended;
 			vk.vkEndCommandBuffer( Handle ).Check( "vkEndCommandBuffer" );
+			LeavePool();
 
 			// Closed before it stops recording: a frame switch on another thread sees it outstanding throughout
 			endedUnsubmitted = true;
@@ -346,6 +343,7 @@ public sealed unsafe class CommandList
 			device.Counters?.ListEnded( this );
 			if ( rendering ) vk.vkCmdEndRendering( Handle );
 			vk.vkEndCommandBuffer( Handle );
+			LeavePool();
 			rendering = recording = false;
 			ClearPendingBarriers();
 			LeaveGate();
@@ -365,6 +363,25 @@ public sealed unsafe class CommandList
 	// list that may name what would move
 	bool gated;
 
+	/// <summary>The pool its command buffer is from, for the tests.</summary>
+	internal CommandPool PoolForTests => pool;
+
+	// Done recording: another list may record into its pool
+	void LeavePool()
+	{
+		if ( !inPool ) return;
+		inPool = false;
+		commandPools.Return( pool );
+	}
+
+	// Done on the GPU, or never submitted
+	void ReleasePool()
+	{
+		LeavePool();
+		if ( pool is not null ) commandPools.Release( pool );
+		pool = null;
+	}
+
 	/// <summary>Submitted (or given up): let the device move what it names again.</summary>
 	internal void LeaveGate()
 	{
@@ -374,13 +391,14 @@ public sealed unsafe class CommandList
 	}
 
 	/// <summary>
-	/// Returns upload pages and extra descriptor pools after the frame finishes. With <paramref name="resetOnBegin"/>,
-	/// <see cref="ResetAhead"/> or the next <see cref="Begin"/> resets the retained pools.
+	/// Returns its command pool, upload pages and extra descriptor pools after the frame finishes. With
+	/// <paramref name="resetOnBegin"/>, <see cref="ResetAhead"/> or the next <see cref="Begin"/> resets the descriptor pool it keeps.
 	/// </summary>
 	internal void Recycle( bool resetOnBegin = false )
 	{
 		if ( recording ) throw new InvalidOperationException( "A recording command list can't be recycled" );
 		LeaveGate();
+		ReleasePool();
 
 		// One pool stays with the list (most lists use one); the rest go back to the device's spares for any list
 		for ( int i = descriptorPools.Count - 1; i >= 1; i-- )
@@ -390,8 +408,8 @@ public sealed unsafe class CommandList
 			descriptorPools.RemoveAt( i );
 		}
 
-		Volatile.Write( ref resetState, ResetPending );
-		if ( !resetOnBegin ) ResetPools();
+		Volatile.Write( ref resetState, descriptorPools.Count > 0 ? ResetPending : ResetDone );
+		if ( !resetOnBegin ) ResetDescriptorPool();
 
 		descriptorPool = 0;
 		descriptorPoolHasSets = false;
@@ -417,38 +435,31 @@ public sealed unsafe class CommandList
 		page = null;
 	}
 
-	// Whether its command pool and kept descriptor pool still hold the last recording's (Recycle): none, pending, being reset
-	// by the thread that claimed it, or reset and its command buffer begun there (Interlocked)
-	const int ResetDone = 0, ResetPending = 1, ResetRunning = 2, BegunAhead = 3;
+	// Whether the descriptor pool it keeps still holds the last recording's sets (Recycle): reset, pending, or being reset by
+	// the thread that claimed it (Interlocked)
+	const int ResetDone = 0, ResetPending = 1, ResetRunning = 2;
 	int resetState;
 
-	/// <summary>Whether its pools still wait for their reset (<see cref="ResetAhead"/>), for the tests.</summary>
-	internal bool ResetPendingForTests => Volatile.Read( ref resetState ) is ResetPending or ResetRunning;
+	/// <summary>Whether its descriptor pool still waits for its reset (<see cref="ResetAhead"/>), for the tests.</summary>
+	internal bool ResetPendingForTests => Volatile.Read( ref resetState ) != ResetDone;
 
-	/// <summary>Whether its command buffer was begun where it was reset ahead, for the tests.</summary>
-	internal bool BegunAheadForTests => Volatile.Read( ref resetState ) == BegunAhead;
-
-	/// <summary>
-	/// Claims a recycled list's pending reset and begins its command buffer on the worker.
-	/// Vulkan permits recording on a different thread as long as pool access is exclusive.
-	/// </summary>
+	/// <summary>Reset a recycled list's descriptor pool on the worker, unless a recorder has taken the list.</summary>
 	internal void ResetAhead()
 	{
-		if ( Interlocked.CompareExchange( ref resetState, ResetRunning, ResetPending ) != ResetPending ) return;
-		ResetNow( begin: true );
+		if ( Interlocked.CompareExchange( ref resetState, ResetRunning, ResetPending ) == ResetPending ) ResetNow();
 	}
 
-	/// <summary>Its pools reset, here unless another thread is resetting them (then waited for), or skipped with <paramref name="reset"/> false.</summary>
-	void ResetPools( bool reset = true )
+	/// <summary>Its descriptor pool reset, here unless another thread is resetting it (then waited for), or skipped with <paramref name="reset"/> false.</summary>
+	void ResetDescriptorPool( bool reset = true )
 	{
 		var spin = new SpinWait();
 		while ( true )
 		{
 			var state = Volatile.Read( ref resetState );
-			if ( state is ResetDone or BegunAhead ) return;
+			if ( state == ResetDone ) return;
 			if ( state == ResetPending && Interlocked.CompareExchange( ref resetState, ResetRunning, ResetPending ) == ResetPending )
 			{
-				if ( reset ) ResetNow( begin: false );
+				if ( reset ) ResetNow();
 				else Volatile.Write( ref resetState, ResetDone );
 				return;
 			}
@@ -457,53 +468,29 @@ public sealed unsafe class CommandList
 		}
 	}
 
-	void ResetNow( bool begin )
+	void ResetNow()
 	{
-		var begun = false;
 		try
 		{
-			using var _ = device.Enter( "reset command list" );
-			vk.vkResetCommandPool( vk.Device, pool, 0 ).Check( "vkResetCommandPool" );
-			if ( descriptorPools.Count > 0 ) vk.vkResetDescriptorPool( vk.Device, descriptorPools[0], 0 );
-			if ( begin ) BeginBuffer();
-			begun = begin;
+			using var _ = device.Enter( "reset descriptor pool" );
+			vk.vkResetDescriptorPool( vk.Device, descriptorPools[0], 0 );
 		}
 		finally
 		{
-			Volatile.Write( ref resetState, begun ? BegunAhead : ResetDone );
+			Volatile.Write( ref resetState, ResetDone );
 		}
-	}
-
-	void BeginBuffer()
-	{
-		var info = new VkCommandBufferBeginInfo { sType = VkStructureType.CommandBufferBeginInfo, flags = Bindings.Vk.CommandBufferOneTimeSubmit };
-		vk.vkBeginCommandBuffer( Handle, &info ).Check( "vkBeginCommandBuffer" );
 	}
 
 	internal void Destroy()
 	{
 		using var _ = device.Enter( "destroy command list" );
-		ResetPools( reset: false );
+		ResetDescriptorPool( reset: false );
 		LeaveGate();
+		ReleasePool();
 		foreach ( var p in descriptorPools ) vk.vkDestroyDescriptorPool( vk.Device, p, null );
 		descriptorPools.Clear();
 		foreach ( var p in pages ) device.Destroy( p.Buffer );
 		pages.Clear();
-		vk.vkDestroyCommandPool( vk.Device, pool, null );
-	}
-
-	/// <summary>
-	/// Give the driver back the command memory its pool kept from its biggest recording; for a recycled spare only. The
-	/// next recording grows it again.
-	/// </summary>
-	internal void ReleaseCommandMemory()
-	{
-		ResetPools();
-		using ( device.Enter( "release command memory" ) )
-			vk.vkResetCommandPool( vk.Device, pool, Bindings.Vk.CommandPoolResetReleaseResources ).Check( "vkResetCommandPool" );
-
-		// Resetting the pool also resets a command buffer begun by the worker.
-		Volatile.Write( ref resetState, ResetDone );
 	}
 
 	void Recording()
@@ -690,9 +677,12 @@ public sealed unsafe class CommandList
 	// Whether its labels write progress markers too (Device.PassMarkers), not just its beginning and end
 	bool passMarkers;
 
-	/// <summary>Start a named region, which RenderDoc and validation messages show.</summary>
+	/// <summary>Start a named region, which RenderDoc and validation messages show. Nothing once it's done recording.</summary>
 	public void BeginLabel( string name )
 	{
+		// Its command buffer's pool may be another list's by now
+		if ( !recording ) return;
+
 		if ( passMarkers )
 		{
 			openLabels.Push( name );
@@ -724,6 +714,8 @@ public sealed unsafe class CommandList
 	/// <summary>End the region <see cref="BeginLabel"/> started.</summary>
 	public void EndLabel()
 	{
+		if ( !recording ) return;
+
 		if ( passMarkers ) Marker( openLabels.TryPop( out var label ) ? EndMarkers.GetValue( label, static l => $"end {l}" ) : "end" );
 		if ( device.Instance.vkCmdEndDebugUtilsLabelEXT == null ) return;
 		device.Instance.vkCmdEndDebugUtilsLabelEXT( Handle );
@@ -1303,6 +1295,7 @@ public sealed unsafe class CommandList
 
 		lastViewport = new VkViewport { x = x, y = y, width = width, height = height, minDepth = minDepth, maxDepth = maxDepth };
 		viewportSet = true;
+		Recording();
 		fixed ( VkViewport* viewport = &lastViewport ) vk.vkCmdSetViewport( Handle, 0, 1, viewport );
 	}
 
@@ -1319,6 +1312,7 @@ public sealed unsafe class CommandList
 
 		lastScissor = rect;
 		scissorSet = true;
+		Recording();
 		vk.vkCmdSetScissor( Handle, 0, 1, &rect );
 	}
 
@@ -1339,11 +1333,16 @@ public sealed unsafe class CommandList
 
 		lastDepthBias = (constant, slope, clamp);
 		depthBiasSet = true;
+		Recording();
 		vk.vkCmdSetDepthBias( Handle, constant, clamp, slope );
 	}
 
 	/// <summary>Set the stencil reference, for pipelines that test stencil.</summary>
-	public void SetStencilReference( byte reference ) => vk.vkCmdSetStencilReference( Handle, 3, reference );
+	public void SetStencilReference( byte reference )
+	{
+		Recording();
+		vk.vkCmdSetStencilReference( Handle, 3, reference );
+	}
 
 	/// <summary>
 	/// Bind a pipeline. Changing to a pipeline whose sets differ keeps only the transient sets that still match.
@@ -1436,6 +1435,7 @@ public sealed unsafe class CommandList
 			(boundVertexBuffers[slot], boundVertexOffsets[slot]) = (vkBuffer, vkOffset);
 		}
 
+		Recording();
 		vk.vkCmdBindVertexBuffers( Handle, (uint)slot, 1, &vkBuffer, &vkOffset );
 	}
 
@@ -1446,6 +1446,7 @@ public sealed unsafe class CommandList
 		if ( boundIndexBuffer == vkBuffer && boundIndexOffset == (ulong)offset && boundIndexFormat == (int)format ) return;
 
 		(boundIndexBuffer, boundIndexOffset, boundIndexFormat) = (vkBuffer, (ulong)offset, (int)format);
+		Recording();
 		vk.vkCmdBindIndexBuffer( Handle, vkBuffer, (ulong)offset, (int)format );
 	}
 
@@ -1672,6 +1673,7 @@ public sealed unsafe class CommandList
 	/// </summary>
 	public void PushConstants<T>( in T data, int offset = 0 ) where T : unmanaged
 	{
+		Recording();
 		if ( lastBindPoint < 0 ) throw new InvalidOperationException( "Bind a pipeline before setting push constants" );
 		if ( (uint)offset > ShaderAbi.PushConstantSize - sizeof( T ) || ((offset | sizeof( T )) & 3) != 0 )
 			throw new ArgumentException( $"Push constants are {ShaderAbi.PushConstantSize} bytes and must be written in four-byte words" );

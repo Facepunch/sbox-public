@@ -25,6 +25,9 @@ internal sealed unsafe class DeviceQueue : IDisposable
 	/// </summary>
 	public readonly object HandleLock = new();
 
+	/// <summary>Command pools its lists record into.</summary>
+	public readonly CommandPools Pools;
+
 	ulong submitted;
 	ulong completed;
 
@@ -49,6 +52,7 @@ internal sealed unsafe class DeviceQueue : IDisposable
 		this.device = device;
 		Family = family;
 		Type = type;
+		Pools = new CommandPools( device, family );
 
 		nint queue;
 		vk.vkGetDeviceQueue( vk.Device, family, 0, &queue );
@@ -570,6 +574,10 @@ public sealed unsafe partial class Device
 		{
 			freeListsLow[q] = Math.Min( freeListsLow[q], freeLists[q].Count );
 			burstListsLow[q] = Math.Min( burstListsLow[q], freeLists[q].Count );
+			if ( q > 0 && computeQueue == graphicsQueue ) continue;
+			var pools = QueueFor( (QueueType)q ).Pools;
+			freePoolsLow[q] = Math.Min( freePoolsLow[q], pools.Free );
+			pools.SealFrame();
 		}
 
 		freeDescriptorPoolsLow = Math.Min( freeDescriptorPoolsLow, freeDescriptorPools.Count );
@@ -586,9 +594,9 @@ public sealed unsafe partial class Device
 		doing.Dispose();
 	}
 
-	// A worker resets recycled lists before recording threads need them.
+	// A worker resets recycled lists' pools before recording threads need them.
 	readonly ConcurrentQueue<CommandList> resetting = new();
-	int resetterQueued, resettersRunning;
+	int resetterQueued, resettersRunning, resetsOver;
 	Resetter resetter;
 
 	sealed class Resetter( Device device ) : IThreadPoolWorkItem
@@ -596,18 +604,21 @@ public sealed unsafe partial class Device
 		public void Execute() => device.ResetQueued();
 	}
 
-	void ResetQueued()
+	internal void ResetQueued()
 	{
 		Interlocked.Increment( ref resettersRunning );
 		try
 		{
-			while ( true )
+			// Queued before the device was disposed and only running now: what it would reset is being destroyed
+			while ( Volatile.Read( ref resetsOver ) == 0 )
 			{
+				graphicsQueue.Pools.ResetDone();
+				computeQueue.Pools.ResetDone();
 				while ( resetting.TryDequeue( out var list ) ) list.ResetAhead();
 				Volatile.Write( ref resetterQueued, 0 );
 
-				// Pick up lists queued between the last dequeue and clearing the flag.
-				if ( resetting.IsEmpty || Interlocked.Exchange( ref resetterQueued, 1 ) != 0 ) return;
+				// Pick up what was queued between the last dequeue and clearing the flag.
+				if ( (resetting.IsEmpty && !graphicsQueue.Pools.AnyToReset && !computeQueue.Pools.AnyToReset) || Interlocked.Exchange( ref resetterQueued, 1 ) != 0 ) return;
 			}
 		}
 		finally
@@ -619,9 +630,10 @@ public sealed unsafe partial class Device
 	/// <summary>Whether lists recycled are still waiting for their reset ahead or being reset, for the tests.</summary>
 	internal bool ResettingLists => !resetting.IsEmpty || Volatile.Read( ref resettersRunning ) > 0;
 
-	/// <summary>Let the worker resetting recycled lists finish (the lists themselves wait for it too). For disposing and the tests.</summary>
+	/// <summary>Let the worker resetting recycled lists finish, and one that hasn't started yet do nothing. For disposing and the tests.</summary>
 	internal void FinishResets()
 	{
+		Interlocked.Exchange( ref resetsOver, 1 );
 		resetting.Clear();
 		var spin = new SpinWait();
 		while ( Volatile.Read( ref resettersRunning ) > 0 ) spin.SpinOnce();
@@ -741,6 +753,7 @@ public sealed unsafe partial class Device
 		public int Compare( UploadPage a, UploadPage b ) => device.Get( a.Buffer ).Memory.Block.Used.CompareTo( device.Get( b.Buffer ).Memory.Block.Used );
 	}
 	readonly int[] freeListsLow = [int.MaxValue, int.MaxValue];
+	readonly int[] freePoolsLow = [int.MaxValue, int.MaxValue];
 	int freeDescriptorPoolsLow = int.MaxValue;
 	ulong trimFrom;
 	long trimFromTicks;
@@ -754,6 +767,8 @@ public sealed unsafe partial class Device
 		// A load leaves hundreds: more go each frame while many wait
 		var destroy = Math.Max( ListsFreedPerFrame, listsToFree.Count / 64 );
 		for ( int i = 0; i < destroy && listsToFree.TryDequeue( out var spare ); i++ ) spare.Destroy();
+		graphicsQueue.Pools.DestroySome( ListsFreedPerFrame );
+		if ( computeQueue != graphicsQueue ) computeQueue.Pools.DestroySome( ListsFreedPerFrame );
 		TrimBigPages();
 		// Subtract pages taken since the frame began to measure spares outside the frame's own demand.
 		for ( int c = 0; c < FreePages.Length; c++ )
@@ -906,8 +921,8 @@ public sealed unsafe partial class Device
 	long burstTrimFromTicks;
 
 	/// <summary>
-	/// Free the lists a load recorded soon after it. Each keeps megabytes in some drivers, which a card with little video
-	/// memory needs for what the load made.
+	/// Free the lists a load recorded and the command memory it took soon after it: a card with little video memory needs
+	/// that for what the load made.
 	/// </summary>
 	void TrimBurstLists()
 	{
@@ -945,7 +960,7 @@ public sealed unsafe partial class Device
 	/// <summary>Free the spare command lists every frame in the window left unused, past <see cref="KeptFreeCommandLists"/> (<see cref="TrimSpares"/>).</summary>
 	void TrimSpareLists()
 	{
-		// A spare list's frame has finished: its command pool and descriptor pool can go at once
+		// A spare list's frame has finished: its descriptor pool can go at once
 		for ( int q = 0; q < freeLists.Length; q++ )
 		{
 			int freed = 0;
@@ -956,20 +971,12 @@ public sealed unsafe partial class Device
 			}
 
 			freeListsLow[q] = int.MaxValue;
-			if ( freed == 0 ) continue;
 			commandListsFreed += freed;
+			if ( q > 0 && computeQueue == graphicsQueue ) continue;
 
 			// Release retained command memory after a large drop in demand. Smaller fluctuations would force the pools to grow again during recording.
-			if ( freed < KeptFreeCommandLists ) continue;
-			int kept = 0;
-			while ( kept < keptLists.Length && freeLists[q].TryTake( out var list ) ) keptLists[kept++] = list;
-			commandMemoryReleases += kept;
-			for ( int i = 0; i < kept; i++ )
-			{
-				keptLists[i].ReleaseCommandMemory();
-				freeLists[q].Add( keptLists[i] );
-				keptLists[i] = null;
-			}
+			if ( freePoolsLow[q] != int.MaxValue ) commandMemoryReleases += QueueFor( (QueueType)q ).Pools.Trim( freePoolsLow[q], release: freed >= KeptFreeCommandLists );
+			freePoolsLow[q] = int.MaxValue;
 		}
 
 		listTrimFrom = FrameNumber;
@@ -984,8 +991,6 @@ public sealed unsafe partial class Device
 		freeDescriptorPoolsLow = int.MaxValue;
 	}
 
-	readonly CommandList[] keptLists = new CommandList[KeptFreeCommandLists];
-
 	int commandListsFreed;
 
 	/// <summary>Spare command lists freed for going unused, for tests and reports.</summary>
@@ -993,7 +998,7 @@ public sealed unsafe partial class Device
 
 	int commandMemoryReleases;
 
-	/// <summary>Spare command lists whose pools gave their command memory back (<see cref="TrimSpares"/>), for tests.</summary>
+	/// <summary>Spare command pools that gave their memory back (<see cref="TrimSpares"/>), for tests.</summary>
 	internal int CommandMemoryReleases => commandMemoryReleases;
 
 	/// <summary>Spare command lists of a queue, for tests.</summary>
@@ -1994,6 +1999,8 @@ public sealed unsafe partial class Device
 		}
 
 		while ( listsToFree.TryDequeue( out var spare ) ) spare.Destroy();
+		graphicsQueue.Pools.Destroy();
+		if ( computeQueue != graphicsQueue ) computeQueue.Pools.Destroy();
 
 		foreach ( var pages in FreePages )
 		{
