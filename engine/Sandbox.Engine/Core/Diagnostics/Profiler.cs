@@ -24,6 +24,14 @@ internal static partial class Profiler
 	/// <summary>Bind native scope operations only after native interop is initialized.</summary>
 	internal static void Initialize()
 	{
+		// A restart can load a fresh tier0. Scope and label IDs belong to that native registry.
+		ProfileScope.ResetRegistrations();
+		Sites.Clear();
+		LabelIds.Clear();
+		_labelCacheCount = 0;
+		_gcPauseScopes = null;
+		_shuttingDown = false;
+
 		ProfileServices.IsRecording = static () => IsRecording;
 		ProfileServices.RegisterScope = static ( name, file, line ) => Native.RegisterScope( name, file, line );
 		ProfileServices.Label = Label;
