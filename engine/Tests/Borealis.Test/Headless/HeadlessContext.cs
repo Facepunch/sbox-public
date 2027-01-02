@@ -64,6 +64,8 @@ internal sealed class HeadlessContext : GpuContext
 
 	public override bool TwoSided { get; set; }
 
+	public override bool Mirrored { get; set; }
+
 	public override GpuBuffer<uint> InstanceIds { get; set; }
 
 	public override OcclusionCuller Occlusion { get; set; }

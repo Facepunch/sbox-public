@@ -60,8 +60,10 @@ internal sealed partial class BackendContext
 		BindVertexIds( list );
 		list.SetIndexBuffer( geometry.Indices, geometry.IndexFormat, geometry.IndexOffset );
 
+		list.FlipFrontFace = Mirrored;
 		if ( indirect.Count == 0 ) list.DrawIndexed( draw.IndexCount, instances, draw.StartIndex, geometry.BaseVertex );
 		else if ( indirect.CountBuffer.IsValid ) list.DrawIndexedIndirectCount( indirect.Arguments, indirect.Offset, indirect.CountBuffer, indirect.CountOffset, indirect.Count, IndirectDraws.Stride );
 		else list.DrawIndexedIndirect( indirect.Arguments, indirect.Offset, indirect.Count, IndirectDraws.Stride );
+		list.FlipFrontFace = false;
 	}
 }
