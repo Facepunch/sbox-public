@@ -314,7 +314,7 @@ internal static class ShaderBinary
 		return new SurfaceMaterialMetadata { Rules = rules, Features = features, Minimum = minimum, Maximum = maximum, Attributes = attributes };
 	}
 
-	static void Annotations( BinaryWriter w, Annotations a )
+	internal static void Annotations( BinaryWriter w, Annotations a )
 	{
 		w.Write( a is not null );
 		if ( a is null ) return;

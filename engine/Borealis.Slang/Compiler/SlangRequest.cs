@@ -16,6 +16,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 	readonly IntPtr session;
 	readonly IntPtr handle;
 	readonly SlangFileSystem files;
+	readonly SlangWriter preprocessed;
 	readonly Func<string, string> load;
 	readonly bool validateUniformity;
 	readonly int thread = Environment.CurrentManagedThreadId;
@@ -28,9 +29,9 @@ internal sealed unsafe class SlangRequest : IDisposable
 	/// <summary>
 	/// A request on a session of the Slang in <paramref name="slangDirectory"/>, its own until disposed (<see cref="SlangApi.Rent"/>),
 	/// searching <paramref name="searchPaths"/>. <paramref name="load"/> gets each file's full path and returns what Slang
-	/// compiles of it.
+	/// compiles of it. With <paramref name="preprocess"/> it only preprocesses (<see cref="Preprocess"/>).
 	/// </summary>
-	public SlangRequest( string slangDirectory, IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, Func<string, string> load, bool validateUniformity = false )
+	public SlangRequest( string slangDirectory, IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, Func<string, string> load, bool validateUniformity = false, bool preprocess = false )
 	{
 		this.load = load;
 		this.validateUniformity = validateUniformity;
@@ -40,6 +41,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 		SlangApi.SetFileSystem( handle, files.Pointer );
 		try
 		{
+			if ( preprocess ) SlangApi.SetWriter( handle, SlangApi.WriterStandardOutput, (preprocessed = new SlangWriter()).Pointer );
 			Options( searchPaths, defines, vertex, validateUniformity );
 		}
 		catch
@@ -51,7 +53,9 @@ internal sealed unsafe class SlangRequest : IDisposable
 
 	void Options( IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, bool validateUniformity )
 	{
-		var encoded = Arguments( searchPaths, defines, vertex, validateUniformity ).Select( a => Marshal.StringToCoTaskMemUTF8( a ) ).ToArray();
+		var args = Arguments( searchPaths, defines, vertex, validateUniformity );
+		if ( preprocessed is not null ) args.Add( "-E" );
+		var encoded = args.Select( a => Marshal.StringToCoTaskMemUTF8( a ) ).ToArray();
 		try
 		{
 			fixed ( IntPtr* pointers = encoded )
@@ -179,6 +183,16 @@ internal sealed unsafe class SlangRequest : IDisposable
 	}
 
 	/// <summary>
+	/// The translation unit's tokens once preprocessed, one space apart: no lines, nor what each token had around it.
+	/// Null when it couldn't be kept; throws <see cref="ShaderCompileException"/> as <see cref="Compile"/> does.
+	/// </summary>
+	public string Preprocess( string path )
+	{
+		Compile( path );
+		return preprocessed.Text;
+	}
+
+	/// <summary>
 	/// The SPIR-V: the target's whole program, which is the one entry point each request adds (Slang emits SPIR-V for the
 	/// whole program, so there's no per-entry code).
 	/// </summary>
@@ -235,6 +249,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 		disposed = true;
 		SlangApi.DestroyCompileRequest( handle );
 		files.Dispose();
+		preprocessed?.Dispose();
 		SlangApi.Return( session );
 	}
 }

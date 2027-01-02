@@ -16,14 +16,14 @@ namespace BorealisVulkanTests;
 [TestClass]
 public class GpuDrivenGlobalsTests
 {
-	static (SlangCompiler Compiler, string Shaders) Compiler()
+	static (SlangCompiler Compiler, string Shaders) Compiler( bool useOffline = true, bool share = false )
 	{
 		var core = ContentFiles.FindGame().Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", "sbox", "gpu_driven.slangh" ) ) );
 		if ( core is null ) Missing.Content( "No core shaders" );
 		var native = EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
 		if ( !File.Exists( Path.Combine( native, EngineFolders.Library( "slang" ) ) ) ) Missing.Content( "The engine's Slang isn't built" );
 		var shaders = Path.Combine( core, "shaders" );
-		return (new SlangCompiler( native, [shaders] ), shaders);
+		return (new SlangCompiler( native, [shaders] ) { UseOffline = useOffline, SameCode = share ? new( StringComparer.Ordinal ) : null }, shaders);
 	}
 
 	// A graphics pass module (game/templates/graphics_pass.shader) with a GPU-driven vertex stage that calls ProcessVertex; READS_GLOBALS
@@ -575,6 +575,284 @@ public class GpuDrivenGlobalsTests
 		Assert.IsNotNull( compiler.CompilePass( module, StageKind.Pixel, GpuDrivenValues( module, StageKind.Pixel, 0 ) ).Stage.Spirv, "the CPU-driven stage compiles" );
 		var error = Assert.ThrowsException<ShaderCompileException>( () => compiler.CompilePass( module, StageKind.Pixel, GpuDrivenValues( module, StageKind.Pixel, 1 ) ) );
 		StringAssert.Contains( error.Errors, "g_tLayers[2] is an array" );
+	}
+
+	// D_DETAIL and D_SCALE are read only by conditions with block comments, the first also needing the compiler's own defines
+	// (VULKAN and the generated form's); D_UNUSED is read by nothing
+	const string SharedCombosPixelProgram = """
+		#include "system.fxc"
+		#include "common/shared.hlsl"
+		struct PixelInput
+		{
+			#include "common/pixelinput.hlsl"
+		};
+		#include "common/pixel.hlsl"
+		DynamicCombo( D_DETAIL, 0..1, Sys( ALL ) );
+		DynamicCombo( D_SCALE, 0..1, Sys( ALL ) );
+		DynamicCombo( D_UNUSED, 0..1, Sys( ALL ) );
+		float g_flTestTint;
+		float4 MainPs( PixelInput i ) : SV_Target0
+		{
+			float flTint = g_flTestTint;
+		#if defined( VULKAN ) /* a comment */ && defined( BOREALIS_EMBEDDED_GPU_DRIVEN ) && D_DETAIL
+			flTint += 1.0;
+		#endif
+		#if /* a leading comment */ D_SCALE
+			flTint *= 3.0;
+		#endif
+			return flTint;
+		}
+		""";
+
+	/// <summary>
+	/// Sharing stages of the same code (<see cref="SlangCompiler.SameCode"/>) gives GPU-driven forms the same bytes as compiling
+	/// each, while those differing only in an unused combo aren't compiled twice.
+	/// </summary>
+	[TestMethod]
+	public void GpuDrivenFormsDifferingInUnusedCombosAreSharedUnchanged()
+	{
+		var (separate, shaders) = Compiler( useOffline: false );
+		var (sharing, _) = Compiler( useOffline: false, share: true );
+		var module = Converted( shaders, "embedded_shared_combos_test", PlainVertexProgram, SharedCombosPixelProgram );
+
+		for ( var i = 0; i < 8; i++ )
+		{
+			var values = GpuDrivenValues( module, StageKind.Pixel, 1 );
+			values["D_DETAIL"] = i & 1;
+			values["D_SCALE"] = (i >> 1) & 1;
+			values["D_UNUSED"] = i >> 2;
+			CollectionAssert.AreEqual( Bytes( separate.CompilePass( module, StageKind.Pixel, values ) ), Bytes( sharing.CompilePass( module, StageKind.Pixel, values ) ),
+				string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) ) );
+		}
+
+		Assert.AreEqual( 0, separate.SharedStages );
+		// The CPU-driven stages they're made from don't read D_DETAIL either: 2 compiles of 8
+		Assert.AreEqual( 4 + 6, sharing.SharedStages, "the D_UNUSED=1 half is taken from the other" );
+	}
+
+	static byte[] Bytes( CompiledPassStage stage )
+	{
+		var stream = new MemoryStream();
+		using var writer = new BinaryWriter( stream );
+		ShaderBinary.WritePassStage( writer, stage );
+		return stream.ToArray();
+	}
+
+	/// <summary>What <see cref="PickModule"/>'s modules import and include, written once: tests run together.</summary>
+	[ClassInitialize]
+	public static void WritePickFiles( TestContext _ )
+	{
+		File.WriteAllText( Path.Combine( AuthorFolder(), "pick_test_module.slang" ), "public float Picked() { return D_PICK; }\n" );
+		foreach ( var name in new[] { "cpu", "a", "b" } ) File.WriteAllText( Path.Combine( AuthorFolder(), $"pick_test_{name}.slangh" ), "// nothing\n" );
+	}
+
+	// A module of an author's with a D_PICK combo, which picks declarations before its pixel entry
+	static PassModule PickModule( string shaders, string body, string picked = "", string other = "" ) => PassModule.FromText( Path.Combine( AuthorFolder(), "pick_test.shader" ), $$"""
+		#include "sbox/pass.slangh"
+		Mode( Forward );
+		#if ( PROGRAM == VFX_PROGRAM_VS )
+		[shader( "vertex" )] float4 MainVs( float3 p : POSITION ) : SV_Position { return float4( p, 1 ); }
+		#endif
+		#if ( PROGRAM == VFX_PROGRAM_PS )
+		DynamicCombo( D_PICK, 0..1, Sys( ALL ) );
+		#if D_PICK
+		{{picked}}
+		#else
+		{{other}}
+		#endif
+		[shader( "pixel" )] float4 MainPs() : SV_Target0
+		{
+		{{body}}
+		}
+		#endif
+		""", [shaders] );
+
+	// What a compile comes to: the stage's bytes, or its errors
+	static string Result( SlangCompiler compiler, PassModule module, int gpuDriven, int pick )
+	{
+		var values = GpuDrivenValues( module, StageKind.Pixel, gpuDriven );
+		values["D_PICK"] = pick;
+		try
+		{
+			return Convert.ToHexString( Bytes( compiler.CompilePass( module, StageKind.Pixel, values ) ) );
+		}
+		catch ( ShaderCompileException e )
+		{
+			return e.Errors;
+		}
+	}
+
+	/// <summary>
+	/// What D_PICK changes in a way that's easy to miss (through comments, macros, a module, spacing, an annotation, or only
+	/// its errors' lines) comes out of a compiler sharing stages as it does alone, in either form.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "#if VULKAN && ( 1 / 2 )\nreturn 0;\n#else\nreturn D_PICK;\n#endif", DisplayName = "integer division" )]
+	[DataRow( "#define SUM 1 + 1\n#if SUM * 2 == 3\nreturn D_PICK;\n#else\nreturn 5;\n#endif", DisplayName = "a macro put in an expression as written" )]
+	[DataRow( "#if defined( __SLANG_COMPILER__ ) && D_PICK\nreturn 1;\n#else\nreturn 0;\n#endif", DisplayName = "Slang's own defines" )]
+	[DataRow( "#define PASTE( a, b ) a ## b\nreturn PASTE( D_, PICK );", DisplayName = "a pasted name" )]
+	[DataRow( "/*\n/*/ return D_PICK; /**/\nreturn 0;", DisplayName = "a comment closed by /*/" )]
+	[DataRow( "/*\n// */ return D_PICK;\nreturn 0;", DisplayName = "a comment closed after //" )]
+	[DataRow( "RenderState( DepthEnable, true ); /*\n// */ return D_PICK;\nreturn 0;", DisplayName = "a comment opened after a render state" )]
+	[DataRow( "#if 0 /*\n*/ || D_PICK\nreturn 1;\n#else\nreturn 0;\n#endif", DisplayName = "a condition going on after a comment" )]
+	[DataRow( "#if D_PICK\nreturn __LINE__; /* a */\n#else\nreturn __LINE__; /* b */\n#endif", DisplayName = "__LINE__" )]
+	[DataRow( "return g_flTint;", "float g_flTint < Default( 1 ); /* Default( 2 ); */ >;", "float g_flTint < Default( 1 ); /* Default( 3 ); */ >;", DisplayName = "an annotation in a block comment" )]
+	[DataRow( "return g_flTint;", "float g_flTint < Default( 1 );\n// Default( 2 );\n>;", "float g_flTint < Default( 1 );\n// Default( 3 );\n>;", DisplayName = "an annotation in a line comment" )]
+	[DataRow( "return Picked();", "import pick_test_module;", "import pick_test_module;", DisplayName = "a module" )]
+	[DataRow( "return ( 1, 2 );", "#language slang 2026", "", DisplayName = "a language version" )]
+	[DataRow( "return s.A;", "struct S { float A; } s;", "struct S { float A; }\ns;", DisplayName = "a variable on its type's line" )]
+	[DataRow( "return Sum<Has>();", "interface IHas { static const int K; }\nstruct Has : IHas { static const int K = 1; };\nfloat Sum<T : IHas>() { return ( T::K )+3; }", "interface IHas { static const int K; }\nstruct Has : IHas { static const int K = 1; };\nfloat Sum<T : IHas>() { return ( T::K ) +3; }", DisplayName = "a sum spaced as a cast" )]
+	[DataRow( "return Sum<Has>();", "interface IHas { static const int K; }\nstruct Has : IHas { static const int K = 1; };\nfloat Sum<T : IHas>() { return ( T::K )*3; }", "interface IHas { static const int K; }\nstruct Has : IHas { static const int K = 1; };\nfloat Sum<T : IHas>() { return ( T::K ) *3; }", DisplayName = "a product spaced as a cast" )]
+	[DataRow( "return s.A;", "#define END }\nstruct S { float A; END s;", "#define END }\nstruct S { float A; END\ns;", DisplayName = "a variable after a macro's }" )]
+	[DataRow( "return set.A;", "struct S { float A; } set;", "struct S { float A; }\nset;", DisplayName = "a variable with a keyword's name" )]
+	[DataRow( "return s.A;", "#define NOTHING\nstruct S { float A; }\nNOTHING s;", "#define NOTHING\nstruct S { float A; }\ns;", DisplayName = "a variable after a macro of nothing" )]
+	[DataRow( "return ( 1, 2 );", "static const string Path = \"/*\";\n#language slang 2026\n// */", "static const string Path = \"/*\";\n// */", DisplayName = "a language version after a comment in a string" )]
+	[DataRow( "return Old();", "#define disable error\n#pragma warning( disable : 31200 )\n#undef disable\n[deprecated( \"use New\" )] float Old() { return 1; }", "#pragma warning( disable : 31200 )\n[deprecated( \"use New\" )] float Old() { return 1; }", DisplayName = "a warning made an error by a macro" )]
+	[DataRow( "#if D_PICK\nMissing();\n#else\nMissing();\n#endif\nreturn 0;", DisplayName = "an error's line" )]
+	public void SharingChangesNothing( string body, string picked = "", string other = "" )
+	{
+		var (separate, shaders) = Compiler( useOffline: false );
+		var module = PickModule( shaders, body, picked, other );
+		Assert.IsTrue( module.GeneratesGpuDriven );
+
+		foreach ( var gpuDriven in new[] { 0, 1 } )
+		{
+			var alone = new[] { Result( separate, module, gpuDriven, 0 ), Result( separate, module, gpuDriven, 1 ) };
+			Assert.AreNotEqual( alone[0], alone[1], $"GPU-driven {gpuDriven}: D_PICK changes the result" );
+
+			// Whichever compiles first
+			foreach ( var order in new[] { new[] { 0, 1 }, [1, 0] } )
+			{
+				var (sharing, _) = Compiler( useOffline: false, share: true );
+				foreach ( var pick in order ) Assert.AreEqual( alone[pick], Result( sharing, module, gpuDriven, pick ), $"GPU-driven {gpuDriven}, D_PICK {pick} of {string.Join( ", ", order )}" );
+			}
+		}
+	}
+
+	/// <summary>Each of several variants failing in the same code tells its own error.</summary>
+	[TestMethod]
+	public void SharedCodesErrorsAreEachOwn()
+	{
+		var (separate, shaders) = Compiler( useOffline: false );
+		var (sharing, _) = Compiler( useOffline: false, share: true );
+		var module = PickModule( shaders, "#if D_PICK == 0\n#line 100\n#elif D_PICK == 1\n#line 200\n#else\n#line 300\n#endif\nreturn Missing();" );
+		var alone = Enumerable.Range( 0, 3 ).Select( pick => Result( separate, module, 0, pick ) ).ToList();
+		CollectionAssert.AllItemsAreUnique( alone );
+		CollectionAssert.AreEqual( alone, Enumerable.Range( 0, 3 ).Select( pick => Result( sharing, module, 0, pick ) ).ToList() );
+	}
+
+	/// <summary>Values that change only render states, comments or a macro nothing uses share a compile, in either form.</summary>
+	[TestMethod]
+	[DataRow( "RenderState( DepthEnable, false ); // off", "// on\nRenderState( DepthEnable, true );", DisplayName = "render states" )]
+	[DataRow( "#define UNUSED D_PICK", "", DisplayName = "an unused macro" )]
+	[DataRow( "RenderState( DepthEnable, false );\n#endif\nstruct A { float X; }\nstruct B { float Y; }\nstatic const float Other = 1;\n#if 0", "", DisplayName = "types without a ;" )]
+	[DataRow( "RenderState( DepthEnable, false );\nRenderState( CullMode, NONE );", "RenderState( DepthEnable, true );", DisplayName = "more render states" )]
+	public void WhatCompilesToNothingIsShared( string picked, string other )
+	{
+		var (sharing, shaders) = Compiler( useOffline: false, share: true );
+		var module = PickModule( shaders, "return 1;", picked, other );
+		foreach ( var gpuDriven in new[] { 0, 1 } )
+		{
+			var before = sharing.SharedStages;
+			Assert.AreEqual( Result( sharing, module, gpuDriven, 0 ), Result( sharing, module, gpuDriven, 1 ) );
+			// The GPU-driven forms' CPU-driven stages are shared with the ones compiled already
+			Assert.AreEqual( gpuDriven == 0 ? 1 : 3, sharing.SharedStages - before, $"GPU-driven {gpuDriven}" );
+		}
+	}
+
+	/// <summary>
+	/// What stages are compared by leaves out only a <c>;</c> that declares nothing, and is null where the tokens alone don't
+	/// decide what compiles.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "; ; ; int a ; ;", "; int a ; " )]
+	[DataRow( "void F ( struct S s ) { for ( ; ; ) { } if ( a ) ; ; else b ; } int c ;", "void F ( struct S s ) { for ( ; ; ) { } if ( a ) ; ; else b ; } int c ; " )]
+	[DataRow( "a = \"{ \\\" ; ;\" ; ; b", "a = \"{ \\\" ; ;\" ; b " )]
+	[DataRow( "struct S { float A ; } ; enum E { B } ; ( a ) * 3", "struct S { float A ; } ; enum E { B } ; ( a ) * 3 " )]
+	[DataRow( "a = R\"({)\" ; ; b", null )]
+	[DataRow( "__ignored_block { ) } void F ( ) { ; ; }", null )]
+	[DataRow( "( P < ( 1 ) > :: K ) & a", null )]
+	[DataRow( "import a ;", null )]
+	public void ComparableTellsWhatCompiles( string code, string expected ) => Assert.AreEqual( expected, SlangCompiler.Comparable( code, () => throw new InvalidOperationException( "no type's body to mark lines for" ) ) );
+
+	/// <summary>
+	/// What follows a type's body is told by the line it starts, and is null where the marks don't tell it: a macro's token, or
+	/// marks that changed what Slang made of the text.
+	/// </summary>
+	[TestMethod]
+	public void ComparableTellsLinesAfterTypes()
+	{
+		const string code = "struct S < let N : int = ( 3 ) > { float A ; } s ;";
+		string With( string before ) => SlangCompiler.Comparable( code, () => code.Replace( " s ;", $" {before}s ;" ) );
+		const string first = "__Line_00000000_00000001_s ", second = "__Line_00000000_00000002_s ";
+		Assert.IsNotNull( With( "" ) );
+		Assert.AreEqual( With( first ), With( first ) );
+		Assert.AreEqual( 3, new[] { With( "" ), With( first ), With( second ) }.Distinct().Count() );
+		Assert.IsNull( With( "__Line_00000000_00000001_MACRO " ) );
+		Assert.IsNull( With( "other " ) );
+		Assert.IsNull( SlangCompiler.Comparable( code, () => null ) );
+	}
+
+	/// <summary>
+	/// A generated GPU-driven form depends on what its CPU-driven stage read, which its record's layout comes from, and each
+	/// of two stages sharing a compile on its own files.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void StagesDependOnAllTheyAreMadeFrom( bool share )
+	{
+		var (compiler, shaders) = Compiler( useOffline: false, share: share );
+		var module = PickModule( shaders, "return 1;\n}\n#ifndef SURFACE_GPU_DRIVEN\n#include \"pick_test_cpu.slangh\"\n#endif\nvoid Unused() {", "#include \"pick_test_a.slangh\"", "#include \"pick_test_b.slangh\"" );
+		foreach ( var pick in new[] { 0, 1 } )
+		{
+			var values = GpuDrivenValues( module, StageKind.Pixel, 1 );
+			values["D_PICK"] = pick;
+			var files = compiler.CompilePass( module, StageKind.Pixel, values ).Dependencies.Select( Path.GetFileName ).ToList();
+			CollectionAssert.Contains( files, "pick_test_cpu.slangh" );
+			CollectionAssert.Contains( files, pick == 1 ? "pick_test_a.slangh" : "pick_test_b.slangh" );
+			CollectionAssert.DoesNotContain( files, pick == 1 ? "pick_test_b.slangh" : "pick_test_a.slangh" );
+		}
+	}
+
+	// An engine module whose pixel code is the same in both forms, so only the form's define tells them apart
+	const string SharedGlobalsModule = """
+		#include "sbox/pass.slangh"
+		Mode( Forward );
+		#if ( PROGRAM == VFX_PROGRAM_VS )
+		[shader( "vertex" )] float4 MainVs() : SV_Position { return 0; }
+		#endif
+		#if ( PROGRAM == VFX_PROGRAM_PS )
+		GpuDrivenVariant( 1 );
+		DynamicCombo( D_UNUSED, 0..1, Sys( ALL ) );
+		float g_flTestTint < Default( 2.0 ); >;
+		[shader( "pixel" )] float4 MainPs() : SV_Target0 { return g_flTestTint; }
+		#endif
+		""";
+
+	/// <summary>
+	/// Sharing stages doesn't give a GPU-driven form the CPU-driven one's compile, which reads <c>$Globals</c>: each fails as
+	/// it does alone, naming its own combos.
+	/// </summary>
+	[TestMethod]
+	public void SharedStagesKeepTheGlobalsError()
+	{
+		var (separate, shaders) = Compiler( useOffline: false );
+		var (sharing, _) = Compiler( useOffline: false, share: true );
+		var module = PassModule.FromText( Path.Combine( shaders, "gpu_driven_shared_globals_test.shader" ), SharedGlobalsModule, [shaders] );
+
+		foreach ( var unused in new[] { 0, 1 } )
+		{
+			var cpuDriven = GpuDrivenValues( module, StageKind.Pixel, 0 );
+			var gpuDriven = GpuDrivenValues( module, StageKind.Pixel, 1 );
+			cpuDriven["D_UNUSED"] = gpuDriven["D_UNUSED"] = unused;
+			Assert.IsNotNull( sharing.CompilePass( module, StageKind.Pixel, cpuDriven ).Stage.Spirv, "the CPU-driven stage compiles first" );
+
+			var expected = Assert.ThrowsException<ShaderCompileException>( () => separate.CompilePass( module, StageKind.Pixel, gpuDriven ) );
+			var error = Assert.ThrowsException<ShaderCompileException>( () => sharing.CompilePass( module, StageKind.Pixel, gpuDriven ) );
+			StringAssert.Contains( expected.Errors, "reads $Globals (g_flTestTint)" );
+			Assert.AreEqual( expected.Errors, error.Errors );
+		}
 	}
 
 	/// <summary>A folder outside the engine's shaders, where an author's modules are.</summary>

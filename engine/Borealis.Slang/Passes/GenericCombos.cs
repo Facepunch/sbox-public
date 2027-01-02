@@ -383,7 +383,7 @@ public static partial class GenericCombos
 				case "ifndef": return runtime.Contains( branch.Condition.Trim() ) ? "false" : null;
 			}
 
-			var condition = StripComment( branch.Condition ).Trim();
+			var condition = PassPreprocessor.StripComment( branch.Condition ).Trim().ToString();
 			var unknown = false;
 			condition = DefinedTest().Replace( condition, m =>
 			{
@@ -393,14 +393,6 @@ public static partial class GenericCombos
 			} );
 
 			return unknown || condition.Length == 0 ? null : $"bool( {condition} )";
-		}
-
-		static string StripComment( string text )
-		{
-			var comment = text.IndexOf( "//", StringComparison.Ordinal );
-			if ( comment >= 0 ) text = text[..comment];
-			var block = text.IndexOf( "/*", StringComparison.Ordinal );
-			return block >= 0 ? text[..block] : text;
 		}
 
 		// The branches of the group opened at line start, and its #endif (-1 when it has none)
