@@ -686,6 +686,55 @@ public class LocalGameResolutionTest
 		Assert.IsTrue( FileSystem.Mounted.FileExists( asset + "_c" ), "The client must be able to resolve assets from its bundled map." );
 	}
 
+	/// <summary>
+	/// Outside the editor, loading a local game mounts its .sbox/cloud and .sbox/transient folders beneath Assets
+	/// so FileSystem.Mounted and the render backend can resolve editor-downloaded cloud and generated assets.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void LocalGameMountsProjectCloudAndTransientFolders( bool joining )
+	{
+		using var game = new TestGame();
+		WriteProject( game.Root, "cloudgame", "game", ".sbproj", configure: config => config.Metadata["StartupScene"] = "test.scene" );
+		game.CopyAsset( "cloudgame", "test.scene_c" );
+
+		var projectRoot = Path.Combine( game.Root, "cloudgame" );
+		var cloudModel = Path.Combine( projectRoot, ".sbox", "cloud", "models", "workshop_prop.vmdl_c" );
+		var cloudOverride = Path.Combine( projectRoot, ".sbox", "cloud", "models", "override.vmdl_c" );
+		var transientTex = Path.Combine( projectRoot, ".sbox", "transient", "textures", "generated.vtex_c" );
+		var assetOverride = Path.Combine( projectRoot, "Assets", "models", "override.vmdl_c" );
+
+		Directory.CreateDirectory( Path.GetDirectoryName( cloudModel ) );
+		Directory.CreateDirectory( Path.GetDirectoryName( transientTex ) );
+		Directory.CreateDirectory( Path.GetDirectoryName( assetOverride ) );
+
+		File.WriteAllText( cloudModel, "cloud-model" );
+		File.WriteAllText( cloudOverride, "from-cloud" );
+		File.WriteAllText( transientTex, "transient-tex" );
+		File.WriteAllText( assetOverride, "from-assets" );
+
+		Project.AddAddonPath( game.Root );
+
+		var flags = GameLoadingFlags.Reload | (joining ? GameLoadingFlags.Remote : GameLoadingFlags.Host);
+		Assert.IsTrue( SyncContext.RunBlocking( game.Dll.LoadGamePackageAsync( "local.cloudgame", flags, default ) ), Project.CompileGroup?.BuildResult.BuildDiagnosticsString() );
+
+		Assert.IsTrue( FileSystem.Mounted.FileExists( "models/workshop_prop.vmdl_c" ) );
+		Assert.AreEqual( "cloud-model", FileSystem.Mounted.ReadAllText( "models/workshop_prop.vmdl_c" ) );
+		Assert.IsTrue( FileSystem.Mounted.FileExists( "textures/generated.vtex_c" ) );
+		Assert.AreEqual( "transient-tex", FileSystem.Mounted.ReadAllText( "textures/generated.vtex_c" ) );
+		Assert.AreEqual( "from-assets", FileSystem.Mounted.ReadAllText( "models/override.vmdl_c" ) );
+
+		Assert.AreEqual( Path.GetFullPath( cloudModel ), Path.GetFullPath( BorealisVulkanRenderBackend.MountedFile( "models/workshop_prop.vmdl_c" ) ) );
+		Assert.AreEqual( Path.GetFullPath( transientTex ), Path.GetFullPath( BorealisVulkanRenderBackend.MountedFile( "textures/generated.vtex_c" ) ) );
+		Assert.AreEqual( Path.GetFullPath( assetOverride ), Path.GetFullPath( BorealisVulkanRenderBackend.MountedFile( "models/override.vmdl_c" ) ) );
+
+		game.Dll.CloseGame();
+
+		Assert.IsFalse( FileSystem.Mounted.FileExists( "models/workshop_prop.vmdl_c" ) );
+		Assert.IsNull( BorealisVulkanRenderBackend.MountedFile( "models/workshop_prop.vmdl_c" ) );
+	}
+
 	static MapInstance OpenMap( Scene scene, string map = null, bool fromLaunch = false, bool expected = true )
 	{
 		var component = scene.CreateObject().Components.Create<MapInstance>();

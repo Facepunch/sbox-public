@@ -53,6 +53,11 @@ internal static partial class PackageManager
 
 				// A local package mounts it's project's filesystems (don't use them directly!)
 				o.FileSystem = new AggregateFileSystem();
+				if ( !Application.IsEditor && !Application.IsStandalone )
+				{
+					o.FileSystem.Mount( localPackage.Project.CloudFileSystem );
+					o.FileSystem.Mount( localPackage.Project.TransientFileSystem );
+				}
 				o.FileSystem.Mount( localPackage.Project.CodeFileSystem );
 				o.FileSystem.Mount( localPackage.Project.AssetsFileSystem );
 

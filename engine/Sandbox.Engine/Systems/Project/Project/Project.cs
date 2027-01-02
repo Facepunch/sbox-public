@@ -322,6 +322,21 @@ public sealed partial class Project
 	[JsonIgnore]
 	internal BaseFileSystem ProjectSettingsFileSystem { get; private set; }
 
+	private BaseFileSystem cloudFileSystem;
+	private BaseFileSystem transientFileSystem;
+
+	/// <summary>
+	/// The project's .sbox/cloud folder, or null if it hasn't got one.
+	/// </summary>
+	[JsonIgnore]
+	internal BaseFileSystem CloudFileSystem => GetFolderFileSystem( ref cloudFileSystem, ".sbox/cloud" );
+
+	/// <summary>
+	/// The project's .sbox/transient folder, or null if it hasn't got one.
+	/// </summary>
+	[JsonIgnore]
+	internal BaseFileSystem TransientFileSystem => GetFolderFileSystem( ref transientFileSystem, ".sbox/transient" );
+
 	/// <summary>
 	/// Open the project's folder, and one filesystem per well known folder in it. The project owns
 	/// all of these, so mount them and hold onto them, but leave disposing them to us.
@@ -357,6 +372,15 @@ public sealed partial class Project
 		return FileSystem.CreateSubSystem( name );
 	}
 
+	private BaseFileSystem GetFolderFileSystem( ref BaseFileSystem field, string name )
+	{
+		lock ( fileSystemLock )
+		{
+			if ( field is not null || FileSystem is null ) return field;
+			return field = CreateFolderFileSystem( name );
+		}
+	}
+
 	private void DisposeFileSystems()
 	{
 		lock ( fileSystemLock )
@@ -372,6 +396,12 @@ public sealed partial class Project
 
 			ProjectSettingsFileSystem?.Dispose();
 			ProjectSettingsFileSystem = null;
+
+			cloudFileSystem?.Dispose();
+			cloudFileSystem = null;
+
+			transientFileSystem?.Dispose();
+			transientFileSystem = null;
 
 			FileSystem?.Dispose();
 			FileSystem = null;
