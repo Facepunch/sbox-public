@@ -24,7 +24,6 @@ Mode( Default );
 		uint nWidth, nHeight, nSamples;
 		Source.GetDimensions( nWidth, nHeight, nSamples );
 
-		// Four samples, the default, unrolled so their loads overlap
 		const int2 vPixel = int2( vThreadId ) + int2( Region.xy );
-		Output[vThreadId] = nSamples == 4 ? MsaaResolve( Source, vPixel, 4 ) : MsaaResolve( Source, vPixel, int( nSamples ) );
+		Output[vThreadId] = MsaaResolve( Source, vPixel, int( nSamples ) );
 	}

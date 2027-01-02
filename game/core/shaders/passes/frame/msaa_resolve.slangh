@@ -8,18 +8,37 @@
 
 #include "sbox/view.slangh"
 
-/// The weighted resolve of a pixel's first nSamples samples, at the exposure the tonemapper applies.
-float4 MsaaResolve( Texture2DMS<float4> tSource, int2 vPixel, int nSamples )
+void AccumulateMsaaSample( float4 vSample, inout float4 vSum, inout float flWeights )
+{
+	vSample = min( vSample, 65504.0 );
+	const float flWeight = rcp( 1.0 + max( max( vSample.r, max( vSample.g, vSample.b ) ), 0.0 ) * g_flToneMapScalarLinear );
+	vSum += vSample * flWeight;
+	flWeights += flWeight;
+}
+
+// Unrolled so the driver can overlap the loads.
+float4 MsaaResolveFixed<let N : int>( Texture2DMS<float4> tSource, int2 vPixel )
 {
 	float4 vSum = 0;
 	float flWeights = 0;
+	[ForceUnroll]
+	for ( int i = 0; i < N; i++ )
+		AccumulateMsaaSample( tSource.Load( vPixel, i ), vSum, flWeights );
+
+	return vSum / flWeights;
+}
+
+/// The weighted resolve of a pixel's first nSamples samples, at the exposure the tonemapper applies.
+float4 MsaaResolve( Texture2DMS<float4> tSource, int2 vPixel, int nSamples )
+{
+	if ( nSamples == 2 ) return MsaaResolveFixed<2>( tSource, vPixel );
+	if ( nSamples == 4 ) return MsaaResolveFixed<4>( tSource, vPixel );
+	if ( nSamples == 8 ) return MsaaResolveFixed<8>( tSource, vPixel );
+
+	float4 vSum = 0;
+	float flWeights = 0;
 	for ( int i = 0; i < nSamples; i++ )
-	{
-		const float4 vSample = min( tSource.Load( vPixel, i ), 65504.0 );
-		const float flWeight = rcp( 1.0 + max( max( vSample.r, max( vSample.g, vSample.b ) ), 0.0 ) * g_flToneMapScalarLinear );
-		vSum += vSample * flWeight;
-		flWeights += flWeight;
-	}
+		AccumulateMsaaSample( tSource.Load( vPixel, i ), vSum, flWeights );
 
 	return vSum / flWeights;
 }
