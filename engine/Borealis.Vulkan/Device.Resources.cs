@@ -601,6 +601,19 @@ public sealed unsafe partial class Device
 		return (properties.optimalTilingFeatures & Bindings.Vk.FormatFeatureBlitDst) != 0;
 	}
 
+	/// <summary>
+	/// Whether a blit (<c>CommandList.Blit</c>) can read <paramref name="format"/>.
+	/// </summary>
+	public bool SupportsBlitFrom( Format format )
+	{
+		var vk = format.ToVk();
+		if ( vk == VkFormat.Undefined ) return false;
+
+		VkFormatProperties properties;
+		Instance.vkGetPhysicalDeviceFormatProperties( PhysicalDevice, ResolveFormat( format ), &properties );
+		return (properties.optimalTilingFeatures & Bindings.Vk.FormatFeatureBlitSrc) != 0;
+	}
+
 	/// <summary>The Vulkan format a <see cref="Format"/> is created as here (D24S8 may become D32S8).</summary>
 	internal VkFormat VkFormatOf( Format format ) => format == Format.Unknown ? VkFormat.Undefined : ResolveFormat( format );
 

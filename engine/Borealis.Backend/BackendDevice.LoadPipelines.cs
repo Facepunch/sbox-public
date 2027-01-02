@@ -15,12 +15,13 @@ public sealed partial class BackendDevice
 
 	internal const string CubeFilterShader = "shaders/passes/lighting/envmap_filtering_cs.shader";
 
-	// Prewarm downsampling and both GGX qualities so each capture can use its chosen quality for both GGX passes.
+	// Prewarm downsampling, both GGX qualities, and stale-face reprojection so captures never stall compiling them.
 	static readonly (string Name, int Value)[][] cubeFilterCombos =
 	[
 		[("D_PASS", 0), ("D_QUALITY", 0)],
 		[("D_PASS", 1), ("D_QUALITY", 0)],
 		[("D_PASS", 1), ("D_QUALITY", 1)],
+		[("D_PASS", 2), ("D_QUALITY", 0)],
 	];
 
 	// Compute variants dispatched through a material object.

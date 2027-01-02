@@ -14,7 +14,7 @@ namespace BorealisVulkanTests;
 public class LoadPipelinesTests : GpuTest
 {
 	/// <summary>
-	/// A load starting queues the cube filter's three variants, the resident cull's, the line renderer's, the frame copy's
+	/// A load starting queues the cube filter's four variants, the resident cull's, the line renderer's, the frame copy's
 	/// and GPU-driven visibility's; the pipelines their own dispatch paths then make (by reflection, or through a material object) are those,
 	/// taken from the builders (none made again), on a first run's empty cache. With it off, the same dispatch paths make
 	/// them where they're asked for.
@@ -171,12 +171,12 @@ public class LoadPipelinesTests : GpuTest
 			Assert.IsTrue( device.WaitForPendingPipelines( TimeSpan.FromSeconds( 120 ) ) );
 			Assert.IsFalse( backend.LoadPipelinesPending );
 			var before = device.ComputePipelineCreation.Made;
-			if ( queue ) Assert.IsTrue( before >= 8, $"the filter's three variants and the line's and masks' five were made ahead ({before})" );
+			if ( queue ) Assert.IsTrue( before >= 9, $"the filter's four variants and the line's and masks' five were made ahead ({before})" );
 
 			// As CubeCapture.Filter and the resident cull ask for them: by reflection, through drawers of their own
 			using var drawer = new ShaderDrawer( backend ) { MaterialObjects = false };
 			var attributes = new ShaderAttributes();
-			foreach ( var (pass, quality) in new[] { (0, 0), (1, 0), (1, 1) } )
+			foreach ( var (pass, quality) in new[] { (0, 0), (1, 0), (1, 1), (2, 0) } )
 			{
 				attributes.Clear();
 				attributes.SetCombo( "D_PASS", pass );

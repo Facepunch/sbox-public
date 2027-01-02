@@ -181,7 +181,7 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 		}
 
 		// While the faces waiting fit the credit. Without a bridge (tests) a capture renders whole as it starts: one a frame
-		while ( (anyDirty || quickCount > 0) && (bridge is null || bridge.QueuedFaces * bridge.FaceMs < credit) && Next( scene, camera ) is { } next )
+		while ( (anyDirty || quickCount > 0) && (bridge is null || (bridge.HasFreeSpreadCamera && bridge.QueuedFaces * bridge.FaceMs < credit)) && Next( scene, camera ) is { } next )
 		{
 			Capture( next, spread: true );
 			if ( bridge is null || credit <= 0 ) break;
@@ -358,6 +358,7 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var spreads = spread && SpreadFaces;
 		var isQuick = bridge is not null && spreads && QuickFirstCaptures && !captured.TryGetValue( envmap, out _ );
+		var refiningQuick = !isQuick && quick.TryGetValue( envmap, out _ );
 		if ( bridge is not null )
 		{
 			bridge.SpreadCaptureMs = spreads ? Math.Max( credit, 0 ) : -1;
@@ -366,7 +367,8 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 
 		try
 		{
-			envmap.RenderCubemap();
+			// Initial captures render all 6 faces inside EnvmapProbe; quick refinements also force all 6 faces so no slice stays quick when FacesPerUpdate < 6.
+			envmap.RenderCubemap( forceFullCapture: refiningQuick );
 		}
 		finally
 		{
