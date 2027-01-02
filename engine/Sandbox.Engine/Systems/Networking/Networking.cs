@@ -236,6 +236,13 @@ public static partial class Networking
 	[ConVar( "net_send_rate_sdr", ConVarFlags.Protected, Help = "Maximum send rate in KiB/s for Steam sockets using Steam Datagram Relay." )]
 	internal static int SendRateSdr { get; set; } = 1024;
 
+	/// <summary>
+	/// A web address with a copy of the server's files, laid out like the game's assets folder. Clients download from
+	/// there what they'd otherwise get over the game's connection, and ask the server for anything missing or outdated.
+	/// </summary>
+	[ConVar( "net_download_url", ConVarFlags.Replicated | ConVarFlags.Protected, Help = "Dedicated server: https address of a copy of the server's files, for clients to download them from." )]
+	internal static string DownloadUrl { get; set; } = "";
+
 	[ConVar( "net_query_port", ConVarFlags.Protected )]
 	internal static int QueryPort { get; set; } = 27016;
 
