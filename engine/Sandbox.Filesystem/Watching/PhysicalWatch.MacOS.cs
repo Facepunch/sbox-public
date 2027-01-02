@@ -37,6 +37,23 @@ internal static partial class PhysicalWatch
 		[DllImport( CoreFoundation )] static extern void CFRelease( IntPtr cf );
 		[DllImport( LibSystem )] static extern IntPtr dispatch_queue_create( string label, IntPtr attr );
 		[DllImport( LibSystem )] static extern IntPtr realpath( string path, byte* resolved );
+		[DllImport( LibSystem )] static extern int getattrlist( string path, ref AttributeList attributes, out ChangeTime result, nuint size, uint options );
+
+		[StructLayout( LayoutKind.Explicit, Size = 24 )]
+		struct AttributeList
+		{
+			[FieldOffset( 0 )] public ushort BitmapCount;
+			[FieldOffset( 4 )] public uint Common;
+		}
+
+		// getattrlist packs a length followed by the requested timespec on a four-byte boundary.
+		[StructLayout( LayoutKind.Sequential, Pack = 4 )]
+		struct ChangeTime
+		{
+			public uint Length;
+			public long Seconds;
+			public long Nanoseconds;
+		}
 
 		[StructLayout( LayoutKind.Sequential )]
 		struct StreamContext
@@ -59,6 +76,7 @@ internal static partial class PhysicalWatch
 		public const uint FlagItemCreated = 0x100;
 		public const uint FlagItemRemoved = 0x200;
 		public const uint FlagItemRenamed = 0x800;
+		const uint FlagItemIsFile = 0x10000;
 		public const uint FlagItemIsDir = 0x20000;
 
 		/// <summary>
@@ -76,6 +94,8 @@ internal static partial class PhysicalWatch
 		// /tmp/x reports /private/tmp/x
 		readonly string realPath;
 		readonly Action<string, uint> onEvent;
+		readonly long startTicks;
+		bool firstBatch = true;
 
 		IntPtr stream;
 		GCHandle self;
@@ -118,6 +138,7 @@ internal static partial class PhysicalWatch
 
 			FSEventStreamSetDispatchQueue( stream, queue );
 
+			startTicks = DateTime.UtcNow.Ticks - DateTime.UnixEpoch.Ticks;
 			if ( FSEventStreamStart( stream ) == 0 )
 			{
 				FSEventStreamInvalidate( stream );
@@ -162,10 +183,37 @@ internal static partial class PhysicalWatch
 					// nothing may escape an unmanaged callback
 				}
 			}
+
+			stream.firstBatch = false;
+		}
+
+		// Even with SinceNow, the first batch can include writes still queued when we started.
+		// A copy can preserve the file's modification time. Its change time also catches an
+		// immediate rewrite coalesced with a write from before the watch.
+		bool PredatesWatch( string path, uint flags )
+		{
+			if ( (flags & FlagItemIsFile) == 0 ) return false;
+			if ( (flags & (FlagMustScanSubDirs | FlagRootChanged)) != 0 ) return false;
+
+			const ushort ATTR_BIT_MAP_COUNT = 5;
+			const uint ATTR_CMN_CHGTIME = 0x800;
+			const uint FSOPT_NOFOLLOW = 1;
+			var attributes = new AttributeList { BitmapCount = ATTR_BIT_MAP_COUNT, Common = ATTR_CMN_CHGTIME };
+
+			// An atomic save can report a write as a rename, or combine it with a removal.
+			// If the file really went away, the lookup fails and we deliver the event.
+			if ( getattrlist( path, ref attributes, out var time, (nuint)sizeof( ChangeTime ), FSOPT_NOFOLLOW ) != 0 ) return false;
+
+			// Keep the event if the filesystem only reports whole seconds.
+			if ( time.Length != sizeof( ChangeTime ) || time.Nanoseconds == 0 ) return false;
+
+			return time.Seconds * TimeSpan.TicksPerSecond + time.Nanoseconds / TimeSpan.NanosecondsPerTick < startTicks;
 		}
 
 		void Deliver( string path, uint flags )
 		{
+			if ( firstBatch && PredatesWatch( path, flags ) ) return;
+
 			// Back from what the kernel calls it to what we were asked to watch
 			if ( realPath != Path && path.StartsWith( realPath, StringComparison.Ordinal ) )
 			{
