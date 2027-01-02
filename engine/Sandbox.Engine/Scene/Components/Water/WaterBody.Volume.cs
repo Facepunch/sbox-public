@@ -27,6 +27,25 @@ public sealed partial class WaterBody
 	Transform? _boundsDragFrame;
 	static readonly List<WaterBody> _volumeQueries = [];
 
+	BBox Component.IHasBounds.LocalBounds => EditorLocalBounds;
+
+	internal BBox EditorLocalBounds
+	{
+		get
+		{
+			if ( Ocean )
+				return BBox.FromPositionAndSize( SurfaceOffset, 0 );
+
+			float halfX = MathF.Abs( Size.x ) * 0.5f;
+			float halfY = MathF.Abs( Size.y ) * 0.5f;
+			float zA = SurfaceOffset.z;
+			float zB = SurfaceOffset.z + (WorldScale.z < 0 ? Depth : -Depth);
+			return new BBox(
+				new Vector3( SurfaceOffset.x - halfX, SurfaceOffset.y - halfY, MathF.Min( zA, zB ) ),
+				new Vector3( SurfaceOffset.x + halfX, SurfaceOffset.y + halfY, MathF.Max( zA, zB ) ) );
+		}
+	}
+
 	/// <summary>
 	/// Convert a world position to surface-relative coordinates measured in world inches.
 	/// Positive Z lies above the water; X and Y follow the body's rotation without its scale.
