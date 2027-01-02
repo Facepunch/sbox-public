@@ -208,6 +208,15 @@ internal partial class NetworkSystem
 		InstallStringTables();
 		log.Trace( $"Fetching Server Data.." );
 
+		// Refresh a stale Steam inventory proof before sending UserInfo so the host
+		// does not reject an expired (>1h) serialized result and strip owned items.
+		if ( !Application.IsDedicatedServer && !Application.IsUnitTest )
+		{
+			await Services.Inventory.EnsureFreshBlobAsync();
+			if ( !IsLoadingServerInfo() ) return;
+			output.InventoryBlob = Services.Inventory.CurrentBlob;
+		}
+
 		source.SendMessage( output with
 		{
 			HandshakeId = msg.HandshakeId
