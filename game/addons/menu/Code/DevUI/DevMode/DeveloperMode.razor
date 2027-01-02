@@ -58,6 +58,9 @@
     {
         base.Tick();
 
+        if ( Open && !ConsoleOverlay.IsConsoleEnabled )
+            Open = false;
+
         if ( Window.IsValid() )
             TickWindow();
 
@@ -138,6 +141,12 @@
     [MenuConCmd("con_toggle")]
     static void ToggleConsole()
     {
+        if ( !ConsoleOverlay.IsConsoleEnabled )
+        {
+            Open = false;
+            return;
+        }
+
         Open = !Open;
     }
 }
