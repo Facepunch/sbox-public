@@ -185,7 +185,13 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration, Func<
 
 			if ( OperatingSystem.IsMacOS() )
 			{
-				Log.Info( "Step 4: Wrap the game and editor in macOS app bundles" );
+				// The launchers above build straight into game/, but the desktop launcher builds into bin/managed
+				Log.Info( "Step 4: Publish the NativeAOT launcher" );
+				BuildDisplay.Status( "Publish NativeAOT launcher" );
+				if ( !BuildLauncher.Publish( System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, Path.Combine( rootDir, "game" ) ) )
+					return ExitCode.Failure;
+
+				Log.Info( "Step 5: Wrap the game and editor in macOS app bundles" );
 				BuildDisplay.Status( "Create app bundles" );
 				foreach ( var (name, displayName, identifier, icon) in new[]
 				{
