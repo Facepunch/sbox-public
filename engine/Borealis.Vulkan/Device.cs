@@ -79,6 +79,8 @@ public sealed unsafe partial class Device : IDisposable
 	/// <summary>Whether a Vulkan loader is installed, without creating anything.</summary>
 	public static bool IsSupported => VkLoader.IsAvailable;
 
+	bool markPositions;
+
 	// The loader can be older than the API we request from the driver. Vulkan 1.0 has no version query.
 	internal static void CheckLoaderVersion( delegate* unmanaged< uint*, VkResult > enumerateVersion )
 	{
@@ -310,6 +312,8 @@ public sealed unsafe partial class Device : IDisposable
 			var indexing = new VkPhysicalDeviceDescriptorIndexingProperties { sType = VkStructureType.PhysicalDeviceDescriptorIndexingProperties, pNext = &subgroups };
 			var properties2 = new VkPhysicalDeviceProperties2 { sType = VkStructureType.PhysicalDeviceProperties2, pNext = &indexing };
 			Instance.vkGetPhysicalDeviceProperties2( PhysicalDevice, &properties2 );
+
+			markPositions = OperatingSystem.IsMacOS() && driver.driverID == MesaKosmicKrisp;
 
 			// VK_DRIVER_ID_AMD_PROPRIETARY and _AMD_OPEN_SOURCE: fast links draw what a pixel shader discards
 			LinksDiscardsOptimised = pipelineLibraries && driver.driverID is 1 or 2 && Environment.GetEnvironmentVariable( "BOREALIS_DISCARD_FAST_LINKS" ) != "1";
