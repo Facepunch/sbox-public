@@ -1,5 +1,7 @@
 <Project>
 
+	<Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
 	<!--
 		Shared settings for every project under engine/Tests/.
 		Test projects get the MSTest packages automatically; fixture projects
