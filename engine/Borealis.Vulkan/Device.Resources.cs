@@ -1392,11 +1392,15 @@ public sealed unsafe partial class Device
 				Vk.vkCreatePipelineCache( Vk.Device, &info, null, &cache ).Check( "vkCreatePipelineCache" );
 			}
 
+			cacheFromFile = fromFile && PipelineCacheLoaded;
 			Volatile.Write( ref pipelineCache, cache );
 		}
 
 		savedSize = CacheSize();
 	}
+
+	// Whether the cache started from its file, until that's dropped for outgrowing the limit
+	bool cacheFromFile;
 
 	// The cache's size when loaded or last saved: pipelines made from it (the part manifest's at load, say) don't grow it
 	nuint savedSize;
@@ -1474,6 +1478,13 @@ public sealed unsafe partial class Device
 		var size = CacheSize();
 		if ( size == savedSize || size == 0 || size > PipelineCacheFile.MaxBytes )
 		{
+			// Vulkan can't evict from a cache, so one over the limit would never be saved again, and its old file still loaded
+			// every run: drop the file, once, for the next run to start empty
+			if ( size > PipelineCacheFile.MaxBytes && cacheFromFile )
+			{
+				TryDelete( pipelineCachePath );
+				cacheFromFile = System.IO.File.Exists( pipelineCachePath );
+			}
 			Volatile.Write( ref pipelinesSaved, made );
 			return false;
 		}
