@@ -9,6 +9,12 @@ public sealed partial class MaterialSchema
 	/// <summary>A property as an editor lists it: under a heading and subgroup (either can be empty), with its name for the UI.</summary>
 	public readonly record struct ListedProperty( Property Property, string Heading, string Subgroup, string DisplayName );
 
+	/// <summary>A visible feature as an editor lists it: under its parsed heading (defaulting to <c>"Features"</c> when omitted) and optional subgroup.</summary>
+	public readonly record struct ListedFeature( Feature Feature, string Heading, string Subgroup );
+
+	/// <summary>Default heading for features whose group omits one.</summary>
+	const string DefaultFeatureHeading = "Features";
+
 	/// <summary>Where an order isn't given: listed after every one that is.</summary>
 	const int Unordered = -1;
 
@@ -49,9 +55,9 @@ public sealed partial class MaterialSchema
 
 	/// <summary>
 	/// The properties in the order an editor lists them, as the native material editor sorted them: headings by order (the
-	/// first property of a heading giving one sets it for all), unordered and then by name; within one, subgroups and
-	/// properties outside any (sorted among the subgroups by their own order and name), each subgroup's by order, then
-	/// name. Properties with no heading come last.
+	/// first property of a heading giving one sets it for all, falling back to a feature's heading order when properties
+	/// omit one), unordered and then by name; within one, subgroups and properties outside any (sorted among the subgroups
+	/// by their own order and name), each subgroup's by order, then name. Properties with no heading come last.
 	/// </summary>
 	public IReadOnlyList<ListedProperty> EditorOrder()
 	{
@@ -64,6 +70,14 @@ public sealed partial class MaterialSchema
 			if ( group.SubgroupOrder is { } subgroup ) subgroupOrders.TryAdd( (group.Heading, group.Subgroup), Math.Max( 0, subgroup ) );
 		}
 
+		foreach ( var feature in Features )
+		{
+			if ( feature.Hidden || feature.Max <= feature.Min ) continue;
+			var group = UiGroup.Parse( feature.Group );
+			if ( group.HeadingOrder is { } heading )
+				headingOrders.TryAdd( group.Heading.Length > 0 ? group.Heading : DefaultFeatureHeading, Math.Max( 0, heading ) );
+		}
+
 		var listed = Properties.Select( p => new Entry(
 			new ListedProperty( p, p.Group.Heading, p.Group.Subgroup, DisplayName( p.Name ) ),
 			headingOrders.GetValueOrDefault( p.Group.Heading, Unordered ),
@@ -74,7 +88,59 @@ public sealed partial class MaterialSchema
 		return listed.Select( e => e.Listed ).ToList();
 	}
 
+	/// <summary>
+	/// The visible features in the order an editor lists them: each feature's <see cref="Feature.Group"/> parsed as a
+	/// <see cref="UiGroup"/> (falling back to <c>"Features"</c> when the heading is empty), groups with an explicit heading
+	/// order sorted ascending (then by heading name), unordered groups kept in their declaration order, and features within
+	/// each group sorted by item order then declaration order.
+	/// </summary>
+	public IReadOnlyList<ListedFeature> EditorFeatureOrder()
+	{
+		var headingOrders = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		var headingFirstIndex = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		var parsed = new List<(Feature Feature, UiGroup Group, string Heading, int Index)>();
+
+		for ( int i = 0; i < Features.Count; i++ )
+		{
+			var feature = Features[i];
+			if ( feature.Hidden || feature.Max <= feature.Min ) continue;
+
+			var group = UiGroup.Parse( feature.Group );
+			var heading = group.Heading.Length > 0 ? group.Heading : DefaultFeatureHeading;
+			headingFirstIndex.TryAdd( heading, i );
+			if ( group.HeadingOrder is { } headingOrder ) headingOrders.TryAdd( heading, Math.Max( 0, headingOrder ) );
+			parsed.Add( (feature, group, heading, i) );
+		}
+
+		var entries = parsed.Select( x => new FeatureEntry(
+			new ListedFeature( x.Feature, x.Heading, x.Group.Subgroup ),
+			headingOrders.GetValueOrDefault( x.Heading, Unordered ),
+			headingFirstIndex[x.Heading],
+			x.Group.Order is { } order ? Math.Max( 0, order ) : Unordered,
+			x.Index ) ).ToList();
+
+		entries.Sort( CompareFeature );
+		return entries.Select( e => e.Listed ).ToList();
+	}
+
 	readonly record struct Entry( ListedProperty Listed, int HeadingOrder, int SubgroupOrder, int Order );
+
+	readonly record struct FeatureEntry( ListedFeature Listed, int HeadingOrder, int HeadingFirstIndex, int Order, int DeclarationIndex );
+
+	static int CompareFeature( FeatureEntry l, FeatureEntry r )
+	{
+		if ( OrderCompare( l.HeadingOrder, r.HeadingOrder ) is var headingOrder and not 0 ) return headingOrder;
+
+		if ( !string.Equals( l.Listed.Heading, r.Listed.Heading, StringComparison.OrdinalIgnoreCase ) )
+		{
+			return l.HeadingOrder != Unordered
+				? string.Compare( l.Listed.Heading, r.Listed.Heading, StringComparison.OrdinalIgnoreCase )
+				: l.HeadingFirstIndex.CompareTo( r.HeadingFirstIndex );
+		}
+
+		if ( OrderCompare( l.Order, r.Order ) is var order and not 0 ) return order;
+		return l.DeclarationIndex.CompareTo( r.DeclarationIndex );
+	}
 
 	static int Compare( Entry l, Entry r )
 	{

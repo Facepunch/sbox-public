@@ -108,4 +108,91 @@ public class MaterialSchemaEditorTests
 		Assert.AreEqual( -1, on["F_DETAIL"][1] );
 		Assert.AreEqual( 2, on["F_DETAIL"].Length );
 	}
+
+	[TestMethod]
+	public void FeatureGroupsParseUiGroupHeadingsAndSortByOrder()
+	{
+		var declaration = ShaderDeclaration.Parse( """
+			import sbox.surface.v1;
+
+			public struct OrderedFeatures : ISurface
+			{
+				[Group( "FeatureNumber One", 1, 0 ), Feature] bool FeatureOne;
+				[Group( "FeatureNumber Two", 3, 0 ), Feature] bool FeatureTwo;
+				[Group( "FeatureNumber Three", 2, 0 ), Feature] bool FeatureThree;
+				[Group( "FeatureNumber Four", 4, 0 ), Feature] bool FeatureFour;
+				[Group( "FeatureNumber One", 1, 10 ), Feature] bool FeatureOneSecond;
+				[Group( "FeatureNumber One", 1, 5 ), Feature] bool FeatureOneFirst;
+
+				public void Evaluate( SurfaceInput i, inout SurfaceOutput o ) { }
+			}
+			""" );
+
+		Assert.AreEqual( 0, declaration.Problems.Count, string.Join( "\n", declaration.Problems ) );
+
+		var featureLines = string.Join( "\n", declaration.Material.FieldAttributes.Values.Select( attrs =>
+		{
+			var featureName = attrs.First( a => a.Name == "Feature" )[0];
+			var group = attrs.First( a => a.Name == "Group" )[0];
+			return $"Feature( {featureName}, 0..1, \"{group}\" );";
+		} ) );
+		var (features, _) = ReadFeatures( featureLines );
+
+		var schema = new MaterialSchema
+		{
+			Features =
+			[
+				.. features,
+				new Feature( "F_UNGROUPED", 0, 1, "", [], false, -1 ),
+				new Feature( "F_PLAIN_RENDER", 0, 1, "Rendering", [], false, -1 ),
+				new Feature( "F_HIDDEN_UPGRADE", 0, 1, "Hidden,0/0", [], true, 1 ),
+			],
+		};
+
+		var listed = schema.EditorFeatureOrder();
+
+		// Clean headings (no raw ",1/0" suffixes), ordered groups sorted 1..4, item orders 0 -> 5 -> 10 within group 1,
+		// followed by unordered groups in declaration order ("Features" fallback for empty group, then "Rendering"),
+		// with hidden FeatureUpgrade entries excluded.
+		CollectionAssert.AreEqual(
+			new[] { "F_FEATURE_ONE", "F_FEATURE_ONE_FIRST", "F_FEATURE_ONE_SECOND", "F_FEATURE_THREE", "F_FEATURE_TWO", "F_FEATURE_FOUR", "F_UNGROUPED", "F_PLAIN_RENDER" },
+			listed.Select( l => l.Feature.Name ).ToArray() );
+
+		CollectionAssert.AreEqual(
+			new[] { "FeatureNumber One", "FeatureNumber One", "FeatureNumber One", "FeatureNumber Three", "FeatureNumber Two", "FeatureNumber Four", "Features", "Rendering" },
+			listed.Select( l => l.Heading ).ToArray() );
+	}
+
+	[TestMethod]
+	public void FeatureAndPropertyHeadingsMergeAndShareHeadingOrder()
+	{
+		var schema = new MaterialSchema
+		{
+			Features =
+			[
+				new Feature( "F_FEATURE_ONE", 0, 1, "FeatureNumber One,1/0", [], false, -1 ),
+				new Feature( "F_FEATURE_TWO", 0, 1, "FeatureNumber Two,3/0", [], false, -1 ),
+			],
+			Properties =
+			[
+				P( "g_flSecond", "Later,2/0" ),
+				P( "g_flFirst", "FeatureNumber One" ),
+				P( "g_flThird", "FeatureNumber Two/10" ),
+			],
+		};
+
+		var listedFeatures = schema.EditorFeatureOrder();
+		var listedProperties = schema.EditorOrder();
+
+		// Features and properties resolve to the exact same clean heading so MaterialSheet places them in one group.
+		Assert.AreEqual( "FeatureNumber One", listedFeatures[0].Heading );
+		Assert.AreEqual( "FeatureNumber One", listedProperties[0].Heading );
+		Assert.AreEqual( "FeatureNumber Two", listedFeatures[1].Heading );
+		Assert.AreEqual( "FeatureNumber Two", listedProperties[2].Heading );
+
+		// Property in "FeatureNumber One" inherits heading order 1 from the feature, sorting before "Later" (2) and "FeatureNumber Two" (3).
+		CollectionAssert.AreEqual(
+			new[] { "g_flFirst", "g_flSecond", "g_flThird" },
+			listedProperties.Select( l => l.Property.Name ).ToArray() );
+	}
 }
