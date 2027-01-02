@@ -22,10 +22,11 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 	/// <summary>
 	/// Restores only <see cref="RemoteDeps.DotnetRuntime"/>: what a build that compiles or runs managed
 	/// code needs, where the rest is for the native build alone. <paramref name="withCompiler"/> adds its
-	/// <see cref="RemoteDeps.DotnetCrossgen2"/> where it has one, for a build that makes ReadyToRun images.
+	/// <see cref="RemoteDeps.DotnetCrossgen2"/> and <see cref="RemoteDeps.DotnetRuntimeLinux"/> where it has them, for a build
+	/// that makes ReadyToRun images.
 	/// </summary>
 	internal static ExitCode RestoreRuntime( bool withCompiler = false ) => new DownloadThirdParty( dependencies: withCompiler
-		? [RemoteDeps.DotnetRuntime, RemoteDeps.DotnetCrossgen2]
+		? [RemoteDeps.DotnetRuntime, RemoteDeps.DotnetCrossgen2, RemoteDeps.DotnetRuntimeLinux]
 		: [RemoteDeps.DotnetRuntime] ).Run();
 
 	/// <summary>
@@ -205,8 +206,10 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 	/// <summary>Downloads and extracts a dependency into a temporary folder of its own. Null on failure.</summary>
 	private static Fetched Prepare( HttpClient httpClient, RemoteDeps.Dep dep, string platform )
 	{
+		platform = dep.AssetPlatform ?? platform;
+
 		// The packaging action archives Windows as .zip and everything else as .tar.gz.
-		var isZip = NativePlatform.Current.IsWindows;
+		var isZip = platform == "win64";
 		var asset = $"{dep.Name}-{dep.Version}-{platform}{(dep.AssetSuffix is null ? "" : $"-{dep.AssetSuffix}")}.{(isZip ? "zip" : "tar.gz")}";
 
 		// releases/download is served by the CDN: no API call, so nothing counts against the

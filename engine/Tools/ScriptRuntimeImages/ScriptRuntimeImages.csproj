@@ -4,6 +4,7 @@
     <ManagedDir Condition="'$(ManagedDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/managed</ManagedDir>
     <!-- bin/managed ships to every platform, so its IL stays. The launchers load these images in its place (LauncherEnvironment). -->
     <ReadyToRunDir Condition="'$(ReadyToRunDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/win64/managed</ReadyToRunDir>
+    <!-- A Windows Retail build publishes this once per platform (BuildManaged.ReadyToRunTargets), each with its own two folders. -->
     <!-- The runtime the images run on, and its build's crossgen2 (RemoteDeps.DotnetCrossgen2), whose JIT has its fixes -->
     <EngineDotnetDir Condition="'$(EngineDotnetDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/dotnet</EngineDotnetDir>
     <EngineCrossgen2Dir Condition="'$(EngineCrossgen2Dir)' == ''">$(MSBuildThisFileDirectory)../thirdparty/crossgen2</EngineCrossgen2Dir>
