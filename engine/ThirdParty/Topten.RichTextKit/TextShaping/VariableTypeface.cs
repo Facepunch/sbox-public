@@ -54,7 +54,8 @@ internal sealed class VariableTypeface
 				value = tag switch
 				{
 					"wght" => style.FontWeight,
-					"opsz" when style.FontOpticalSizing == FontOpticalSizing.Auto => MathF.Round( style.FontSize ),
+					// Core Text can start a face at a different optical size from the font's default.
+					"opsz" => style.FontOpticalSizing == FontOpticalSizing.Auto ? MathF.Round( style.FontSize ) : axis.Default,
 					_ => initial
 				};
 			}
