@@ -15,6 +15,9 @@ sealed class ParticleGameSystem : GameObjectSystem
 	// Reused so we don't re-enumerate Scene.GetAll (iterator allocs) three times per frame
 	private readonly List<ParticleEffect> _effects = new();
 
+	// The ones simulated in full this frame, all of them unless this is a dedicated server
+	private readonly List<ParticleEffect> _simulated = new();
+
 	public ParticleGameSystem( Scene scene ) : base( scene )
 	{
 		Listen( Stage.FinishUpdate, 0, UpdateParticles, "UpdateParticles" );
@@ -32,6 +35,7 @@ sealed class ParticleGameSystem : GameObjectSystem
 		var realTimeDelta = MathX.Clamp( RealTime.Delta, 0.0f, 1.0f / 30.0f );
 
 		workList.Clear();
+		_simulated.Clear();
 
 		using ( CpuPrepare.Start() )
 		{
@@ -45,6 +49,14 @@ sealed class ParticleGameSystem : GameObjectSystem
 				};
 
 				p.TryPreWarm();
+
+				if ( Application.IsDedicatedServer && !p.HasGameplayEffects )
+				{
+					p.StepUnseen( delta );
+					continue;
+				}
+
+				_simulated.Add( p );
 				p.PreStep( delta );
 				p.CollectWork( workList );
 			}
@@ -57,7 +69,7 @@ sealed class ParticleGameSystem : GameObjectSystem
 
 		using ( CpuFinalize.Start() )
 		{
-			foreach ( var p in _effects )
+			foreach ( var p in _simulated )
 			{
 				p.SpawnDeferredParticleCollisionPrefabs();
 				p.ApplyDeferredParticleForces();
@@ -67,6 +79,7 @@ sealed class ParticleGameSystem : GameObjectSystem
 
 		workList.Clear();
 		_effects.Clear();
+		_simulated.Clear();
 	}
 
 	/// <summary>

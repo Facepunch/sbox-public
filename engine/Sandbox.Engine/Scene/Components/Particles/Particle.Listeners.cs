@@ -50,6 +50,7 @@ public partial class Particle
 
 		_controllers ??= new List<BaseListener>( 1 );
 		_controllers.Add( i );
+		Effect?.OnListenerAdded( i );
 
 		if ( hasUpdated )
 		{
