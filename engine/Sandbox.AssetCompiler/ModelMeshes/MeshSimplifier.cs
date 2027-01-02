@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
+using Sandbox.AssetCompiler.Meshes;
 using Sandbox.AssetCompiler.Sources;
 
 namespace Sandbox.AssetCompiler.ModelMeshes;
 
 using Vector2 = System.Numerics.Vector2;
 using Vector3 = System.Numerics.Vector3;
-using Vector4 = System.Numerics.Vector4;
 
 /// <summary>
 /// Leaves out triangles of a mesh. Corners it keeps have everything they had: only which of them make triangles changes.
@@ -17,13 +17,26 @@ static class MeshSimplifier
 	const float TexCoordWeight = 2;
 
 	/// <summary>The normal, the texture coordinates, and the weights when it's skinned.</summary>
-	const int PlainAttributes = 5, SkinnedAttributes = 9;
+	const int PlainAttributes = 5;
 
 	/// <summary>Corners that have the same of all this are one vertex.</summary>
 	/// <param name="Position">Where it is, and how the skin and morph targets move it.</param>
 	readonly record struct VertexKey( int Position, int Normal, int TexCoord );
 
-	readonly record struct PositionKey( (int, int, int) Bits, Vector4 Weights, (int, int, int, int) Joints, ulong Motion );
+	readonly record struct PositionKey( (int, int, int) Bits, SkinKey Skin, ulong Motion );
+
+	// Compare the authored pairs in place. Vertices that differ only in the lighter weights still move apart.
+	readonly record struct SkinKey( ReadOnlyMemory<(int Joint, float Weight)> Pairs )
+	{
+		public bool Equals( SkinKey other ) => Pairs.Span.SequenceEqual( other.Pairs.Span );
+
+		public override int GetHashCode()
+		{
+			var hash = new HashCode();
+			foreach ( var pair in Pairs.Span ) hash.Add( pair );
+			return hash.ToHashCode();
+		}
+	}
 
 	public static ModelMesh Simplify( ModelMesh model, LodSimplification options, Action<string> warn, out float error )
 	{
@@ -33,7 +46,7 @@ static class MeshSimplifier
 
 		// Vertices are numbered as triangles use them
 		var (normals, texCoords) = (mesh.FindStream( "normal" ), mesh.FindStream( "texcoord" ));
-		var (positionIds, normalIds, texCoordIds) = (NumberPositions( mesh, out var weights ), NumberValues( normals ), NumberValues( texCoords ));
+		var (positionIds, normalIds, texCoordIds) = (NumberPositions( mesh, out var weightCount ), NumberValues( normals ), NumberValues( texCoords ));
 		var numbers = new Dictionary<VertexKey, int>( corners.Count / 4 );
 		var representatives = new List<int>();
 		var triangles = new int[corners.Count];
@@ -52,7 +65,7 @@ static class MeshSimplifier
 
 		var points = new Vector3[representatives.Count];
 		var seams = options.KeepTexCoordSeams && texCoords is not null ? new Vector2[points.Length] : null;
-		var size = weights is null ? PlainAttributes : SkinnedAttributes;
+		var size = PlainAttributes + weightCount;
 		var attributes = new float[points.Length * size];
 		for ( var i = 0; i < points.Length; i++ )
 		{
@@ -62,7 +75,8 @@ static class MeshSimplifier
 			Read( normals, corner, values[..3], NormalWeight );
 			Read( texCoords, corner, values[3..5], TexCoordWeight );
 			if ( seams is not null ) seams[i] = new( values[3], values[4] );
-			weights?[mesh.Corners[corner]].CopyTo( values[5..] );
+			var pairs = SkinOf( mesh.Skin, mesh.Corners[corner] ).Pairs.Span;
+			for ( var k = 1; k <= pairs.Length; ++k ) values[^k] = pairs[^k].Weight;
 		}
 
 		var rules = new EdgeCollapser.Rules( options.CrossSeams, options.LockBorders, options.PruneParts, options.Regularity switch { <= 0 => 1e-7f, 1 => 1e-2f, _ => 1e-1f } );
@@ -125,36 +139,29 @@ static class MeshSimplifier
 	}
 
 	/// <summary>Numbers positions so that those in the same place that move alike have the same.</summary>
-	/// <param name="weights">Gets the weights of each, or null when the mesh isn't skinned.</param>
-	static int[] NumberPositions( SourceMesh mesh, out Vector4[] weights )
+	static int[] NumberPositions( SourceMesh mesh, out int weightCount )
 	{
 		var count = mesh.Positions.Length;
-		var joints = new (int, int, int, int)[count];
-		weights = mesh.Skin is null ? null : ReadSkin( mesh.Skin, joints );
+		weightCount = 0;
 		var motions = MotionsOf( mesh );
 		var (ids, numbers) = (new int[count], new Dictionary<PositionKey, int>( count ));
 		for ( var i = 0; i < count; i++ )
 		{
-			var key = new PositionKey( BitsOf( mesh.Positions[i] ), weights is null ? default : weights[i], joints[i], motions is null ? 0 : motions[i] );
+			var skin = SkinOf( mesh.Skin, i );
+			weightCount = Math.Max( weightCount, skin.Pairs.Length );
+			var key = new PositionKey( BitsOf( mesh.Positions[i] ), skin, motions is null ? 0 : motions[i] );
 			ids[i] = numbers.GetValueOrDefault( key, i );
 			if ( ids[i] == i ) numbers.Add( key, i );
 		}
 		return ids;
 	}
 
-	/// <summary>The four heaviest influences of each vertex, lightest first. Those with fewer have zeros in front.</summary>
-	static Vector4[] ReadSkin( SourceSkin skin, (int, int, int, int)[] joints )
+	static SkinKey SkinOf( SourceSkin skin, int vertex )
 	{
-		var weights = new Vector4[joints.Length];
-		Span<int> bones = stackalloc int[4];
-		for ( var i = 0; i < weights.Length; i++ )
-		{
-			var influences = skin.Influences.AsSpan( skin.Starts[i]..skin.Starts[i + 1] );
-			bones.Clear();
-			for ( var k = 1; k <= Math.Min( influences.Length, 4 ); k++ ) (bones[^k], weights[i][4 - k]) = influences[^k];
-			joints[i] = (bones[0], bones[1], bones[2], bones[3]);
-		}
-		return weights;
+		if ( skin is null ) return default;
+		var end = skin.Starts[vertex + 1];
+		var start = Math.Max( skin.Starts[vertex], end - VertexPacker.MaxInfluences );
+		return new( skin.Influences.AsMemory( start, end - start ) );
 	}
 
 	/// <summary>

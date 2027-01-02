@@ -38,9 +38,11 @@ internal readonly record struct SkinnedVertexBuffer( BufferHandle Buffer, int Ve
 	int BoneWeightOffset, int NormalOffset, int TangentOffset, bool CompressedTangentFrame, int Offset )
 {
 	/// <summary>Native's layout of a vertex buffer's fields for skinning.</summary>
-	public static SkinnedVertexBuffer From( BufferHandle buffer, long offset, MeshVertexBuffer source, int cacheOffset )
+	public static SkinnedVertexBuffer From( BufferHandle buffer, long offset, ModelMesh mesh, int stream, int cacheOffset )
 	{
 		int boneIndices = -1, boneIndexBits = 8, boneWeights = -1, normal = 0, tangent = -1;
+		var source = mesh.VertexBuffers[stream];
+		var packed = mesh.IsSkinned && mesh.BoneWeightCount > 4;
 		var compressed = false;
 		foreach ( var field in source.Fields )
 		{
@@ -48,11 +50,19 @@ internal readonly record struct SkinnedVertexBuffer( BufferHandle Buffer, int Ve
 			{
 				case "BLENDINDICES":
 					boneIndices = field.Offset;
-					if ( field.Format is ColorFormat.R16G16B16A16_SINT or ColorFormat.R16G16_SINT or ColorFormat.R16G16B16A16_UINT or ColorFormat.R16G16_UINT ) boneIndexBits = 16;
-					else if ( field.Format == ColorFormat.R10G10B10A2_UINT ) boneIndexBits = 10;
+					// Eight indices occupy a ushort4 or uint4. The same ushort4 holds four wide indices on older meshes.
+					boneIndexBits = field.Format switch
+					{
+						ColorFormat.R16G16B16A16_SINT or ColorFormat.R16G16B16A16_UINT => packed ? 8 : 16,
+						ColorFormat.R32G32B32A32_SINT or ColorFormat.R32G32B32A32_UINT when packed => 16,
+						_ when packed => 0,
+						ColorFormat.R16G16_SINT or ColorFormat.R16G16_UINT => 16,
+						ColorFormat.R10G10B10A2_UINT => 10,
+						_ => 8
+					};
 					break;
 				case "BLENDWEIGHT" or "BLENDWEIGHTS":
-					boneWeights = field.Offset;
+					if ( !packed || field.Format == ColorFormat.R16G16B16A16_UNORM ) boneWeights = field.Offset;
 					break;
 				case "NORMAL":
 					normal = field.Offset;
@@ -62,6 +72,16 @@ internal readonly record struct SkinnedVertexBuffer( BufferHandle Buffer, int Ve
 					tangent = field.Offset;
 					break;
 			}
+		}
+
+		if ( packed && (boneIndexBits == 0 || boneIndices < 0 || boneIndices > source.Stride - boneIndexBits
+			|| boneWeights < 0 || boneWeights > source.Stride - 8) )
+		{
+			// Merged draws retain the original streams, which are never skinned separately.
+			foreach ( var draw in mesh.DrawCalls )
+				if ( draw.VertexBuffers.Count > 0 && draw.VertexBuffers[0].Buffer == stream )
+					throw new System.IO.InvalidDataException( $"Invalid packed skinning layout in {mesh.Name}" );
+			return default;
 		}
 
 		return new SkinnedVertexBuffer( buffer, source.Count, cacheOffset, source.Stride, boneIndices, boneIndexBits, boneWeights, normal, tangent, compressed, checked((int)offset) );
@@ -450,7 +470,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 			var cacheOffset = 0;
 			for ( int v = 0; v < vertexBuffers.Length; v++ )
 			{
-				skinnedBuffers[m][v] = SkinnedVertexBuffer.From( vertexBuffers[v].Buffer, vertexBuffers[v].Offset, mesh.VertexBuffers[v], cacheOffset );
+				skinnedBuffers[m][v] = SkinnedVertexBuffer.From( vertexBuffers[v].Buffer, vertexBuffers[v].Offset, mesh, v, cacheOffset );
 				cacheOffset += mesh.VertexBuffers[v].Count;
 			}
 

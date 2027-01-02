@@ -1,6 +1,7 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Source2.Models;
 using Borealis.Vulkan;
 using Sandbox;
 
@@ -78,6 +79,70 @@ public class SkinningTests : RenderGpuTest
 		{
 			Device.WaitIdle();
 			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>The final bone moves by 30 units. Its 85/255 share should move the whole mesh by 10.</summary>
+	[TestMethod]
+	[DataRow( 5, 1 )]
+	[DataRow( 8, 1 )]
+	[DataRow( 8, 2 )]
+	public void PackedWeightsMoveTheModel( int count, int indexSize )
+	{
+		using var backend = new BackendDevice( Device );
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			if ( backend.Content.TryRead( Citizen ) is not { } data ) { Missing.Content( $"{Citizen} isn't built" ); return; }
+			var file = ModelFile.Read( data, backend.Content.TryRead );
+			var source = file.Meshes[0];
+			var packed = new ModelMesh
+			{
+				Name = source.Name,
+				MeshGroupMask = source.MeshGroupMask,
+				LodMask = 0xFF,
+				Mins = source.Mins,
+				Maxs = source.Maxs,
+				Bones = source.Bones,
+				BoneWeightCount = count,
+				IndexBuffers = source.IndexBuffers,
+				VertexBuffers = source.VertexBuffers.Select( Pack ).ToArray(),
+				DrawCalls = source.DrawCalls
+			};
+			var mesh = BackendModel.Create( backend, file.WithMeshes( [packed] ) );
+			var pose = mesh.BindPose.Select( ToTransform ).ToArray();
+			var still = Render( mesh, Transform.Zero, pose );
+			var raised = pose.Select( t => t.WithPosition( t.Position + Vector3.Up * 10 ) ).ToArray();
+			var expected = Render( mesh, Transform.Zero, raised );
+			pose[file.MeshBoneToModelBone( 0 )[count - 1]].Position += Vector3.Up * 30;
+			var moved = Render( mesh, Transform.Zero, pose );
+			Assert.IsTrue( MeanDifference( still, expected ) > 1, "the mesh moved visibly" );
+			Assert.IsTrue( MeanDifference( moved, expected ) < 0.25, "the last influence contributed a third of the translation" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+
+		MeshVertexBuffer Pack( MeshVertexBuffer vb )
+		{
+			var stride = vb.Stride + 8 * indexSize + 8;
+			var bytes = new byte[vb.Count * stride];
+			var fields = vb.Fields.Where( f => !f.Semantic.StartsWith( "BLEND", StringComparison.OrdinalIgnoreCase ) ).ToList();
+			fields.Add( new( "BLENDINDICES", 0, indexSize == 1 ? ColorFormat.R16G16B16A16_UINT : ColorFormat.R32G32B32A32_UINT, vb.Stride, 0, false, 0 ) );
+			fields.Add( new( "BLENDWEIGHT", 0, ColorFormat.R16G16B16A16_UNORM, stride - 8, 0, false, 0 ) );
+			for ( int i = 0; i < vb.Count; ++i )
+			{
+				var row = bytes.AsSpan( i * stride, stride );
+				vb.Data.AsSpan( i * vb.Stride, vb.Stride ).CopyTo( row );
+				row[vb.Stride + (count - 1) * indexSize] = (byte)(count - 1);
+				row[^8] = 170;
+				row[stride - 8 + count - 1] = 85;
+				row[(stride - 8 + count)..].Fill( 255 ); // Padding must never contribute.
+			}
+			return new MeshVertexBuffer( vb.Count, stride, [.. fields], bytes );
 		}
 	}
 

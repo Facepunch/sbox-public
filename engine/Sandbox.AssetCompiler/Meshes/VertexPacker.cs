@@ -8,7 +8,7 @@ namespace Sandbox.AssetCompiler.Meshes;
 /// <summary>Writes vertices as their layout stores them.</summary>
 static class VertexPacker
 {
-	public const int MaxInfluences = 4;
+	public const int MaxInfluences = 8;
 
 	/// <summary>The largest 16-bit float.</summary>
 	const float MaxHalf = 65504;
@@ -31,7 +31,7 @@ static class VertexPacker
 			case (null, ColorFormat.R32G32B32_FLOAT ):
 				PackFloats( MemoryMarshal.Cast<Vector3, float>( mesh.Positions ), 3, output, stride );
 				break;
-			case (null, ColorFormat.R8G8B8A8_UNORM ):
+			case (null, ColorFormat.R8G8B8A8_UNORM or ColorFormat.R16G16B16A16_UNORM ):
 				PackWeights( mesh, output, stride );
 				break;
 			case (null, var format ):
@@ -118,13 +118,13 @@ static class VertexPacker
 	{
 		var size = mesh.Influences;
 		var used = Math.Min( size, MaxInfluences );
-		var slots = format == ColorFormat.R16G16_SINT ? 2 : MaxInfluences;
+		var slots = format == ColorFormat.R16G16_SINT ? 2 : size > 4 ? 8 : 4;
 		for ( int i = 0, at = 0; i < mesh.VertexCount; i++, at += stride )
 		{
 			for ( var k = 0; k < slots; k++ )
 			{
 				var joint = mesh.Joints[(i + 1) * size - 1 - Math.Min( k, used - 1 )];
-				if ( format == ColorFormat.R8G8B8A8_UINT ) output[at + k] = (byte)joint;
+				if ( format is ColorFormat.R8G8B8A8_UINT or ColorFormat.R16G16B16A16_UINT ) output[at + k] = (byte)joint;
 				else BinaryPrimitives.WriteInt16LittleEndian( output[(at + k * 2)..], (short)joint );
 			}
 		}
@@ -138,6 +138,7 @@ static class VertexPacker
 	{
 		var size = mesh.Influences;
 		var used = Math.Min( size, MaxInfluences );
+		var slots = size > 4 ? 8 : 4;
 		for ( int i = 0, at = 0; i < mesh.VertexCount; i++, at += stride )
 		{
 			var weights = mesh.Weights.AsSpan( (i + 1) * size - used, used );
@@ -145,7 +146,7 @@ static class VertexPacker
 			foreach ( var weight in weights ) sum += Math.Max( weight, 0 );
 
 			var left = (int)byte.MaxValue;
-			for ( var k = 1; k < MaxInfluences; k++ )
+			for ( var k = 1; k < slots; k++ )
 			{
 				var weight = k < used && sum > 0 ? Math.Min( (int)MathF.Floor( 255 * Math.Max( weights[used - 1 - k], 0 ) / sum + 0.5f ), left ) : 0;
 				output[at + k] = (byte)weight;

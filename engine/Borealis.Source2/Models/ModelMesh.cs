@@ -163,6 +163,7 @@ public sealed class ModelMesh
 		if ( root.Get( "m_skeleton" ) is Dictionary<string, object> skeleton )
 		{
 			weights = (int)Kv.Number( skeleton.Get( "m_nBoneWeightCount" ), 4 );
+			if ( weights is < 0 or > 8 ) throw new InvalidDataException( $"Invalid bone weight count {weights}" );
 			foreach ( var bone in Kv.Objects( skeleton.Get( "m_bones" ) ) )
 				bones.Add( new MeshBone( bone.Get( "m_boneName" ) as string, bone.Get( "m_parentName" ) as string, Kv.Matrix3x4( bone.Get( "m_invBindPose" ) ) ) );
 		}

@@ -33,7 +33,12 @@ internal sealed class MeshBuffers
 	public bool MorphsPublished;
 
 	// Authored skinning count when the mesh was imported with an explicit vertex layout.
-	public int? BoneWeightCount;
+	public int? BoneWeightCount
+	{
+		get => field ?? (Vertices.Fields is { } fields && Array.Exists( fields, static f =>
+			f.Format == ColorFormat.R16G16B16A16_UNORM && f.Usage == Borealis.Shaders.VertexSemantic.BlendWeight ) ? 8 : null);
+		set;
+	}
 	// Model bone index for each mesh-local index stored in the vertex streams.
 	public int[] BonePalette;
 

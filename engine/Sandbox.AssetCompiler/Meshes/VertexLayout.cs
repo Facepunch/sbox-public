@@ -9,9 +9,9 @@ sealed record LayoutField( string Semantic, int Index, ColorFormat Format, Verte
 {
 	public int Size => Format switch
 	{
-		ColorFormat.R32G32B32A32_FLOAT => 16,
+		ColorFormat.R32G32B32A32_FLOAT or ColorFormat.R32G32B32A32_UINT => 16,
 		ColorFormat.R32G32B32_FLOAT => 12,
-		ColorFormat.R32G32_FLOAT or ColorFormat.R16G16B16A16_SINT => 8,
+		ColorFormat.R32G32_FLOAT or ColorFormat.R16G16B16A16_SINT or ColorFormat.R16G16B16A16_UINT or ColorFormat.R16G16B16A16_UNORM => 8,
 		_ => 4,
 	};
 }
@@ -87,7 +87,7 @@ sealed class VertexLayout
 		if ( mesh.Influences > 0 ) fields.Add( new( "blendindices", 0, JointFormat( mesh ), null ) );
 
 		// A single bone has all the weight
-		if ( mesh.Influences > 1 ) fields.Add( new( "blendweights", 0, ColorFormat.R8G8B8A8_UNORM, null ) );
+		if ( mesh.Influences > 1 ) fields.Add( new( "blendweights", 0, mesh.Influences > 4 ? ColorFormat.R16G16B16A16_UNORM : ColorFormat.R8G8B8A8_UNORM, null ) );
 
 		foreach ( var stream in mesh.Streams.Where( x => Is( x.Semantic, "curvature" ) ) ) Add( stream );
 		if ( signature is not null ) fields = Match( fields, signature, warning );
@@ -136,8 +136,10 @@ sealed class VertexLayout
 		{
 			if ( i % size >= size - used ) most = Math.Max( most, mesh.Joints[i] );
 		}
-		if ( most <= byte.MaxValue ) return ColorFormat.R8G8B8A8_UINT;
+		// Source 2 packs eight indices into a ushort4 or uint4 and eight byte weights into a ushort4.
+		if ( most <= byte.MaxValue ) return size > 4 ? ColorFormat.R16G16B16A16_UINT : ColorFormat.R8G8B8A8_UINT;
 		if ( most > short.MaxValue ) throw new CompileException( $"The mesh is skinned to {most + 1} bones, and can't be to more than {short.MaxValue + 1}" );
+		if ( size > 4 ) return ColorFormat.R32G32B32A32_UINT;
 		return size > 2 ? ColorFormat.R16G16B16A16_SINT : ColorFormat.R16G16_SINT;
 	}
 

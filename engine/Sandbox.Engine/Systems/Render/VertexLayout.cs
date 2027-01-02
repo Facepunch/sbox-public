@@ -29,6 +29,7 @@ public static class VertexLayout
 		List<string> slots = new();
 
 		int offset = 0;
+		bool packedBones = false, packedWeights = false;
 		foreach ( var f in t.GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic ) )
 		{
 			var attr = f.GetCustomAttribute<BaseAttribute>();
@@ -39,6 +40,14 @@ public static class VertexLayout
 
 			Type fieldType = f.FieldType;
 			int size = fieldType.GetManagedSize();
+			if ( fieldType == typeof( ulong ) )
+			{
+				// A 64-bit field may have alignment padding after the previous attribute.
+				offset = Marshal.OffsetOf( t, f.Name ).ToInt32();
+				packedBones |= attr is BlendIndices;
+				packedWeights |= attr is BlendWeight;
+			}
+
 			ColorFormat format = fieldType switch
 			{
 				Type x when x == typeof( float ) => ColorFormat.COLOR_FORMAT_R32_FLOAT,
@@ -46,6 +55,8 @@ public static class VertexLayout
 				Type x when x == typeof( Vector3 ) => ColorFormat.COLOR_FORMAT_R32G32B32_FLOAT,
 				Type x when x == typeof( Vector4 ) => ColorFormat.COLOR_FORMAT_R32G32B32A32_FLOAT,
 				Type x when x == typeof( global::Color ) => ColorFormat.COLOR_FORMAT_R32G32B32A32_FLOAT,
+				Type x when x == typeof( ulong ) && attr is BlendIndices => ColorFormat.COLOR_FORMAT_R16G16B16A16_UINT,
+				Type x when x == typeof( ulong ) && attr is BlendWeight => ColorFormat.COLOR_FORMAT_R16G16B16A16_UNORM,
 				Type x when x == typeof( uint ) => ColorFormat.COLOR_FORMAT_R32_SINT,
 				Type x when x == typeof( int ) => ColorFormat.COLOR_FORMAT_R32_UINT,
 				Type x when x == typeof( char ) => ColorFormat.COLOR_FORMAT_R8_SINT,
@@ -87,6 +98,9 @@ public static class VertexLayout
 			slots.Add( str );
 			offset += size;
 		}
+
+		if ( packedBones != packedWeights )
+			throw new ArgumentException( "Eight influences require both BlendIndices and BlendWeight to be ulong fields." );
 
 		return [.. described];
 	}
@@ -146,6 +160,7 @@ public static class VertexLayout
 		internal override string Semantic => "tangent";
 	}
 
+	/// <summary>Four byte weights in a Color32 or eight in a ulong, least significant byte first. Weights must sum to 255.</summary>
 	public class BlendWeight : BaseAttribute
 	{
 		public BlendWeight() { }
@@ -153,6 +168,7 @@ public static class VertexLayout
 		internal override string Semantic => "blendweight";
 	}
 
+	/// <summary>Four bone indices in a Color32 or eight in a ulong, in the same byte order as BlendWeight.</summary>
 	public class BlendIndices : BaseAttribute
 	{
 		public BlendIndices() { }

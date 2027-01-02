@@ -62,6 +62,31 @@ cbuffer Instances_t
 	InstanceParams_t g_instances[256];
 };
 
+uint4 UnpackBytes( uint packed )
+{
+	return ( packed >> uint4( 0, 8, 16, 24 ) ) & 0xFF;
+}
+
+uint4 LoadBoneIndices( uint address )
+{
+	if ( g_nBoneIdxBits == 16 )
+	{
+		uint2 packed = g_inputVB.Load2( address );
+		return uint4( packed.x & 0xFFFF, packed.x >> 16, packed.y & 0xFFFF, packed.y >> 16 );
+	}
+
+	uint packed = g_inputVB.Load( address );
+	if ( g_nBoneIdxBits == 10 )
+		return uint4( packed & 0x3FF, ( packed >> 10 ) & 0x3FF, packed >> 20 & 0x3FF, 0 );
+
+	return UnpackBytes( packed );
+}
+
+float4 UnpackWeights( uint packed )
+{
+	return float4( UnpackBytes( packed ) ) * ( 1.0f / 255.0f );
+}
+
 float3x4 CalculateInstancingObjectToWorldMatrix( int nTransformBufferOffset, uint nBlendWeightCount, float4 vBlendWeight, uint4 nBlendIndices )
 {
 	float3x4 vMatObjectToWorld;
@@ -182,61 +207,41 @@ void EncodeTangentSpace( float3 vNormal, float3 vTangent, float flTangentSign, i
 	}
 	#endif
 
-	uint4 nBoneIndices = uint4( 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF );
-	if ( g_nBoneIdxOffset < 0xFFFFFFFF )
-	{
-		if ( g_nBoneIdxBits == 16 )
-		{
-			uint2 nPacked = g_inputVB.Load2( nVertexBaseOffset + g_nBoneIdxOffset );
-			nBoneIndices.x = nPacked.x & 0xFFFF;
-			nBoneIndices.y = nPacked.x >> 16;
-			nBoneIndices.z = nPacked.y & 0xFFFF;
-			nBoneIndices.w = nPacked.y >> 16;
-		}
-		else if ( g_nBoneIdxBits == 10 )
-		{
-			uint nPacked = g_inputVB.Load( nVertexBaseOffset + g_nBoneIdxOffset );
-			nBoneIndices.x = nPacked & 0x3FF;
-			nBoneIndices.y = ( nPacked >> 10 ) & 0x3FF;
-			nBoneIndices.z = ( nPacked >> 20 ) & 0x3FF;
-		}
-		else
-		{
-			uint nPacked = g_inputVB.Load( nVertexBaseOffset + g_nBoneIdxOffset );
-			nBoneIndices.x = nPacked & 0xFF;
-			nBoneIndices.y = ( nPacked >> 8 ) & 0xFF;
-			nBoneIndices.z = ( nPacked >> 16 ) & 0xFF;
-			nBoneIndices.w = ( nPacked >> 24 ) & 0xFF;
-		}
-	}
-
-	float4 vBoneWeights;
-	vBoneWeights.x = 1.0;	// in case there are no weights
-	if ( g_nBoneWeightOffset < 0xFFFFFFFF )
-	{
-		// This path reads four UNORM8 weights. Two-bone meshes can also use two UNORM16 weights.
-		uint nPackedWeights = g_inputVB.Load( nVertexBaseOffset + g_nBoneWeightOffset );
-		vBoneWeights.x = float( nPackedWeights & 0xFF );
-		vBoneWeights.y = float( ( nPackedWeights >> 8 ) & 0xFF );
-		vBoneWeights.z = float( ( nPackedWeights >> 16 ) & 0xFF );
-		vBoneWeights.w = float( ( nPackedWeights >> 24 ) & 0xFF );
-		vBoneWeights *= 1.0f/255.0f;
-	}
-
+	uint4 nBoneIndices = g_nBoneIdxOffset == 0xFFFFFFFF ? 0 : LoadBoneIndices( nVertexBaseOffset + g_nBoneIdxOffset );
+	float4 vBoneWeights = g_nBoneWeightOffset == 0xFFFFFFFF ? float4( 1, 0, 0, 0 ) : UnpackWeights( g_inputVB.Load( nVertexBaseOffset + g_nBoneWeightOffset ) );
 	uint nBlendWeightCount = inst.nTransformBufferOffset_BlendWeightCount & 0xF;
+	uint firstCount = min( nBlendWeightCount, 4u );
 
 	#if D_DEFORMATION_VOLUME
 	// A mesh with no weights moves as one piece, by its one anchor
 	if ( inst.nAnchorOffset != 0 )
-		Deformation::ApplyRigid( inst.nVolumeOffset, inst.nVolumeCount, inst.nAnchorOffset, nBlendWeightCount > 0 ? nBoneIndices : uint4( 0, 0, 0, 0 ), vBoneWeights, max( nBlendWeightCount, 1 ), vPosOs );
+		Deformation::ApplyRigid( inst.nVolumeOffset, inst.nVolumeCount, inst.nAnchorOffset, nBlendWeightCount > 0 ? nBoneIndices : uint4( 0, 0, 0, 0 ), vBoneWeights, max( firstCount, 1u ), vPosOs );
 	else
 		Deformation::Apply( inst.nVolumeOffset, inst.nVolumeCount, vPosOs, vNormalOs, vTangentUOs_flTangentVSign );
 	#endif
 
 	CachedAnimatedVertex_t vert;
 
-	float3x4 mObjToWorld = CalculateInstancingObjectToWorldMatrix( nTransformBufferOffset, nBlendWeightCount, vBoneWeights, nBoneIndices );
-	
+	float3x4 mObjToWorld = CalculateInstancingObjectToWorldMatrix( nTransformBufferOffset, firstCount, vBoneWeights, nBoneIndices );
+
+	// Read the second group only on larger meshes. Ignore padding and skip its matrix fetches on lighter vertices.
+	if ( nBlendWeightCount > 4 )
+	{
+		uint packed = g_inputVB.Load( nVertexBaseOffset + g_nBoneWeightOffset + 4 );
+		packed &= 0xFFFFFFFFu >> ( ( 8 - nBlendWeightCount ) * 8 );
+		if ( packed != 0 )
+		{
+			float4 weights = UnpackWeights( packed );
+			uint4 indices = LoadBoneIndices( nVertexBaseOffset + g_nBoneIdxOffset + 4 * g_nBoneIdxBits / 8 );
+			indices = select( weights > 0, indices, 0u );
+			mObjToWorld += CalculateInstancingObjectToWorldMatrix( nTransformBufferOffset, 4, weights, indices );
+			#if D_DEFORMATION_VOLUME
+			if ( inst.nAnchorOffset != 0 )
+				Deformation::ApplyRigid( inst.nVolumeOffset, inst.nVolumeCount, inst.nAnchorOffset, indices, weights, 4, vPosOs );
+			#endif
+		}
+	}
+
 	vert.vPosWs = mul( mObjToWorld, float4( vPosOs, 1.0f ) );
 	vert.flMorphWrinkle = flWrinkle;
 

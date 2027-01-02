@@ -203,7 +203,41 @@ public class MeshCompilerTest
 		Assert.AreEqual( "Root:255", At( 0, 0 ) );
 		Assert.AreEqual( "Root:64 a:191", At( 1, 0 ) );
 		Assert.AreEqual( "Root:255", At( 1, 1 ), "Without weights it goes with the root" );
-		Assert.AreEqual( 255, weights[Array.IndexOf( draw.Positions, new( 0, 1, 0 ) )].Sum( x => x ), "The heaviest four are all of it" );
+		Assert.AreEqual( 5, made.Data.Get( "m_skeleton" ).GetInt( "m_nBoneWeightCount" ) );
+		var five = weights[Array.IndexOf( draw.Positions, new( 0, 1, 0 ) )];
+		Assert.AreEqual( 8, five.Length );
+		Assert.AreEqual( 5, five.Count( w => w > 0 ) );
+		Assert.AreEqual( 255, five.Sum( w => w ) );
+	}
+
+	[TestMethod]
+	[DataRow( 4, 1 )]
+	[DataRow( 4, 300 )]
+	[DataRow( 8, 1 )]
+	[DataRow( 8, 300 )]
+	[DataRow( 9, 300 )]
+	public void SkinKeepsTheStrongestEightPairs( int count, int firstJoint )
+	{
+		var mesh = new VertexMesh
+		{
+			Positions = [Vector3.Zero],
+			Influences = count,
+			Joints = Enumerable.Range( firstJoint, count ).ToArray(),
+			Weights = Enumerable.Range( 1, count ).Select( i => (float)i ).ToArray()
+		};
+		var layout = VertexLayout.Create( mesh, null, false, message => Assert.Fail( message ) );
+		var bytes = new byte[layout.Stride];
+		VertexPacker.Pack( mesh, layout, bytes );
+		var slots = Math.Min( count, 8 );
+		var width = firstJoint > 255 ? 2 : 1;
+		Assert.AreEqual( 12 + slots * (width + 1), bytes.Length );
+		for ( int i = 0; i < slots; ++i )
+		{
+			int bone = width == 1 ? bytes[12 + i] : BitConverter.ToUInt16( bytes, 12 + i * 2 );
+			Assert.AreEqual( firstJoint + count - 1 - i, bone );
+		}
+		Assert.AreEqual( 255, bytes[^slots..].Sum( w => w ) );
+		Assert.IsTrue( bytes[^1] > 0 );
 	}
 
 	[TestMethod]
