@@ -2106,8 +2106,40 @@ public sealed partial class PolygonMesh : IJsonConvert
 		[Title( "V Axis" )] VAxis
 	}
 
+	public enum BridgeInterpolationMode
+	{
+		BlendPath,
+		Linear,
+		BlendSurface
+	}
+
+	public enum BridgeProfileShape
+	{
+		Smooth,
+		Sphere,
+		Root,
+		InverseSquare,
+		Sharp,
+		Linear
+	}
+
 	public struct BridgeInterpolationParameters
 	{
+		float? _smoothness;
+
+		/// <summary>When omitted, open chains retain their original per-edge face tangents.</summary>
+		public BridgeInterpolationMode? Interpolation;
+		/// <summary>Defaults to full curvature (1). Set to 0 for a straight path.</summary>
+		public float Smoothness
+		{
+			readonly get => _smoothness ?? 1;
+			set => _smoothness = value;
+		}
+
+		public BridgeProfileShape ProfileShape;
+		public float ProfileFactor;
+		/// <summary>When specified, weld matching vertices from the first boundary (0) to the second (1) instead of adding faces.</summary>
+		public float? MergeFactor;
 		public int NumSteps;
 		public float FromDeltaN;
 		public float FromDeltaT;
@@ -2134,31 +2166,47 @@ public sealed partial class PolygonMesh : IJsonConvert
 		public HalfEdgeHandle ToFaceVertexA;
 		public HalfEdgeHandle ToFaceVertexB;
 
-		public List<Vector3> VertexPositionsA;
-		public List<Vector3> VertexPositionsB;
+		public Vector3[] VertexPositionsA;
+		public Vector3[] VertexPositionsB;
 
-		public List<VertexHandle> StepVerticesA;
-		public List<VertexHandle> StepVerticesB;
-		public List<HalfEdgeHandle> StepEdges;
+		public VertexHandle[] StepVerticesA;
+		public VertexHandle[] StepVerticesB;
+		public HalfEdgeHandle[] StepEdges;
 	}
 
 	/// <summary>
-	/// Bridges two matching edge loops with interpolation.
+	/// Bridges two correlated boundaries, returning the intermediate edges or the welded seam.
 	/// </summary>
+	/// <remarks>
+	/// Both boundaries must be nonempty and have the same number of edges.
+	/// Creating faces requires at least one step. Welding ignores the step count.
+	/// The mesh is edited in place. If bridging or welding fails, some edits may remain
+	/// and the output may be incomplete. Work on a copy if you need to discard failed edits.
+	/// </remarks>
 	public bool BridgeEdgesInterpolated( IReadOnlyList<HalfEdgeHandle> fromEdges, IReadOnlyList<HalfEdgeHandle> toEdges, BridgeInterpolationParameters parameters, out List<HalfEdgeHandle> outEdgesCreated )
 	{
 		outEdgesCreated = [];
 
+		if ( fromEdges is not { Count: > 0 } || toEdges?.Count != fromEdges.Count )
+			return false;
+
 		int numSteps = parameters.NumSteps;
 		int numEdges = fromEdges.Count;
 
-		if ( toEdges.Count != numEdges )
+		if ( parameters.MergeFactor is float factor )
+			return MergeBridgeEdges( fromEdges, toEdges, factor.Clamp( 0, 1 ), outEdgesCreated );
+
+		if ( numSteps < 1 )
 			return false;
+
+		// Keep a nonzero radius at the narrowest part of a shaped bridge.
+		parameters.ProfileFactor = parameters.ProfileFactor.Clamp( -0.99f, 1 );
+		parameters.Smoothness = parameters.Smoothness.Clamp( 0, 1 );
 
 		var edgeSets = new List<BridgeEdgeSet>( numEdges );
 
 		BuildBridgeEdgeSets( fromEdges, toEdges, parameters, edgeSets );
-		GenerateBridgeTopology( edgeSets );
+		if ( !GenerateBridgeTopology( edgeSets ) ) return false;
 		AssignBridgeInterpolatedPositions( edgeSets );
 
 		if ( parameters.UVMode == BridgeUVMode.Auto )
@@ -2197,7 +2245,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	void GenerateBridgeUVsAxis( List<BridgeEdgeSet> edgeSets, BridgeInterpolationParameters parameters )
 	{
 		int numEdges = edgeSets.Count;
-		int numSteps = edgeSets[0].StepEdges.Count - 1;
+		int numSteps = edgeSets[0].StepEdges.Length - 1;
 
 		for ( int iEdge = 0; iEdge < numEdges; iEdge++ )
 		{
@@ -2282,7 +2330,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	void GenerateBridgeUVsAuto( List<BridgeEdgeSet> edgeSets )
 	{
 		int numEdges = edgeSets.Count;
-		int numSteps = edgeSets[0].StepEdges.Count - 1;
+		int numSteps = edgeSets[0].StepEdges.Length - 1;
 
 		float uvDelta = ComputeBridgeUVDelta( edgeSets );
 
@@ -2462,7 +2510,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	float ComputeBridgeUVDelta( List<BridgeEdgeSet> edgeSets )
 	{
 		int numEdges = edgeSets.Count;
-		int numSteps = edgeSets[0].StepEdges.Count - 1;
+		int numSteps = edgeSets[0].StepEdges.Length - 1;
 
 		float sumUVDensity = 0f;
 		float sumEdgeLengths = 0f;
@@ -2507,7 +2555,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 	void AssignBridgeInterpolatedPositions( List<BridgeEdgeSet> edgeSets )
 	{
 		int numEdges = edgeSets.Count;
-		int numSteps = edgeSets[0].StepEdges.Count - 1;
+		int numSteps = edgeSets[0].StepEdges.Length - 1;
 
 		for ( int iEdge = 0; iEdge < numEdges; ++iEdge )
 		{
@@ -2521,12 +2569,46 @@ public sealed partial class PolygonMesh : IJsonConvert
 		}
 	}
 
-	void GenerateBridgeTopology( List<BridgeEdgeSet> edgeSets )
+	bool MergeBridgeEdges( IReadOnlyList<HalfEdgeHandle> from, IReadOnlyList<HalfEdgeHandle> to, float factor, List<HalfEdgeHandle> seam )
+	{
+		var loop = Topology.ClassifyEdgeListConnectivity( from, from.Count, out _ ) == ComponentConnectivityType.Loop;
+		if ( (loop && from.Count < 3) || loop != (Topology.ClassifyEdgeListConnectivity( to, to.Count, out _ ) == ComponentConnectivityType.Loop) )
+			return false;
+
+		// Welding the last two vertices of a loop also joins the closing edge.
+		int count = loop ? from.Count - 1 : from.Count;
+		for ( int i = 0; i < count; ++i )
+		{
+			if ( !MergeEdges( from[i], to[i], factor, out var edge ) || !edge.IsValid )
+				return false;
+
+			seam.Add( edge );
+		}
+
+		if ( loop )
+		{
+			// Both original closing edges have been consumed. Find their replacement
+			// between the free ends of the newly welded chain.
+			static VertexHandle End( HalfEdgeHandle edge, HalfEdgeHandle neighbor ) =>
+				edge.Vertex == neighbor.Vertex || edge.Vertex == neighbor.OppositeEdge.Vertex
+					? edge.OppositeEdge.Vertex : edge.Vertex;
+
+			var closing = FindEdgeConnectingVertices( End( seam[0], seam[1] ), End( seam[^1], seam[^2] ) );
+			if ( !closing.IsValid || IsEdgeOpen( closing ) )
+				return false;
+
+			seam.Add( closing );
+		}
+
+		return true;
+	}
+
+	bool GenerateBridgeTopology( List<BridgeEdgeSet> edgeSets )
 	{
 		var currentEdges = new List<HalfEdgeHandle>( edgeSets.Count );
 
 		int numEdges = edgeSets.Count;
-		int numSteps = edgeSets[0].StepEdges.Count - 1;
+		int numSteps = edgeSets[0].StepEdges.Length - 1;
 
 		for ( int iEdge = 0; iEdge < numEdges; ++iEdge )
 		{
@@ -2536,14 +2618,14 @@ public sealed partial class PolygonMesh : IJsonConvert
 		for ( int iStep = 1; iStep < numSteps; ++iStep )
 		{
 			if ( !ExtendEdges( currentEdges, out var newEdges, out var originalEdges ) )
-				return;
+				return false;
 
 			for ( int iEdge = 0; iEdge < numEdges; ++iEdge )
 			{
 				int index = originalEdges.IndexOf( currentEdges[iEdge] );
 				Assert.True( index >= 0 && index < numEdges );
 				if ( index < 0 || index >= numEdges )
-					continue;
+					return false;
 
 				currentEdges[iEdge] = newEdges[index];
 
@@ -2557,8 +2639,11 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		for ( int iEdge = 0; iEdge < numEdges; ++iEdge )
 		{
-			BridgeEdges( currentEdges[iEdge], edgeSets[iEdge].ToEdge, out _ );
+			if ( !BridgeEdges( currentEdges[iEdge], edgeSets[iEdge].ToEdge, out _ ) )
+				return false;
 		}
+
+		return true;
 	}
 
 	void BuildBridgeEdgeSets( IReadOnlyList<HalfEdgeHandle> fromEdges, IReadOnlyList<HalfEdgeHandle> toEdges, BridgeInterpolationParameters parameters, List<BridgeEdgeSet> edgeSets )
@@ -2569,23 +2654,22 @@ public sealed partial class PolygonMesh : IJsonConvert
 		for ( int i = 0; i < numEdges; i++ )
 			edgeSets.Add( new BridgeEdgeSet() );
 
-		var fromConnectivity = Topology.ClassifyEdgeListConnectivity( fromEdges, fromEdges.Count, out _ );
-		var toConnectivity = Topology.ClassifyEdgeListConnectivity( toEdges, toEdges.Count, out _ );
+		var paths = new Dictionary<(VertexHandle, VertexHandle), Vector3[]>( numEdges + 1 );
+		int steps = parameters.NumSteps;
+		var smoothness = parameters.Interpolation == BridgeInterpolationMode.Linear || steps == 1 ? 0 : parameters.Smoothness;
+		Vector3 fromDelta = default, toDelta = default;
+		Dictionary<VertexHandle, Vector3> extensions = null;
 
-		Vector3 fromLoopNormal = default;
-		Vector3 fromLoopPosition = default;
-
-		if ( fromConnectivity == ComponentConnectivityType.Loop )
+		bool perEdge = smoothness > 0 && parameters.Interpolation is null;
+		Vector3 fromNormal = default, fromCenter = default, toNormal = default, toCenter = default;
+		bool fromLoop = perEdge && ComputeNormalForOpenEdgeLoop( fromEdges, out fromNormal, out fromCenter );
+		bool toLoop = perEdge && ComputeNormalForOpenEdgeLoop( toEdges, out toNormal, out toCenter );
+		if ( smoothness > 0 && !perEdge )
 		{
-			ComputeNormalForOpenEdgeLoop( fromEdges, out fromLoopNormal, out fromLoopPosition );
-		}
-
-		Vector3 toLoopNormal = default;
-		Vector3 toLoopPosition = default;
-
-		if ( toConnectivity == ComponentConnectivityType.Loop )
-		{
-			ComputeNormalForOpenEdgeLoop( toEdges, out toLoopNormal, out toLoopPosition );
+			var from = ComputeBridgeBasis( fromEdges, toEdges );
+			var to = ComputeBridgeBasis( toEdges, fromEdges );
+			fromDelta = from.Normal * parameters.FromDeltaN + from.Tangent * parameters.FromDeltaT;
+			toDelta = to.Normal * parameters.ToDeltaN + to.Tangent * parameters.ToDeltaT;
 		}
 
 		for ( int iEdge = 0; iEdge < numEdges; iEdge++ )
@@ -2606,13 +2690,22 @@ public sealed partial class PolygonMesh : IJsonConvert
 			edgeSet.ToFaceVertexA = FindFaceVertexConnectedToVertex( edgeSet.ToVertexA, edgeSet.ToFace );
 			edgeSet.ToFaceVertexB = FindFaceVertexConnectedToVertex( edgeSet.ToVertexB, edgeSet.ToFace );
 
-			int steps = parameters.NumSteps;
+			edgeSet.StepVerticesA = new VertexHandle[steps + 1];
+			edgeSet.StepVerticesB = new VertexHandle[steps + 1];
+			edgeSet.StepEdges = new HalfEdgeHandle[steps + 1];
 
-			edgeSet.StepVerticesA = [.. new VertexHandle[steps + 1]];
-			edgeSet.StepVerticesB = [.. new VertexHandle[steps + 1]];
-			edgeSet.StepEdges = [.. new HalfEdgeHandle[steps + 1]];
-			edgeSet.VertexPositionsA = [.. new Vector3[steps + 1]];
-			edgeSet.VertexPositionsB = [.. new Vector3[steps + 1]];
+			if ( perEdge )
+			{
+				var a = fromLoop ? fromCenter : GetEdgeLine( edgeSet.FromEdge ).Center;
+				var b = toLoop ? toCenter : GetEdgeLine( edgeSet.ToEdge ).Center;
+				var from = BridgeBasis( a, b, fromLoop ? fromNormal : ComputeOpenEdgeExtendDirection( edgeSet.FromEdge ) );
+				var to = BridgeBasis( b, a, toLoop ? toNormal : ComputeOpenEdgeExtendDirection( edgeSet.ToEdge ) );
+				fromDelta = from.Normal * parameters.FromDeltaN + from.Tangent * parameters.FromDeltaT;
+				toDelta = to.Normal * parameters.ToDeltaN + to.Tangent * parameters.ToDeltaT;
+			}
+
+			edgeSet.VertexPositionsA = GetPath( edgeSet.FromVertexA, edgeSet.ToVertexA );
+			edgeSet.VertexPositionsB = GetPath( edgeSet.FromVertexB, edgeSet.ToVertexB );
 
 			edgeSet.StepVerticesA[0] = edgeSet.FromVertexA;
 			edgeSet.StepVerticesB[0] = edgeSet.FromVertexB;
@@ -2621,125 +2714,153 @@ public sealed partial class PolygonMesh : IJsonConvert
 			edgeSet.StepVerticesA[steps] = edgeSet.ToVertexA;
 			edgeSet.StepVerticesB[steps] = edgeSet.ToVertexB;
 			edgeSet.StepEdges[steps] = edgeSet.ToEdge;
-
-			var vFromA = GetVertexPosition( edgeSet.FromVertexA );
-			var vToA = GetVertexPosition( edgeSet.ToVertexA );
-
-			var vFromB = GetVertexPosition( edgeSet.FromVertexB );
-			var vToB = GetVertexPosition( edgeSet.ToVertexB );
-
-			Vector3 vFromNormal;
-			Vector3 vFromPosition;
-
-			if ( fromConnectivity == ComponentConnectivityType.Loop )
-			{
-				vFromNormal = fromLoopNormal;
-				vFromPosition = fromLoopPosition;
-			}
-			else
-			{
-				vFromNormal = ComputeOpenEdgeExtendDirection( edgeSet.FromEdge );
-				vFromPosition = (vFromA + vFromB) * 0.5f;
-			}
-
-			Vector3 vToNormal;
-			Vector3 vToPosition;
-
-			if ( toConnectivity == ComponentConnectivityType.Loop )
-			{
-				vToNormal = toLoopNormal;
-				vToPosition = toLoopPosition;
-			}
-			else
-			{
-				vToNormal = ComputeOpenEdgeExtendDirection( edgeSet.ToEdge );
-				vToPosition = (vToA + vToB) * 0.5f;
-			}
-
-			ComputeInterpolationTangentBasis( vFromPosition, vToPosition, ref vFromNormal, out var vFromTangent );
-			ComputeInterpolationTangentBasis( vToPosition, vFromPosition, ref vToNormal, out var vToTangent );
-
-			var vFromDelta = (vFromNormal * parameters.FromDeltaN) + (vFromTangent * parameters.FromDeltaT);
-			var vToDelta = (vToNormal * parameters.ToDeltaN) + (vToTangent * parameters.ToDeltaT);
-
-			var curveA = ComputeVertexInterpolationCurve( vFromA, vFromDelta, vToA, vToDelta );
-			curveA.ComputePoints( edgeSet.VertexPositionsA );
-
-			var curveB = ComputeVertexInterpolationCurve( vFromB, vFromDelta, vToB, vToDelta );
-			curveB.ComputePoints( edgeSet.VertexPositionsB );
-		}
-	}
-
-	static CubicBezierCurve ComputeVertexInterpolationCurve( Vector3 start, Vector3 fromDelta, Vector3 end, Vector3 toDelta )
-	{
-		var distance = start.Distance( end );
-
-		var curve = new CubicBezierCurve();
-		curve.SetControlPoints(
-			start,
-			start + fromDelta * distance,
-			end + toDelta * distance,
-			end
-		);
-
-		return curve;
-	}
-
-	struct CubicBezierCurve
-	{
-		Vector3 _p0, _p1, _p2, _p3;
-
-		public void SetControlPoints( Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3 )
-		{
-			_p0 = p0;
-			_p1 = p1;
-			_p2 = p2;
-			_p3 = p3;
 		}
 
-		public readonly void ComputePoints( List<Vector3> outPoints )
+		// Each path is shared by adjacent quads. Scale each interior ring about its own center
+		// before UV generation so the texture density follows the shaped bridge.
+		if ( parameters.ProfileFactor != 0 )
 		{
-			int count = outPoints.Count;
-			if ( count <= 1 )
-				return;
-
-			float step = 1.0f / (count - 1);
-
-			var a = (-_p0) + (3f * _p1) + (-3f * _p2) + _p3;
-			var b = (3f * _p0) + (-6f * _p1) + (3f * _p2);
-			var c = (-3f * _p0) + (3f * _p1);
-			var d = _p0;
-
-			float t = 0f;
-
-			for ( int i = 0; i < count; i++ )
+			for ( int i = 1; i < steps; ++i )
 			{
-				outPoints[i] = (a * t * t * t) + (b * t * t) + (c * t) + d;
-				t += step;
+				var center = Vector3.Zero;
+				foreach ( var path in paths.Values ) center += path[i];
+				center /= paths.Count;
+
+				float weight = BridgeProfile( parameters.ProfileShape, (float)i / steps ) * parameters.ProfileFactor;
+				foreach ( var path in paths.Values )
+					path[i] += (path[i] - center) * weight;
+			}
+		}
+
+		Vector3[] GetPath( VertexHandle from, VertexHandle to )
+		{
+			if ( paths.TryGetValue( (from, to), out var points ) && !perEdge )
+				return points;
+
+			var start = GetVertexPosition( from );
+			var end = GetVertexPosition( to );
+			var distance = start.Distance( end );
+			var a = fromDelta;
+			var b = toDelta;
+			if ( smoothness > 0 && parameters.Interpolation == BridgeInterpolationMode.BlendSurface )
+			{
+				a = SurfaceTangent( from, a );
+				b = SurfaceTangent( to, b );
+			}
+
+			points ??= paths[(from, to)] = new Vector3[steps + 1];
+			points[0] = start;
+			points[steps] = end;
+			for ( int i = 1; i < steps; ++i )
+			{
+				float t = (float)i / steps;
+				points[i] = Vector3.Lerp( start, end, t );
+				if ( smoothness > 0 )
+				{
+					var curved = Vector3.CubicBezier( start, end, start + a * distance, end + b * distance, t );
+					points[i] = Vector3.Lerp( points[i], curved, smoothness );
+				}
+			}
+
+			return points;
+		}
+		Vector3 SurfaceTangent( VertexHandle vertex, Vector3 delta )
+		{
+			var normal = ComputeAverageVertexNormal( vertex );
+			var projected = delta - normal * Vector3.Dot( normal, delta );
+			if ( projected.LengthSquared > delta.LengthSquared * 1e-8f )
+				return projected.Normal * delta.Length;
+
+			// A handle perpendicular to a flat rim has no projection. Continue the
+			// adjacent faces into the opening, averaging both edges at corners.
+			if ( extensions is null )
+			{
+				extensions = new();
+				AddExtensions( fromEdges );
+				AddExtensions( toEdges );
+			}
+
+			return extensions[vertex].Normal * delta.Length;
+		}
+
+		void AddExtensions( IReadOnlyList<HalfEdgeHandle> boundary )
+		{
+			foreach ( var edge in boundary )
+			{
+				GetVerticesConnectedToEdge( edge, out var a, out var b );
+				var direction = ComputeOpenEdgeExtendDirection( edge );
+				extensions[a] = extensions.GetValueOrDefault( a ) + direction;
+				extensions[b] = extensions.GetValueOrDefault( b ) + direction;
 			}
 		}
 	}
 
-	static bool ComputeInterpolationTangentBasis( Vector3 basePosition, Vector3 targetPosition, ref Vector3 normal, out Vector3 tangent )
+	static float BridgeProfile( BridgeProfileShape shape, float t )
 	{
-		tangent = Vector3.Zero;
-
-		var toTarget = (targetPosition - basePosition).Normal;
-
-		var plane = new Plane( basePosition, normal );
-
-		if ( plane.GetDistance( targetPosition ) <= -0.01f )
+		float x = 1 - MathF.Abs( 2 * t - 1 );
+		return shape switch
 		{
+			BridgeProfileShape.Smooth => x * x * (3 - 2 * x),
+			BridgeProfileShape.Sphere => MathF.Sqrt( x * (2 - x) ),
+			BridgeProfileShape.Root => MathF.Sqrt( x ),
+			BridgeProfileShape.InverseSquare => x * (2 - x),
+			BridgeProfileShape.Sharp => x * x,
+			_ => x
+		};
+	}
+
+	Vector3 GetBridgeCenter( IReadOnlyList<HalfEdgeHandle> edges )
+	{
+		var sum = Vector3.Zero;
+		foreach ( var edge in edges )
+		{
+			GetEdgeVertexPositions( edge, out var a, out var b );
+			sum += a + b;
+		}
+		return sum / (2 * edges.Count);
+	}
+
+	/// <summary>
+	/// Local frame shared by the bridge handles and the interpolated paths. Open chains
+	/// have no loop normal, so use the direction across the gap perpendicular to the edge.
+	/// Returns a zero frame if either boundary is missing or empty.
+	/// </summary>
+	public (Vector3 Position, Vector3 Normal, Vector3 Tangent) ComputeBridgeBasis( IReadOnlyList<HalfEdgeHandle> edges, IReadOnlyList<HalfEdgeHandle> opposite )
+	{
+		if ( edges is not { Count: > 0 } || opposite is not { Count: > 0 } )
+			return default;
+
+		var center = GetBridgeCenter( edges );
+		var target = GetBridgeCenter( opposite );
+		if ( !ComputeNormalForOpenEdgeLoop( edges, out var normal, out _ ) )
+		{
+			var middle = edges[edges.Count / 2];
+			GetEdgeVertexPositions( middle, out var a, out var b );
+			var axis = (b - a).Normal;
+			var gap = target - center;
+			var across = gap - axis * Vector3.Dot( axis, gap );
+
+			// Collinear chains have no direction across the gap. Use the face plane
+			// to give the handle a usable direction perpendicular to the edge.
+			normal = across.LengthSquared <= gap.LengthSquared * 1e-8f
+				? ComputeOpenEdgeExtendDirection( middle )
+				: across.Normal;
+		}
+
+		return BridgeBasis( center, target, normal );
+	}
+
+	static (Vector3 Position, Vector3 Normal, Vector3 Tangent) BridgeBasis( Vector3 center, Vector3 target, Vector3 normal )
+	{
+		var gap = target - center;
+		if ( Vector3.Dot( normal, gap ) < -0.01f )
 			normal = -normal;
-		}
 
-		if ( MathF.Abs( Vector3.Dot( toTarget, normal ) ) > 0.999f )
-			return false;
+		var tangent = Vector3.Zero;
+		if ( MathF.Abs( Vector3.Dot( gap.Normal, normal ) ) <= 0.999f )
+			tangent = Vector3.Cross( Vector3.Cross( gap, normal ), normal ).Normal;
 
-		var binormal = Vector3.Cross( toTarget, normal ).Normal;
-		tangent = Vector3.Cross( binormal, normal ).Normal;
-
-		return true;
+		return (center, normal, tangent);
 	}
 
 	public Vector3 ComputeOpenEdgeExtendDirection( HalfEdgeHandle edge )

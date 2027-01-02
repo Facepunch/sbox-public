@@ -14,6 +14,7 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 	List<HalfEdgeHandle> _toEdges;
 	List<HalfEdgeHandle> _createdEdges;
 
+	bool _closed;
 	bool _controlPointDragFree;
 	bool _controlPointDragLocked;
 
@@ -136,6 +137,8 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 			{
 				if ( editMesh.CorrelateOpenEdges( edgesA, edgesB, out _fromEdges, out _toEdges ) )
 				{
+					_closed = editMesh.ClassifyEdgeListConnectivity( _fromEdges ) == ComponentConnectivityType.Loop
+						&& editMesh.ClassifyEdgeListConnectivity( _toEdges ) == ComponentConnectivityType.Loop;
 					_meshA?.Mesh = editMesh;
 					_meshB?.Mesh = new PolygonMesh();
 					_editMesh = editMesh;
@@ -149,7 +152,7 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 
 	public override void OnUpdate()
 	{
-		if ( _meshA is null || _meshA.Mesh is null )
+		if ( _editMesh is null || _meshA.Mesh is null )
 			return;
 
 		var mesh = _meshA.Mesh;
@@ -169,61 +172,41 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 			}
 		}
 
-		DrawControlPoints();
+		if ( !Merge && NumSteps > 1 && Interpolation != PolygonMesh.BridgeInterpolationMode.Linear && Smoothness > 0 )
+			DrawControlPoints();
 	}
 
-	int _steps;
-	int _twist;
-	PolygonMesh.BridgeUVMode _uvMode;
-	float _repeatsU;
-	float _repeatsV;
-
-	void UpdateBridge( int steps, int twist, PolygonMesh.BridgeUVMode uvMode, float repeatsU, float repeatsV )
+	void UpdateBridge()
 	{
 		if ( _editMesh is null ) return;
-
-		steps = steps.Clamp( 1, 128 );
-		twist = twist.Clamp( -100, 100 );
-
-		_steps = steps;
-		_twist = twist;
-		_uvMode = uvMode;
-		_repeatsU = repeatsU;
-		_repeatsV = repeatsV;
 
 		var mesh = new PolygonMesh();
 		mesh.Transform = _editMesh.Transform;
 		mesh.MergeMesh( _editMesh, Transform.Zero, out _, out var remappedEdges, out _ );
 
 		var fromEdges = _fromEdges.Select( x => remappedEdges[x] ).ToList();
-		var toEdges = _toEdges.Select( x => remappedEdges[x] ).ToList();
-
-		var numEdges = toEdges.Count;
-
-		if ( twist < 0 )
-		{
-			twist = -twist;
-			twist = numEdges - (twist % numEdges);
-		}
-
-		var twistedToEdges = new List<HalfEdgeHandle>( numEdges );
-		for ( int i = 0; i < numEdges; ++i )
-			twistedToEdges.Add( toEdges[(i + twist) % numEdges] );
+		var count = _toEdges.Count;
+		var twist = _closed ? (Twist % count + count) % count : 0;
+		var toEdges = new List<HalfEdgeHandle>( count );
+		for ( int i = 0; i < count; ++i )
+			toEdges.Add( remappedEdges[_toEdges[(i + twist) % count]] );
 
 		var fromBasis = _basis[(int)BridgeControlPoint.From];
 		var toBasis = _basis[(int)BridgeControlPoint.To];
 
 		float distance = fromBasis.Position.Distance( toBasis.Position );
 
-		if ( distance <= 0f )
-			return;
-
-		var fromDelta = (_controlPoints[(int)BridgeControlPoint.From] - fromBasis.Position) / distance;
-		var toDelta = (_controlPoints[(int)BridgeControlPoint.To] - toBasis.Position) / distance;
+		var fromDelta = distance > 0 ? (_controlPoints[(int)BridgeControlPoint.From] - fromBasis.Position) / distance : Vector3.Zero;
+		var toDelta = distance > 0 ? (_controlPoints[(int)BridgeControlPoint.To] - toBasis.Position) / distance : Vector3.Zero;
 
 		var parameters = new PolygonMesh.BridgeInterpolationParameters
 		{
-			NumSteps = steps,
+			NumSteps = NumSteps.Clamp( 1, 128 ),
+			MergeFactor = Merge ? MergeFactor : null,
+			Interpolation = Interpolation,
+			Smoothness = Smoothness,
+			ProfileFactor = ProfileFactor,
+			ProfileShape = ProfileShape,
 
 			FromDeltaN = Vector3.Dot( fromDelta, fromBasis.Normal ),
 			FromDeltaT = fromBasis.HasPlane ? Vector3.Dot( fromDelta, fromBasis.Tangent ) : 0f,
@@ -231,15 +214,22 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 			ToDeltaN = Vector3.Dot( toDelta, toBasis.Normal ),
 			ToDeltaT = toBasis.HasPlane ? Vector3.Dot( toDelta, toBasis.Tangent ) : 0f,
 
-			RepeatsU = repeatsU,
-			RepeatsV = repeatsV,
-			UVMode = uvMode
+			RepeatsU = RepeatsU,
+			RepeatsV = RepeatsV,
+			UVMode = UVMode
 		};
 
-		if ( mesh.BridgeEdgesInterpolated( fromEdges, twistedToEdges, parameters, out _createdEdges ) )
-			_createdEdges.AddRange( toEdges );
+		if ( !mesh.BridgeEdgesInterpolated( fromEdges, toEdges, parameters, out _createdEdges ) )
+		{
+			_createdEdges = null;
+			_meshA.Mesh = _originalMeshA;
+			_meshB?.Mesh = _originalMeshB;
+			return;
+		}
 
+		if ( !Merge ) _createdEdges.AddRange( toEdges );
 		_meshA.Mesh = mesh;
+		if ( _meshB is not null && _meshB.Mesh == _originalMeshB ) _meshB.Mesh = new PolygonMesh();
 	}
 
 	void GoBack()
@@ -267,7 +257,7 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 
 	void Apply()
 	{
-		if ( _editMesh is null ) return;
+		if ( _createdEdges is null ) return;
 
 		var mesh = _meshA.Mesh;
 		_meshA.Mesh = _originalMeshA;
@@ -287,39 +277,34 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 
 			Selection.Clear();
 
-			if ( _createdEdges is not null )
+			if ( faces != null && faces.Length > 0 )
 			{
-				Selection.Clear();
+				SelectionTool.ClearPreviousSelections<MeshFace>();
 
-				if ( faces != null && faces.Length > 0 )
+				var candidateFaces = new HashSet<MeshFace>();
+
+				foreach ( var edge in _createdEdges )
 				{
-					SelectionTool.ClearPreviousSelections<MeshFace>();
+					mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
 
-					var candidateFaces = new HashSet<MeshFace>();
+					if ( faceA.IsValid )
+						candidateFaces.Add( new MeshFace( _meshA, faceA ) );
 
-					foreach ( var edge in _createdEdges )
-					{
-						mesh.GetFacesConnectedToEdge( edge, out var faceA, out var faceB );
-
-						if ( faceA.IsValid )
-							candidateFaces.Add( new MeshFace( _meshA, faceA ) );
-
-						if ( faceB.IsValid )
-							candidateFaces.Add( new MeshFace( _meshA, faceB ) );
-					}
-
-					foreach ( var f in candidateFaces )
-					{
-						Selection.Add( f );
-					}
+					if ( faceB.IsValid )
+						candidateFaces.Add( new MeshFace( _meshA, faceB ) );
 				}
-				else
+
+				foreach ( var f in candidateFaces )
 				{
-					SelectionTool.ClearPreviousSelections<MeshEdge>();
-
-					foreach ( var e in _createdEdges )
-						Selection.Add( new MeshEdge( _meshA, e ) );
+					Selection.Add( f );
 				}
+			}
+			else
+			{
+				SelectionTool.ClearPreviousSelections<MeshEdge>();
+
+				foreach ( var e in _createdEdges )
+					Selection.Add( new MeshEdge( _meshA, e ) );
 			}
 		}
 
@@ -335,94 +320,9 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 		_originalMeshA = null;
 		_originalMeshB = null;
 		_editMesh = null;
+		_createdEdges = null;
 		_fromEdges = null;
 		_toEdges = null;
-	}
-
-	Vector3 ComputeFromCenter()
-	{
-		return ComputeEdgeListCenter( _fromEdges );
-	}
-
-	Vector3 ComputeToCenter()
-	{
-		return ComputeEdgeListCenter( _toEdges );
-	}
-
-	Vector3 ComputeFromNormal()
-	{
-		return ComputeEdgeListNormal( _fromEdges );
-	}
-
-	Vector3 ComputeToNormal()
-	{
-		return ComputeEdgeListNormal( _toEdges );
-	}
-
-	Vector3 ComputeEdgeListCenter( List<HalfEdgeHandle> edges )
-	{
-		if ( edges == null || edges.Count == 0 || _meshA == null )
-			return Vector3.Zero;
-
-		var mesh = _meshA.Mesh;
-		var connectivity = mesh.ClassifyEdgeListConnectivity( edges );
-
-		if ( connectivity == ComponentConnectivityType.Loop )
-		{
-			Vector3 sum = Vector3.Zero;
-			float count = 0f;
-
-			int numEdges = edges.Count;
-			for ( int i = 0; i < numEdges; i++ )
-			{
-				var edge = edges[i];
-				if ( !edge.IsValid )
-					continue;
-
-				mesh.GetEdgeVertexPositions( edge, _meshA.WorldTransform, out var a, out var b );
-
-				sum += (a + b) * 0.5f;
-				count += 1f;
-			}
-
-			return count > 0f ? sum / count : Vector3.Zero;
-		}
-		else
-		{
-			int numEdges = edges.Count;
-
-			var edgeA = edges[numEdges / 2];
-			var edgeB = edges[(numEdges - 1) / 2];
-
-			mesh.GetEdgeVertexPositions( edgeA, _meshA.WorldTransform, out var a0, out var a1 );
-			mesh.GetEdgeVertexPositions( edgeB, _meshA.WorldTransform, out var b0, out var b1 );
-
-			return (a0 + a1 + b0 + b1) * 0.25f;
-		}
-	}
-
-	Vector3 ComputeEdgeListNormal( List<HalfEdgeHandle> edges )
-	{
-		if ( edges == null || edges.Count == 0 || _meshA == null )
-			return Vector3.Zero;
-
-		var mesh = _meshA.Mesh;
-		var transform = _meshA.WorldTransform;
-		var connectivity = mesh.ClassifyEdgeListConnectivity( edges );
-
-		Vector3 normal;
-
-		if ( connectivity == ComponentConnectivityType.Loop )
-		{
-			mesh.ComputeNormalForOpenEdgeLoop( edges, transform, out normal, out _ );
-		}
-		else
-		{
-			normal = mesh.ComputeOpenEdgeExtendDirection( edges[edges.Count / 2] ).Normal;
-			normal = transform.NormalToWorld( normal );
-		}
-
-		return normal;
 	}
 
 	void SetControlPointFromDeltas( BridgeControlPoint cp, float normalDelta, float tangentDelta )
@@ -443,18 +343,6 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 		var fromNormal = _basis[(int)BridgeControlPoint.From].Normal;
 		var toNormal = _basis[(int)BridgeControlPoint.To].Normal;
 
-		const float epsilon = 0.01f;
-
-		if ( Vector3.Dot( fromNormal, toPosition - fromPosition ) <= -epsilon )
-		{
-			fromNormal = -fromNormal;
-		}
-
-		if ( Vector3.Dot( toNormal, fromPosition - toPosition ) <= -epsilon )
-		{
-			toNormal = -toNormal;
-		}
-
 		float distance = fromPosition.Distance( toPosition );
 
 		const float sqrt2 = 1.41421356f;
@@ -467,67 +355,25 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 
 	void ComputeBasis()
 	{
-		var from = _basis[(int)BridgeControlPoint.From];
-		var to = _basis[(int)BridgeControlPoint.To];
+		_basis[(int)BridgeControlPoint.From] = GetBasis( _fromEdges, _toEdges );
+		_basis[(int)BridgeControlPoint.To] = GetBasis( _toEdges, _fromEdges );
 
-		from.Position = ComputeFromCenter();
-		to.Position = ComputeToCenter();
-
-		var fromNormalOriginal = ComputeFromNormal();
-		var toNormalOriginal = ComputeToNormal();
-
-		from.HasPlane = ComputeInterpolationTangentBasis(
-			from.Position,
-			to.Position,
-			fromNormalOriginal,
-			out var fromInterpNormal,
-			out var fromTangent,
-			out var fromPlane
-		);
-
-		to.HasPlane = ComputeInterpolationTangentBasis(
-			to.Position,
-			from.Position,
-			toNormalOriginal,
-			out var toInterpNormal,
-			out var toTangent,
-			out var toPlane
-		);
-
-		from.Normal = fromInterpNormal;
-		to.Normal = toInterpNormal;
-
-		from.Tangent = fromTangent;
-		from.MotionPlane = fromPlane;
-
-		to.Tangent = toTangent;
-		to.MotionPlane = toPlane;
-
-		_basis[(int)BridgeControlPoint.From] = from;
-		_basis[(int)BridgeControlPoint.To] = to;
-	}
-
-	static bool ComputeInterpolationTangentBasis( Vector3 basePos, Vector3 targetPos, Vector3 originalNormal, out Vector3 outNormal, out Vector3 outTangent, out Plane outPlane )
-	{
-		outTangent = Vector3.Zero;
-		outPlane = default;
-
-		var toTarget = (targetPos - basePos).Normal;
-		var plane = new Plane( basePos, originalNormal );
-		var normal = plane.GetDistance( targetPos ) <= -0.01f ? -originalNormal : originalNormal;
-
-		outNormal = normal;
-
-		if ( MathF.Abs( Vector3.Dot( toTarget, normal ) ) > 0.999f )
-			return false;
-
-		var binormal = Vector3.Cross( toTarget, normal ).Normal;
-		var tangent = Vector3.Cross( binormal, normal ).Normal;
-
-		outTangent = tangent;
-		outPlane = new Plane( basePos, binormal );
-
-		return true;
+		ControlPointBasis GetBasis( List<HalfEdgeHandle> boundary, List<HalfEdgeHandle> opposite )
+		{
+			var (position, normal, tangent) = _editMesh.ComputeBridgeBasis( boundary, opposite );
+			var transform = _meshA.WorldTransform;
+			position = transform.PointToWorld( position );
+			normal = transform.NormalToWorld( normal );
+			tangent = transform.NormalToWorld( tangent );
+			return new ControlPointBasis
+			{
+				Position = position,
+				Normal = normal,
+				Tangent = tangent,
+				HasPlane = tangent != Vector3.Zero,
+				MotionPlane = new Plane( position, Vector3.Cross( normal, tangent ) )
+			};
+		}
 	}
 
 	bool _dragging;
@@ -637,7 +483,7 @@ public partial class BridgeTool( MeshEdge[] edges = null, MeshFace[] faces = nul
 			SetControlPointFromDeltas( BridgeControlPoint.To, normalDelta, tangentDelta );
 		}
 
-		UpdateBridge( _steps, _twist, _uvMode, _repeatsU, _repeatsV );
+		UpdateBridge();
 	}
 
 	static Vector3 GridSnapOnPlane( Vector3 point, Vector3 origin, Vector3 planeNormal, Vector3 tangent )
