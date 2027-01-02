@@ -11,6 +11,7 @@ internal sealed class DesktopWindowRenderer : IDesktopWindowRenderer
 	readonly Borealis.Sdl.SdlWindow window;
 	readonly SurfaceSource surface;
 	readonly CocoaMetalLayer metalLayer;
+	readonly bool isWayland;
 	SwapChain swapChain;
 	Texture target;
 	bool vsyncWanted;
@@ -48,9 +49,11 @@ internal sealed class DesktopWindowRenderer : IDesktopWindowRenderer
 				};
 			}
 
+			isWayland = native.Kind == SdlNativeWindow.Kinds.Wayland;
 			var (width, height) = window.PixelSize;
 			Size = new Vector2( width, height );
-			TryPresenting( Math.Max( width, 1 ), Math.Max( height, 1 ) );
+			if ( !isWayland || window.Visible )
+				TryPresenting( Math.Max( width, 1 ), Math.Max( height, 1 ) );
 		}
 		catch
 		{
@@ -105,7 +108,7 @@ internal sealed class DesktopWindowRenderer : IDesktopWindowRenderer
 		size = new Vector2( width, height );
 		metalLayer?.Fit( window.PixelDensity );
 
-		if ( swapChain is null && Environment.TickCount64 >= retryAt ) TryPresenting( width, height );
+		if ( (!isWayland || window.Visible) && swapChain is null && Environment.TickCount64 >= retryAt ) TryPresenting( width, height );
 		if ( swapChain is not null && !swapChain.Current.IsValid )
 		{
 			try
@@ -135,16 +138,39 @@ internal sealed class DesktopWindowRenderer : IDesktopWindowRenderer
 		ObjectDisposedException.ThrowIf( disposed, this );
 		if ( target is null ) return false;
 		var chain = swapChain;
-		if ( chain is not null )
+		if ( isWayland && !window.Visible )
 		{
-			try
+			chain = null;
+		}
+		else
+		{
+			var width = Math.Max( (int)Size.x, 1 );
+			var height = Math.Max( (int)Size.y, 1 );
+			if ( chain is null && Environment.TickCount64 >= retryAt )
 			{
-				if ( !chain.Acquire( out _ ) ) return false;
+				TryPresenting( width, height );
+				chain = swapChain;
 			}
-			catch ( GpuException error ) when ( !error.IsDeviceLost )
+			if ( chain is not null )
 			{
-				PresentationUnavailable( error );
-				chain = null;
+				try
+				{
+					if ( !chain.Current.IsValid )
+					{
+						if ( presentModeWanted )
+						{
+							chain.SetPresentMode( vsyncWanted ? PresentMode.Fifo : PresentMode.Immediate );
+							presentModeWanted = false;
+						}
+						if ( width != chain.Width || height != chain.Height ) chain.Resize( width, height );
+					}
+					if ( !chain.Acquire( out _ ) ) return false;
+				}
+				catch ( GpuException error ) when ( !error.IsDeviceLost )
+				{
+					PresentationUnavailable( error );
+					chain = null;
+				}
 			}
 		}
 

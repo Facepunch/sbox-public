@@ -874,13 +874,13 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		OnClosing();
 		ReleaseMouseCapture();
 
-		if ( Modal && Handle != IntPtr.Zero ) Sdl.SetWindowModal( Handle, false );
-		if ( Handle != IntPtr.Zero ) Sdl.HideWindow( Handle );
-
 		foreach ( var child in _all.ToArray() )
 		{
 			if ( child.ParentWindow == this || child.Owner == this ) child.Dispose();
 		}
+
+		if ( Modal && Handle != IntPtr.Zero ) Sdl.SetWindowModal( Handle, false );
+		if ( Handle != IntPtr.Zero ) Sdl.HideWindow( Handle );
 
 		_all.Remove( this );
 		AllVersion++;
@@ -976,6 +976,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	public void Hide()
 	{
 		if ( Handle == IntPtr.Zero ) return;
+		_drawnPicture = null;
 		Sdl.HideWindow( Handle );
 	}
 

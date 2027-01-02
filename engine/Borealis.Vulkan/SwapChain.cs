@@ -715,8 +715,11 @@ public sealed unsafe class SwapChain : IDisposable
 
 	void PresentNow( uint imageIndex, SyncPoint drawn )
 	{
-		var waitFirst = PresentWaitsForGpu && drawn.IsValid && ++presentsSinceProbe < PresentWaitProbe;
-		if ( !waitFirst ) presentsSinceProbe = 0;
+		// On Wayland, explicit sync (linux-drm-syncobj-v1) forbids an intervening wl_surface.commit between
+		// set_acquire_point and set_release_point; wait on the submission so the WSI emits them atomically.
+		var wayland = info.Surface.Type == SurfaceSource.Kind.Wayland;
+		var waitFirst = wayland ? drawn.IsValid : PresentWaitsForGpu && drawn.IsValid && ++presentsSinceProbe < PresentWaitProbe;
+		if ( !wayland && !waitFirst ) presentsSinceProbe = 0;
 		if ( waitFirst ) device.WaitFor( drawn, QueueWaitReason.Present );
 		var drawnBefore = !drawn.IsValid || waitFirst || device.IsComplete( drawn );
 

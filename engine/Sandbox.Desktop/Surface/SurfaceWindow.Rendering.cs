@@ -195,12 +195,27 @@ internal partial class SurfaceWindow
 	}
 
 	/// <summary>
+	/// On Wayland, map the window before creating or presenting its swap chain so SDL's show commit
+	/// cannot land inside a Vulkan explicit-sync present.
+	/// </summary>
+	internal static bool ShowsBeforePresent => Sdl.GetCurrentVideoDriver() == "wayland";
+
+	void ShowFirst()
+	{
+		OnFirstShow();
+		IsShown = ShowWindow();
+	}
+
+	/// <summary>
 	/// Draw what was laid out and put it on screen.
 	/// </summary>
 	internal void DrawFrame()
 	{
+		var first = !IsShown;
+		if ( first && ShowsBeforePresent ) ShowFirst();
+
 		// The whole frame on Borealis.Vulkan; without it there's nothing to draw on
-		using ( StartupProfile.Measure( "First render and present", !IsShown ) ) PresentFrame();
+		using ( StartupProfile.Measure( "First render and present", first ) ) PresentFrame();
 		FrameDrawn();
 	}
 
@@ -254,11 +269,7 @@ internal partial class SurfaceWindow
 		// A window is created hidden so the user never sees it blank at the wrong size - the
 		// first drawn frame is when it appears. Anything asked of it before now, like being
 		// maximized, is applied by SDL as it's shown.
-		if ( !IsShown )
-		{
-			OnFirstShow();
-			IsShown = ShowWindow();
-		}
+		if ( !IsShown ) ShowFirst();
 
 		ApplyCursorShape();
 	}
