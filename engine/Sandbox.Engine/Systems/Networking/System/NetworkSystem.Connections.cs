@@ -111,7 +111,7 @@ internal partial class NetworkSystem
 			Host = new ChannelInfo { Id = Connection.Local.Id },
 			HostSteamId = Connection.Local.SteamId,
 			Assigned = new ChannelInfo { Id = channel.Id },
-			IsDeveloperHost = IsDeveloperHost,
+			IsDeveloperHost = IsDeveloperHost || IsLocalProject( Application.GamePackage ),
 			HostMigration = IsHostMigrationEnabled,
 			IsDedicatedServer = Application.IsDedicatedServer,
 			PasswordRequired = NeedsPassword( channel ),
@@ -121,6 +121,12 @@ internal partial class NetworkSystem
 		channel.SendMessage( hello );
 		channel.State = Connection.ChannelState.LoadingServerInformation;
 	}
+
+	/// <summary>
+	/// A game that runs from a project on our disk, like a dedicated server's <c>+game my.sbproj</c>. It might not be published,
+	/// or not with what's in it now, and joining clients get its code and files from us.
+	/// </summary>
+	internal static bool IsLocalProject( Package game ) => game is LocalPackage { IsBuiltIn: false };
 
 	/// <summary>
 	/// Restart the handshaking process. This could be used if the host changed
