@@ -85,6 +85,10 @@ public static partial class AssetSystem
 				if ( asset is null )
 					continue;
 
+				// New ones can't be found by path until the next frame, and whoever's installing this looks for it now
+				if ( FindByPath( fullPath ) is null )
+					UpdateAsset( asset );
+
 				asset.Package = package;
 
 				// update ref version on any assets that depend on this

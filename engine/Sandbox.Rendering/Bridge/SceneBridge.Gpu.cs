@@ -17,6 +17,7 @@ internal sealed partial class SceneBridge
 	static readonly StringToken UberEffectsName = new( "UberEffects" );
 	static readonly StringToken UberSource = new( "ColorBuffer" );
 	static readonly StringToken HdrHeadroomName = new( "HdrHeadroom" );
+	static readonly StringToken OutputDitherFrameName = new( "OutputDitherFrame" );
 
 	// Where a camera's frame in a Borealis.Vulkan window goes, in the dev tools' timings
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings PrepareTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan camera prepare" );
@@ -855,6 +856,8 @@ internal sealed partial class SceneBridge
 		var over = (camera.ClearFlags & ClearFlags.Color) == 0 ? 1 : 0;
 		var uberAttributes = output.UberAttributes ??= RenderAttributes.CreateManaged();
 		uberAttributes.Clear();
+		var dither = encode && BorealisVulkanWindow.Drawing is not null && gpuView.Target?.ColorTarget is { ImageFormat: ImageFormat.RGBA8888 };
+		var ditherFrame = dither ? (int)(Application.FrameCount % 64) : -1;
 		var effects = uberMaterial is null ? UberPostEffect.None : SceneCamera.OutputPostProcess( plan, uberAttributes );
 		plan.OutputEffects = effects;
 		if ( effects != UberPostEffect.None )
@@ -866,6 +869,7 @@ internal sealed partial class SceneBridge
 			uberAttributes.Set( FlipXName, flipX );
 			uberAttributes.Set( FlipYName, flipY );
 			uberAttributes.Set( HdrHeadroomName, frame.HdrHeadroom );
+			uberAttributes.Set( OutputDitherFrameName, ditherFrame );
 			uberAttributes.SetCombo( OverName, over );
 			BorealisVulkanFrame.SetViewTextures( uberAttributes );
 			var uberTimed = Gpu?.BeginTimed( "Output uber post" ) ?? default;
@@ -875,7 +879,7 @@ internal sealed partial class SceneBridge
 		}
 
 		// A frame of one colour (BorealisVulkanFrame.Uniform) copied plainly over the whole output: the output is cleared to what the
-		// copy would write, the colour as the float frame stores it, encoded as the copy encodes it. Blended over what's there,
+		// copy would write, the colour as the float frame stores it, encoded as the copy encodes it, undithered. Blended over what's there,
 		// only an opaque one, which replaces it exactly
 		if ( frame.Uniform is { } uniform && !gpuView.SrgbWrite && FillsOutput() && (over == 0 || (float)(Half)uniform.a >= 1.0f) )
 		{
@@ -889,6 +893,7 @@ internal sealed partial class SceneBridge
 		copyAttributes.Set( CopySource, frame.Color );
 		copyAttributes.Set( FlipXName, flipX );
 		copyAttributes.Set( FlipYName, flipY );
+		copyAttributes.Set( OutputDitherFrameName, ditherFrame );
 		copyAttributes.SetCombo( SrgbTransfer, encode ? 1 : 0 );
 		copyAttributes.SetCombo( OverName, over );
 		var timed = Gpu?.BeginTimed( "Output copy" ) ?? default;

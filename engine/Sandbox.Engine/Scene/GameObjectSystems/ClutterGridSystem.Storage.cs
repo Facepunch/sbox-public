@@ -12,6 +12,8 @@ public sealed partial class ClutterGridSystem
 	public sealed class ClutterStorage : BlobData, IBlobReferences
 	{
 		public override int Version => 2;
+		internal override bool InWorldSpace => true;
+		internal override bool IsEmpty => TotalCount == 0;
 
 		public record struct Instance( Vector3 Position, Rotation Rotation, float Scale = 1f, bool EnablePhysics = true );
 

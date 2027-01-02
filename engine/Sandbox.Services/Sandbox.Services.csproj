@@ -9,6 +9,7 @@
 		<Version>1.0.6</Version>
 		<Authors>facepunch, garry</Authors>
 		<Company>facepunch</Company>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	</PropertyGroup>
 
 	<ItemGroup>

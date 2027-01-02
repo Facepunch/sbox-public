@@ -189,6 +189,23 @@ public class CodeGeneratorTests
 		StringAssert.Contains( dependencies.ToString(), "org.external" );
 	}
 
+	[TestMethod]
+	public async Task LineBreaksInSummariesParse()
+	{
+		var generator = CreateGenerator();
+		generator.AddFile( "Docs.cs", """
+			/// <summary>
+			/// One<br/><b>two</b>
+			/// </summary>
+			public class Docs { }
+			""" );
+
+		var result = await generator.GenerateAsync();
+		var description = Assembly.Load( Emit( result ) ).GetType( "Docs" ).GetCustomAttribute<DescriptionAttribute>().Value;
+		Assert.AreEqual( "One<br/><b>two</b>", description );
+		Assert.AreEqual( 3, Sandbox.Html.INode.Parse( description ).Children.Count() );
+	}
+
 	/// <summary>
 	/// Breen supplies plain summaries while codegen retains parameter and return descriptions.
 	/// </summary>

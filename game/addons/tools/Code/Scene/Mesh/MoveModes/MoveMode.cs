@@ -115,13 +115,13 @@ public abstract class MoveMode
 
 		if ( closestVertex.IsValid() )
 		{
-			DrawVertexIndicator( "VertexSnapTarget", closestVertex.PositionWorld, gizmoSize, Color.Green, drawSprite: true );
+			DrawVertexIndicator( "VertexSnapTarget", closestVertex.PositionWorld, gizmoSize, EditorPreferences.MeshOverlays.SnapTarget, drawSprite: true );
 			return closestVertex.PositionWorld;
 		}
 
 		var nearbyVertex = tool.MeshTrace.GetClosestVertex( 50, out _, moving );
 		if ( nearbyVertex.IsValid() && Vector3.DistanceBetween( nearbyVertex.PositionWorld, tool.Pivot.Position ) > 5f )
-			DrawVertexIndicator( "VertexNearby", nearbyVertex.PositionWorld, gizmoSize, Color.Red );
+			DrawVertexIndicator( "VertexNearby", nearbyVertex.PositionWorld, gizmoSize, EditorPreferences.MeshOverlays.NearbyVertex );
 
 		return null;
 	}

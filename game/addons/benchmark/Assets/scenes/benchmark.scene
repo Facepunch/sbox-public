@@ -108,6 +108,7 @@
 						"scenes/rendering.postprocess.ssr.scene",
 						"scenes/rendering.sprites.scene",
 						"scenes/rendering.terrain.scene",
+						"scenes/rendering.terrainrough.scene",
 						"scenes/rendering.ui.scene",
 						"scenes/rendering.ui.text.scene"
 					]

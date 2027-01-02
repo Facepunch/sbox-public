@@ -65,10 +65,10 @@ internal sealed partial class GraphNode
 			includes.Add( path );
 			code = end < 0 ? "" : code[(end + 1)..].TrimStart();
 		}
-		var match = Regex.Match( code, @"^\s*(void|float[234]?|int[23]?)\s+([a-zA-Z_]\w*)\s*\(([^()]*)\)\s*\{(.*)\}\s*$",
+		var match = Regex.Match( code, @"^\s*(void|bool|float[234]?|int[23]?)\s+([a-zA-Z_]\w*)\s*\(([^()]*)\)\s*\{(.*)\}\s*$",
 			RegexOptions.Singleline | RegexOptions.NonBacktracking );
 		if ( !match.Success || code.Contains( '#' ) )
-			throw new ArgumentException( "Supply one Slang function returning void, float through float4 or int through int3. Only #include directives above the function are supported." );
+			throw new ArgumentException( "Supply one Slang function returning void, bool, float through float4 or int through int3. Only #include directives above the function are supported." );
 		var body = match.Groups[4].Value.Trim();
 		int depth = 0;
 		foreach ( var c in body )
@@ -97,8 +97,8 @@ internal sealed partial class GraphNode
 				continue;
 			}
 			if ( result != "void" ) throw new ArgumentException( "Use void as the return type when declaring out parameters." );
-			if ( type == "bool" || type.StartsWith( "Texture", StringComparison.Ordinal ) )
-				throw new ArgumentException( "Outputs must be float through float4 or int through int3." );
+			if ( type.StartsWith( "Texture", StringComparison.Ordinal ) )
+				throw new ArgumentException( "Outputs must be bool, float through float4 or int through int3." );
 			outputs.Add( (name, Width( type ), Kind( type )) );
 		}
 		if ( outputs.Count > 0 ) CheckOutputWrites( body, outputs );
@@ -122,14 +122,18 @@ internal sealed partial class GraphNode
 		};
 
 		static int Width( string type ) => char.IsDigit( type[^1] ) ? type[^1] - '0' : 1;
-		static NumberKind Kind( string type ) => type.StartsWith( "int", StringComparison.Ordinal ) ? NumberKind.Int : NumberKind.Float;
+		static NumberKind Kind( string type ) => type switch
+		{
+			"bool" => NumberKind.Bool,
+			"int" or "int2" or "int3" => NumberKind.Int,
+			_ => NumberKind.Float
+		};
 		static ShaderInput Input( string type, string name )
 		{
 			if ( type == "bool" ) return new( name, 1 ) { Kind = NumberKind.Bool, Description = "Zero is false. Any other value is true." };
 			if ( type.StartsWith( "Texture", StringComparison.Ordinal ) )
-				return new( name, 0, "" )
+				return ShaderInput.Texture( name, Enum.Parse<ShaderTextureType>( type ) ) with
 				{
-					TextureKind = NodeCatalog.ImageKind( type ), IsRequired = true,
 					Description = $"Connect a {type} Texture output. Previews use the source texture before material processing."
 				};
 			var width = Width( type );

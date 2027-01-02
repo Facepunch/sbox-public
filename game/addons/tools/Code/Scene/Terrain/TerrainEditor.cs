@@ -1,5 +1,3 @@
-﻿using Sandbox.UI;
-
 namespace Editor.TerrainEditor;
 
 /// <summary>
@@ -10,7 +8,7 @@ namespace Editor.TerrainEditor;
 [Icon( "landscape" )]
 [Alias( "terrain" )]
 [Group( "Scene" )]
-public partial class TerrainEditorTool : EditorTool
+public class TerrainEditorTool : EditorTool
 {
 	public override IEnumerable<EditorTool> GetSubtools()
 	{
@@ -20,12 +18,21 @@ public partial class TerrainEditorTool : EditorTool
 		yield return new NoiseTool( this );
 		yield return new PaintTextureTool( this );
 		yield return new HoleTool( this );
-		// yield return new SetHeightTool();
+		yield return new RampTool( this );
+		yield return new ErodeTool( this );
+		yield return new StampTool( this );
+		yield return new RegionTool( this );
 	}
 
 	public static BrushList BrushList { get; set; } = new();
 	public static Brush Brush => BrushList.Selected;
 	public BrushSettings BrushSettings { get; private set; } = new();
+
+	/// <summary>The terrain being edited.</summary>
+	public Terrain Terrain => GetSelectedComponent<Terrain>();
+
+	/// <summary>The largest brush radius worth having on a terrain, which covers half its width.</summary>
+	internal static int MaxBrushSize( Terrain terrain ) => (int)MathF.Max( 2048, (terrain?.Storage?.TerrainSize ?? 0) / 4 );
 
 	BrushPreviewSceneObject _previewObject;
 	public override Widget CreateShortcutsWidget() => new TerrainToolShortcutsWidget();
@@ -42,8 +49,15 @@ public partial class TerrainEditorTool : EditorTool
 			var first = Scene.Get<Terrain>();
 			if ( first.IsValid() ) Selection.Add( first.GameObject );
 		}
+	}
 
-		LoadToolbarCookies();
+	bool _capsLockHeld;
+
+	public override void OnUpdate()
+	{
+		var held = Application.IsKeyDown( KeyCode.CapsLock );
+		if ( held && !_capsLockHeld ) BrushSettings.Outline = !BrushSettings.Outline;
+		_capsLockHeld = held;
 	}
 
 	public override void OnDisabled()
@@ -62,136 +76,16 @@ public partial class TerrainEditorTool : EditorTool
 	/// </summary>
 	public override Widget CreateToolSidebar()
 	{
-		var sidebar = new ToolSidebarWidget();
+		if ( CurrentTool is RegionTool ) return Sidebar( new TerrainRegionSidebar( this ) );
+		return CurrentTool is BaseBrushTool tool ? Sidebar( new TerrainSidebar( this, tool ) ) : null;
+	}
 
-		var info = CurrentTool is not null ? DisplayInfo.For( CurrentTool ) : default;
-		var title = string.IsNullOrEmpty( info.Name ) ? "Brush Settings" : info.Name;
-		var icon = string.IsNullOrEmpty( info.Icon ) ? "brush" : info.Icon;
-		sidebar.AddTitle( title, icon );
-
-		// Brush Type
-		{
-			var group = sidebar.AddGroup( "Brush Type" );
-			group.Add( new BrushPreviewWidget( sidebar ) );
-		}
-
-		// Brush Properties
-		ControlSheetRow opacityRow;
-		{
-			var group = sidebar.AddGroup( "Brush Properties" );
-
-			var so = BrushSettings.GetSerialized();
-			group.Add( ControlSheetRow.Create( so.GetProperty( nameof( BrushSettings.Size ) ) ) );
-
-			opacityRow = ControlSheetRow.Create( so.GetProperty( nameof( BrushSettings.Opacity ) ) );
-			group.Add( opacityRow );
-			var rot = group.Add( ControlSheetRow.Create( so.GetProperty( nameof( BrushSettings.Rotation ) ) ) );
-			rot.Enabled = !BrushSettings.RandomRotation;
-			var rndRot = group.Add( ControlSheetRow.Create( so.GetProperty( nameof( BrushSettings.RandomRotation ) ) ) );
-			group.Add( ControlSheetRow.Create( so.GetProperty( nameof( BrushSettings.ShowGridPreview ) ) ) );
-
-			var simple = this.GetSerialized();
-			simple.OnPropertyChanged += _ => SaveSimpleBrush();
-			group.Add( ControlSheetRow.Create( simple.GetProperty( nameof( SimpleBrushMode ) ) ) );
-
-			// Flatten only option, the sidebar is rebuilt whenever the subtool changes
-			if ( CurrentTool is FlattenTool flatten )
-			{
-				var flattenSo = flatten.GetSerialized();
-				group.Add( ControlSheetRow.Create( flattenSo.GetProperty( nameof( FlattenTool.AlignToSurface ) ) ) );
-			}
-
-			so.OnPropertyChanged += ( prop ) =>
-			{
-				if ( prop?.Name == nameof( BrushSettings.RandomRotation ) && rot.IsValid() )
-					rot.Enabled = !BrushSettings.RandomRotation;
-			};
-		}
-
-		// Paint-only sections — hidden unless PaintTextureTool is active
-		var sidebarStretch = new Widget( sidebar ) { VerticalSizeMode = SizeMode.Flexible };
-		var paintOnlySection = new PaintOnlySectionWidget( this, opacityRow, sidebarStretch );
-		{
-			// Material selection
-			var terrain = GetSelectedComponent<Terrain>() ?? Scene.Get<Terrain>();
-
-			if ( terrain.IsValid() )
-			{
-				var group = ToolSidebarWidget.CreateGroupWidget( "Materials", SizeMode.Flexible );
-				paintOnlySection.Layout.Add( group, 1 );
-
-				var materialList = new TerrainMaterialList( paintOnlySection, terrain );
-				materialList.ItemSize += 24;
-				materialList.BuildItems();
-				group.ContentLayout.Add( materialList, 1 );
-
-				var hlayout = group.ContentLayout.AddRow();
-				hlayout.Spacing = 8;
-				hlayout.AddStretchCell();
-
-				var newTerrainMat = new Button( "New Terrain Material" );
-				newTerrainMat.Clicked += () => NewTerrainMaterial( terrain, materialList );
-
-				var cloudMats = new Button( "Browse", "cloud" );
-				cloudMats.Clicked += () =>
-				{
-					var picker = AssetPicker.Create( null, AssetType.FromExtension( "tmat" ) );
-					picker.OnAssetPicked = x =>
-					{
-						var material = x.First().LoadResource<TerrainMaterial>();
-						terrain.Storage.Materials.Add( material );
-						terrain.UpdateMaterialsBuffer();
-						materialList?.BuildItems();
-					};
-					picker.Show();
-				};
-
-				hlayout.Add( cloudMats );
-				hlayout.Add( newTerrainMat, 1 );
-			}
-
-			sidebar.Layout.Add( paintOnlySection, 1 );
-			sidebar.Layout.Add( sidebarStretch, 1 );
-		}
-
-		SetOpacityToolTip( opacityRow );
-
-		sidebar.AddShortcuts(
-			("Adjust Size", "Shift+MMB ↔"),
-			("Adjust Opacity", "Shift+MMB ↕"),
-			("Rotate", "CTRL+MMB ↔"),
-			("Switch brush preview", "Capslock")
-			);
-
+	static Widget Sidebar( Sandbox.UI.Panel panel )
+	{
+		var sidebar = new Widget { Layout = Layout.Column() };
+		sidebar.Layout.Add( new PanelWidget( sidebar, panel, "/styles/terrain.scss", fitHeight: true ) );
+		sidebar.Layout.AddStretchCell();
 		return sidebar;
-	}
-
-	static void NewTerrainMaterial( Terrain terrain, TerrainMaterialList materialList )
-	{
-		var filepath = EditorUtility.SaveFileDialog( "Create Terrain Material", "tmat", $"{Project.Current.GetAssetsPath()}/" );
-		if ( filepath is null ) return;
-
-		var asset = AssetSystem.CreateResource( "tmat", filepath );
-
-		if ( !asset.TryLoadResource<TerrainMaterial>( out var material ) )
-			return;
-
-		asset.Compile( true );
-		MainAssetBrowser.Instance?.Local.UpdateAssetList();
-
-		terrain.Storage.Materials.Add( material );
-		terrain.UpdateMaterialsBuffer();
-		materialList.BuildItems();
-
-		asset.OpenInEditor();
-	}
-
-	internal static void SetOpacityToolTip( ControlSheetRow row )
-	{
-		var tip = "Controls how strongly the selected material is painted";
-		row.Enabled = true;
-		row.ToolTip = tip;
-		row.ControlWidget.ToolTip = tip;
 	}
 
 	public void DrawBrushPreview( Transform transform, Terrain terrain = null )
@@ -340,309 +234,6 @@ public partial class TerrainEditorTool : EditorTool
 	} );
 }
 
-/// <summary>
-/// Container that shows/hides itself based on whether PaintTextureTool is the active subtool.
-/// </summary>
-internal class PaintOnlySectionWidget : Widget
-{
-	readonly TerrainEditorTool _tool;
-	readonly ControlSheetRow _opacityRow;
-	readonly Widget _sidebarStretch;
-
-	public PaintOnlySectionWidget( TerrainEditorTool tool, ControlSheetRow opacityRow, Widget sidebarStretch ) : base( null )
-	{
-		_tool = tool;
-		_opacityRow = opacityRow;
-		_sidebarStretch = sidebarStretch;
-		Layout = Layout.Column();
-		Layout.Spacing = 2;
-		VerticalSizeMode = SizeMode.Flexible;
-	}
-
-	[EditorEvent.Frame]
-	void Tick()
-	{
-		bool isPaint = _tool.CurrentTool is PaintTextureTool;
-		Hidden = !isPaint;
-
-		if ( _sidebarStretch.IsValid() )
-			_sidebarStretch.Hidden = isPaint;
-
-		if ( !_opacityRow.IsValid() ) return;
-
-		if ( !isPaint )
-		{
-			_opacityRow.Enabled = true;
-			_opacityRow.ToolTip = "";
-			if ( _opacityRow.ControlWidget.IsValid() ) _opacityRow.ControlWidget.ToolTip = "";
-		}
-		else
-		{
-			TerrainEditorTool.SetOpacityToolTip( _opacityRow );
-		}
-	}
-}
-
-/// <summary>
-/// Widget that shows the currently selected brush and opens a popup picker
-/// </summary>
-internal class BrushPreviewWidget : Widget
-{
-	public BrushPreviewWidget( Widget parent ) : base( parent )
-	{
-		MinimumSize = new( 32, 32 );
-		MaximumSize = new( 48, 48 );
-
-		Cursor = CursorShape.Finger;
-	}
-
-	protected override void OnPaint()
-	{
-		base.OnPaint();
-
-		Paint.Antialiasing = true;
-		Paint.ClearPen();
-		Paint.DrawRect( LocalRect );
-
-		var pixmap = TerrainEditorTool.Brush.Pixmap;
-		if ( pixmap != null )
-		{
-			Paint.Draw( LocalRect.Contain( pixmap.Size ), pixmap );
-		}
-	}
-
-	protected override void OnMouseClick( MouseEvent e )
-	{
-		var popup = new PopupWidget( null );
-		popup.Position = Application.CursorPosition;
-		popup.Visible = true;
-		popup.Layout = Layout.Column();
-		popup.Layout.Margin = 10;
-		popup.MaximumSize = new Vector2( 300, 150 );
-
-		var list = new BrushListWidget();
-		list.BrushSelected += () =>
-		{
-			popup.Close();
-			Update();
-		};
-		popup.Layout.Add( list );
-	}
-
-	[EditorEvent.Frame]
-	public void UpdatePreview()
-	{
-		Update();
-	}
-}
-
-/// <summary>
-/// Button that shows the currently selected material and opens a popup picker
-/// </summary>
-internal class TerrainMaterialButton : Widget
-{
-	Terrain Terrain;
-
-	public TerrainMaterialButton( Widget parent, Terrain terrain ) : base( parent )
-	{
-		Terrain = terrain;
-		MinimumSize = new( 200, 64 );
-		Cursor = CursorShape.Finger;
-	}
-
-	protected override void OnPaint()
-	{
-		base.OnPaint();
-
-		Paint.Antialiasing = true;
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.ControlBackground );
-		Paint.DrawRect( LocalRect, Theme.ControlRadius );
-
-		var selectedIndex = PaintTextureTool.SplatChannel;
-		if ( selectedIndex >= 0 && selectedIndex < Terrain.Storage?.Materials?.Count )
-		{
-			var material = Terrain.Storage.Materials[selectedIndex];
-			var asset = AssetSystem.FindByPath( material.ResourcePath );
-
-			if ( asset is not null )
-			{
-				// Draw thumbnail on left side
-				var thumbRect = new Rect( LocalRect.Left + 4, LocalRect.Top + 4, 56, 56 );
-				var pixmap = asset.GetAssetThumb();
-				Paint.Draw( thumbRect, pixmap );
-
-				// Draw index badge
-				var badgeRect = new Rect( thumbRect.Left + 2, thumbRect.Top + 2, 20, 20 );
-				Paint.SetBrush( Theme.ControlBackground.WithAlpha( 0.8f ) );
-				Paint.DrawRect( badgeRect, 4 );
-
-				Paint.SetPen( Theme.TextHighlight );
-				Paint.SetDefaultFont( 9, 600 );
-				Paint.DrawText( badgeRect, $"{selectedIndex}", TextFlag.Center );
-
-				// Draw material name on right side
-				var textRect = new Rect( thumbRect.Right + 8, LocalRect.Top, LocalRect.Right - thumbRect.Right - 12, LocalRect.Height );
-				Paint.SetPen( Theme.Text );
-				Paint.SetDefaultFont( 11 );
-				Paint.DrawText( textRect, material.ResourceName, TextFlag.LeftCenter );
-			}
-		}
-		else
-		{
-			// No material selected
-			Paint.SetPen( Theme.Text.WithAlpha( 0.5f ) );
-			Paint.SetDefaultFont( 11 );
-			Paint.DrawText( LocalRect, "Click to select material", TextFlag.Center );
-		}
-	}
-
-	protected override void OnMouseClick( MouseEvent e )
-	{
-		if ( Terrain?.Storage?.Materials is null )
-			return;
-
-		var popup = new PopupWidget( null );
-		popup.Position = Application.CursorPosition;
-		popup.Visible = true;
-		popup.Layout = Layout.Column();
-		popup.Layout.Margin = 10;
-		popup.Layout.Spacing = 4;
-		popup.MinimumSize = new Vector2( 300, 300 );
-		popup.MaximumSize = new Vector2( 400, 600 );
-
-		var materialGrid = new TerrainMaterialGridView( popup, Terrain );
-		materialGrid.ItemSelected += ( obj ) =>
-		{
-			popup.Close();
-			Update();
-		};
-		popup.Layout.Add( materialGrid, 1 );
-	}
-
-	[EditorEvent.Frame]
-	public void UpdatePreview()
-	{
-		Update();
-	}
-}
-
-/// <summary>
-/// Grid view for terrain materials in the sidebar
-/// </summary>
-internal class TerrainMaterialGridView : ListView
-{
-	Terrain Terrain;
-
-	public TerrainMaterialGridView( Widget parent, Terrain terrain ) : base( parent )
-	{
-		Terrain = terrain;
-
-		ItemSelected = OnItemClicked;
-		ItemActivated = OnItemDoubleClicked;
-		ItemSpacing = 4;
-		MinimumHeight = 200;
-
-		ItemSize = new Vector2( 68, 68 + 16 );
-		ItemAlign = Sandbox.UI.Align.FlexStart;
-
-		BuildItems();
-		UpdateSelection();
-	}
-
-	protected void OnItemClicked( object value )
-	{
-		if ( value is not TerrainMaterial material )
-			return;
-
-		PaintTextureTool.SplatChannel = Terrain.Storage.Materials.IndexOf( material );
-	}
-
-	protected void OnItemDoubleClicked( object obj )
-	{
-		if ( obj is not TerrainMaterial entry ) return;
-		var asset = AssetSystem.FindByPath( entry.ResourcePath );
-		asset?.OpenInEditor();
-	}
-
-	public void BuildItems()
-	{
-		if ( Terrain?.Storage?.Materials is null )
-			return;
-
-		SetItems( Terrain.Storage.Materials.Cast<object>().ToList() );
-	}
-
-	protected override void PaintItem( VirtualWidget item )
-	{
-		var rect = item.Rect.Shrink( 0, 0, 0, 16 );
-
-		if ( item.Object is not TerrainMaterial material )
-			return;
-
-		var asset = AssetSystem.FindByPath( material.ResourcePath );
-
-		if ( asset is null )
-		{
-			Paint.SetDefaultFont();
-			Paint.SetPen( Color.Red );
-			Paint.DrawText( item.Rect.Shrink( 2 ), "<ERROR>", TextFlag.Center );
-			return;
-		}
-
-		// Draw selection/hover background
-		if ( item.Selected || Paint.HasMouseOver )
-		{
-			Paint.SetBrush( item.Selected ? Theme.SelectedBackground : Color.White.WithAlpha( 0.06f ) );
-			Paint.ClearPen();
-			Paint.DrawRect( item.Rect, 4 );
-		}
-
-		// Draw thumbnail
-		var pixmap = asset.GetAssetThumb();
-		Paint.Draw( rect.Shrink( 2 ), pixmap );
-
-		// Draw index badge in top-left corner
-		var itemIndex = Terrain.Storage.Materials.IndexOf( material );
-		var badgeRect = new Rect( item.Rect.Left + 4, item.Rect.Top + 4, 24, 24 );
-		Paint.SetBrush( Theme.ControlBackground.WithAlpha( 0.8f ) );
-		Paint.DrawRect( badgeRect, 4 );
-
-		Paint.SetPen( item.Selected ? Theme.TextSelected : Theme.Text );
-		Paint.SetDefaultFont( 10, 600 );
-		Paint.DrawText( badgeRect, $"{itemIndex}", TextFlag.Center );
-
-		// Draw material name at bottom
-		Paint.SetDefaultFont();
-		Paint.SetPen( Theme.Text );
-		Paint.DrawText( item.Rect.Shrink( 2 ), material.ResourceName, TextFlag.CenterBottom );
-	}
-
-	protected override void OnPaint()
-	{
-		Paint.ClearPen();
-		Paint.SetBrush( Theme.ControlBackground );
-		Paint.DrawRect( LocalRect, 4 );
-
-		base.OnPaint();
-	}
-
-	// Update selection when PaintTextureTool.SplatChannel changes
-	[EditorEvent.Frame]
-	public void UpdateSelection()
-	{
-		if ( Terrain?.Storage?.Materials is null )
-			return;
-
-		var selectedIndex = PaintTextureTool.SplatChannel;
-		if ( selectedIndex >= 0 && selectedIndex < Terrain.Storage.Materials.Count )
-		{
-			var material = Terrain.Storage.Materials[selectedIndex];
-			SelectItem( material );
-		}
-	}
-}
-
 file class TerrainToolShortcutsWidget : Widget
 {
 	[Shortcut( "tools.terrain.raise-lower", "1", typeof( SceneViewWidget ) )]
@@ -657,4 +248,12 @@ file class TerrainToolShortcutsWidget : Widget
 	public void ActivatePaintTextureTool() => EditorToolManager.SetSubTool( nameof( PaintTextureTool ) );
 	[Shortcut( "tools.terrain.hole", "6", typeof( SceneViewWidget ) )]
 	public void ActivateHoleTool() => EditorToolManager.SetSubTool( nameof( HoleTool ) );
+	[Shortcut( "tools.terrain.ramp", "7", typeof( SceneViewWidget ) )]
+	public void ActivateRampTool() => EditorToolManager.SetSubTool( nameof( RampTool ) );
+	[Shortcut( "tools.terrain.erode", "8", typeof( SceneViewWidget ) )]
+	public void ActivateErodeTool() => EditorToolManager.SetSubTool( nameof( ErodeTool ) );
+	[Shortcut( "tools.terrain.stamp", "9", typeof( SceneViewWidget ) )]
+	public void ActivateStampTool() => EditorToolManager.SetSubTool( nameof( StampTool ) );
+	[Shortcut( "tools.terrain.regions", "0", typeof( SceneViewWidget ) )]
+	public void ActivateRegionTool() => EditorToolManager.SetSubTool( nameof( RegionTool ) );
 }

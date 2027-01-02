@@ -1,0 +1,17 @@
+{
+  "AlbedoImage": "materials/sbox/terrain/cliff/cliff_rock_b_color.png",
+  "RoughnessImage": "materials/sbox/terrain/cliff/cliff_rock_b_rough.png",
+  "NormalImage": "materials/sbox/terrain/cliff/cliff_rock_b_normal.png",
+  "HeightImage": "materials/sbox/terrain/cliff/cliff_rock_b_height.png",
+  "AOImage": "materials/sbox/terrain/cliff/cliff_rock_b_ao.png",
+  "UVScale": 12,
+  "Metalness": 0,
+  "NormalStrength": 1,
+  "HeightBlendStrength": 1.5,
+  "DisplacementScale": 8,
+  "NoTiling": true,
+  "FarDetail": true,
+  "Surface": "surfaces/default.surface",
+  "__references": [],
+  "__version": 0
+}

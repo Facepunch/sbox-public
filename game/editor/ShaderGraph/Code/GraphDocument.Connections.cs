@@ -111,12 +111,12 @@ internal sealed partial class GraphDocument
 		if ( ResolveOutput( sourceNode, ref output, !restoreExisting, out var origin ) is {} sourceError )
 			return sourceError;
 
-		var resource = SourceTextureKind( sourceNode, output );
+		var resource = SourceTextureKind( sourceNode, output, out var unbound );
 		var texture = destination.Parameter( input );
 		if ( model.Kind == "Reroute" && !RerouteDestinations.TryGetValue( model, out texture ) )
 			return SourceError( sourceNode, output, model, input );
 
-		if ( texture?.TextureKind != null && resource != texture.TextureKind )
+		if ( !unbound && texture?.TextureKind != null && resource != texture.TextureKind )
 			return $"Connect the Texture output of a {texture.SlangType} node.";
 		if ( resource != null && texture?.TextureKind == null ) return "Use Result for sampled colors. Texture connects to texture inputs.";
 		var limit = WidthLimit( model, input );
@@ -134,21 +134,37 @@ internal sealed partial class GraphDocument
 	internal string InputTextureKind( GraphNode node, string input ) =>
 		node.Kind == "Reroute" ? RerouteDestinations.GetValueOrDefault( node )?.TextureKind : Describe( node )?.Parameter( input )?.TextureKind;
 
-	internal string SourceTextureKind( GraphNode node, string output )
+	internal string SourceTextureKind( GraphNode node, string output ) => SourceTextureKind( node, output, out _ );
+
+	private string SourceTextureKind( GraphNode node, string output, out bool unbound )
+	{
+		var kind = ConnectedTextureKind( node, output, out var empty );
+		unbound = false;
+		if ( empty == null ) return kind;
+
+		unbound = !RerouteDestinations.TryGetValue( empty, out var input );
+		return input?.TextureKind;
+	}
+
+	private string ConnectedTextureKind( GraphNode node, string output, out GraphNode empty )
 	{
 		// A damaged asset can contain a cycle.
 		for ( int i = 0; node?.Kind == "Reroute" && i < byId.Count; i++ )
 		{
-			if ( node.Source( "Input" ) is not {} wire ) return null;
+			if ( node.Source( "Input" ) is not { } wire )
+			{
+				empty = node;
+				return null;
+			}
 			node = FindNodeOrDefault( wire.Node );
 			output = wire.Output;
 		}
 
-		return node != null && (output == "Texture" || node.Kind is "SubgraphNode" or "SubgraphInput")
-			? Describe( node )?.TextureOutput( output ) : null;
+		empty = null;
+		return node?.Kind is null or "Reroute" ? null : Describe( node )?.TextureOutput( output );
 	}
 
-	// Replacing a reroute's input must still satisfy the sockets at the end of the chain.
+	// The first consumer constrains the whole reroute chain, even before a source is connected.
 	// Build once for hover and drop. An entry with no texture constraint is a numeric input.
 	private Dictionary<GraphNode, ShaderInput> rerouteDestinations;
 	private Dictionary<GraphNode, ShaderInput> RerouteDestinations

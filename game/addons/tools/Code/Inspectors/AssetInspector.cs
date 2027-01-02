@@ -246,6 +246,10 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 
 	public bool ConfirmClose( Action onClose )
 	{
+		// Nothing left to save to
+		if ( Asset.IsDeleted )
+			return true;
+
 		var generic = !Asset.TryLoadResource<GameResource>( out var gameResource ) || !gameResource.HasUnsavedChanges;
 		if ( generic && !Asset.HasUnsavedChanges )
 			return true;

@@ -18,7 +18,7 @@ internal sealed partial class SurfaceCompiler
 	internal GraphShader BuildLivePreview( string node, string port )
 	{
 		if ( Sky ) return BuildPreview( node, port );
-		Program = new( NodeCatalog.Preview( PostProcess ).Value, node == null ? settings.Blend : BlendMode.Opaque );
+		Program = new( NodeCatalog.Preview( PostProcess ).Value );
 		return BuildPreview( node, port );
 	}
 
@@ -27,9 +27,9 @@ internal sealed partial class SurfaceCompiler
 	/// an operation and its operands, or a constant in the second texel.
 	/// An unsupported operation or a full register file selects ordinary compilation.
 	/// </summary>
-	internal sealed class PreviewProgram( PreviewKernel kernel, BlendMode blend, PreviewProgram surface = null )
+	internal sealed class PreviewProgram( PreviewKernel kernel, PreviewProgram surface = null )
 	{
-		public BlendMode Blend => blend;
+		public BlendMode Blend { get; private set; }
 		public GraphShader Shader => kernel.Shader;
 
 		public struct Row
@@ -164,7 +164,7 @@ internal sealed partial class SurfaceCompiler
 		private readonly List<Step> body = surface == null ? null : new();
 		private int returnSlot;
 
-		public PreviewProgram Function() => new( kernel, blend, surface ?? this );
+		public PreviewProgram Function() => new( kernel, surface ?? this );
 
 		private int Local( Step step )
 		{
@@ -278,11 +278,14 @@ internal sealed partial class SurfaceCompiler
 						return Call( width );
 					case "VertexColor":
 						return Emit( width == 1 ? "VertexAlpha" : key, width );
+					case "VertexPaint":
+						return Emit( key + output, width );
 					case "Depth":
 						return Emit( key, width, [Input( "UV", "ScreenPosition", 2 ), Option( CameraNodes.DepthUnits.Name )] );
 					case "LinearDepth":
 						return Emit( key, width, [Input( "UV", "ScreenPosition", 2 )] );
 					case "SceneColor":
+						if ( output != "Result" ) return Emit( "Component", 1, [Emit( "SceneSize", 4 ), 0, 0, SceneSizeChannel( output )] );
 						return Emit( key, width, [Input( "Coords", "SceneUV", 2 ), Option( SceneAddressModes[0].Name ), Option( SceneAddressModes[1].Name )] );
 					case "ColorRamp":
 						return Emit( key, width, [Operand( RampFactor ), Option( "Gradient" )] );
@@ -435,8 +438,9 @@ internal sealed partial class SurfaceCompiler
 			}
 		}
 
-		public bool Finish( bool lit )
+		public bool Finish( bool lit, BlendMode blend = BlendMode.Opaque )
 		{
+			Blend = blend;
 			// Zero selects unlit. Lit surfaces store the normal register plus one.
 			if ( lit ) rows[0].Value.w++;
 			// Zero disables cutout coverage while preserving the output's opacity.

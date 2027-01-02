@@ -142,6 +142,7 @@ public sealed partial class ShaderGraphWindow
 	{
 		private readonly GraphPage page;
 		private UI.Form details, surface;
+		private Panel blendRow;
 
 		internal NodeHeading Heading => details?.Children.OfType<NodeHeading>().FirstOrDefault();
 		internal InspectorText PendingText { get; set; }
@@ -200,13 +201,14 @@ public sealed partial class ShaderGraphWindow
 
 		// Only the heading and repair actions depend on the selection. Keep the
 		// native enum controls bound to the document, even across shading edits.
-		internal void PrepareSurface() => surface ??= AddChild( SurfaceForm( page ) );
+		internal void PrepareSurface() => surface ??= AddChild( SurfaceForm( page, out blendRow ) );
 
 		private void ShowSurface( bool show )
 		{
 			if ( show )
 			{
 				PrepareSurface();
+				blendRow.Style.Display = page.Document.RequiresTranslucency ? DisplayMode.None : DisplayMode.Flex;
 				SetChildIndex( details, 0 );
 			}
 			if ( surface != null ) surface.Style.Display = show ? DisplayMode.Flex : DisplayMode.None;
@@ -264,7 +266,7 @@ public sealed partial class ShaderGraphWindow
 			code.Multiline = true;
 			code.Property = EditorTypeLibrary.CreateProperty( "Slang", () => model.Slang,
 				source => page.Run( () => page.Edit( "Edit Slang", () => model.SetSlang( document, source ), model.Id, "Slang" ) ) );
-			code.OnTooltip = panel => GraphTooltip.Show( panel, "Slang", "In surface and sky graphs, place #include \"includes/file.slangh\" above your function. Return float through float4 or use void with named outputs, e.g. void Split(float3 Color, out float R, out float2 GB). Inputs also accept bool, Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.", "string" );
+			code.OnTooltip = panel => GraphTooltip.Show( panel, "Slang", "In surface and sky graphs, place #include \"includes/file.slangh\" above your function. Return bool, int through int3 or float through float4. For multiple outputs use void with named out parameters of those types. Inputs also accept Texture2D, Texture3D, TextureCube and Texture2DArray. Click away to apply.", "string" );
 			code.Style.FontFamily = "Cascadia Mono";
 			code.Style.FontSize = 12;
 			code.Style.Width = Length.Percent( 100 );
@@ -402,8 +404,9 @@ public sealed partial class ShaderGraphWindow
 		}
 	}
 
-	private static UI.Form SurfaceForm( GraphPage page )
+	private static UI.Form SurfaceForm( GraphPage page, out Panel blendRow )
 	{
+		blendRow = null;
 		var form = new UI.Form();
 		form.AddHeader( "Surface settings", "layers" );
 		// Give the icon and name of every blend mode the full dock width.
@@ -416,6 +419,7 @@ public sealed partial class ShaderGraphWindow
 			if ( !property.HasAttribute<PropertyAttribute>() ) continue;
 			foreach ( var button in AddRow( form, property ).Descendants.OfType<UI.Button>() )
 				button.Tooltip = SurfaceProperties.Tips.Value.GetValueOrDefault( button.Value );
+			if ( property.PropertyType == typeof( BlendMode ) ) blendRow = form.Children.Last();
 		}
 		return form;
 	}

@@ -246,6 +246,18 @@ internal static class ReflectionQueryCache
 		return BuildSyncProperties( t );
 	}
 
+	/// <summary>
+	/// The id codegen gives a [Sync] property, which only knows a generic type by its definition.
+	/// </summary>
+	internal static int GetSyncIdentity( PropertyInfo property )
+	{
+		var type = property.DeclaringType;
+		if ( type.IsGenericType )
+			type = type.GetGenericTypeDefinition();
+
+		return $"{type.FullName}.{property.Name}".FastHash();
+	}
+
 	private static SyncVarPropertyAndAttribute[] BuildSyncProperties( Type t )
 	{
 		var properties = new List<PropertyInfo>();
@@ -270,7 +282,7 @@ internal static class ReflectionQueryCache
 
 					return new SyncVarPropertyAndAttribute( prop, syncAttribute )
 					{
-						NameHash = $"{originType.FullName}.{prop.Name}".FastHash(),
+						NameHash = GetSyncIdentity( prop ),
 						DebugName = $"{originType.Name}.{prop.Name}"
 					};
 				}

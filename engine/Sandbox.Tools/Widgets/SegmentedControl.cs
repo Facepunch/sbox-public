@@ -179,7 +179,7 @@ public class SegmentedControl : Widget
 
 			Paint.ClearBrush();
 			Paint.SetPen( Theme.Text );
-			r.Left += 12.0f;
+			if ( !string.IsNullOrEmpty( Icon ) || Count.HasValue ) r.Left += 12.0f;
 
 			var nameRect = Paint.DrawText( r, Name );
 			r = nameRect;

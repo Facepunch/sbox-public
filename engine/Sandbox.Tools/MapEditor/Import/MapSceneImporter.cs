@@ -83,7 +83,7 @@ internal static partial class MapSceneImporter
 
 	static void CheckOutputPath( string path )
 	{
-		if ( Path.Exists( path ) || Path.Exists( path + "_d" ) )
+		if ( Path.Exists( path ) || SourceData.Files( path ).Any() )
 			throw new IOException( $"The resource or its binary data already exists at '{path}'. Choose a new scene filename." );
 	}
 
@@ -189,15 +189,10 @@ internal static partial class MapSceneImporter
 		void SaveNewResource( string path, GameResource resource )
 		{
 			var json = resource.Serialize().ToJsonString( Json.options );
-			if ( File.Exists( path + "_d" ) ) throw new IOException( $"A binary data file already exists for {path}." );
-			// Claim the scene or prefab before writing its companion file. A competing import
+			if ( SourceData.Files( path ).Any() ) throw new IOException( $"Binary data already exists for {path}." );
+			// Claim the scene or prefab before writing its data. A competing import
 			// must fail here, before it can write anything belonging to this resource.
 			using ( CreateOutput( path ) ) { }
-			if ( resource.BinaryData is { Length: > 0 } data )
-			{
-				using ( var file = CreateOutput( path + "_d" ) ) file.Write( data );
-				resource.BinaryData = null;
-			}
 			resource.SaveToDisk( path, json );
 		}
 
@@ -210,7 +205,11 @@ internal static partial class MapSceneImporter
 			// A failed import owns only the files it created. Shared grading textures are content-addressed.
 			foreach ( var path in createdFiles )
 			{
-				try { File.Delete( path ); }
+				try
+				{
+					SourceData.Delete( path );
+					File.Delete( path );
+				}
 				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
 				{
 					Log.Warning( $"Could not remove incomplete VMAP output '{path}': {e.Message}" );

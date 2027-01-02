@@ -204,7 +204,26 @@ public partial class GameObject
 		json[JsonKeys.PrefabInstancePatch] = Json.ToNode( PrefabInstance.Patch );
 		json[JsonKeys.PrefabIdToInstanceId] = PrefabInstance.SerializeSortedLookup();
 
+		// The patch has its binary data with it, which goes with what's being written
+		if ( BlobDataSerializer.IsActive && BlobDataSerializer.CaptureInline( json[JsonKeys.PrefabInstancePatch] ) )
+			json[JsonKeys.PrefabInstancePatchHasBlobs] = true;
+
 		return json;
+	}
+
+	/// <summary>The instance's patch, with its binary data as the patch is used long after what it's read from is closed.</summary>
+	private static Json.Patch ReadPatch( JsonObject node )
+	{
+		if ( node[JsonKeys.PrefabInstancePatch] is not JsonObject patch )
+			return null;
+
+		if ( node.ContainsKey( JsonKeys.PrefabInstancePatchHasBlobs ) )
+		{
+			patch = (JsonObject)patch.DeepClone();
+			BlobDataSerializer.MakeInline( patch );
+		}
+
+		return Json.FromNode<Json.Patch>( patch );
 	}
 
 	/// <summary>
@@ -275,7 +294,8 @@ public partial class GameObject
 
 				if ( component is MissingComponent missing )
 				{
-					components.Add( missing.GetJson() );
+					// Whoever it's sent to can't use its data either
+					components.Add( options.SingleNetworkObject || options.SceneForNetwork ? missing.GetJson() : missing.GetJsonWithData() );
 					continue;
 				}
 
@@ -404,9 +424,9 @@ public partial class GameObject
 			{
 				// Preserve patch and GUID mappings so the instance data survives save/load round-trips
 				// and can be fully restored when the prefab file comes back.
-				if ( node[JsonKeys.PrefabInstancePatch] is JsonObject stubPatchJson )
+				if ( ReadPatch( node ) is { } stubPatch )
 				{
-					PrefabInstance.InitPatch( Json.FromNode<Json.Patch>( stubPatchJson ) );
+					PrefabInstance.InitPatch( stubPatch );
 					PrefabInstance.InitLookups( node[JsonKeys.PrefabIdToInstanceId]?.Deserialize<Dictionary<Guid, Guid>>() ?? new Dictionary<Guid, Guid>() );
 				}
 
@@ -424,11 +444,10 @@ public partial class GameObject
 			// make sure the reference is up to date
 			PrefabInstance.UpdateSource( prefabFile );
 
-			Json.Patch instancePatch = null;
+			var instancePatch = ReadPatch( node );
 			Dictionary<Guid, Guid> nodePrefabToInstanceId = null;
-			if ( node[JsonKeys.PrefabInstancePatch] is JsonObject patchJson )
+			if ( instancePatch is not null )
 			{
-				instancePatch = Json.FromNode<Json.Patch>( patchJson );
 				nodePrefabToInstanceId = node[JsonKeys.PrefabIdToInstanceId]?.Deserialize<Dictionary<Guid, Guid>>() ?? new Dictionary<Guid, Guid>();
 			}
 			else
@@ -1218,6 +1237,7 @@ public partial class GameObject
 	{
 		internal const string PrefabInstanceSource = "__Prefab";
 		internal const string PrefabInstancePatch = "__PrefabInstancePatch";
+		internal const string PrefabInstancePatchHasBlobs = "__PrefabInstancePatchHasBlobs";
 		internal const string PrefabIdToInstanceId = "__PrefabIdToInstanceId";
 		internal const string PrefabInstanceVariables = "__PrefabVariables"; // Legacy
 

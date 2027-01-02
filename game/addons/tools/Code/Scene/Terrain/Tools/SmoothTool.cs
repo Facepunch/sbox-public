@@ -1,4 +1,4 @@
-﻿namespace Editor.TerrainEditor;
+namespace Editor.TerrainEditor;
 
 /// <summary>
 /// Smooth an area of terrain.
@@ -16,15 +16,5 @@ public class SmoothTool : BaseBrushTool
 	}
 
 	public override bool GetHitPosition( Terrain terrain, out Vector3 position )
-	{
-		if ( _dragging )
-		{
-			var tx = terrain.WorldTransform;
-			var hit = StrokePlane.Trace( Gizmo.CurrentRay, true );
-			position = tx.PointToLocal( hit.Value );
-			return hit.HasValue;
-		}
-
-		return base.GetHitPosition( terrain, out position );
-	}
+		=> _dragging ? GetPlanePosition( terrain, out position ) : base.GetHitPosition( terrain, out position );
 }

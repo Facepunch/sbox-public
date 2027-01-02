@@ -37,7 +37,7 @@ public sealed class ScaleMode : MoveMode
 		var delta = value.HasValue ? scale / _lastScale : scale;
 		if ( delta == Vector3.One ) return;
 
-		tool.StartDrag();
+		tool.StartAdjustment( !value.HasValue );
 		tool.Scale( _lastOrigin, _lastBasis, delta );
 		_lastScale = scale;
 	}

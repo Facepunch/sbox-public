@@ -55,8 +55,9 @@ internal sealed class GraphNumericField( GraphDocument document, GraphNode model
 		SerializedProperty Bind<T>( Func<ReadOnlySpan<float>, T> read, Action<T> write, Attribute[] attributes = null ) =>
 			EditorTypeLibrary.CreateProperty( Label, Getter( read ), write, attributes );
 		static int Integer( float value ) => int.CreateSaturating( value );
-		float Component( int value ) => Math.Clamp( (float)value, IsIndex ? 0 : int.MinValue, MathF.BitDecrement( int.MaxValue ) );
-		Attribute[] limits = IsIndex ? [new MinMaxAttribute( 0, int.MaxValue )] : null;
+		var max = input?.MaxIndex ?? MathF.BitDecrement( int.MaxValue );
+		float Component( int value ) => Math.Clamp( (float)value, IsIndex ? 0 : int.MinValue, max );
+		Attribute[] limits = IsIndex ? [new MinMaxAttribute( 0, max )] : null;
 		// A legacy fractional grid must stay visible until the user replaces it.
 		if ( Width == 2 && IsIndex )
 		{

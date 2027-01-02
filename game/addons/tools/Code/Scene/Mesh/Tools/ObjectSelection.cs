@@ -107,7 +107,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 	{
 		if ( _startPoints.Count > 0 ) return;
 
-		if ( Gizmo.IsShiftPressed )
+		if ( DuplicateOnDrag )
 		{
 			_undoScope ??= SceneEditorSession.Active.UndoScope( "Duplicate Object(s)" )
 				.WithGameObjectCreations()
@@ -422,6 +422,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		if ( DragStarted ) EndDrag();
 		UnsubscribeUndo();
 
+		SetSelectionOverlay( false );
 		SaveCurrentSelection<GameObject>();
 	}
 
@@ -442,6 +443,7 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 	public override void OnUpdate()
 	{
+		SetSelectionOverlay( Tool.OverlaySelection );
 		GlobalSpace = Gizmo.Settings.GlobalSpace;
 
 		Pivot.Update();
@@ -496,8 +498,23 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 		RebuildSelectionCache();
 	}
 
+	bool _overlay;
+
+	void SetSelectionOverlay( bool show )
+	{
+		if ( show == _overlay ) return;
+		_overlay = show;
+		foreach ( var mesh in _meshes )
+		{
+			if ( !mesh.IsValid() ) continue;
+			if ( show ) mesh.EditorRenderFlags |= MeshComponent.MeshRenderFlags.Selection;
+			else mesh.EditorRenderFlags &= ~MeshComponent.MeshRenderFlags.Selection;
+		}
+	}
+
 	void RebuildSelectionCache()
 	{
+		SetSelectionOverlay( false );
 		_objects = Selection.OfType<GameObject>().ToArray();
 		_meshes = Selection.OfType<GameObject>()
 			.Select( x => x.GetComponent<MeshComponent>() )

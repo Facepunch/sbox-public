@@ -12,7 +12,7 @@ public sealed partial class ClutterComponent
 	/// Storage for volume model instances. Serialized with component.
 	/// </summary>
 	[Property, Hide]
-	public ClutterGridSystem.ClutterStorage Storage { get; set; } = new();
+	public ClutterGridSystem.ClutterStorage Storage { get; set => field = value ?? new(); } = new();
 
 	/// <summary>
 	/// Layer used for rendering volume model instances.
@@ -48,10 +48,9 @@ public sealed partial class ClutterComponent
 		// Asked for by hand, so it sees what's been placed since the bounds were cached
 		gridSystem.InvalidateSceneBounds();
 
-		var settings = GetCurrentSettings();
-		_volumeLayer ??= gridSystem.GetOrCreateLayer( this, settings );
+		// Clearing leaves the grid system without the last one, so it would never get its batches or bodies
+		_volumeLayer = gridSystem.GetOrCreateLayer( this, GetCurrentSettings() );
 
-		Storage ??= new();
 		Storage.ClearAll();
 
 		var worldBounds = Bounds.Transform( WorldTransform );
@@ -184,7 +183,7 @@ public sealed partial class ClutterComponent
 	/// </summary>
 	internal void RebuildVolumeLayer()
 	{
-		if ( Storage == null || Storage.TotalCount == 0 )
+		if ( Storage.TotalCount == 0 )
 		{
 			_volumeLayer?.ClearAllTiles();
 			return;
@@ -193,8 +192,7 @@ public sealed partial class ClutterComponent
 		var gridSystem = Scene.GetSystem<ClutterGridSystem>();
 		if ( gridSystem == null ) return;
 
-		var settings = GetCurrentSettings();
-		_volumeLayer ??= gridSystem.GetOrCreateLayer( this, settings );
+		_volumeLayer = gridSystem.GetOrCreateLayer( this, GetCurrentSettings() );
 
 		// The layer owns both rendering and collision for its instances.
 		_volumeLayer.PopulateFromStorage( Storage );
@@ -210,7 +208,7 @@ public sealed partial class ClutterComponent
 
 	private void ClearVolume()
 	{
-		Storage?.ClearAll();
+		Storage.ClearAll();
 		_volumeLayer?.ClearAllTiles();
 
 		// Ensure any in-progress volume generation UI/state is cleaned up

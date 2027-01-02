@@ -127,17 +127,10 @@ public partial class TerrainStorage
 		var splatmap = Convert.FromBase64String( mapsJson["splatmap"].Deserialize<string>() );
 		var resolution = obj["Resolution"]?.Deserialize<int>() ?? 0;
 
-		var blob = resolution > 0
-			? TerrainMapBlob.FromCompressed( heightmap, splatmap, resolution * resolution )
-			: new TerrainMapBlob
-			{
-				HeightMap = TerrainMapBlob.Decompress<ushort>( heightmap ).ToArray(),
-				SplatMap = TerrainMapBlob.Decompress<uint>( splatmap ).ToArray()
-			};
+		if ( resolution <= 0 )
+			obj["Resolution"] = resolution = (int)Math.Sqrt( TerrainMapBlob.Decompress<ushort>( heightmap ).Length );
 
-		// BlobDataSerializer is now active during upgrades!
-		var guid = BlobDataSerializer.RegisterBlob( blob );
-		obj["Maps"] = new JsonObject { ["$blob"] = guid.ToString() };
+		obj["Maps"] = Json.ToNode( TerrainMapBlob.FromCompressed( heightmap, splatmap, resolution * resolution ) );
 	}
 
 	internal static Span<ushort> ResampleHeightmap( Span<ushort> original, int originalSize, int newSize )

@@ -1,0 +1,324 @@
+0 0 0 penetrates	1 -0.8225121 0.3826715 0.420757 10.98625
+0 0 0 overlaps	1 1
+0 0 0 closest	0 0 0
+0 0 1 penetrates	1 -0.8676733 0.04224973 -0.4953364 6.162978
+0 0 1 overlaps	1 1
+0 0 1 closest	0 0 0
+0 0 2 penetrates	1 -0.5074185 -0.8427342 -0.1797931 11.44499
+0 0 2 overlaps	1 1
+0 0 2 closest	0 0 0
+0 0 3 penetrates	1 -0.4414838 -0.8659226 0.2350959 11.21291
+0 0 3 overlaps	1 1
+0 0 3 closest	0 0 0
+0 0 4 penetrates	1 -0.4131824 0.9098495 0.03813425 12.45217
+0 0 4 overlaps	1 1
+0 0 4 closest	0 0 0
+0 0 5 penetrates	1 -0.4114307 -0.6870199 0.5989392 9.190055
+0 0 5 overlaps	1 1
+0 0 5 closest	0 0 0
+0 0 6 penetrates	1 -0.966215 0.2570132 0.01931269 4.474956
+0 0 6 overlaps	1 1
+0 0 6 closest	0 0 0
+0 0 7 penetrates	1 -0.4151674 -0.7003331 -0.5806632 12.30247
+0 0 7 overlaps	1 1
+0 0 7 closest	0 0 0
+0 0 8 penetrates	1 -0.6578475 -0.5058572 0.5579832 12.33937
+0 0 8 overlaps	1 1
+0 0 8 closest	0 0 0
+0 0 9 penetrates	1 -0.8433051 -0.3962332 0.3630919 2.722076
+0 0 9 overlaps	1 1
+0 0 9 closest	0 0 0
+0 0 10 penetrates	1 -0.4300458 -0.7358099 0.5231103 14.12106
+0 0 10 overlaps	1 1
+0 0 10 closest	0 0 0
+0 0 11 penetrates	1 -0.4364905 0.203557 -0.8763792 11.24299
+0 0 11 overlaps	1 1
+0 0 11 closest	0 0 0
+0 1 0 penetrates	1 -0.7174634 -0.6965962 0 9.373526
+0 1 0 overlaps	1 1
+0 1 0 closest	0 0 0
+0 1 1 penetrates	1 -0.9859016 0.1673262 0 1.045638
+0 1 1 overlaps	1 1
+0 1 1 closest	0 0 0
+0 1 2 penetrates	0 0 0 0 0
+0 1 2 overlaps	0 1
+0 1 2 closest	0 0 0
+0 1 3 penetrates	1 -0.5731671 0.8194385 0 6.984402
+0 1 3 overlaps	1 1
+0 1 3 closest	0 0 0
+0 1 4 penetrates	1 -0.8934781 -0.4491068 0 2.385007
+0 1 4 overlaps	1 1
+0 1 4 closest	0 0 0
+0 1 5 penetrates	0 0 0 0 0
+0 1 5 overlaps	0 1
+0 1 5 closest	0 0 0
+0 1 6 penetrates	1 -0.8053029 0.5928635 0 9.62105
+0 1 6 overlaps	1 1
+0 1 6 closest	0 0 0
+0 1 7 penetrates	1 -0.9944148 0.1055424 0 6.20758
+0 1 7 overlaps	1 1
+0 1 7 closest	0 0 0
+0 1 8 penetrates	1 -0.9858837 0.1674313 3.580809E-08 2.683536
+0 1 8 overlaps	1 1
+0 1 8 closest	0 0 0
+0 1 9 penetrates	1 -0.8278292 0.5609801 0 4.147791
+0 1 9 overlaps	1 1
+0 1 9 closest	0 0 0
+0 1 10 penetrates	1 -0.3813101 -0.9244471 0 8.107412
+0 1 10 overlaps	1 1
+0 1 10 closest	0 0 0
+0 1 11 penetrates	1 -0.7936937 -0.6083176 0 3.353168
+0 1 11 overlaps	1 1
+0 1 11 closest	0 0 0
+0 2 0 penetrates	1 -0.9949089 0.1007783 0 2.627388
+0 2 0 overlaps	1 1
+0 2 0 closest	0 0 0
+0 2 1 penetrates	1 0 0 -1 10.03751
+0 2 1 overlaps	1 1
+0 2 1 closest	0 0 0
+0 2 2 penetrates	1 5.467786E-07 -1 2.733893E-07 9.127915
+0 2 2 overlaps	1 1
+0 2 2 closest	0 0 0
+0 2 3 penetrates	1 -1 -1.147103E-07 -1.147103E-07 5.843117
+0 2 3 overlaps	1 1
+0 2 3 closest	0 0 0
+0 2 4 penetrates	1 0 1 -1.194157E-05 9.972548
+0 2 4 overlaps	1 1
+0 2 4 closest	0 0 0
+0 2 5 penetrates	1 -0.9999999 0 0 4.180976
+0 2 5 overlaps	1 1
+0 2 5 closest	0 0 0
+0 2 6 penetrates	1 -1 0 0 8.485401
+0 2 6 overlaps	1 1
+0 2 6 closest	0 0 0
+0 2 7 penetrates	1 -1 0 0 9.34978
+0 2 7 overlaps	1 1
+0 2 7 closest	0 0 0
+0 2 8 penetrates	1 0 0 -1 13.9228
+0 2 8 overlaps	1 1
+0 2 8 closest	0 0 0
+0 2 9 penetrates	1 0 1 0 11.15792
+0 2 9 overlaps	1 1
+0 2 9 closest	0 0 0
+0 2 10 penetrates	1 -1 7.166764E-08 0 3.346549
+0 2 10 overlaps	1 1
+0 2 10 closest	0 0 0
+0 2 11 penetrates	1 -0.9999999 0 -7.888318E-08 3.955148
+0 2 11 overlaps	1 1
+0 2 11 closest	0 0 0
+1 0 0 penetrates	1 -0.914816 -0.403871 -0 3.326931
+1 0 0 overlaps	1 1
+1 0 0 closest	0 0 8
+1 0 1 penetrates	1 -0.9155843 0.4021261 -0 5.954646
+1 0 1 overlaps	1 1
+1 0 1 closest	0 0 8
+1 0 2 penetrates	1 -0.2746862 -0.961534 -0 7.709495
+1 0 2 overlaps	1 1
+1 0 2 closest	0 0 8
+1 0 3 penetrates	0 0 0 0 0
+1 0 3 overlaps	0 1
+1 0 3 closest	0 0 8
+1 0 4 penetrates	1 -0.9597343 0.2809093 -0 2.438676
+1 0 4 overlaps	1 1
+1 0 4 closest	0 0 8
+1 0 5 penetrates	1 -0.8233916 -0.5674736 -0 2.742801
+1 0 5 overlaps	1 1
+1 0 5 closest	0 0 8
+1 0 6 penetrates	1 -0.9962589 0.08641957 -0 0.781889
+1 0 6 overlaps	1 1
+1 0 6 closest	0 0 8
+1 0 7 penetrates	0 0 0 0 0
+1 0 7 overlaps	0 1
+1 0 7 closest	0 0 8
+1 0 8 penetrates	1 -0.6787278 -0.7343899 -0 7.328932
+1 0 8 overlaps	1 1
+1 0 8 closest	0 0 8
+1 0 9 penetrates	1 -0.9082637 -0.418398 -0 2.846417
+1 0 9 overlaps	1 1
+1 0 9 closest	0 0 8
+1 0 10 penetrates	1 -0.8052427 0.5929454 -0 10.64732
+1 0 10 overlaps	1 1
+1 0 10 closest	0 0 8
+1 0 11 penetrates	1 -0.8045008 0.5939515 -0 7.961465
+1 0 11 overlaps	1 1
+1 0 11 closest	0 0 8
+1 1 0 penetrates	0 0 0 0 0
+1 1 0 overlaps	0 1
+1 1 0 closest	0 0 8
+1 1 1 penetrates	0 0 0 0 0
+1 1 1 overlaps	0 1
+1 1 1 closest	0 0 8
+1 1 2 penetrates	0 0 0 0 0
+1 1 2 overlaps	0 1
+1 1 2 closest	0 0 8
+1 1 3 penetrates	0 0 0 0 0
+1 1 3 overlaps	0 1
+1 1 3 closest	0 0 8
+1 1 4 penetrates	1 -0.638288 0.7697977 -0 7.761983
+1 1 4 overlaps	1 1
+1 1 4 closest	0 0 8
+1 1 5 penetrates	0 0 0 0 0
+1 1 5 overlaps	0 1
+1 1 5 closest	0 0 8
+1 1 6 penetrates	1 -0.9309149 -0.3652364 -0 4.309791
+1 1 6 overlaps	1 1
+1 1 6 closest	0 0 8
+1 1 7 penetrates	1 -0.9204556 0.3908471 -0 0.005725861
+1 1 7 overlaps	1 1
+1 1 7 closest	0 0 8
+1 1 8 penetrates	1 -0.9894083 0.1451596 -2.072833E-08 0.4979372
+1 1 8 overlaps	1 1
+1 1 8 closest	0 0 8
+1 1 9 penetrates	1 -0.6908853 -0.7229644 -0 4.638913
+1 1 9 overlaps	1 1
+1 1 9 closest	0 0 8
+1 1 10 penetrates	1 -0.8752169 0.4837306 -0 8.998869
+1 1 10 overlaps	1 1
+1 1 10 closest	0 0 8
+1 1 11 penetrates	0 0 0 0 0
+1 1 11 overlaps	0 1
+1 1 11 closest	0 0 8
+1 2 0 penetrates	0 0 0 0 0
+1 2 0 overlaps	0 0
+1 2 0 closest	0 0 8
+1 2 1 penetrates	1 -1 0 0 0.001483917
+1 2 1 overlaps	1 0
+1 2 1 closest	0 0 8
+1 2 2 penetrates	1 -1 0 0 5.265602
+1 2 2 overlaps	1 0
+1 2 2 closest	0 0 8
+1 2 3 penetrates	0 0 0 0 0
+1 2 3 overlaps	0 0
+1 2 3 closest	0 0 8
+1 2 4 penetrates	0 0 0 0 0
+1 2 4 overlaps	0 0
+1 2 4 closest	0 0 8
+1 2 5 penetrates	1 0 -1 0 5.691922
+1 2 5 overlaps	1 0
+1 2 5 closest	0 0 8
+1 2 6 penetrates	1 -1 0 0 3.850462
+1 2 6 overlaps	1 0
+1 2 6 closest	0 0 8
+1 2 7 penetrates	1 0 1 0 10.17486
+1 2 7 overlaps	1 0
+1 2 7 closest	0 0 8
+1 2 8 penetrates	0 0 0 0 0
+1 2 8 overlaps	0 0
+1 2 8 closest	0 0 8
+1 2 9 penetrates	1 0 -1 0 9.928044
+1 2 9 overlaps	1 0
+1 2 9 closest	0 0 8
+1 2 10 penetrates	0 0 0 0 0
+1 2 10 overlaps	1 0
+1 2 10 closest	0 0 8
+1 2 11 penetrates	1 -1 0 0 8.602005
+1 2 11 overlaps	1 0
+1 2 11 closest	0 0 8
+2 0 0 penetrates	1 -1 -8.466961E-08 -2.82232E-08 5.776196
+2 0 0 overlaps	1 1
+2 0 0 closest	9 7 8
+2 0 1 penetrates	1 -0 1 -0 10.3058
+2 0 1 overlaps	1 1
+2 0 1 closest	9 7 8
+2 0 2 penetrates	1 -0 -0 -1 12.91148
+2 0 2 overlaps	1 1
+2 0 2 closest	9 7 8
+2 0 3 penetrates	1 -0.9999999 -0 -1.764548E-07 7.297682
+2 0 3 overlaps	1 1
+2 0 3 closest	9 7 8
+2 0 4 penetrates	1 -1 -0 9.219649E-08 4.828033
+2 0 4 overlaps	1 1
+2 0 4 closest	9 7 8
+2 0 5 penetrates	1 -1 -3.079859E-07 -0 8.451756
+2 0 5 overlaps	1 1
+2 0 5 closest	9 7 8
+2 0 6 penetrates	1 -0 -1 -0 12.84273
+2 0 6 overlaps	1 1
+2 0 6 closest	9 7 8
+2 0 7 penetrates	1 -1 -0 3.279774E-08 2.73064
+2 0 7 overlaps	1 1
+2 0 7 closest	9 7 8
+2 0 8 penetrates	1 -1 3.116313E-08 -0 2.349339
+2 0 8 overlaps	1 1
+2 0 8 closest	9 7 8
+2 0 9 penetrates	1 -0 1 -0 11.74432
+2 0 9 overlaps	1 1
+2 0 9 closest	9 7 8
+2 0 10 penetrates	1 -1 -0 -0 3.357718
+2 0 10 overlaps	1 1
+2 0 10 closest	9 7 8
+2 0 11 penetrates	1 -1 -0 -0 13.33511
+2 0 11 overlaps	1 1
+2 0 11 closest	9 7 8
+2 1 0 penetrates	1 -0 1 -0 8.7468
+2 1 0 overlaps	1 1
+2 1 0 closest	9 7 8
+2 1 1 penetrates	1 -0 -1 -0 5.155158
+2 1 1 overlaps	1 1
+2 1 1 closest	9 7 8
+2 1 2 penetrates	1 -1 -0 -0 9.045952
+2 1 2 overlaps	1 1
+2 1 2 closest	9 7 8
+2 1 3 penetrates	0 0 0 0 0
+2 1 3 overlaps	0 1
+2 1 3 closest	9 7 8
+2 1 4 penetrates	1 -1 -0 -0 0.3944283
+2 1 4 overlaps	1 1
+2 1 4 closest	9 7 8
+2 1 5 penetrates	1 -1 -0 -0 5.228801
+2 1 5 overlaps	1 1
+2 1 5 closest	9 7 8
+2 1 6 penetrates	1 -1 -0 -0 5.153641
+2 1 6 overlaps	1 1
+2 1 6 closest	9 7 8
+2 1 7 penetrates	0 0 0 0 0
+2 1 7 overlaps	0 1
+2 1 7 closest	9 7 8
+2 1 8 penetrates	0 0 0 0 0
+2 1 8 overlaps	0 1
+2 1 8 closest	9 7 8
+2 1 9 penetrates	1 -1 -0 -0 7.492094
+2 1 9 overlaps	1 1
+2 1 9 closest	9 7 8
+2 1 10 penetrates	1 -1 -0 -0 4.685762
+2 1 10 overlaps	1 1
+2 1 10 closest	9 7 8
+2 1 11 penetrates	1 -0 -1 -0 12.48176
+2 1 11 overlaps	1 1
+2 1 11 closest	9 7 8
+2 2 0 penetrates	1 -1 -0 -0 1.603483
+2 2 0 overlaps	1 1
+2 2 0 closest	9 7 8
+2 2 1 penetrates	1 -1 -0 -0 2.110131
+2 2 1 overlaps	1 1
+2 2 1 closest	9 7 8
+2 2 2 penetrates	1 -0 -1 -0 6.957352
+2 2 2 overlaps	1 1
+2 2 2 closest	9 7 8
+2 2 3 penetrates	1 -1 -0 -0 2.546802
+2 2 3 overlaps	1 1
+2 2 3 closest	9 7 8
+2 2 4 penetrates	1 -1 -0 -0 4.18632
+2 2 4 overlaps	1 1
+2 2 4 closest	9 7 8
+2 2 5 penetrates	1 -1 -0 -0 3.524623
+2 2 5 overlaps	1 1
+2 2 5 closest	9 7 8
+2 2 6 penetrates	1 -1 -0 -0 3.189506
+2 2 6 overlaps	1 1
+2 2 6 closest	9 7 8
+2 2 7 penetrates	1 -1 -0 -0 5.423956
+2 2 7 overlaps	1 1
+2 2 7 closest	9 7 8
+2 2 8 penetrates	1 -0 -1 -0 7.553858
+2 2 8 overlaps	1 1
+2 2 8 closest	9 7 8
+2 2 9 penetrates	1 -1 -0 -0 8.267199
+2 2 9 overlaps	1 1
+2 2 9 closest	9 7 8
+2 2 10 penetrates	1 -1 -0 -0 1.756451
+2 2 10 overlaps	1 1
+2 2 10 closest	9 7 8
+2 2 11 penetrates	1 -1 -0 -0 6.38057
+2 2 11 overlaps	1 1
+2 2 11 closest	9 7 8

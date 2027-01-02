@@ -1,17 +1,9 @@
-﻿using System.Runtime.InteropServices;
-
-internal unsafe static partial class PhysicsTrace
+﻿internal unsafe static partial class PhysicsTrace
 {
-	[UnmanagedFunctionPointer( CallingConvention.StdCall )]
-	internal delegate byte PhysicsFilterFunction_t( int shapeIdent );
-
-	[StructLayout( LayoutKind.Sequential )]
 	internal unsafe struct Request
 	{
 		public const int NumTagFields = 8;
 
-		public IPhysicsWorld World;
-		public NativeEngine.IPhysicsBody Body;
 		public Vector3 StartPos;
 		public Vector3 EndPos;
 		public fixed uint TagRequire[NumTagFields];
@@ -28,7 +20,6 @@ internal unsafe static partial class PhysicsTrace
 		/// </summary>
 		public ulong RuleAnyMask;
 
-		public IntPtr FilterDelegate;
 		public byte TriggerFilter;
 		public ushort ObjectSetMask;
 		public byte UseHitPosition;
@@ -42,7 +33,6 @@ internal unsafe static partial class PhysicsTrace
 			Cylinder = 3
 		}
 
-		[StructLayout( LayoutKind.Sequential )]
 		internal struct Shape
 		{
 			internal ShapeType Type;
@@ -51,23 +41,5 @@ internal unsafe static partial class PhysicsTrace
 			internal Vector3 Maxs;
 			internal Vector2 Radius;
 		}
-	}
-
-	[StructLayout( LayoutKind.Sequential )]
-	internal unsafe struct Result
-	{
-		public const int NumTagFields = 16; // SBOX_MAX_COLLISION_TAG_COUNT
-
-		public Vector3 StartPos;
-		public Vector3 EndPos;
-		public Vector3 HitPos;
-		public Vector3 Normal;
-		public float Fraction;
-		public byte StartedInSolid;
-		public int PhysicsBodyHandle;
-		public int PhysicsShapeHandle;
-		public int SurfaceProperty;
-		public int TriangleIndex;
-		public fixed uint Tags[NumTagFields];
 	}
 }

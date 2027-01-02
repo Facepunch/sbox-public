@@ -12,7 +12,15 @@ sealed class HitboxSystem : GameObjectSystem<HitboxSystem>, GameObjectSystem.ITr
 
 	private PhysicsWorld _physicsWorld;
 
-	public PhysicsWorld PhysicsWorld => _physicsWorld ??= new PhysicsWorld( new PhysicsWorld3d { QueryOnly = true } );
+	public PhysicsWorld PhysicsWorld => _physicsWorld ??= CreateWorld();
+
+	static PhysicsWorld CreateWorld()
+	{
+		var world = PhysicsWorldInternal.Create3d( useThreadPool: false );
+		world.QueryOnly = true;
+		return world.Owner;
+	}
+
 
 	public HitboxSystem( Scene scene ) : base( scene )
 	{

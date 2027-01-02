@@ -39,12 +39,12 @@ internal static class SceneSource
 	}
 
 	/// <summary>
-	/// Drop the raw blob bytes of an editing file once its scene has loaded, if they can be re-read through the mounted sidecar.
+	/// Drop the raw blob bytes of an editing file once its scene has loaded, if they can be re-read from the mounted source.
 	/// </summary>
 	internal static void ReleaseBlobData( SceneFile file )
 	{
 		if ( file.BinaryData is null || file.BinaryData.Length == 0 ) return;
-		if ( FileSystem.Mounted?.FileExists( file.ResourcePath + "_d" ) != true ) return;
+		if ( FileSystem.Mounted is not { } mounted || !SourceData.IsIn( mounted, file.ResourcePath ) ) return;
 
 		file.BinaryData = null;
 	}
@@ -53,9 +53,7 @@ internal static class SceneSource
 	{
 		var path = asset.GetSourceFile( true );
 		var json = ReadJson( path, out var sourceHash );
-		var blobPath = path + "_d";
-		var blobs = File.Exists( blobPath ) ? File.ReadAllBytes( blobPath ) : [];
-		var file = SceneFile.FromSource( asset.Path, asset.Guid, json, blobs );
+		var file = SceneFile.FromSource( asset.Path, asset.Guid, json, SourceData.Read( path, json ) ?? [] );
 
 		// Hash the file as the resource library does, which isn't the same as hashing the json for KV3 sources
 		file.LastSavedSourceHash = sourceHash;
@@ -90,7 +88,7 @@ internal static class SceneSource
 		if ( editor.HasUnsavedChanges || editor.Scene.Source is not SceneFile { ResourcePath: { Length: > 0 } } source )
 		{
 			// The navmesh bake on disk is of the scene as it was saved
-			var edited = editor.Scene.CreateSceneFile();
+			var edited = editor.Scene.CreateSceneFile( forPlay: true );
 			(edited.SceneProperties?["NavMesh"] as System.Text.Json.Nodes.JsonObject)?.Remove( "BakedDataPath" );
 			return edited;
 		}

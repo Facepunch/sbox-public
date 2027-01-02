@@ -28,9 +28,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			incomingAssemblyNames = value.Select( assembly => assembly.GetName().Name ).ToHashSet();
 			incomingTypes = types;
 			incomingAssemblies = value;
-			typeNames = null;
-			attributeNames = null;
-			indexedCatalog = null;
+			ClearTypeNames();
 		}
 	}
 

@@ -135,6 +135,16 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		}
 	}
 
+	bool FreeingUnderPressure()
+	{
+		for ( int i = 0; i < heapPressured.Length; i++ )
+		{
+			if ( heapPressured[i] && FreeingBytes( i ) > 0 ) return true;
+		}
+
+		return false;
+	}
+
 	// Under the lock: whether a heap is over its budget once the frees queued so far are done, so spares go without waiting
 	bool OverBudget( int heap ) => HeapBudget( heap ) > 0 && HeapUsage( heap ) - freeingAtFetch[heap] > HeapBudget( heap );
 
@@ -462,16 +472,10 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 			if ( ahead ) throw NoRoom();
 
-			// Spares kept for reuse go first, and blocks let go that wait for their paced free (PaceFrees): the driver's sample
-			// counted them
-			var freed = FreeSparesLocked();
-			if ( ReleasePaced() )
-			{
-				FinishReleases();
-				freed = true;
-			}
-
-			if ( freed && UsageForBudget( heap ) + bytes <= HeapBudget( heap ) )
+			// The driver's sample may still count spares and blocks waiting for its free, so those go first
+			FreeSparesLocked();
+			if ( FreeingBytes( heap ) > 0 ) FinishReleases();
+			if ( UsageForBudget( heap ) + bytes <= HeapBudget( heap ) )
 			{
 				heapPending[heap] += bytes;
 				return;
@@ -1239,8 +1243,9 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		lock ( allocationLock )
 		{
 			frame = newFrame;
-			if ( PaceFrees ) PaceReleases();
 			UpdatePressure();
+			if ( FreeingUnderPressure() ) ReleasePaced();
+			else PaceReleases();
 			var freed = 0;
 			for ( int i = 0; i < spares.Count && freed < SparesFreedPerTrim; )
 			{

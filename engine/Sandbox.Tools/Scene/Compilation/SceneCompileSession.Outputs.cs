@@ -56,9 +56,15 @@ internal sealed class SceneCompileOutputs( string source )
 	{
 		if ( selected is null )
 		{
-			if ( Directory.Exists( root.FullName ) )
-				root.Delete( recursive: true );
+			foreach ( var folder in root.Exists ? root.GetDirectories() : [] )
+			{
+				if ( !IsSource( folder.Name ) ) folder.Delete( recursive: true );
+			}
 
+			foreach ( var file in root.Exists ? root.GetFiles() : [] )
+				file.Delete();
+
+			if ( root.Exists && !root.EnumerateFileSystemInfos().Any() ) root.Delete();
 			groups.Clear();
 		}
 		else
@@ -84,6 +90,9 @@ internal sealed class SceneCompileOutputs( string source )
 		runtimeSceneToDelete = null;
 	}
 
+	// What the scene is made from, not anything that was baked
+	static bool IsSource( string folder ) => string.Equals( folder, SourceData.FolderName, StringComparison.OrdinalIgnoreCase );
+
 	FileInfo Resolve( string path )
 	{
 		if ( string.IsNullOrWhiteSpace( path ) || Path.IsPathRooted( path ) )
@@ -94,6 +103,9 @@ internal sealed class SceneCompileOutputs( string source )
 			if ( part.Length == 0 || part.EndsWith( '.' ) || part.EndsWith( ' ' ) || SafePath.IsReservedDeviceName( part ) || part.IndexOfAny( Path.GetInvalidFileNameChars() ) >= 0 )
 				throw new ArgumentException( $"Invalid scene output path '{path}'.", nameof( path ) );
 		}
+
+		if ( IsSource( path.Replace( '\\', '/' ).Split( '/' )[0] ) )
+			throw new ArgumentException( $"'{path}' is the scene's own data, not something it was compiled to.", nameof( path ) );
 
 		var file = new FileInfo( Path.Combine( root.FullName, path ) );
 		if ( file.Exists && (file.Attributes & FileAttributes.ReparsePoint) != 0 )

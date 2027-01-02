@@ -442,7 +442,7 @@ public sealed partial class MaterialSheet : Panel
 		var box = _body.AddChild<Panel>( "shader" );
 		var property = Property<string>( "shader", "Shader", "The shader the material is drawn with",
 			() => Session.ResolvedShader ?? ShaderSource( Session.Document.Shader ), value => { if ( !string.IsNullOrWhiteSpace( value ) ) Session.Document.Shader = value; },
-			new ShaderAssetPathAttribute() );
+			new MaterialShaderPathAttribute() );
 
 		if ( BaseControl.CreateFor( property ) is { } control ) box.AddChild( control );
 		return box;
@@ -604,12 +604,19 @@ public sealed partial class MaterialSheet : Panel
 		if ( p.Kind == MaterialSchema.PropertyKind.Bool )
 			return Property<bool>( name, title, description, () => Session.GetVector( p ).x != 0, on => Session.SetVector( p, new Vector4( on ? 1 : 0, 0, 0, 0 ) ) );
 
-		// Bounded: a slider over the range, stepping as the shader asks (a stepless float moves freely)
-		var bounded = p.Min is { Length: > 0 } min && p.Max is { Length: > 0 } max && max[0] > min[0] && max[0] < 1e8f;
-		var step = p.Step > 0 ? p.Step : p.Kind == MaterialSchema.PropertyKind.Int ? 1 : 0;
+		// A scalar gets a slider. A stepped vector uses each component's own bounds while scrubbing.
+		RangeAttribute RangeFor( int i )
+		{
+			if ( p.Min is not { } min || p.Max is not { } max || i >= min.Length || i >= max.Length ) return null;
+			return max[i] > min[i] && max[i] < 1e8f ? new RangeAttribute( min[i], max[i] ) : null;
+		}
+
 		var attributes = new List<Attribute>();
-		if ( bounded ) attributes.Add( new RangeAttribute( p.Min[0], p.Max[0] ) );
-		if ( step > 0 ) attributes.Add( new StepAttribute( step ) );
+		if ( p.Components == 1 && RangeFor( 0 ) is { } range ) attributes.Add( range );
+		if ( p.Kind == MaterialSchema.PropertyKind.Int )
+			attributes.Add( new StepAttribute( p.Step > 0 ? p.Step : 1 ) );
+		else if ( p.Step > 0 && float.IsFinite( p.Step ) )
+			attributes.Add( new ScrubStepAttribute( p.Step, RangeFor ) );
 
 		if ( p.Components == 1 && p.Kind == MaterialSchema.PropertyKind.Int )
 			return Property<int>( name, title, description, () => (int)MathF.Round( Session.GetVector( p ).x ), v => Session.SetVector( p, new Vector4( v, 0, 0, 0 ), name ), [.. attributes] );
@@ -627,9 +634,9 @@ public sealed partial class MaterialSheet : Panel
 
 		return p.Components switch
 		{
-			2 => Property<Vector2>( name, title, description, () => { var v = Session.GetVector( p ); return new Vector2( v.x, v.y ); }, v => Session.SetVector( p, new Vector4( v.x, v.y, 0, 0 ), name ) ),
-			3 => Property<Vector3>( name, title, description, () => { var v = Session.GetVector( p ); return new Vector3( v.x, v.y, v.z ); }, v => Session.SetVector( p, new Vector4( v.x, v.y, v.z, 0 ), name ) ),
-			_ => Property<Vector4>( name, title, description, () => Session.GetVector( p ), v => Session.SetVector( p, v, name ) ),
+			2 => Property<Vector2>( name, title, description, () => { var v = Session.GetVector( p ); return new Vector2( v.x, v.y ); }, v => Session.SetVector( p, new Vector4( v.x, v.y, 0, 0 ), name ), [.. attributes] ),
+			3 => Property<Vector3>( name, title, description, () => { var v = Session.GetVector( p ); return new Vector3( v.x, v.y, v.z ); }, v => Session.SetVector( p, new Vector4( v.x, v.y, v.z, 0 ), name ), [.. attributes] ),
+			_ => Property<Vector4>( name, title, description, () => Session.GetVector( p ), v => Session.SetVector( p, v, name ), [.. attributes] ),
 		};
 	}
 
@@ -658,10 +665,12 @@ public sealed partial class MaterialSheet : Panel
 		row.Initialize( property );
 		return row;
 	}
+}
 
-	/// <summary>A shader for the shader row's picker.</summary>
-	sealed class ShaderAssetPathAttribute : AssetPathAttribute
-	{
-		public override string AssetTypeExtension => "shader";
-	}
+/// <summary>
+/// The path of a material's shader. Its picker only lists shaders materials can be made with (<see cref="Asset.IsMaterialShader"/>).
+/// </summary>
+public sealed class MaterialShaderPathAttribute : AssetPathAttribute
+{
+	public override string AssetTypeExtension => "shader";
 }

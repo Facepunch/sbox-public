@@ -64,11 +64,11 @@ public static partial class Gizmo
 				Transform = Transform.WithRotation( Rotation.Identity );
 			using var inner = PushScope( name );
 			IgnoreDepth = true;
-			Color = Colors.Up;
+			Color = Colors.TransformZ;
 			Arrow( "up", Vector3.Up, head: "box" );
-			Color = Colors.Left;
+			Color = Colors.TransformY;
 			Arrow( "left", Vector3.Left, head: "box" );
-			Color = Colors.Forward;
+			Color = Colors.TransformX;
 			Arrow( "forward", Vector3.Forward, head: "box" );
 			if ( squareSize <= 0 ) return;
 			using var squares = PushScope( "squares" );

@@ -20,9 +20,21 @@ public sealed class ShaderNodeAttribute( string assetName = null ) : Attribute
 	public bool IsPure { get; set; }
 }
 
-/// <summary>A socket with an editable numeric default or a Slang expression evaluated at the call site.</summary>
+/// <summary>Texture resources accepted by a shader function.</summary>
+public enum ShaderTextureType { Texture2D, TextureCube, Texture3D, Texture2DArray }
+
+/// <summary>A numeric socket, a Slang expression evaluated at the call site or a texture resource.</summary>
 public sealed record ShaderInput( string Name, int Width, string Default = "0", string DefaultKey = null )
 {
+	/// <summary>Require a texture argument. Give output a name to also expose the same resource without sampling it.</summary>
+	public static ShaderInput Texture( string name, ShaderTextureType type, string output = null )
+	{
+		if ( !Enum.IsDefined( type ) ) throw new ArgumentOutOfRangeException( nameof(type) );
+		return new( name, 0, "" ) { TextureKind = NodeCatalog.ImageKind( type.ToString() ), IsRequired = true, ForwardAs = output };
+	}
+
+	internal string ForwardAs { get; init; }
+
 	/// <summary>Declare an editable vector socket whose width follows the supplied components.</summary>
 	public ShaderInput( string name, float[] components, string defaultKey = null )
 		: this( name, components?.Length ?? 0, DefaultKey: defaultKey )
@@ -42,6 +54,7 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 	public bool IsRgb { get; init; }
 	/// <summary>Edit unplugged components as non-negative integers. Connected values retain their precision.</summary>
 	public bool IsIndex { get; init; }
+	internal int? MaxIndex { get; init; }
 	/// <summary>Increment when scrubbing an unplugged value. Zero uses continuous adjustment. Indices always step by one.</summary>
 	public float DragStep { get => IsInteger ? 1 : field; init; }
 
@@ -126,6 +139,7 @@ public sealed record ShaderInput( string Name, int Width, string Default = "0", 
 
 		if ( count == 1 )
 		{
+			if ( MaxIndex is int max ) values[0] = Math.Clamp( values[0], 0, max );
 			values.Fill( values[0] );
 			return 1;
 		}
@@ -215,9 +229,19 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 		var inputNames = InputNames( Inputs, Toggle, Choice );
 		// Texture arguments bind the resource directly. Traversing the sample would also read its UVs.
 		Func<string, SocketReads> reads = null;
+		ShaderInput[] textures = null;
 		if ( Inputs.Any( p => p.TextureKind != null ) )
 		{
 			var values = Inputs.Where( p => p.TextureKind == null ).Select( p => p.Name ).ToArray();
+			textures = Inputs.Where( p => p.ForwardAs != null ).ToArray();
+			foreach ( var input in textures )
+			{
+				var port = input.ForwardAs;
+				if ( string.IsNullOrWhiteSpace( port ) || outputs.Contains( port ) || inputNames.Contains( port ) )
+					throw new ArgumentException( $"Choose a unique texture output name for '{input.Name}'." );
+				widths = [.. widths ?? [Width], 0];
+				outputs = [.. outputs, port];
+			}
 			reads = _ => new( values );
 		}
 		var declaration = Declaration( name );
@@ -226,7 +250,7 @@ public sealed record ShaderFunction( int Width, ShaderInput[] Inputs, string Bod
 			Aliases: display.Alias, InputWidths: Inputs.Select( p => p.Width ).ToArray(), OutputWidths: widths, Toggle: Toggle )
 		{
 			Choices = Choice == null ? [] : [Choice], ComponentSource = Channels == null ? null : Output,
-			Reads = reads, WritesOutputs = OutParameters != null,
+			Reads = reads, WritesOutputs = OutParameters != null, TextureOutputs = textures,
 			ReturnKinds = OutParameters?.Select( p => p.Kind ).ToArray() ?? (ResultKind == NumberKind.Float ? null : [ResultKind]),
 			Slang = CustomSignature == null ? null : (CustomSignature, declaration)
 		};

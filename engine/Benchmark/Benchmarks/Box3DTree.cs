@@ -5,7 +5,7 @@ using V3 = System.Numerics.Vector3;
 
 /// <summary>
 /// Benchmark candidate: SpatialTree's storage, padding and traversal with Box3D-style insertion and rotations.
-/// See src/box3d/src/dynamic_tree.cpp (MIT, Copyright 2025 Erin Catto).
+/// See engine/ThirdParty/box3d/src/dynamic_tree.c (MIT, Copyright 2025 Erin Catto).
 /// Tests both insert-only rotations and rotations on every change, without a periodic rebuild pass.
 /// </summary>
 internal sealed class Box3DTree

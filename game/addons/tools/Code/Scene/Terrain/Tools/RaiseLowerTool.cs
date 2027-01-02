@@ -1,4 +1,4 @@
-﻿
+
 namespace Editor.TerrainEditor;
 
 /// <summary>
@@ -13,6 +13,8 @@ namespace Editor.TerrainEditor;
 [Order( 0 )]
 public class RaiseLowerTool : BaseBrushTool
 {
+	public override string CtrlAction => "Lower";
+
 	public RaiseLowerTool( TerrainEditorTool terrainEditorTool ) : base( terrainEditorTool )
 	{
 		Mode = SculptMode.RaiseLower;

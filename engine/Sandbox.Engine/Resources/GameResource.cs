@@ -302,12 +302,17 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 	/// <summary>
 	/// Serialize the current state to a JsonObject
 	/// </summary>
-	public JsonObject Serialize()
+	public JsonObject Serialize() => Serialize( forFile: false );
+
+	/// <summary>Serialize to be written to the resource's file, rather than for a copy of it.</summary>
+	internal JsonObject SerializeForFile() => Serialize( forFile: true );
+
+	JsonObject Serialize( bool forFile )
 	{
 		JsonObject jsobj;
 
 		using ( PushSerializationScope() )
-		using ( var blobs = BlobDataSerializer.Capture() )
+		using ( var blobs = BlobDataSerializer.Capture( forFile: forFile ) )
 		{
 			jsobj = Json.SerializeAsObject( this );
 			OnJsonSerialize( jsobj );
@@ -367,6 +372,13 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 			throw new ArgumentException( "Couldn't load json" );
 		}
 
+		jso = WithoutRepeats( jso );
+
+		// Without data, it's searched for in every filesystem, beside the source or in the compiled file. Blob data is only ever
+		// read through a "$blob" reference, so without one there's nothing to look for: an empty table skips that search.
+		if ( !json.Contains( BlobDataSerializer.ReferenceKey, StringComparison.Ordinal ) )
+			BinaryData ??= [];
+
 		using var blobs = BlobDataSerializer.Load( BinaryData, ResourcePath );
 
 		JsonUpgrade( jso );
@@ -390,11 +402,38 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		}
 	}
 
+	// A merge can leave a property in a file twice, and then none of them can be read
+	private JsonObject WithoutRepeats( JsonObject jso )
+	{
+		try
+		{
+			_ = jso.Count;
+			return jso;
+		}
+		catch ( ArgumentException )
+		{
+			var options = new JsonDocumentOptions { MaxDepth = 512 };
+			var last = new JsonObject( jso.Options );
+			using var document = JsonDocument.Parse( jso.ToJsonString( new JsonSerializerOptions( JsonSerializerOptions.Default ) { MaxDepth = 512 } ), options );
+			foreach ( var property in document.RootElement.EnumerateObject() )
+			{
+				var value = JsonNode.Parse( property.Value.GetRawText(), jso.Options, options );
+				last[property.Name] = last.Remove( property.Name, out var earlier ) ? Repeated( property.Name, earlier, value ) : value;
+			}
+
+			return last;
+		}
+	}
+
+	/// <summary>What to read for a property that's in the file twice. That's the last one, as when reading JSON any other way.</summary>
+	private protected virtual JsonNode Repeated( string property, JsonNode earlier, JsonNode last ) => last;
+
 	// Embedded data is part of the payload around it, so it keeps that payload's script mode
 	internal void DeserializeEmbedded( JsonObject jso )
 	{
 		using ( ActionGraph.PushSerializationOptions( SerializationOptions with { DeserializeMode = ActionGraph.SerializationOptions.DeserializeMode } ) )
 		{
+			jso = WithoutRepeats( jso );
 			OnJsonDeserialize( jso );
 			Json.DeserializeToObject( this, jso );
 		}
@@ -439,11 +478,8 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		if ( newHash == _jsonHash )
 			return false;
 
-		// Load binary data from compiled resource binary blobs if present. Without a compiled block, LoadFromJson
-		// searches every filesystem for a "_d" sidecar or the compiled file. Blob data is only ever read through
-		// a "$blob" reference, so without one there's nothing to look for: an empty table skips that search.
-		BinaryData = Game.Resources.ReadCompiledResourceBlock( BlobDataSerializer.CompiledBlobName, data )
-			?? (json.Contains( "$blob", StringComparison.Ordinal ) ? null : []);
+		// Load binary data from compiled resource binary blobs if present
+		BinaryData = Game.Resources.ReadCompiledResourceBlock( BlobDataSerializer.CompiledBlobName, data );
 
 		LoadFromJson( json );
 		LoadFromResource( data );
@@ -457,28 +493,22 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 
 	internal virtual bool SaveToDisk( string filename, string jsonString )
 	{
-		_unsavedChanges = false;
-
+		var lastHash = LastSavedSourceHash;
 		LastSavedSourceHash = jsonString.FastHash();
-		System.IO.File.WriteAllText( filename, jsonString );
 
-		// Write binary data if present
-		if ( BinaryData != null && BinaryData.Length > 0 )
+		try
 		{
-			try
-			{
-				var blobPath = filename + "_d";
-				System.IO.File.WriteAllBytes( blobPath, BinaryData );
-			}
-			catch ( Exception e )
-			{
-				Log.Warning( e, $"Failed to write binary data file: {e.Message}" );
-			}
-			finally
-			{
-				BinaryData = null;
-			}
+			SourceData.Write( filename, jsonString, BinaryData );
 		}
+		catch
+		{
+			// Nothing was saved. The data stays for another try
+			LastSavedSourceHash = lastHash;
+			throw;
+		}
+
+		BinaryData = null;
+		_unsavedChanges = false;
 
 		IToolsDll.Current?.RunEvent<ResourceLibrary.IEventListener>( i => i.OnSave( this ) );
 		return true;

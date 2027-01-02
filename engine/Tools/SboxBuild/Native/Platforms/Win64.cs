@@ -48,19 +48,21 @@ public sealed class Win64 : NativePlatform
 			else Release( module, config, options );
 		}
 
-		module.ResolvedFiles.Add( new SourceFile { Path = "devtools/engine2.natvis", Kind = FileKind.Natvis } );
+		if ( !module.Public )
+			module.ResolvedFiles.Add( new SourceFile { Path = "devtools/engine2.natvis", Kind = FileKind.Natvis } );
 	}
 
 	public override void Generate( List<Module> modules, Options options )
 	{
 		foreach ( var module in modules ) Generate( module, options );
 
-		Solution.Write( SchemaCompilerSolution, Solution.WithDependencies( modules.Where( m => m.Name is SchemaCompiler.ToolChild or SchemaCompiler.Tool ) ) );
+		if ( !Paths.PublicOnly )
+			Solution.Write( SchemaCompilerSolution, Solution.WithDependencies( modules.Where( m => m.Name is SchemaCompiler.ToolChild or SchemaCompiler.Tool ) ) );
 		Solution.Write( EverythingSolution( options ), modules );
 
 		// Only the editors themselves: their dependencies were just built by the everything solution, and
 		// rebuilding those too doubled the cost of the rebuild.
-		if ( options.Retail )
+		if ( options.Retail && !Paths.PublicOnly )
 			Solution.Write( ToolsSolution, modules.Where( m => Tools.Contains( m.Name ) ) );
 
 		Log.Info( $"Generated {modules.Count} native projects." );
@@ -83,7 +85,7 @@ public sealed class Win64 : NativePlatform
 		yield return (EverythingSolution( options ), false);
 
 		// Tools are never built incrementally in Retail.
-		if ( options.Retail ) yield return (ToolsSolution, true);
+		if ( options.Retail && !Paths.PublicOnly ) yield return (ToolsSolution, true);
 	}
 
 	public override bool Build( string name, bool forceRebuild = false )
@@ -104,8 +106,18 @@ public sealed class Win64 : NativePlatform
 	/// <summary>VsDevCmd.bat sets the environment msbuild and the compilers need.</summary>
 	private static string FindVsDevCmd()
 	{
+		// A public checkout doesn't have ours, but the Visual Studio installer always puts one here.
+		var vsWherePath = Paths.PublicOnly
+			? Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.ProgramFilesX86 ), @"Microsoft Visual Studio\Installer\vswhere.exe" )
+			: @"src\devtools\bin\win64\vswhere";
+		if ( Paths.PublicOnly && !File.Exists( vsWherePath ) )
+		{
+			Log.Error( $"Visual Studio isn't installed. The native build needs Visual Studio {MinimumVisualStudio} or newer, or its Build Tools, with the C++ workload." );
+			return string.Empty;
+		}
+
 		using var vsWhere = new Process();
-		vsWhere.StartInfo.FileName = @"src\devtools\bin\win64\vswhere";
+		vsWhere.StartInfo.FileName = vsWherePath;
 		vsWhere.StartInfo.Arguments = $"-latest -prerelease -version {MinimumVisualStudio} -products Microsoft.VisualStudio.Product.Enterprise Microsoft.VisualStudio.Product.Professional Microsoft.VisualStudio.Product.Community Microsoft.VisualStudio.Product.BuildTools -property installationPath";
 		vsWhere.StartInfo.UseShellExecute = false;
 		vsWhere.StartInfo.RedirectStandardOutput = true;
@@ -223,25 +235,35 @@ public sealed class Win64 : NativePlatform
 
 	private static void Common( Module module, Config config, Options options )
 	{
-		config.Define(
-			$"IS_{module.Name.ToUpperInvariant()}",
-			$"PROJECTNAME={module.Name}",
-			"SBOX=1",
-			"FRAME_POINTER_OMISSION_DISABLED",
-			"PARTNER_BRANCH",
-			"BRANCH_MAIN",
-			"LANG_CXX11",
-			"ALLOW_FLAT_VR_MODES=1",
-			"WIN32", "_WIN32", "_WINDOWS", "V_COMPILER_MSVC",
-			"_CRT_SECURE_NO_DEPRECATE", "_CRT_NONSTDC_NO_DEPRECATE",
-			"_HAS_ITERATOR_DEBUGGING=0",
-			"V_COMPILER_MSVC64", "WIN64", "_WIN64", "PLATFORM_64BITS", "_M_AMD64",
-			"_HAS_STD_BYTE=0", "_HAS_AUTO_PTR_ETC=1",
-			"_SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING=1",
-			"_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING=1",
-			"VALVE_MSC_VER=1950",
-			// tier0 builds library names from these at runtime.
-			"_DLL_EXT=.dll", "_DLL_PREFIX=", "_EXTERNAL_DLL_EXT=.dll" );
+		if ( module.Public )
+		{
+			config.Define( "SBOX=1", "_CRT_SECURE_NO_DEPRECATE", "_CRT_NONSTDC_NO_DEPRECATE" );
+		}
+		else
+		{
+			config.Define(
+				$"IS_{module.Name.ToUpperInvariant()}",
+				$"PROJECTNAME={module.Name}",
+				"SBOX=1",
+				"FRAME_POINTER_OMISSION_DISABLED",
+				"PARTNER_BRANCH",
+				"BRANCH_MAIN",
+				"LANG_CXX11",
+				"ALLOW_FLAT_VR_MODES=1",
+				"WIN32", "_WIN32", "_WINDOWS", "V_COMPILER_MSVC",
+				"_CRT_SECURE_NO_DEPRECATE", "_CRT_NONSTDC_NO_DEPRECATE",
+				"_HAS_ITERATOR_DEBUGGING=0",
+				"V_COMPILER_MSVC64", "WIN64", "_WIN64", "PLATFORM_64BITS", "_M_AMD64",
+				"_HAS_STD_BYTE=0", "_HAS_AUTO_PTR_ETC=1",
+				"_SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING=1",
+				"_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING=1",
+				"VALVE_MSC_VER=1950",
+				// tier0 builds library names from these at runtime.
+				"_DLL_EXT=.dll", "_DLL_PREFIX=", "_EXTERNAL_DLL_EXT=.dll" );
+
+			if ( !options.Buildbot ) config.Define( "DEV_BUILD" );
+			if ( options.Retail ) config.Define( "RETAIL", "_RETAIL" );
+		}
 
 		// binlaunch loads the dll named after it, so a copy of it named after this module runs the module.
 		if ( module.Launcher )
@@ -251,15 +273,12 @@ public sealed class Win64 : NativePlatform
 			config.PostBuild.Description = "Copying binlaunch as the module's executable";
 		}
 
-		if ( !options.Buildbot ) config.Define( "DEV_BUILD" );
-		if ( options.Retail ) config.Define( "RETAIL", "_RETAIL" );
-
 		if ( module.Strict ) config.Define( "STRICT_TYPE_CONVERSION_WARNINGS_ACTIVE=1" );
 		else config.NoWarn( ["4018", "4244", "4389"] );
 
 		if ( module.StrictHandles ) config.Define( "REQUIRE_SPECIFIC_RESOURCE_HANDLE_VALID_METHOD=1" );
 
-		config.Include( "common", "public", "public/tier0", "thirdparty/sdl3/include" );
+		if ( !module.Public ) config.Include( "common", "public", "public/tier0", "thirdparty/sdl3/include" );
 
 		// How many files compile at once is decided when the project is written, see Generate.
 		if ( !module.Msvc.MultiProcessor ) Set( config.Cl, "MultiProcessorCompilation", "false" );

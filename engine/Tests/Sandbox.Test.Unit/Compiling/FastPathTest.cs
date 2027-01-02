@@ -775,17 +775,23 @@ public partial class FastPathTest
 	/// Once a full hotload replaces a fast hotloaded assembly, removing its detours must let it unload.
 	/// </summary>
 	[TestMethod]
-	public void RemovedDetoursReleaseAssembly()
+	[DataRow( "HelloWorld.cs" )]
+	[DataRow( "CollectibleReturn.cs" )]
+	public void RemovedDetoursReleaseAssembly( string source )
 	{
-		var (hotload, context) = FastHotloadAndRemoveDetours();
+		var (hotload, contexts) = FastHotloadAndRemoveDetours( source );
 
-		for ( var i = 0; context.IsAlive && i < 10; i++ )
+		for ( var i = 0; contexts.Any( x => x.IsAlive ) && i < 10; i++ )
 		{
 			GC.Collect();
 			GC.WaitForPendingFinalizers();
 		}
 
-		Assert.IsFalse( context.IsAlive );
+		for ( var i = 0; i < contexts.Length; i++ )
+		{
+			Assert.IsFalse( contexts[i].IsAlive, $"Version {i + 1} is still loaded" );
+		}
+
 		GC.KeepAlive( hotload );
 	}
 
@@ -793,16 +799,16 @@ public partial class FastPathTest
 	/// Blocks on the async work so its state machine, which holds the loaded assemblies, is unreachable once this returns.
 	/// </summary>
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	private static (ILHotload Hotload, WeakReference Context) FastHotloadAndRemoveDetours()
+	private static (ILHotload Hotload, WeakReference[] Contexts) FastHotloadAndRemoveDetours( string source )
 	{
-		return FastHotloadAndRemoveDetoursAsync().GetAwaiter().GetResult();
+		return FastHotloadAndRemoveDetoursAsync( source ).GetAwaiter().GetResult();
 	}
 
-	private static async Task<(ILHotload Hotload, WeakReference Context)> FastHotloadAndRemoveDetoursAsync()
+	private static async Task<(ILHotload Hotload, WeakReference[] Contexts)> FastHotloadAndRemoveDetoursAsync( string source )
 	{
 		var contexts = new List<AssemblyLoadContext>();
 
-		using var compiler = new FastPathTestCompiler( "HelloWorld.cs" )
+		using var compiler = new FastPathTestCompiler( source )
 		{
 			LoadAssembly = bytes =>
 			{
@@ -827,6 +833,6 @@ public partial class FastPathTest
 			context.Unload();
 		}
 
-		return (compiler.Hotload, new WeakReference( contexts[0] ));
+		return (compiler.Hotload, contexts.Select( x => new WeakReference( x ) ).ToArray());
 	}
 }

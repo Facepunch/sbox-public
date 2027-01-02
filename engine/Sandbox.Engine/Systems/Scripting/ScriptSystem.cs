@@ -15,6 +15,8 @@ public sealed partial class ScriptSystem
 	private readonly GlobalContext _context;
 	private readonly int _threadId = Environment.CurrentManagedThreadId;
 	private readonly Breen.ScriptSystem _runtime;
+	// The resolver rebuilds its indexes on demand. Migrating them would walk the entire outgoing catalog.
+	[SkipHotload]
 	private readonly TypeLibraryScriptResolver _resolver;
 	private readonly Dictionary<string, LinkedListNode<Breen.ScriptDocument>> _commandDocuments = new( StringComparer.Ordinal );
 	private readonly LinkedList<Breen.ScriptDocument> _recentDocuments = new();
@@ -271,6 +273,7 @@ public sealed partial class ScriptSystem
 
 	internal void InvalidateBindings()
 	{
+		_resolver.ClearTypeNames();
 		if ( _publishingAssembly )
 		{
 			Module.InvalidateAssemblyBindings();
@@ -279,6 +282,10 @@ public sealed partial class ScriptSystem
 		{
 			_runtime.InvalidateBindings();
 		}
+
+		// Breen refreshes the module's file and declaration scopes lazily. Refresh them now
+		// so an idle module can release old package types without running another script.
+		Module.ValidateDeclarations();
 	}
 
 	internal void Enter()

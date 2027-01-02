@@ -141,7 +141,7 @@ partial class MapInstance : IHasPhysicsDescription
 		var indicesCount = part.native.GetCollisionAttributeCount();
 		var attributeCount = Physics.CollisionAttributeCount;
 
-		if ( body?._body is not PhysicsBody3d body3d )
+		if ( body._body is PhysicsBody2d )
 			return;
 
 		if ( indicesCount > 0 )
@@ -151,12 +151,13 @@ partial class MapInstance : IHasPhysicsDescription
 				Log.Warning( $"Inconsistent collision attribute index array of size {indicesCount}, expected {shapeCount} (number of shapes)" );
 			}
 
+			var shapes = body.Shapes.ToArray();
 			for ( int i = 0; i < shapeCount && i < indicesCount; ++i )
 			{
 				var index = part.native.GetCollisionAttributeIndex( i );
 				if ( index < attributeCount )
 				{
-					var shape = body3d.native.GetShape( i );
+					var shape = shapes[i];
 					if ( !shape.IsValid() )
 						continue;
 
@@ -166,7 +167,7 @@ partial class MapInstance : IHasPhysicsDescription
 
 					foreach ( var tag in tags )
 					{
-						shape.native.AddTag( tag.Value );
+						shape._shape.AddTag( tag );
 					}
 				}
 				else
@@ -180,12 +181,9 @@ partial class MapInstance : IHasPhysicsDescription
 			var tags = Physics.GetTags( part.native.m_nCollisionAttributeIndex );
 			foreach ( var shape in body.Shapes )
 			{
-				if ( shape?._shape is not PhysicsShape3d shape3d )
-					continue;
-
 				foreach ( var tag in tags )
 				{
-					shape3d.native.AddTag( tag.Value );
+					shape._shape.AddTag( tag );
 				}
 			}
 		}

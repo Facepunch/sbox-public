@@ -74,6 +74,8 @@ internal sealed partial class PanelLayout
 		if ( _node is null ) return;
 
 		ReleaseInlineContext();
+		_inlineBoxContext?.Invalidate();
+		_inlineBoxContext = null;
 		_node.Owner?.RemoveChild( _node );
 		_node.RemoveAllChildren();
 		_node.Context = null;

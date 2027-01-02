@@ -35,7 +35,7 @@ public abstract class FaceSelectionTool( MeshTool tool ) : SelectionTool<MeshFac
 
 		using var scope = Gizmo.Scope( "Face Hover", Transform.Zero );
 		Gizmo.Draw.IgnoreDepth = false;
-		Gizmo.Draw.Color = Color.Green.WithAlpha( 0.35f );
+		Gizmo.Draw.Color = EditorPreferences.MeshOverlays.FaceHover;
 		Gizmo.Draw.SolidTriangles( CollectionsMarshal.AsSpan( _hoverFaceVertices ), OverlayMaterial );
 	}
 
@@ -49,7 +49,7 @@ public abstract class FaceSelectionTool( MeshTool tool ) : SelectionTool<MeshFac
 			if ( face.IsValid && face.Component.Active && !face.Component.GameObject.Tags.Has( "hidden" ) )
 				face.Component.Mesh.AppendFaceVertices( face.Handle, face.Transform, _selectedVertices );
 		}
-		context.Color = Color.Yellow.WithAlpha( 0.3f );
+		context.Color = EditorPreferences.MeshOverlays.SelectionFill;
 		context.DrawTriangles( CollectionsMarshal.AsSpan( _selectedVertices ), OverlayMaterial );
 	}
 }

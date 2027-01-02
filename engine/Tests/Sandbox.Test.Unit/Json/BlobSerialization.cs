@@ -53,13 +53,128 @@ public class BlobSerializationTest
 		BlobDataSerializer.CapturedBlob[] detached;
 		using ( var context = BlobDataSerializer.Capture() )
 		{
-			BlobDataSerializer.RegisterBlob( blob );
+			BlobDataSerializer.RegisterBlob( blob, out _ );
 			expected = context.ToByteArray();
 			detached = context.Detach();
 		}
 		blob.IntValue = 99;
 		var actual = System.Threading.Tasks.Task.Run( () => BlobDataSerializer.PackBlobs( detached ) ).GetAwaiter().GetResult();
 		CollectionAssert.AreEqual( expected, actual );
+	}
+
+	/// <summary>JSON written with nothing to hold its blobs has their data in it, and can be put in a data file and back.</summary>
+	[TestMethod]
+	public void BlobsWithoutAContextAreInTheJson()
+	{
+		var written = new ContainerWithBlob { Name = "a", BlobData = new TestBlob { IntValue = 42, StringValue = "Hello", Positions = [new Vector3( 1, 2, 3 )] } };
+
+		static void Check( JsonNode json )
+		{
+			var read = Json.FromNode<ContainerWithBlob>( json );
+			Assert.AreEqual( 42, read.BlobData.IntValue );
+			Assert.AreEqual( "Hello", read.BlobData.StringValue );
+			Assert.AreEqual( new Vector3( 1, 2, 3 ), read.BlobData.Positions.Single() );
+		}
+
+		var inline = Json.ToNode( written );
+		Check( inline );
+
+		// The same data has the same id either way
+		using ( BlobDataSerializer.Capture() )
+			Assert.AreEqual( (string)Json.ToNode( written )["BlobData"]["$blob"], (string)inline["BlobData"]["$blob"] );
+
+		// In an ambient context the data still comes from the json
+		using ( BlobDataSerializer.LoadFromMemory( [] ) )
+			Check( inline );
+
+		var json = inline.DeepClone();
+		byte[] data;
+		using ( var capture = BlobDataSerializer.Capture() )
+		{
+			Assert.IsTrue( BlobDataSerializer.CaptureInline( json ) );
+			Assert.IsFalse( BlobDataSerializer.CaptureInline( json ), "there's none left" );
+			data = capture.ToByteArray();
+			Check( json );
+		}
+
+		Assert.IsNull( json["BlobData"]["$data"] );
+		Assert.IsNull( Json.FromNode<ContainerWithBlob>( json ).BlobData );
+
+		using ( BlobDataSerializer.LoadFromMemory( data ) )
+		{
+			Check( json );
+			BlobDataSerializer.MakeInline( json );
+		}
+
+		Check( json );
+		Assert.IsTrue( JsonNode.DeepEquals( inline, json ), "a prefab's instances are compared with it by their json" );
+	}
+
+	/// <summary>The same data can be in some JSON twice, and one of them be damaged. The other is what's saved, whichever comes first.</summary>
+	[TestMethod]
+	[DataRow( 0 )]
+	[DataRow( 1 )]
+	public void GoodCopyInTheJsonIsUsed( int damaged )
+	{
+		JsonNode[] copies = [Json.ToNode( new TestBlob { IntValue = 42 } ), Json.ToNode( new TestBlob { IntValue = 42 } )];
+		var id = Guid.Parse( (string)copies[0]["$blob"] );
+		var good = copies[0]["$data"][0].GetValue<string>();
+		var bytes = Convert.FromBase64String( good );
+		bytes[^1]++;
+		copies[damaged]["$data"][0] = Convert.ToBase64String( bytes );
+		bytes[^1]--;
+
+		using var capture = BlobDataSerializer.Capture();
+		Assert.IsTrue( BlobDataSerializer.CaptureInline( new JsonArray( copies ) ) );
+		CollectionAssert.AreEqual( bytes, capture.Blobs[id].Data );
+	}
+
+	/// <summary>So it is when something that was kept is put back beside a copy that's there already.</summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void GoodCopyIsAttached( bool damaged )
+	{
+		byte[] good = [1, 0, 0, 0, 7], wrong = [1, 0, 0, 0, 8];
+		var id = BlobDataSerializer.DeriveContentGuid( good );
+		using var capture = BlobDataSerializer.Capture();
+		capture.Blobs[id] = new( null, damaged ? wrong : good );
+		BlobDataSerializer.Attach( new() { ["$blob"] = id.ToString() }, new() { [id] = damaged ? good : wrong } );
+		CollectionAssert.AreEqual( good, capture.Blobs[id].Data );
+	}
+
+	/// <summary>A json string can't be as long as the biggest terrains' maps, so theirs are in pieces.</summary>
+	[TestMethod]
+	public void BigBlobsAreInTheJsonInPieces()
+	{
+		var bytes = new byte[130 << 20];
+		new Random( 1 ).NextBytes( bytes.AsSpan( 100 << 20 ) );
+		var json = Json.ToNode( new BytesBlob { Bytes = bytes } );
+		Assert.AreEqual( 3, json["$data"].AsArray().Count );
+		Assert.IsTrue( Json.FromNode<BytesBlob>( json ).Bytes.AsSpan().SequenceEqual( bytes ) );
+
+		using var capture = BlobDataSerializer.Capture();
+		BlobDataSerializer.CaptureInline( json );
+		BlobDataSerializer.MakeInline( json );
+		Assert.AreEqual( 3, json["$data"].AsArray().Count );
+		Assert.IsTrue( Json.FromNode<BytesBlob>( json ).Bytes.AsSpan().SequenceEqual( bytes ) );
+	}
+
+	public class BytesBlob : BlobData
+	{
+		public byte[] Bytes;
+
+		public override void Serialize( ref Writer writer )
+		{
+			writer.Stream.Write( Bytes.Length );
+			writer.Stream.Write( Bytes );
+		}
+
+		public override void Deserialize( ref Reader reader )
+		{
+			Bytes = new byte[reader.Stream.Read<int>()];
+			reader.Stream.Read( Bytes, 0, Bytes.Length );
+		}
 	}
 
 	[TestMethod]
@@ -88,11 +203,11 @@ public class BlobSerializationTest
 		Assert.IsTrue( obj.ContainsKey( "$blob" ) );
 		Assert.IsTrue( Guid.TryParse( obj["$blob"].ToString(), out _ ) );
 
-		blobs.SaveTo( testFilePath );
-		Assert.IsTrue( File.Exists( testFilePath + "_d" ) );
+		SourceData.Write( testFilePath, node.ToJsonString(), blobs.ToByteArray() );
+		Assert.AreEqual( 1, SourceData.Files( testFilePath ).Count() );
 
 		File.Delete( testFilePath );
-		File.Delete( testFilePath + "_d" );
+		SourceData.Delete( testFilePath );
 	}
 
 	[TestMethod]
@@ -116,7 +231,7 @@ public class BlobSerializationTest
 		using ( var blobs = BlobDataSerializer.Capture() )
 		{
 			node = Json.ToNode( originalBlob );
-			blobs.SaveTo( testFilePath );
+			SourceData.Write( testFilePath, node.ToJsonString(), blobs.ToByteArray() );
 		}
 
 		TestBlob deserializedBlob;
@@ -136,7 +251,7 @@ public class BlobSerializationTest
 		}
 
 		File.Delete( testFilePath );
-		File.Delete( testFilePath + "_d" );
+		SourceData.Delete( testFilePath );
 	}
 
 	[TestMethod]
@@ -152,7 +267,7 @@ public class BlobSerializationTest
 		{
 			node1 = Json.ToNode( blob1 );
 			node2 = Json.ToNode( blob2 );
-			blobs.SaveTo( testFilePath );
+			SourceData.Write( testFilePath, $"[{node1.ToJsonString()}, {node2.ToJsonString()}]", blobs.ToByteArray() );
 		}
 
 		TestBlob result1, result2;
@@ -168,7 +283,7 @@ public class BlobSerializationTest
 		Assert.AreEqual( 200, result2.IntValue );
 
 		File.Delete( testFilePath );
-		File.Delete( testFilePath + "_d" );
+		SourceData.Delete( testFilePath );
 	}
 
 	[TestMethod]
@@ -260,8 +375,8 @@ public class BlobSerializationTest
 			Assert.IsTrue( json.Contains( "$blob" ), "JSON should contain $blob reference" );
 			Assert.IsFalse( json.Contains( "\"IntValue\"" ), "Blob contents should NOT be in JSON" );
 
-			blobs.SaveTo( testFilePath );
-			Assert.IsTrue( File.Exists( testFilePath + "_d" ) );
+			SourceData.Write( testFilePath, json, blobs.ToByteArray() );
+			Assert.AreEqual( 1, SourceData.Files( testFilePath ).Count() );
 		}
 
 		ContainerWithBlob deserialized;
@@ -279,7 +394,7 @@ public class BlobSerializationTest
 		Assert.AreEqual( 3, deserialized.BlobData.Positions.Count );
 
 		File.Delete( testFilePath );
-		File.Delete( testFilePath + "_d" );
+		SourceData.Delete( testFilePath );
 	}
 
 	[TestMethod]
@@ -469,7 +584,9 @@ public class BlobSerializationTest
 	}
 
 	[TestMethod]
-	public void BlobCapture_BlobFromMountedFile_IsReferencedNotSent()
+	[DataRow( "/maps/test.scene_d" )]
+	[DataRow( "/maps/test_scene_data/source/terrain/ground.bin" )]
+	public void BlobCapture_BlobFromMountedFile_IsReferencedNotSent( string file )
 	{
 		// Arrange: a mounted scene holding one blob, loaded from that file
 		var context = Sandbox.Engine.GlobalContext.Current;
@@ -483,7 +600,8 @@ public class BlobSerializationTest
 			using ( var saved = BlobDataSerializer.Capture() )
 			{
 				mapNode = Json.ToNode( new TestBlob { IntValue = 10, StringValue = "FromMap" } );
-				files.WriteAllBytes( "/maps/test.scene_d", saved.ToByteArray() );
+				files.CreateDirectory( Path.GetDirectoryName( file ).Replace( '\\', '/' ) );
+				files.WriteAllBytes( file, saved.ToByteArray() );
 			}
 
 			using ( BlobDataSerializer.LoadFrom( "maps/test.scene_c" ) )

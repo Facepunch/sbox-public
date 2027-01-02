@@ -30,6 +30,8 @@ public sealed class MaterialDeclaration
 	/// <summary>Whether it's a surface (false: a raw module's <c>[Material]</c>).</summary>
 	public bool IsSurface { get; init; }
 
+	/// <summary>Whether it's marked <c>[Hide]</c>: made for the code that draws with it, so the editor doesn't offer it for materials.</summary>
+	public bool Hidden { get; init; }
 
 	/// <summary>The interfaces after its colon, as written.</summary>
 	public IReadOnlyList<string> Interfaces { get; init; } = [];
@@ -312,6 +314,7 @@ public sealed partial class ShaderDeclaration
 			{
 				Name = name,
 				IsSurface = surface,
+				Hidden = written.Any( a => a.Name == "Hide" ),
 				Interfaces = bases,
 				Line = line,
 				Attributes = structAttributes,

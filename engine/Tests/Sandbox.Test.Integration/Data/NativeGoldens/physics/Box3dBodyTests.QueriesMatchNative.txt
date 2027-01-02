@@ -1,0 +1,200 @@
+found 0	-1
+found 1	
+found 2	
+found 3	-1
+found 4	
+found 5	
+found 6	-1
+found 7	
+found 8	
+found 9	
+found 10	-1
+found 11	82 83 84 121 122 123 124 125 161 163 164 165
+found 12	-1 69 70 109 110 111 148 149 150 151
+found 13	-1
+found 14	
+found 15	-1 147 148 149 150 186 187 188 190 191
+found 16	-1
+found 17	-1 112 113 114 115 116 151 152 154 155 156 157 191 192 193 194 195 196 197
+found 18	
+found 19	-1 151
+found 20	
+found 21	-1
+found 22	
+found 23	-1
+found 24	
+found 25	
+found 26	-1 169 170
+found 27	127 128 166 167 168 169
+found 28	
+found 29	
+found 30	
+found 31	
+found 32	
+found 33	
+found 34	112 113 114 115 152 154 155 156 192 193 194 195 196
+found 35	-1
+found 36	-1
+found 37	
+found 38	
+found 39	74 75 76 77 113 114 115 116 118 154 155 156 157 158 193 194 195 196 197
+found 40	
+found 41	
+found 42	-1
+found 43	
+found 44	-1
+found 45	
+found 46	-1 47 48 49 86 87 88 89 127 128 129 167 168 169
+found 47	-1
+found 48	
+found 49	-1 193 194 195 196
+found 50	
+found 51	
+found 52	-1
+found 53	-1 71 73 74 110 111 112 113 114 115 150 151 152 154 155 190 191 192 193 194 195
+found 54	
+found 55	-1
+found 56	-1
+found 57	
+found 58	-1
+found 59	184 185
+found 60	
+found 61	
+found 62	
+found 63	-1
+found 64	-1
+found 65	-1 151 152 190 191 192 193 194
+found 66	
+found 67	
+found 68	127 165 166 167 168 169
+found 69	82
+found 70	100 101 102 140 141 142 181 182
+found 71	
+found 72	
+found 73	-1
+found 74	-1 141 142 179 181 182 183
+found 75	-1
+found 76	-1
+found 77	
+found 78	-1
+found 79	12 13 14 51 52 53 55 91 92 93 94 95 96 130 131 132 133 134 136 170 172 173 174 175 176
+found 80	
+found 81	
+found 82	-1 109 110 111 112 148 149 150 151 152 187 188 190 191 192 193
+found 83	-1
+found 84	
+found 85	
+found 86	
+found 87	
+found 88	
+found 89	
+found 90	
+found 91	-1
+found 92	-1
+found 93	-1
+found 94	142 143 145 146 181 182 183 184 185 186 187
+found 95	
+found 96	
+found 97	
+found 98	
+found 99	
+found 100	
+found 101	-1
+found 102	141 181 182 183
+found 103	
+found 104	
+found 105	
+found 106	-1
+found 107	
+found 108	
+found 109	-1 1 40 41 42 43 80 82 83 84 120 121 122 123 124 125 160 161 163 164 165
+found 110	-1
+found 111	
+found 112	
+found 113	
+found 114	-1 20 21 22 23 24 25 59 60 61 62 64 65 100 101 102 103 104 105 139 140 141 142 143 145 181 182 183 184 185
+found 115	-1
+found 116	-1
+found 117	
+found 118	-1
+found 119	
+found 120	
+found 121	
+found 122	
+found 123	-1
+found 124	-1
+found 125	-1 31 32 33 34 70 71 73 74 75 110 111 112 113 114 115 150 151 152 154 155 156 190 191 192 193 194 195 196
+found 126	
+found 127	
+found 128	-1
+found 129	-1 87 88 89 127 128 129 130 166 167 168 169 170
+found 130	-1
+found 131	-1 123 124 125 127 163 164 165 166 167
+found 132	-1 46 47 84 85 86 87 88 124 125 127 128 129 164 165 166 167 168 169
+found 133	
+found 134	
+found 135	-1 125 127 128 164 165 166 167 168 169
+found 136	142 143 181 182 183 184 185
+found 137	
+found 138	-1
+found 139	
+found 140	
+found 141	133
+found 142	
+found 143	
+found 144	-1 91 92 93 129 130 131 132 133 134 168 169 170 172 173 174
+found 145	
+found 146	
+found 147	-1
+found 148	
+found 149	51 52 53 91 92 93 94 130 131 132 133 134 170 172 173
+found 150	
+found 151	
+found 152	-1
+found 153	
+found 154	-1
+found 155	-1 2 3 4 5 6 41 42 43 44 46 47 82 83 84 85 86 87 121 122 123 124 125 127 163 164 165 166
+found 156	
+found 157	
+found 158	
+found 159	
+found 160	-1
+found 161	
+found 162	-1
+found 163	-1
+found 164	
+found 165	
+found 166	-1
+found 167	
+found 168	-1
+found 169	-1
+found 170	-1
+found 171	
+found 172	-1 10 11 12 13 14 49 50 51 52 53 55 89 91 92 93 94 95 129 130 131 132 133 134 169 170 172 173 174 175
+found 173	119 159 199
+found 174	-1
+found 175	
+found 176	-1
+found 177	
+found 178	
+found 179	
+found 180	
+found 181	-1
+found 182	79 118 119 158 159
+found 183	
+found 184	-1 38 39 77 78 79 116 118 119 156 157 158 159 196 197 199
+found 185	
+found 186	-1 97 98 136 137 138 139 140 141 175 176 177 178 179 181
+found 187	
+found 188	-1
+found 189	
+found 190	
+found 191	-1
+found 192	-1
+found 193	-1 167
+found 194	139 140 141 178 179 181
+found 195	
+found 196	
+found 197	
+found 198	
+found 199	

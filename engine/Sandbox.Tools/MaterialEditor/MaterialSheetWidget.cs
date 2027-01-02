@@ -43,6 +43,41 @@ public class MaterialSheetWidget : Widget
 	const string RootStyles = """
 		.switchcontrol, .dropdown, .button, .textentry, .colorswatch, .menu, ControlSheetGroupHeader, AssetPathControl { pointer-events: all; }
 		.button.disabled, .menu.disabled, .menu.separator { pointer-events: none; }
+
+		// The list a drop-down opens, which goes in the root rather than the sheet
+		.dropdown-popup.popup-panel
+		{
+			flex-direction: column;
+			max-height: 300px;
+			overflow: scroll;
+			padding: 0px;
+			font-family: Inter;
+			background-color: #1e1e1e;
+			border: 1px solid #3a3a3a;
+			border-radius: 0px;
+			box-shadow: none;
+
+			> .button
+			{
+				flex-shrink: 0;
+				height: 22px;
+				padding: 0px 8px;
+				align-items: center;
+				border-radius: 0px;
+				background-color: transparent;
+				color: #d6d6d6;
+				font-family: Inter;
+				font-size: 12px;
+				font-weight: 400;
+				text-align: left;
+				cursor: pointer;
+
+				.button-label { font-family: Inter; font-size: 12px; font-weight: 400; }
+
+				&:hover { background-color: #ffffff12; color: #ffffff; }
+				&.active { background-color: #3a3a3a; color: #ffffff; }
+			}
+		}
 		""";
 
 	readonly SheetSurface _surface;

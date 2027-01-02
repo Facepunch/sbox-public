@@ -63,7 +63,8 @@ public sealed class CustomBuild
 }
 
 /// <summary>
-/// A native project. Derive from this in a src/&lt;module&gt;/&lt;name&gt;.build.cs file; it is discovered
+/// A native project. Derive from this in a src/&lt;module&gt;/&lt;name&gt;.build.cs file, or one under
+/// engine/ThirdParty if its source is public; it is discovered
 /// by reflection. Paths are relative to the module directory; a leading / means relative to src/.
 /// </summary>
 public abstract class Module
@@ -102,6 +103,12 @@ public abstract class Module
 
 	/// <summary>Directory of the .build.cs that declared this module, relative to src/.</summary>
 	public string Dir { get; private set; }
+
+	/// <summary>
+	/// The source is public, so it has to build in a checkout with no src/: the module gets none of the
+	/// engine's headers, sources, libraries or defines.
+	/// </summary>
+	public bool Public => Dir.StartsWith( Paths.PublicModules + "/", StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>Settings for one configuration only, where the two genuinely differ.</summary>
 	public sealed class Configured

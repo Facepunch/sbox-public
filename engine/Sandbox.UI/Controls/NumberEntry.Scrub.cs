@@ -1,5 +1,11 @@
 namespace Sandbox.UI;
 
+// Opt in to step-sized drags separately from the ordinary slider [Step].
+internal sealed class ScrubStepAttribute( float step, Func<int, RangeAttribute> range ) : StepAttribute( step )
+{
+	internal RangeAttribute RangeFor( string component ) => range( component switch { "y" => 1, "z" => 2, "w" => 3, _ => 0 } );
+}
+
 /// <summary>
 /// Dragging the label in front of a number pushes its value up and down, the same as the
 /// editor's number widgets. Holding the right button at the same time moves it in finer steps.
@@ -17,6 +23,17 @@ public partial class NumberEntry
 	const float FineScale = 0.1f;
 
 	float _scrubValue;
+	float _step;
+	RangeAttribute _scrubRange;
+
+	// A UI increment can be smaller than the tolerance used by SnapToGrid.
+	internal static float SnapToStep( float value, float step )
+	{
+		if ( step <= 0 || !float.IsFinite( step ) ) return value;
+		var snapped = System.MathF.Round( value / step ) * step;
+		if ( !float.IsFinite( snapped ) ) return value;
+		return snapped == 0 ? 0 : snapped;
+	}
 
 	/// <summary>
 	/// Is this position over the label in front of the number - the part you drag?
@@ -47,6 +64,11 @@ public partial class NumberEntry
 	{
 		if ( CanEdit && e.Button == "mouseleft" && IsOnScrubHandle( ScreenMousePosition ) )
 		{
+			// Vector entries edit a component, but the step belongs to the whole property.
+			var property = Parent is VectorControl vector ? vector.Property : Property;
+			var step = property?.GetAttributes<ScrubStepAttribute>().FirstOrDefault();
+			_step = step?.Step ?? 0;
+			_scrubRange = step?.RangeFor( Property?.Name );
 			_scrubValue = CurrentValue();
 			SetMouseCapture( true );
 
@@ -89,13 +111,18 @@ public partial class NumberEntry
 	{
 		if ( moved == 0 ) return;
 
-		var step = ScrubStep;
+		// Accumulate fractional movement so slow drags can still reach the next increment.
+		const float pixelsPerStep = 4;
+		var step = _step > 0 ? _step / pixelsPerStep : ScrubStep;
 		if ( UISystem.Input.RightMouseDown ) step *= FineScale;
 
+		var min = _scrubRange?.Min ?? MinValue;
+		var max = _scrubRange?.Max ?? MaxValue;
 		_scrubValue += moved * step;
-		_scrubValue = _scrubValue.Clamp( MinValue ?? _scrubValue, MaxValue ?? _scrubValue );
+		_scrubValue = _scrubValue.Clamp( min ?? _scrubValue, max ?? _scrubValue );
 
-		SetValue( _scrubValue );
+		var value = SnapToStep( _scrubValue, _step );
+		SetValue( value.Clamp( min ?? value, max ?? value ) );
 	}
 
 	protected override void OnMouseUp( MousePanelEvent e )

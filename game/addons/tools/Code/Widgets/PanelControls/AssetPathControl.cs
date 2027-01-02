@@ -127,7 +127,7 @@ public class AssetPathControl : BaseControl
 		base.OnClick( e );
 		if ( !Property.IsEditable ) return;
 
-		var picker = AssetPicker.Create( null, _assetType );
+		var picker = AssetPicker.Create( null, _assetType, new() { MaterialShadersOnly = Property.TryGetAttribute<MaterialShaderPathAttribute>( out _ ) } );
 		picker.Title = $"Select {Property.DisplayName}";
 		picker.SetSelection( Resource );
 		BindPicker( picker );

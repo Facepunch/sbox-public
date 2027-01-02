@@ -143,10 +143,10 @@ public class ModelBuilderTests
 			world.SleepingEnabled = false;
 			var group = world.SetupPhysicsFromModel( model, PhysicsMotionType.Dynamic );
 			Assert.IsNotNull( group );
-			Assert.AreEqual( 1, group.native.GetJointCount() );
+			Assert.AreEqual( 1, group._group.JointCount );
 			group.GetBody( 0 ).BodyType = PhysicsBodyType.Static;
 			var body = group.GetBody( 1 );
-			var joint = group.native.GetJointHandle( 0 );
+			var joint = group._group.GetJoint( 0 );
 			if ( kind == 7 ) body.AngularVelocity = new Vector3( 2, 3, 4 );
 			for ( var i = 0; i < 240; i++ ) world.Step( 1f / 120 );
 			switch ( kind )
@@ -158,12 +158,12 @@ public class ModelBuilderTests
 				case 3: Assert.AreEqual( -12, body.Transform.Position.z, 0.5f ); break;
 				case 5: Assert.IsTrue( body.Transform.Rotation.Distance( Rotation.FromYaw( 30 ) ) < 0.5f ); break;
 				case 6:
-					var linear = joint.native.GetLinearSpring();
-					var angular = joint.native.GetAngularSpring();
-					Assert.AreEqual( 10, linear.x );
-					Assert.AreEqual( 0.7f, linear.y );
-					Assert.AreEqual( 20, angular.x );
-					Assert.AreEqual( 0.8f, angular.y );
+					var linear = joint.SpringLinear;
+					var angular = joint.SpringAngular;
+					Assert.AreEqual( 10, linear.Frequency );
+					Assert.AreEqual( 0.7f, linear.Damping );
+					Assert.AreEqual( 20, angular.Frequency );
+					Assert.AreEqual( 0.8f, angular.Damping );
 					break;
 				case 7:
 					var rotation = body.Transform.Rotation;

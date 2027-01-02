@@ -284,6 +284,7 @@ public static partial class SurfaceDeclarations
 
 				text.Append( type ).Append( ' ' ).Append( name ).Append( " < " );
 				if ( field.Get( "Color" ) is not null ) text.Append( "UiType( Color ); " );
+				if ( field.Get( "Step" ) is { } step ) text.Append( "UiStep( " ).Append( step[0] ).Append( " ); " );
 				var defaults = Enumerable.Range( 0, field.Components ).Select( i => field.Default is { } d && i < d.Length ? d[i] : 0f );
 				text.Append( field.Components == 1 ? "Default( " : $"Default{field.Components}( " ).AppendJoin( ", ", defaults.Select( Number ) ).Append( " ); " );
 				if ( field.Min is { } min && field.Max is { } max )

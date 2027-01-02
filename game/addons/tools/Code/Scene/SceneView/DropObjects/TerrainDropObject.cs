@@ -1,5 +1,6 @@
 ﻿using Sandbox;
 using System.Threading;
+using Editor.TerrainEditor;
 
 namespace Editor;
 
@@ -31,6 +32,7 @@ partial class TerrainDropObject : BaseDropObject
 		{
 			GameObject = new GameObject( true, storage.ResourceName );
 			var terrain = GameObject.Components.Create<Terrain>( false );
+			terrain.RenderType = ModelRenderer.ShadowRenderType.On;
 			terrain.Storage = storage;
 			terrain.Enabled = true;
 
@@ -68,10 +70,9 @@ partial class TerrainMaterialDropObject : BaseDropObject
 		if ( !trace.GameObject.IsValid() ) return;
 
 		var c = trace.GameObject.Components.Get<Terrain>();
-		if ( c.IsValid() )
+		if ( c.IsValid() && c.Storage is not null )
 		{
-			c.Storage.Materials.Add( material );
-			c.UpdateMaterialsBuffer();
+			TerrainMaterials.Add( c, [material] );
 
 			EditorScene.Selection.Clear();
 			EditorScene.Selection.Add( trace.GameObject );

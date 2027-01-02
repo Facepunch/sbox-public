@@ -599,6 +599,20 @@
 			]
 		},
 		{
+			"Name": "Box2D",
+			"Comment": "2D physics engine",
+			"UsedBy": [
+				"engine2"
+			],
+			"License": "MIT",
+			"ProjectUrl": "https://github.com/erincatto/box2d",
+			"Version": "3.2.0",
+			"Linkage": "dynamic",
+			"Copyright": [
+				"2022 Erin Catto"
+			]
+		},
+		{
 			"Name": "Box3D",
 			"Comment": "Physics Engine",
 			"UsedBy": [
@@ -606,7 +620,7 @@
 			],
 			"License": "MIT",
 			"ProjectUrl": "http://github.com/izabu/box3d/",
-			"Linkage": "static",
+			"Linkage": "dynamic",
 			"Copyright": [
 				"2022 Dirk Gregorius",
 				"2022 Erin Catto"

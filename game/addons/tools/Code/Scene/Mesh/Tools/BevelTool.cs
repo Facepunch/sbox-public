@@ -16,7 +16,7 @@ public record struct BevelParameters
 	[WideMode]
 	public PolygonMesh.BevelWidthType WidthType { get; set; }
 
-	[Title( "Width" ), Range( 0.0625f, 256.0f, clamped: false ), WideMode, DefaultValue( 8.0f )]
+	[Title( "Width" ), Editor( "mesh.distance" ), Range( 0.0625f, 256.0f, clamped: false ), WideMode, DefaultValue( 8.0f )]
 	public float Width
 	{
 		readonly get => Math.Max( _width, 0.0625f );
@@ -49,6 +49,19 @@ public partial class BevelTool : EditorTool
 	sealed record Target( MeshComponent Component, PolygonMesh Mesh, int[] Indices )
 	{
 		public MeshComponent.MeshRenderFlags RenderFlags { get; set; }
+
+		public bool HasCorners()
+		{
+			foreach ( var index in Indices )
+			{
+				var first = Mesh.VertexHandleFromIndex( index ).Edge;
+				if ( !first.IsValid ) continue;
+				var next = first.OppositeEdge.NextEdge;
+				if ( next != first && next.OppositeEdge.NextEdge == first ) return true;
+			}
+
+			return false;
+		}
 	}
 
 	readonly Target[] _targets;
@@ -62,16 +75,32 @@ public partial class BevelTool : EditorTool
 	public BevelTool( IEnumerable<IGrouping<MeshComponent, MeshVertex>> vertices )
 	{
 		_vertices = true;
+		Parameters = EditorCookie.Get( VertexParametersCookie, new BevelParameters { Width = Parameters.Width, Steps = 0 } );
 		_targets = vertices.Select( group => new Target( group.Key, group.Key.Mesh, group.Select( v => v.HandleIndex ).ToArray() ) ).ToArray();
 	}
 
-	[Range( 0.0625f, 256.0f, clamped: false ), WideMode, DefaultValue( 8.0f )]
+	[Editor( "mesh.distance" ), Range( 0.0625f, 256.0f, clamped: false ), WideMode, DefaultValue( 8.0f )]
 	public float Width
 	{
 		get => Parameters.Width;
 		set => Parameters = Parameters with { Width = value };
 	}
 
+	[Range( 0, 32 ), WideMode]
+	public int Steps
+	{
+		get => Parameters.Steps;
+		set => Parameters = Parameters with { Steps = value };
+	}
+
+	[Range( 0.0f, 1.0f ), WideMode]
+	public float Shape
+	{
+		get => Parameters.Shape;
+		set => Parameters = Parameters with { Shape = value };
+	}
+
+	const string VertexParametersCookie = "MeshEditor.Bevel.VertexParameters";
 	private const string ParametersCookie = "MeshEditor.Bevel.Parameters";
 	private static readonly BevelParameters DefaultParameters = new();
 
@@ -134,7 +163,7 @@ public partial class BevelTool : EditorTool
 				if ( _vertices )
 				{
 					var corners = target.Indices.Select( i => vertices[target.Mesh.VertexHandleFromIndex( i )] ).ToArray();
-					if ( !mesh.BevelVertices( corners, parameters.Width, out var created ) )
+					if ( !mesh.BevelVertices( corners, parameters.Width, parameters.SegmentCount, parameters.Shape, out var created ) )
 					{
 						component.Mesh = target.Mesh;
 						continue;
@@ -272,7 +301,7 @@ public partial class BevelTool : EditorTool
 	private void SetParameters( BevelParameters parameters )
 	{
 		Parameters = parameters;
-		EditorCookie.Set( ParametersCookie, parameters );
+		EditorCookie.Set( _vertices ? VertexParametersCookie : ParametersCookie, parameters );
 		UpdateBevel();
 	}
 

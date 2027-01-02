@@ -178,8 +178,15 @@ public enum DisplayMode
 	/// </summary>
 	Grid = 4,
 
-	/// <summary>Text-only inline content within a block paragraph. Not an inline-block box.</summary>
-	Inline = 5
+	/// <summary>Text-only inline content within a block paragraph.</summary>
+	Inline = 5,
+
+	/// <summary>
+	/// A box with its own size and margins which takes part in an inline paragraph like a single character. Its
+	/// content is laid out as a block, and the last line of text in it shares the paragraph line's baseline.
+	/// Without text, or with clipped overflow, its bottom margin edge sits on the baseline instead.
+	/// </summary>
+	InlineBlock = 6
 }
 
 /// <summary>

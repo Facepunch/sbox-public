@@ -64,19 +64,21 @@ namespace Sandbox
 			if ( Swaps.Count == 0 )
 				return HotloadResult.NoActionSingleton;
 
-			using var metadata = new Utility.DisposeAction( () =>
+			using var cleanup = new Utility.DisposeAction( () =>
 			{
+				// Warnings and timing keys can name collectible types. Only the caller needs the finished result.
+				CurrentResult = null;
+				TypeTimings.Clear();
+				ProcessorTimings.Clear();
 				RecoveredDependencies = null;
 				CloseAssemblyImages();
 			} );
 			CurrentResult = new HotloadResult();
 
-			TypeTimings.Clear();
-			ProcessorTimings.Clear();
-
 			var timer = new Stopwatch();
 			timer.Start();
 
+			SubstituteTypeCache.Clear();
 			SimplifySwaps();
 			PrepareRetainedDependencies();
 
@@ -97,6 +99,9 @@ namespace Sandbox
 			}
 
 			var defaultUpgrader = GetUpgrader<DefaultUpgrader>();
+			// Permanent types can't depend on collectible types. Rebuild everyone's mappings if
+			// a permanent assembly changes or a recovered script has extra assembly replacements.
+			defaultUpgrader.PrepareFields( RecoveredDependencies is null && Swaps.Keys.All( x => x.IsCollectible ) );
 			var walkStarted = false;
 
 			try

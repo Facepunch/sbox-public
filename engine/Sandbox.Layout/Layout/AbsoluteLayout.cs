@@ -740,7 +740,7 @@ internal static partial class LayoutAlgorithm
 				var containingBlockHeight = containingNode.Layout.MeasuredDimension( Dimension.Height )
 					- containingNode.Style.ComputeBorderForAxis( FlexDirection.Column );
 
-				if ( currentNode.Style.Display is Display.Block or Display.Grid )
+				if ( currentNode.Style.IsBlockContainer || currentNode.Style.Display == Display.Grid )
 				{
 					LayoutAbsoluteChildCss( containingNode, currentNode, child, containingBlockWidth, containingBlockHeight, currentNodeDirection, currentDepth, generationCount );
 				}
@@ -758,7 +758,7 @@ internal static partial class LayoutAlgorithm
 				// since the two nodes can have different main/cross axes.
 				var parentMainAxis = Axis.ResolveDirection( currentNode.Style.FlexDirection, currentNodeDirection );
 				var parentCrossAxis = Axis.ResolveCrossDirection( parentMainAxis, currentNodeDirection );
-				var parentIsFlex = currentNode.Style.Display is not (Display.Block or Display.Grid);
+				var parentIsFlex = !currentNode.Style.IsBlockContainer && currentNode.Style.Display != Display.Grid;
 
 				if ( parentIsFlex && Axis.NeedsTrailingPosition( parentMainAxis ) )
 				{

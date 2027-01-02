@@ -195,6 +195,9 @@ public class FloatControlWidget : StringControlWidget
 		_stepDownButton.Enabled = canStepDown && !ReadOnly;
 	}
 
+	/// <summary>Adjust a slider or scrub value before writing it. Typed input bypasses this.</summary>
+	protected virtual float AdjustDragValue( float value ) => value;
+
 	public void MakeRanged( Vector2 range, float step, bool clamped, bool slider )
 	{
 		HasRange = true;
@@ -214,7 +217,7 @@ public class FloatControlWidget : StringControlWidget
 		SliderWidget.OnValueEdited = () =>
 		{
 			if ( ReadOnly ) return;
-			SerializedProperty.As.Float = SliderWidget.Value;
+			SerializedProperty.As.Float = AdjustDragValue( SliderWidget.Value );
 			LineEdit.Blur();
 		};
 		SliderWidget.EditingStarted += PropertyStartEdit;
@@ -415,7 +418,7 @@ public class FloatControlWidget : StringControlWidget
 			if ( HasRange && (RangeClamped || SliderWidget is not null) ) dragValue = dragValue.Clamp( Range.x, Range.y );
 
 			var steppedValue = (RangeStep != 0.0f) ? dragValue.SnapToGrid( RangeStep ) : dragValue;
-			SerializedProperty.As.Float = steppedValue;
+			SerializedProperty.As.Float = AdjustDragValue( steppedValue );
 
 			LineEdit.Text = ValueToString();
 			SignalValuesChanged();

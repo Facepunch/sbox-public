@@ -26,6 +26,11 @@ partial class BevelTool
 			serialized.OnPropertyStartEdit += _ => _tool.BeginParameterEdit();
 			serialized.OnPropertyFinishEdit += OnParametersFinished;
 
+			if ( tool._vertices && tool._targets.Any( target => target.HasCorners() ) )
+			{
+				sheet.AddRow( serialized.GetProperty( nameof( Steps ) ) );
+				sheet.AddRow( serialized.GetProperty( nameof( Shape ) ) );
+			}
 			sheet.AddRow( property );
 			row.Add( sheet );
 

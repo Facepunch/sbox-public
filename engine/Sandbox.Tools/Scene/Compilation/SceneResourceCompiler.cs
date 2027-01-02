@@ -23,11 +23,8 @@ internal class SceneResourceCompiler : ResourceCompiler
 		var source = File.ReadAllText( sourcePath ).Replace( "\r\n", "\n" );
 		hash.AppendData( SHA256.HashData( Encoding.UTF8.GetBytes( source ) ) );
 
-		if ( File.Exists( sourcePath + "_d" ) )
-		{
-			using var binary = File.OpenRead( sourcePath + "_d" );
+		if ( SourceData.Read( sourcePath, source ) is { } binary )
 			hash.AppendData( SHA256.HashData( binary ) );
-		}
 
 		return hash.GetHashAndReset();
 	}
@@ -154,8 +151,11 @@ internal class SceneResourceCompiler : ResourceCompiler
 		if ( Context is not ResourceCompileContextImp context )
 			throw new InvalidOperationException( "Scene compilation requires an editor resource context." );
 
-		context.AddCompileReference( context.AbsolutePath + "_d", optional: true );
-		context.AddCompileReference( GetBakePath( context.AbsolutePath ), optional: true );
+		// Including any that are missing, so it's compiled again once they aren't
+		var data = SourceData.ExpectedFiles( context.AbsolutePath, File.ReadAllText( context.AbsolutePath ) ).Union( SourceData.Files( context.AbsolutePath ) );
+		foreach ( var file in data.Append( GetBakePath( context.AbsolutePath ) ) )
+			context.AddCompileReference( file, optional: true );
+
 		var hasOverride = context.TryReadOverrideInput( out var input );
 		var jsonText = hasOverride ? Encoding.UTF8.GetString( input ) : ReadBake( context.AbsolutePath );
 		if ( jsonText is null )
@@ -175,7 +175,13 @@ internal class SceneResourceCompiler : ResourceCompiler
 			return true;
 		}
 
-		var blobData = Convert.FromBase64String( inlineBlob?.GetValue<string>() ?? throw new JsonException( "Scene compile input is missing its binary data." ) );
+		// An older version baked it as one string
+		var blobData = inlineBlob switch
+		{
+			JsonArray pieces => BinaryConvert.ReadInline( pieces ),
+			JsonValue text => Convert.FromBase64String( text.GetValue<string>() ),
+			_ => throw new JsonException( "Scene compile input is missing its binary data." )
+		};
 		context.AddCompileReference( context.AbsolutePath );
 		context.Data.WriteUtf8( await context.ScanJsonAsync( json.ToJsonString( new JsonSerializerOptions( JsonSerializerOptions.Default ) { MaxDepth = 512 } ) ) );
 

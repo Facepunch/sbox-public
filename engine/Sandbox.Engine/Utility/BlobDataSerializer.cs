@@ -33,12 +33,26 @@ internal static class BlobDataSerializer
 	/// <summary>
 	/// Registers a <see cref="BlobData"/> instance for serialization in the current blob context.
 	/// Returns a <see cref="Guid"/> that can be used to reference the blob in JSON.
-	/// If no blob context is active, returns <see cref="Guid.Empty"/>.
-	/// Called automatically by <c>BinaryBlobJsonConverter</c> during JSON serialization.
+	/// If no blob context is active to hold its data, that's <paramref name="inline"/>, to go in the JSON with the reference.
+	/// Returns <see cref="Guid.Empty"/> for data that doesn't go in a prefab, see <see cref="BlobData.InWorldSpace"/>, and for none.
+	/// Called automatically by <see cref="BinaryConvert"/> during JSON serialization.
 	/// </summary>
-	internal static Guid RegisterBlob( BlobData blob )
+	internal static Guid RegisterBlob( BlobData blob, out byte[] inline )
 	{
-		if ( _current == null )
+		inline = null;
+		if ( blob.MissingId is { } missing )
+		{
+			if ( blob.MissingData is not { } found ) return missing;
+
+			// A file may have had it put right since. If its id isn't made from its data, this would be written over that
+			if ( _current is { ForFile: true, KeepStored: false } && missing.Version != 8 ) return missing;
+
+			if ( _current is null ) inline = found;
+			else if ( Needs( missing ) ) _current.Blobs[missing] = new RegisteredBlob( null, found );
+			return missing;
+		}
+
+		if ( IsPersistent && blob.IsEmpty || _current is null && _inline && blob.InWorldSpace )
 			return Guid.Empty;
 
 		// The id is derived from the serialized content, so unchanged data always produces
@@ -47,8 +61,9 @@ internal static class BlobDataSerializer
 		Guid guid;
 		byte[] data;
 
-		var kept = !blob.ReferenceOnly || _current.Sources is not null ? blob.Unchanged : null;
-		if ( kept is not null && _current.TryReference( kept.Id ) )
+		var kept = !blob.ReferenceOnly || _current?.Sources is not null ? blob.Unchanged : null;
+		if ( IsOutdated( kept?.Data, blob ) ) kept = null;
+		if ( kept is not null && _current?.TryReference( kept.Id ) == true )
 			return kept.Id;
 
 		if ( kept?.Data is not null )
@@ -60,12 +75,20 @@ internal static class BlobDataSerializer
 			data = SerializeBlob( blob );
 			guid = DeriveContentGuid( data );
 			if ( !blob.ReferenceOnly ) blob.Keep( guid, data );
-			if ( _current.TryReference( guid ) ) return guid;
+			if ( _current?.TryReference( guid ) == true ) return guid;
 		}
 
-		_current.Blobs[guid] = new RegisteredBlob( blob, data );
+		if ( _current is null ) inline = data;
+		else _current.Blobs[guid] = new RegisteredBlob( blob, data );
 		return guid;
 	}
+
+	private static int VersionOf( byte[] data ) => data.Length < sizeof( int ) ? 0 : BinaryPrimitives.ReadInt32LittleEndian( data );
+
+	/// <summary>Whether what's being written should be brought up to date. Copies and snapshots can have data as it was stored.</summary>
+	internal static bool IsForSaving => IsPersistent && _current is not { KeepStored: true };
+
+	private static bool IsOutdated( byte[] data, BlobData blob ) => data is not null && IsForSaving && VersionOf( data ) < blob.Version;
 
 	/// <summary>
 	/// Serialize a blob to its binary payload: version prefix followed by the blob data.
@@ -73,7 +96,7 @@ internal static class BlobDataSerializer
 	private static byte[] SerializeBlob( BlobData blob )
 	{
 		// Never loaded: its stored bytes are its serialization, no deserialize/serialize round trip
-		if ( blob.PendingData is { } pending )
+		if ( blob.PendingData is { } pending && !IsOutdated( pending, blob ) )
 			return pending;
 
 		var stream = ByteStream.Create( DefaultStreamSize );
@@ -95,7 +118,7 @@ internal static class BlobDataSerializer
 	/// Deterministically derive a blob id from its content, marked as an
 	/// RFC 4122 version 8 (custom) guid so derived ids are well formed.
 	/// </summary>
-	private static Guid DeriveContentGuid( ReadOnlySpan<byte> data )
+	internal static Guid DeriveContentGuid( ReadOnlySpan<byte> data )
 	{
 		Span<byte> derived = stackalloc byte[16];
 		BinaryPrimitives.WriteUInt64LittleEndian( derived[..8], XxHash3.HashToUInt64( data ) );
@@ -107,35 +130,56 @@ internal static class BlobDataSerializer
 		return new Guid( derived );
 	}
 
-	internal static BlobData ReadBlob( Guid guid, Type expectedType )
+	/// <summary>Whether data isn't what its id was made from. Ids weren't always made from it, and those can't tell.</summary>
+	internal static bool IsDamaged( Guid id, byte[] data ) => id.Version == 8 && DeriveContentGuid( data ) != id;
+
+	/// <summary>Add another copy of some data. It's used if there's none yet, or the one there is damaged.</summary>
+	internal static void AddCopy( Dictionary<Guid, byte[]> blobs, Guid id, byte[] data )
 	{
-		if ( _current == null )
+		if ( !blobs.TryAdd( id, data ) && IsDamaged( id, blobs[id] ) ) blobs[id] = data;
+	}
+
+	/// <summary>
+	/// The blob a reference is to, from <paramref name="blobData"/> if the JSON had its data and from the current context if not.
+	/// </summary>
+	internal static BlobData ReadBlob( Guid guid, Type expectedType, byte[] blobData = null )
+	{
+		if ( guid == Guid.Empty )
 			return null;
 
-		byte[] blobData;
-		if ( _current.Blobs.TryGetValue( guid, out var registeredBlob ) )
+		bool fromFile = false;
+		if ( blobData is null )
 		{
-			if ( !registeredBlob.Blob.ReferenceOnly ) return registeredBlob.Blob;
+			if ( _current == null )
+				return null;
+
 			// A live writer may have changed since capture.
-			blobData = registeredBlob.Data;
-		}
-		else if ( !_current.BinaryData.TryGetValue( guid, out blobData ) )
-		{
-			_current.WarnMissing( guid );
-			return null;
+			if ( _current.Blobs.TryGetValue( guid, out var registeredBlob ) && registeredBlob.Blob is { ReferenceOnly: false } live )
+				return live;
+
+			fromFile = _current.FromFile && registeredBlob.Data is null;
+			blobData = _current.Find( guid );
+			if ( blobData is null )
+			{
+				_current.WarnMissing( guid );
+				return null;
+			}
 		}
 
 		if ( Activator.CreateInstance( expectedType ) is not BlobData instance )
 			return null;
 
+		if ( instance.Refuses( guid, blobData ) )
+			throw new InvalidDataException( $"Blob {guid} is damaged" );
+
 		if ( !instance.TryDeferLoad( blobData ) )
 			LoadInto( instance, blobData );
 
-		// Its bytes as stored, under the id the file has them by, unless they were of an older version
-		if ( blobData.Length >= sizeof( int ) && BinaryPrimitives.ReadInt32LittleEndian( blobData ) == instance.Version )
+		// Its bytes as stored, under the id the file has them by, unless their version is too old to keep
+		if ( instance.Keeps( VersionOf( blobData ) ) )
 		{
 			if ( !instance.ReferenceOnly ) instance.Keep( guid, blobData );
-			else if ( _current.FromFile && registeredBlob.Blob is null ) instance.Keep( guid, null );
+			else if ( fromFile ) instance.Keep( guid, null );
 		}
 
 		return instance;
@@ -167,9 +211,10 @@ internal static class BlobDataSerializer
 	internal readonly record struct CapturedBlob( Guid Id, int Version, byte[] Data );
 
 	private static CapturedBlob[] CaptureBlobs( Dictionary<Guid, RegisteredBlob> blobs ) =>
-		blobs.Select( x => new CapturedBlob( x.Key, x.Value.Blob.Version, x.Value.Data ) ).ToArray();
+		blobs.Select( x => new CapturedBlob( x.Key, VersionOf( x.Value.Data ), x.Value.Data ) ).ToArray();
 
 	private static byte[] GetBlobData( Dictionary<Guid, RegisteredBlob> blobs ) => PackBlobs( CaptureBlobs( blobs ) );
+	internal static byte[] Pack( IEnumerable<(Guid Id, byte[] Data)> blobs ) => PackBlobs( blobs.Select( x => new CapturedBlob( x.Id, VersionOf( x.Data ), x.Data ) ).ToArray() );
 	internal static byte[] PackBlobs( CapturedBlob[] blobs )
 	{
 		if ( blobs == null || blobs.Length == 0 )
@@ -184,6 +229,9 @@ internal static class BlobDataSerializer
 		long totalSize = offset;
 		foreach ( var kvp in ordered )
 			totalSize += kvp.Data.Length;
+
+		if ( totalSize > Array.MaxLength )
+			throw new InvalidOperationException( $"{blobs.Length} blobs are {totalSize} bytes together, which is too much for a file" );
 
 		var outputStream = ByteStream.Create( (int)totalSize );
 		try
@@ -244,11 +292,16 @@ internal static class BlobDataSerializer
 				// They're stored one after another, so together they're no bigger than what's left. Entries that share
 				// bytes would each get a copy.
 				var room = stream.ReadRemaining;
+				int damaged = 0;
 
 				foreach ( var (guid, blobOffset, size) in toc )
 				{
+					// Cut short, so it isn't what the id is of
 					if ( size < 0 || size > room || blobOffset < 0 || blobOffset > data.Length - size )
-						throw new InvalidDataException( $"A blob of {size} bytes at {blobOffset} doesn't fit in {data.Length} bytes" );
+					{
+						damaged++;
+						continue;
+					}
 
 					room -= size;
 					stream.Position = (int)blobOffset;
@@ -256,6 +309,9 @@ internal static class BlobDataSerializer
 					stream.Read( buffer, 0, size );
 					result[guid] = buffer;
 				}
+
+				// Once, as whoever wrote it says how many there are
+				if ( damaged > 0 ) Log.Warning( $"{damaged} of {count} blobs are damaged" );
 			}
 			finally
 			{
@@ -277,9 +333,10 @@ internal static class BlobDataSerializer
 	/// </summary>
 	/// <param name="referenceMounted">Reference blobs already present in mounted files.</param>
 	/// <param name="forFile">Write persistent data rather than a temporary snapshot.</param>
-	public static BlobContext Capture( bool referenceMounted = false, bool forFile = false )
+	/// <param name="keepStored">Leave data stored in an older version as it is, for a file that's never written.</param>
+	public static BlobContext Capture( bool referenceMounted = false, bool forFile = false, bool keepStored = false )
 	{
-		var context = new BlobContext( _current ) { Sources = referenceMounted ? [] : null, ForFile = forFile };
+		var context = new BlobContext( _current ) { Sources = referenceMounted ? [] : null, ForFile = forFile, KeepStored = keepStored };
 		_current = context;
 		return context;
 	}
@@ -296,6 +353,123 @@ internal static class BlobDataSerializer
 		_current = null;
 		_inline = true;
 		return DisposeAction.Create( () => (_current, _inline) = previous );
+	}
+
+	/// <summary>
+	/// Moves the data of the blobs in <paramref name="json"/> that have it with them to the current context, as if they had
+	/// been written while it was active. False if there weren't any.
+	/// </summary>
+	internal static bool CaptureInline( JsonNode json )
+	{
+		bool any = false;
+		foreach ( var (blob, id) in References( json ).ToArray() )
+		{
+			if ( blob[InlineKey] is not { } inline ) continue;
+
+			if ( Needs( id ) )
+				_current.Blobs[id] = new RegisteredBlob( null, BinaryConvert.ReadInline( inline ) );
+
+			blob.Remove( InlineKey );
+			any = true;
+		}
+
+		return any;
+	}
+
+	// Whether the current context could use a copy of some data: it has none, or the one it has is damaged
+	private static bool Needs( Guid id ) => !_current.TryReference( id ) && (!_current.Blobs.TryGetValue( id, out var other ) || IsDamaged( id, other.Data ));
+
+	/// <summary>
+	/// Puts the current context's data in <paramref name="json"/> with the references to it, for JSON that's read again once the
+	/// context is gone. See <see cref="Suppress"/>.
+	/// </summary>
+	internal static void MakeInline( JsonNode json )
+	{
+		if ( _current is not { MayHaveData: true } )
+			return;
+
+		foreach ( var (blob, id) in References( json ).ToArray() )
+		{
+			if ( !blob.ContainsKey( InlineKey ) && _current.Find( id ) is { } data )
+				blob[InlineKey] = BinaryConvert.WriteInline( data );
+		}
+	}
+
+	/// <summary>
+	/// The data of everything that <paramref name="json"/> refers to, by id, for something that keeps the JSON until later. Null if
+	/// there isn't any. What's in the JSON itself is taken out of it.
+	/// </summary>
+	internal static Dictionary<Guid, byte[]> Detach( ref JsonObject json )
+	{
+		var text = json.ToJsonString();
+		if ( !text.Contains( ReferenceKey, StringComparison.Ordinal ) ) return null;
+
+		// It's still somebody else's
+		json = (JsonObject)json.DeepClone();
+		var source = _current;
+		Dictionary<Guid, byte[]> data;
+		using ( var inline = Capture() )
+		{
+			CaptureInline( json );
+			data = inline.Blobs.ToDictionary( x => x.Key, x => x.Value.Data );
+		}
+
+		foreach ( var id in SourceData.References( text ) )
+		{
+			if ( source?.Find( id ) is { } found ) AddCopy( data, id, found );
+		}
+
+		return data.Count > 0 ? data : null;
+	}
+
+	/// <summary>Adds data from <see cref="Detach"/> to the current context, or to its JSON if there isn't one.</summary>
+	internal static void Attach( JsonObject json, Dictionary<Guid, byte[]> data )
+	{
+		if ( _current is not null )
+		{
+			foreach ( var (id, bytes) in data )
+			{
+				if ( Needs( id ) ) _current.Blobs[id] = new RegisteredBlob( null, bytes );
+			}
+
+			return;
+		}
+
+		foreach ( var (blob, id) in References( json ).ToArray() )
+		{
+			if ( data.TryGetValue( id, out var bytes ) ) blob[InlineKey] = BinaryConvert.WriteInline( bytes );
+		}
+	}
+
+	internal const string ReferenceKey = "$blob", InlineKey = "$data";
+
+	private static IEnumerable<(JsonObject Blob, Guid Id)> References( JsonNode json )
+	{
+		var inside = json switch
+		{
+			JsonObject obj => PropertiesOf( obj ).SelectMany( x => References( x.Value ) ),
+			JsonArray array => array.SelectMany( References ),
+			_ => []
+		};
+
+		return json is JsonObject blob && IdOf( blob ) is { } id ? inside.Prepend( (blob, id) ) : inside;
+	}
+
+	/// <summary>The id of the data that some JSON refers to. Null if it doesn't refer to any.</summary>
+	internal static Guid? IdOf( JsonNode json ) =>
+		PropertiesOf( json as JsonObject ).FirstOrDefault( x => x.Key == ReferenceKey ).Value is JsonValue value && Guid.TryParse( value.ToString(), out var id ) ? id : null;
+
+	/// <summary>What's in an object. Nothing if it has a name twice, as a merge can leave it with: it can still be written as it was, but not read.</summary>
+	internal static KeyValuePair<string, JsonNode>[] PropertiesOf( JsonObject json )
+	{
+		try
+		{
+			return json is null ? [] : [.. json];
+		}
+		catch ( ArgumentException )
+		{
+			return [];
+		}
 	}
 
 	/// <summary>
@@ -326,7 +500,7 @@ internal static class BlobDataSerializer
 
 			binaryData ??= new();
 			foreach ( var blob in mounted )
-				binaryData.TryAdd( blob.Key, blob.Value );
+				AddCopy( binaryData, blob.Key, blob.Value );
 
 			loaded ??= [];
 			loaded.Add( source );
@@ -364,7 +538,7 @@ internal static class BlobDataSerializer
 
 	/// <summary>
 	/// Finds and parses the blob table for a resource, searching all relevant filesystems and file variations.
-	/// Checks both "_d" sidecar and compiled "_c" files, with disk fallback if needed (for published resources).
+	/// Checks both its source data and compiled "_c" files, with disk fallback if needed (for published resources).
 	/// </summary>
 	private static Dictionary<Guid, byte[]> ResolveBlobData( string filePath, bool mountedOnly = false )
 	{
@@ -374,7 +548,6 @@ internal static class BlobDataSerializer
 		if ( filePath.EndsWith( "_c" ) )
 			filePath = filePath[..^2];
 
-		var sidecarPath = filePath + "_d";
 		var compiledPath = filePath + "_c";
 
 		ReadOnlySpan<BaseFileSystem> filesystems =
@@ -388,9 +561,8 @@ internal static class BlobDataSerializer
 			if ( fs is null )
 				continue;
 
-			// The "_d" sidecar is already stored in the blob-file format.
-			if ( fs.FileExists( sidecarPath ) )
-				return Remember( filePath, ParseFile( fs.ReadAllBytes( sidecarPath ) ) );
+			if ( SourceData.Read( fs, filePath ) is { } source )
+				return Remember( filePath, source );
 
 			// Otherwise pull the compiled blob block out of the compiled resource.
 			if ( fs.FileExists( compiledPath ) )
@@ -404,12 +576,9 @@ internal static class BlobDataSerializer
 		if ( mountedOnly )
 			return null;
 
-		// Final fallback: a loose sidecar on raw disk (e.g. freshly saved in the editor and not
+		// Final fallback: loose data on raw disk (e.g. freshly saved in the editor and not
 		// yet visible through a mounted filesystem).
-		if ( File.Exists( sidecarPath ) )
-			return ParseFile( File.ReadAllBytes( sidecarPath ) );
-
-		return null;
+		return SourceData.Read( filePath );
 	}
 
 	private static Dictionary<Guid, byte[]> Remember( string filePath, Dictionary<Guid, byte[]> blobs )
@@ -424,7 +593,7 @@ internal static class BlobDataSerializer
 	{
 		return Exists( FileSystem.Mounted ) || Exists( PackageManager.MountedFileSystem );
 
-		bool Exists( BaseFileSystem fs ) => fs is not null && (fs.FileExists( filePath + "_d" ) || fs.FileExists( filePath + "_c" ));
+		bool Exists( BaseFileSystem fs ) => fs is not null && (fs.FileExists( filePath + "_c" ) || SourceData.IsIn( fs, filePath ));
 	}
 
 	/// <summary>
@@ -438,8 +607,14 @@ internal static class BlobDataSerializer
 		private readonly BlobContext _previous;
 
 		internal bool ForFile { get; init; }
+		internal bool KeepStored { get; init; }
 		internal bool FromFile => _resolveBinaryData is not null;
 		internal Dictionary<Guid, byte[]> BinaryData => _binaryData ??= _resolveBinaryData?.Invoke() ?? new();
+
+		/// <summary>False if there's nothing to find here, without going looking for the file.</summary>
+		internal bool MayHaveData => _binaryData is not { Count: 0 } || Blobs.Count > 0;
+
+		internal byte[] Find( Guid id ) => Blobs.TryGetValue( id, out var blob ) ? blob.Data : BinaryData.GetValueOrDefault( id );
 
 		/// <summary>
 		/// The mounted files holding the blobs this capture left out. Null unless capturing with referenceMounted.
@@ -510,7 +685,7 @@ internal static class BlobDataSerializer
 			if ( data.Length == 0 ) return;
 
 			foreach ( var kvp in ParseFile( data ) )
-				BinaryData[kvp.Key] = kvp.Value;
+				AddCopy( BinaryData, kvp.Key, kvp.Value );
 		}
 
 		/// <summary>
@@ -534,23 +709,6 @@ internal static class BlobDataSerializer
 
 			jso["__blobdata"] = Convert.ToBase64String( data );
 			return true;
-		}
-
-		public bool SaveTo( string filePath )
-		{
-			var data = GetBlobData( Blobs );
-			if ( data == null || data.Length == 0 ) return false;
-
-			try
-			{
-				File.WriteAllBytes( filePath + "_d", data );
-				return true;
-			}
-			catch ( Exception e )
-			{
-				Log.Warning( e, "Failed to write blob file" );
-				return false;
-			}
 		}
 
 		public void Dispose() => _current = _previous;

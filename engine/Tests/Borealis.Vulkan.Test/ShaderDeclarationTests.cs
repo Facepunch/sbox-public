@@ -25,6 +25,29 @@ public class ShaderDeclarationTests
 		ShaderDeclaration.Parse( $"import sbox.surface.v1;\n{head}\npublic struct S : {bases}\n{{\n{body}}}\n" );
 
 	[TestMethod]
+	public void MaterialStepsReachTheEditor()
+	{
+		var declaration = Parse( "", "[Group( \"Light\" ), Range( 0, 2 ), Step( 0.25 )] float4 Tint;\n" );
+		var attributes = declaration.Material.FieldAttributes["Tint"];
+		var tint = new MaterialField( "Tint", MaterialFieldKind.Float, 4, 0, null, "Light", 0, 2, false ) { Attributes = attributes };
+		var inputs = SurfaceDeclarations.Generate( Borealis.Slang.MaterialLayout.Create( "S", [tint] ), "tint", null );
+		var module = PassModule.FromText( "tint.shader", Surface + $"#if MATERIAL_INPUTS\n{inputs}\n#endif\n" );
+		var schema = MaterialSchema.Read( module, new Dictionary<string, int>() );
+		var property = schema.Properties.Single( p => p.Name == "g_vTint" );
+		Assert.AreEqual( 0.25f, property.Step );
+		Assert.AreEqual( 2f, property.Max[3] );
+	}
+
+	[TestMethod]
+	public void InvalidMaterialStepsAreReported()
+	{
+		foreach ( var value in new[] { "0", "-1", "1e50" } )
+			StringAssert.Contains( string.Join( "\n", Parse( "", $"[Step( {value} )] float X;\n" ).Problems ), "[Step] takes a positive, finite number" );
+
+		StringAssert.Contains( string.Join( "\n", Parse( "", "[Step( 1 )] bool Toggle;\n" ).Problems ), "[Step] requires a numeric field" );
+	}
+
+	[TestMethod]
 	public void KindsAreToldByWhatIsDeclared()
 	{
 		Assert.AreEqual( ShaderModuleKind.Surface, ShaderDeclaration.KindOf( Surface ) );

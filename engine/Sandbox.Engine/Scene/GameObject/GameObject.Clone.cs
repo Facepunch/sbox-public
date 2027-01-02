@@ -150,7 +150,7 @@ public partial class GameObject
 			Component clonedComp;
 			if ( originalComponent is MissingComponent missing )
 			{
-				var clonedMissingComp = new MissingComponent( missing.GetJson() );
+				var clonedMissingComp = new MissingComponent( missing );
 				Components.AddMissing( clonedMissingComp );
 				clonedComp = clonedMissingComp;
 			}

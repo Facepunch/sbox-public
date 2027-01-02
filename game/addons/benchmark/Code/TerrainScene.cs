@@ -5,7 +5,7 @@ using Sandbox.Utility;
 /// Benchmarks the terrain renderer. Takes the <see cref="Terrain"/> already placed in the scene,
 /// fills its embedded storage's heightmap with multi-octave Perlin noise and its control map with
 /// noise-driven material blends on load, rebuilds it, then orbits the camera over the landscape
-/// while the clipmap LOD system renders it.
+/// while its LODs follow.
 /// </summary>
 public sealed class TerrainScene : Component, IBenchmarkComponent
 {
@@ -15,8 +15,17 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 	/// <summary>Noise frequency: how many hills across the terrain. Higher = more, smaller features.</summary>
 	[Property] public float NoiseScale { get; set; } = 4f;
 
-	/// <summary>Octaves of Perlin summed for detail. Each octave doubles frequency, halves amplitude.</summary>
+	/// <summary>Octaves of Perlin summed for detail. Each octave doubles frequency.</summary>
 	[Property] public int Octaves { get; set; } = 5;
+
+	/// <summary>How tall each octave is next to the one before. Higher = rougher close up.</summary>
+	[Property] public float Gain { get; set; } = 0.5f;
+
+	/// <summary>Fold the noise into sharp ridges, where LODs can drop the least.</summary>
+	[Property] public bool Ridged { get; set; } = false;
+
+	/// <summary>Resolution to give the terrain's maps. 0 keeps what the scene has.</summary>
+	[Property] public int Resolution { get; set; } = 0;
 
 	[Property] public int Seed { get; set; } = 1;
 
@@ -48,7 +57,7 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 			return;
 		}
 
-		// Slow orbit over the terrain centre so the clipmap keeps re-LODing as the view moves.
+		// Slow orbit over the terrain centre so its LODs keep changing as the view moves.
 		const float speed = 0.3f;
 		var angle = Time.Now * speed;
 		var pos = center + new Vector3( MathF.Sin( angle ), MathF.Cos( angle ), 0 ) * OrbitRadius + Vector3.Up * CameraHeight;
@@ -67,7 +76,10 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 			return;
 
 		var storage = terrain.Storage;
-		FillPerlinHeightmap( storage.HeightMap, storage.Resolution, NoiseScale, Octaves, Seed );
+		if ( Resolution > 0 && Resolution != storage.Resolution )
+			storage.SetResolution( Resolution );
+
+		FillPerlinHeightmap( storage.HeightMap, storage.Resolution, NoiseScale, Octaves, Gain, Ridged, Seed );
 
 		var materialCount = storage.Materials.Count;
 		if ( materialCount > 0 )
@@ -82,7 +94,7 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 	/// Fills a heightmap with fractal (multi-octave) Perlin noise normalised to the full ushort range.
 	/// Seed offsets the sample coordinates so different seeds give different terrain.
 	/// </summary>
-	static void FillPerlinHeightmap( ushort[] heights, int resolution, float noiseScale, int octaves, int seed )
+	static void FillPerlinHeightmap( ushort[] heights, int resolution, float noiseScale, int octaves, float gain, bool ridged, int seed )
 	{
 		octaves = Math.Max( 1, octaves );
 		var offset = seed * 137.13f;
@@ -105,9 +117,12 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 
 				for ( int o = 0; o < octaves; o++ )
 				{
-					sum += Noise.Perlin( nx * frequency, ny * frequency ) * amplitude;
+					float noise = Noise.Perlin( nx * frequency, ny * frequency );
+					if ( ridged ) noise = 1f - MathF.Abs( noise * 2f - 1f );
+
+					sum += noise * amplitude;
 					max += amplitude;
-					amplitude *= 0.5f;
+					amplitude *= gain;
 					frequency *= 2f;
 				}
 

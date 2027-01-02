@@ -25,10 +25,109 @@ public class HashingBlob : BlobData
 	public override void Deserialize( ref Reader reader ) => Value = reader.Stream.Read<int>();
 }
 
+/// <summary>
+/// The next version of <see cref="HashingBlob"/>, which keeps the first one's data as it is.
+/// </summary>
+public class NewerHashingBlob : HashingBlob
+{
+	public override int Version => 2;
+	private protected override int OldestKeptVersion => 1;
+	protected override bool LoadOnDemand => true;
+
+	public bool Loaded => IsLoaded;
+
+	/// <summary>Whether other threads could already change the value when it was hashed after loading.</summary>
+	public bool? LoadedWhenHashed;
+
+	private protected override ulong HashContent()
+	{
+		LoadedWhenHashed ??= IsLoaded;
+		return base.HashContent();
+	}
+
+	public int LoadedValue { get { EnsureLoaded(); return Value; } }
+
+	public override void Serialize( ref Writer writer )
+	{
+		EnsureLoaded();
+		base.Serialize( ref writer );
+	}
+}
+
 [TestClass]
 [DoNotParallelize]
 public class BlobKeptDataTest
 {
+	/// <summary>
+	/// Data of a version a blob still keeps waits to be loaded, and copies and snapshots pass it on untouched. Only a file is written
+	/// in the current version, whether or not it had loaded.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void OlderKeptDataIsUpgradedByWritingAFile( bool load )
+	{
+		JsonNode node;
+		byte[] old;
+		using ( var capture = BlobDataSerializer.Capture() )
+		{
+			node = Json.ToNode( new HashingBlob { Value = 7 } );
+			old = capture.ToByteArray();
+		}
+
+		NewerHashingBlob Load( JsonNode from, byte[] data )
+		{
+			using ( BlobDataSerializer.LoadFromMemory( data ) )
+				return Json.FromNode( from, typeof( NewerHashingBlob ) ) as NewerHashingBlob;
+		}
+
+		(JsonNode Node, byte[] Data) Write( NewerHashingBlob from, bool forFile )
+		{
+			using var capture = BlobDataSerializer.Capture( forFile: forFile );
+			var written = Json.ToNode( from );
+			return (written, capture.ToByteArray());
+		}
+
+		var blob = Load( node, old );
+		Assert.IsFalse( blob.Loaded );
+		if ( load ) Assert.AreEqual( 7, blob.LoadedValue );
+
+		HashingBlob.Serializes = 0;
+		var copy = Write( blob, forFile: false );
+		CollectionAssert.AreEqual( old, copy.Data );
+		Assert.AreEqual( 0, HashingBlob.Serializes );
+
+		var file = Write( blob, forFile: true );
+		Assert.AreNotEqual( node["$blob"].ToString(), file.Node["$blob"].ToString() );
+		Assert.AreEqual( 1, HashingBlob.Serializes );
+		Assert.AreEqual( 7, Load( file.Node, file.Data ).LoadedValue );
+
+		// Written once, it's kept as the new version
+		CollectionAssert.AreEqual( file.Data, Write( blob, forFile: true ).Data );
+		Assert.AreEqual( 1, HashingBlob.Serializes );
+	}
+
+	/// <summary>
+	/// Data is hashed before anything else can get at it. An edit from another thread would be in the hash of the stored bytes otherwise,
+	/// and saves would keep writing those.
+	/// </summary>
+	[TestMethod]
+	public void LoadedDataIsHashedBeforeItCanChange()
+	{
+		JsonNode node;
+		byte[] data;
+		using ( var capture = BlobDataSerializer.Capture() )
+		{
+			node = Json.ToNode( new NewerHashingBlob { Value = 3 } );
+			data = capture.ToByteArray();
+		}
+
+		using var load = BlobDataSerializer.LoadFromMemory( data );
+		var blob = Json.FromNode( node, typeof( NewerHashingBlob ) ) as NewerHashingBlob;
+		Assert.AreEqual( 3, blob.LoadedValue );
+		Assert.AreEqual( false, blob.LoadedWhenHashed );
+	}
+
 	/// <summary>
 	/// A map's blob, loaded from the mounted file and still unchanged, goes into a join snapshot by the file's id without
 	/// being serialized again. Edited in place, it's serialized and sent.

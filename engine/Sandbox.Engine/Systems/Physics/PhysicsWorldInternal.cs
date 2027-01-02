@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace Sandbox;
 
 /// <summary>
@@ -6,13 +8,77 @@ namespace Sandbox;
 /// </summary>
 internal abstract partial class PhysicsWorldInternal : IValid
 {
+	/// <summary>
+	/// Every world that's alive. Lock it to create or delete one: animation workers do too, and Box3D gives
+	/// two worlds the same slot if they're created at once.
+	/// </summary>
 	[SkipHotload]
 	internal static HashSet<PhysicsWorldInternal> All = new HashSet<PhysicsWorldInternal>();
+
+	/// <summary>
+	/// Send the contacts and triggers of the last step to the bodies.
+	/// </summary>
+	internal virtual void ProcessIntersections() { }
+
+	internal static PhysicsWorldInternal Create3d( bool useThreadPool = true, bool anyThread = false )
+		=> new Box3dWorld( useThreadPool ? Math.Clamp( Environment.ProcessorCount - 1, 1, 8 ) : 1, anyThread );
+
+	/// <summary>
+	/// A surface's values changed, which every shape using it has a copy of.
+	/// </summary>
+	internal static void OnSurfaceReloaded( Surface surface, int previousIndex )
+	{
+		lock ( All )
+		{
+			foreach ( var world in All )
+			{
+				if ( !world.AnyThread )
+				{
+					world.UpdateSurface( surface, previousIndex );
+					continue;
+				}
+
+				// Its thread may be using it right now
+				var reloaded = world._reloadedSurfaces ?? [];
+				if ( !reloaded.Contains( (surface, previousIndex) ) ) reloaded.Add( (surface, previousIndex) );
+				Volatile.Write( ref world._reloadedSurfaces, reloaded );
+			}
+		}
+	}
+
+	/// <summary>
+	/// Surfaces that changed since this world last stepped, if it's used on other threads.
+	/// </summary>
+	List<(Surface Surface, int PreviousIndex)> _reloadedSurfaces;
+
+	/// <summary>
+	/// Take the surface changes that were waiting for this world's thread.
+	/// </summary>
+	protected void UpdateReloadedSurfaces()
+	{
+		if ( Volatile.Read( ref _reloadedSurfaces ) is null ) return;
+
+		List<(Surface Surface, int PreviousIndex)> reloaded;
+		lock ( All )
+		{
+			reloaded = _reloadedSurfaces;
+			_reloadedSurfaces = null;
+		}
+
+		foreach ( var (surface, previousIndex) in reloaded )
+			UpdateSurface( surface, previousIndex );
+	}
+
+	void UpdateSurface( Surface surface, int previousIndex )
+	{
+		foreach ( var shape in bodies.SelectMany( x => x.Shapes ).ToArray() )
+			shape._shape.OnSurfaceReloaded( surface, previousIndex );
+	}
 
 	PhysicsWorld _owner;
 
 	/// <summary>
-	/// The public wrapper for this world. Created lazily for worlds that originate native-side.
+	/// The public wrapper for this world. Created when something first asks for it.
 	/// </summary>
 	internal PhysicsWorld Owner => _owner ??= new PhysicsWorld( this );
 
@@ -27,7 +93,7 @@ internal abstract partial class PhysicsWorldInternal : IValid
 	internal bool AnyThread { get; init; }
 
 	// Hitboxes move their bodies from worker traces, which is only safe while nothing steps the world
-	internal bool QueryOnly { get; init; }
+	internal bool QueryOnly { get; set; }
 
 	internal void AssertThread( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
 	{
@@ -309,12 +375,17 @@ internal abstract partial class PhysicsWorldInternal : IValid
 	/// <summary>
 	/// Temp function for creating model physics until entity system handles it
 	/// </summary>
-	public virtual PhysicsGroup SetupPhysicsFromModel( Model model, PhysicsMotionType motionType ) => throw new NotSupportedException();
+	public PhysicsGroup SetupPhysicsFromModel( Model model, PhysicsMotionType motionType ) => SetupPhysicsFromModel( model, Transform.Zero, motionType );
 
 	/// <summary>
 	/// Temp function for creating model physics until entity system handles it
 	/// </summary>
 	public virtual PhysicsGroup SetupPhysicsFromModel( Model model, Transform transform, PhysicsMotionType motionType ) => throw new NotSupportedException();
+
+	/// <summary>
+	/// Create the physics in a vphys resource, like a map's. Null if it's missing or has nothing in it.
+	/// </summary>
+	internal virtual PhysicsGroup SetupPhysicsFromResource( string path, Transform transform, PhysicsMotionType motionType ) => null;
 
 	internal void RegisterBody( PhysicsBodyInternal physicsBody )
 	{

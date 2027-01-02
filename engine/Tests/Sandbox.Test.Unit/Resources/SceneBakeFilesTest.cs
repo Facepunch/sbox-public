@@ -12,7 +12,7 @@ namespace ResourceTests;
 public class SceneBakeFilesTest
 {
 	/// <summary>
-	/// Stage cleanup preserves shared outputs. A full clear removes the entire generated folder.
+	/// Stage cleanup preserves shared outputs. A full clear removes the entire generated folder, other than the scene's own data.
 	/// </summary>
 	[TestMethod]
 	public void ClearsJobOutputs()
@@ -49,7 +49,14 @@ public class SceneBakeFilesTest
 			Assert.IsTrue( File.Exists( unclaimed ) );
 
 			// Full clear also works after reopening the scene, with no remembered jobs or files.
+			var source = Path.Combine( root.CreateSubdirectory( "source/terrain" ).FullName, "ground.bin" );
+			File.WriteAllText( source, "test" );
 			outputs = new SceneCompileOutputs( scene );
+			Assert.ThrowsException<ArgumentException>( () => outputs.CleanupFor( "User probes" ).DeleteOutput( "source/terrain/ground.bin" ) );
+			outputs.Clear( null, "maps/test.scene" );
+			CollectionAssert.AreEqual( new[] { source }, Directory.GetFiles( root.FullName, "*", SearchOption.AllDirectories ) );
+
+			root.GetDirectories().Single().Delete( recursive: true );
 			outputs.Clear( null, "maps/test.scene" );
 			outputs.Clear( null, "maps/test.scene" );
 			Assert.IsFalse( Directory.Exists( root.FullName ) );

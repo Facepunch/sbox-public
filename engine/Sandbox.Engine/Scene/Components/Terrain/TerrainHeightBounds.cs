@@ -29,6 +29,9 @@ internal sealed class TerrainHeightBounds
 	/// <summary>Tiles a side at a level.</summary>
 	public int Tiles( int level ) => _tiles[level];
 
+	/// <summary>The lowest and highest height in a tile.</summary>
+	public (ushort Low, ushort High) Range( int level, int x, int y ) => (_min[level][y * _tiles[level] + x], _max[level][y * _tiles[level] + x]);
+
 	/// <summary>Tiles a side at each level, from <see cref="TileTexels"/>-texel tiles up to one for the whole map.</summary>
 	public static int[] TileCounts( int resolution )
 	{
@@ -42,43 +45,77 @@ internal sealed class TerrainHeightBounds
 		return [.. tilesPerLevel];
 	}
 
-	public static TerrainHeightBounds Build( ushort[] heights, int resolution )
+	/// <summary>
+	/// Build a map's bounds, a tile of it at a time. Those with no ground have a low above their high, which adds nothing to others'. With
+	/// the previous bounds of the same map, only what's in <paramref name="part"/> (texels) is read, where it has changed since.
+	/// </summary>
+	public static TerrainHeightBounds Build( TerrainMap<ushort> heights, TerrainHeightBounds previous = null, RectInt part = default )
 	{
+		int resolution = heights.Resolution;
 		var tilesPerLevel = TileCounts( resolution );
-		int levels = tilesPerLevel.Length;
-		var min = new ushort[levels][];
-		var max = new ushort[levels][];
-
 		int n = tilesPerLevel[0];
-		min[0] = new ushort[n * n];
-		max[0] = new ushort[n * n];
-
-		System.Threading.Tasks.Parallel.For( 0, n, ty =>
+		var min = new ushort[tilesPerLevel.Length][];
+		var max = new ushort[tilesPerLevel.Length][];
+		if ( previous?.Resolution == resolution )
 		{
-			int y0 = ty * TileTexels, y1 = Math.Min( y0 + TileTexels, resolution );
-			for ( int tx = 0; tx < n; tx++ )
-			{
-				int x0 = tx * TileTexels, x1 = Math.Min( x0 + TileTexels, resolution );
-				ushort lo = ushort.MaxValue, hi = 0;
-				for ( int y = y0; y < y1; y++ )
-				{
-					var row = heights.AsSpan( y * resolution + x0, x1 - x0 );
-					foreach ( var h in row )
-					{
-						if ( h < lo ) lo = h;
-						if ( h > hi ) hi = h;
-					}
-				}
+			// A frame may be drawing with the previous one, so it isn't written to
+			min[0] = (ushort[])previous._min[0].Clone();
+			max[0] = (ushort[])previous._max[0].Clone();
+		}
+		else
+		{
+			part = new RectInt( 0, 0, resolution, resolution );
+			min[0] = new ushort[n * n];
+			max[0] = new ushort[n * n];
+		}
 
-				min[0][ty * n + tx] = lo;
-				max[0][ty * n + tx] = hi;
+		var (left, right) = TerrainTiles.Over( part.Left, part.Right, TileTexels, n );
+		var (top, bottom) = TerrainTiles.Over( part.Top, part.Bottom, TileTexels, n );
+		for ( int y = top; y <= bottom; y++ )
+		{
+			min[0].AsSpan( y * n + left, right - left + 1 ).Fill( ushort.MaxValue );
+			max[0].AsSpan( y * n + left, right - left + 1 ).Clear();
+		}
+
+		heights.ForEach( 0, part, ( x, y, samples ) =>
+		{
+			const int inside = TerrainTiles.Texels / TileTexels;
+			for ( int ty = Math.Max( y * inside, top ); ty <= Math.Min( (y + 1) * inside - 1, bottom ); ty++ )
+			{
+				for ( int tx = Math.Max( x * inside, left ); tx <= Math.Min( (x + 1) * inside - 1, right ); tx++ )
+				{
+					// Samples past the map's edges are the edges', so the tile has whole ones
+					int first = ((ty - y * inside) * TileTexels + 1) * TerrainTiles.NormalHeights + (tx - x * inside) * TileTexels + 1;
+					(min[0][ty * n + tx], max[0][ty * n + tx]) = Range( samples.AsSpan( first ), TerrainTiles.NormalHeights, TileTexels, TileTexels );
+				}
 			}
 		} );
 
-		for ( int level = 1; level < levels; level++ )
+		return Build( resolution, min, max, tilesPerLevel );
+	}
+
+	private static (ushort Low, ushort High) Range( ReadOnlySpan<ushort> heights, int stride, int width, int height )
+	{
+		ushort low = ushort.MaxValue, high = 0;
+		for ( int y = 0; y < height; y++ )
+		{
+			foreach ( var h in heights.Slice( y * stride, width ) )
+			{
+				if ( h < low ) low = h;
+				if ( h > high ) high = h;
+			}
+		}
+
+		return (low, high);
+	}
+
+	// The levels above the finest
+	private static TerrainHeightBounds Build( int resolution, ushort[][] min, ushort[][] max, int[] tilesPerLevel )
+	{
+		for ( int level = 1; level < tilesPerLevel.Length; level++ )
 		{
 			int below = tilesPerLevel[level - 1];
-			n = tilesPerLevel[level];
+			int n = tilesPerLevel[level];
 			var lo = min[level] = new ushort[n * n];
 			var hi = max[level] = new ushort[n * n];
 			var loBelow = min[level - 1];

@@ -8,6 +8,13 @@ internal sealed partial class TypeLibraryScriptResolver
 	private TypeNameIndex typeNames;
 	private TypeNameIndex attributeNames;
 
+	internal void ClearTypeNames()
+	{
+		indexedCatalog = null;
+		typeNames = null;
+		attributeNames = null;
+	}
+
 	/// <summary>
 	/// Keeps the ordinary and attribute name indexes for the current resolver/catalog generation. The existing catalog snapshot
 	/// changes on registration or removal; changing incoming assemblies also clears this index.
@@ -17,9 +24,8 @@ internal sealed partial class TypeLibraryScriptResolver
 	{
 		if ( !ReferenceEquals( indexedCatalog, catalog ) )
 		{
+			ClearTypeNames();
 			indexedCatalog = catalog;
-			typeNames = null;
-			attributeNames = null;
 		}
 
 		bool attributesOnly = filter switch

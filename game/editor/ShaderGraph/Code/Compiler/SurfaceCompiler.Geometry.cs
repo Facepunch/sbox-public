@@ -10,8 +10,10 @@ internal sealed partial class SurfaceCompiler
 	private bool usesMeshColor;
 	private bool usesSecondaryUv;
 	private bool usesThirdUv;
+	private bool usesPaintTint;
+	private bool usesPaintBlend;
 
-	private bool HasMeshInputs => usesMeshColor || usesSecondaryUv || usesThirdUv;
+	private bool HasMeshInputs => usesMeshColor || usesSecondaryUv || usesThirdUv || usesPaintTint || usesPaintBlend;
 
 	private enum UvSet
 	{
@@ -50,6 +52,30 @@ internal sealed partial class SurfaceCompiler
 		return output == "RGB" ? new( color + ".rgb", 3 ) : new( color + ".a" );
 	}
 
+	internal static readonly NodeDefinition VertexPaintNode = new( "VertexPaint", [], ["Color", "Blend"],
+		(c, _, output) => c.VertexPaint( output ), OutputWidths: [3, 4], Category: "Input", Title: "Vertex Paint" )
+		{
+			Domain = NodeDomain.Surface,
+			Description = "Read the color and blend layers painted with the mesh editor's Vertex Paint tool.",
+			OutputDescriptions = new()
+			{
+				["Color"] = "Painted color. Unpainted vertices are white.",
+				["Blend"] = "Painted blend values. Red, green and blue hold the amounts of layers 1, 2 and 3. Unpainted vertices are zero."
+			}
+		};
+
+	private Value VertexPaint( string output )
+	{
+		if ( output == "Color" )
+		{
+			surface.usesPaintTint = true;
+			return new( vertexStage ? "(varyings.PaintTint.a == 0 ? float3( 1 ) : varyings.PaintTint.rgb)" : "i.Varyings.PaintTint.rgb", 3 );
+		}
+
+		surface.usesPaintBlend = true;
+		return new( vertexStage ? "varyings.PaintBlend" : "i.Varyings.PaintBlend", 4 );
+	}
+
 	internal Value Sun( string output )
 	{
 		if ( !PostProcess ) return new( "i.Sun" + output, 3 );
@@ -62,6 +88,8 @@ internal sealed partial class SurfaceCompiler
 		if ( usesMeshColor ) header.AppendLine( "    public float4 Color : COLOR0;" );
 		if ( usesSecondaryUv ) header.AppendLine( "    public float2 UV2 : TEXCOORD1;" );
 		if ( usesThirdUv ) header.AppendLine( "    public float2 UV3 : TEXCOORD2;" );
+		if ( usesPaintBlend ) header.AppendLine( "    public float4 PaintBlend : TEXCOORD4;" );
+		if ( usesPaintTint ) header.AppendLine( "    public float4 PaintTint : TEXCOORD5;" );
 		// The vertex hook writes these fields. A semantic would request another mesh input.
 		if ( objectSpaceVaryings != null )
 			foreach ( var field in objectSpaceVaryings ) header.AppendLine( $"    public {FloatType( ObjectFieldWidth( field ) )} {field};" );

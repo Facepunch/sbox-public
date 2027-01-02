@@ -83,7 +83,7 @@ public partial class MeshTool : EditorTool
 
 			Gizmo.Draw.IgnoreDepth = true;
 			Gizmo.Draw.LineThickness = 3;
-			Gizmo.Draw.Color = Color.Red;
+			Gizmo.Draw.Color = EditorPreferences.MeshOverlays.InvalidFaces;
 
 			foreach ( var hFace in mesh.BadFaces )
 			{

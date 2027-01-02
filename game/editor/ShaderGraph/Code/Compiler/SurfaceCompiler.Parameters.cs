@@ -43,14 +43,18 @@ internal sealed partial class SurfaceCompiler
 				fields.Append( ", Specialize" );
 			}
 			if ( model.ControlType == NumericControl.Color ) fields.Append( ", Color" );
-			AppendParameterRange( model, width );
+			AppendParameterSettings( model, width, kind );
 		}
 		fields.AppendLine( $"] {kind.SlangType( width )} {key} = {literal};" );
 		return key;
 	}
 
-	private void AppendParameterRange( GraphNode model, int width )
+	private void AppendParameterSettings( GraphNode model, int width, NumberKind kind )
 	{
+		var step = model.ParameterStep;
+		if ( kind == NumberKind.Float && step > 0 && model.ControlType != NumericControl.Color )
+			fields.Append( Sky ? $"UiStep( {Number( step )} ); " : $", Step( {Number( step )} )" );
+
 		Span<float> range = stackalloc float[2 * width];
 		var min = range[..width];
 		var max = range[width..];

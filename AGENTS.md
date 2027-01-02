@@ -1,7 +1,7 @@
 # s&box — notes for AI coding agents
 
 s&box is a game engine built on Valve's Source 2 with a .NET 11 managed layer on top. This repo is the
-**managed engine, editor, and tooling** in C#. The native C++ core is not here — `Setup.bat` (`./Setup.sh` on Linux and macOS)
+**managed engine, editor, and tooling** in C#. The native C++ core is not here, apart from Box2D and Box3D — `Setup.bat` (`./Setup.sh` on Linux and macOS)
 downloads prebuilt native binaries into `game/bin/win64/`, and the managed side calls into them through a
 generated interop layer (never hand-edit `Interop.*.cs` or anything under `obj/.generated/`). Setup and every
 build also download s&box's own .NET runtime into `game/bin/dotnet`, which the engine and the tests run on.
@@ -11,6 +11,7 @@ build also download s&box's own .NET runtime into `game/bin/dotnet`, which the e
 | Path | What |
 |------|------|
 | `engine/` | Managed engine (`Sandbox.Engine`), editor (`Sandbox.Tools`), launcher, and build tools (`engine/Tools/`). Solution: `engine/Sandbox-Engine.slnx`. |
+| `engine/ThirdParty/box2d/`, `engine/ThirdParty/box3d/` | Box2D and Box3D, the only native code here. `SboxBuild build-native` compiles them into `game/bin/`; `build` uses the prebuilt ones. Don't change their public structs or signatures: the closed native core is built against them. |
 | `engine/Tests/` | Test projects: `Sandbox.Test.Unit` (pure managed), `Sandbox.Test.Engine` (loads native DLLs), `Sandbox.Test.Integration` (boots the engine). |
 | `game/addons/` | Shipped addons and editor tooling written against the public API (`base`, `tools`, ...). |
 | `game/core/` | Shipped core content: shaders, materials, models. |

@@ -408,11 +408,11 @@ internal sealed partial class SurfaceVocabulary
 
 	// The struct's vocabulary
 	static readonly string[] StructNames = ["Material", "Blend", "DepthWrite", "NoDepthWrite", "NoDepthTest", "DepthBias", "TwoSided", "AlphaTest", "Translucent", "ClipDistances",
-		"Features", "VertexLayout", "Stream", "StreamWhen", "Subsurface", "TwoLobeSpecular", "Transmissive", "AmbientOcclusionColorBleed", "DiffuseTwoSided", "ShaderFlag", "ShaderFlagIf", "ShaderFlagOf", "VertexPaint"];
+		"Features", "VertexLayout", "Stream", "StreamWhen", "Subsurface", "TwoLobeSpecular", "Transmissive", "AmbientOcclusionColorBleed", "DiffuseTwoSided", "ShaderFlag", "ShaderFlagIf", "ShaderFlagOf", "VertexPaint", "Hide"];
 	static readonly string[] LegacyStructNames = ["Combiner", "Lighting", "AttributeExpression", "Inputs", "Vertex"];
 
 	// A field's vocabulary
-	static readonly string[] FieldNames = ["Group", "Subgroup", "Order", "Range", "Color", "Srgb", "Opacity", "Specialize", "ParameterKey", "Feature", "Options", "ShowIf", "When",
+	static readonly string[] FieldNames = ["Group", "Subgroup", "Order", "Range", "Step", "Color", "Srgb", "Opacity", "Specialize", "ParameterKey", "Feature", "Options", "ShowIf", "When",
 		"AlphaTest", "TwoSided", "Translucent", "DepthWrite", "DepthBias", "Blend", "BlendMap", "AlphaTestMap", "Pack", "PackWhen", "Channel", "Input", "InputKey", "InputOrder", "Process", "Suffix", "InputDefault", "InputFile", "InputSpace", "TextureAttribute"];
 	static readonly string[] LegacyFieldNames = ["Source", "RenderState", "Rule", "Upgrade", "PackIf", "InputWith"];
 
@@ -559,7 +559,8 @@ internal sealed partial class SurfaceVocabulary
 			if ( !Known( a, StructNames, LegacyStructNames, null ) ) continue;
 			switch ( a.Name )
 			{
-				case "Material":
+				// Hide: kept out of the editor's shader picker (MaterialDeclaration.Hidden), nothing to the material
+				case "Material" or "Hide":
 					Count( a, 0, 0, null );
 					break;
 				case "Blend":
@@ -731,6 +732,14 @@ internal sealed partial class SurfaceVocabulary
 					break;
 				case "Order":
 					if ( Count( a, 1, 1, field ) ) itemOrder = Number( a, 0, field );
+					break;
+				case "Step":
+					if ( Count( a, 1, 1, field ) && Number( a, 0, field ) is { } step )
+					{
+						if ( SurfaceSyntax.Shape( fieldType ) is not { Scalar: not "bool" } ) Problem( a.Index, $"{Where( field )}: [Step] requires a numeric field" );
+						else if ( step <= 0 || !float.IsFinite( step ) ) Problem( a.Index, $"{Where( field )}: [Step] takes a positive, finite number" );
+						else attributes.Add( new( "Step", [SurfaceSyntax.Format( step )] ) );
+					}
 					break;
 				case "Range":
 					if ( Count( a, 2, 2, field ) && Number( a, 0, field ) is { } min && Number( a, 1, field ) is { } max ) attributes.Add( new( "Range", [SurfaceSyntax.Format( min ), SurfaceSyntax.Format( max )] ) );

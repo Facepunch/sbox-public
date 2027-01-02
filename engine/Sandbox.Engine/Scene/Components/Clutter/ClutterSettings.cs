@@ -9,6 +9,9 @@ readonly record struct ClutterSettings
 	public int RandomSeed { get; init; }
 	public ClutterDefinition Clutter { get; init; }
 
+	/// <summary>The terrain it keeps to, if it does. What's grown on another has to go when it's given to a different one.</summary>
+	public Terrain OnlyOn { get; init; }
+
 	public ClutterSettings( int randomSeed, ClutterDefinition definition )
 	{
 		RandomSeed = randomSeed;
@@ -26,7 +29,8 @@ readonly record struct ClutterSettings
 			Clutter.TileSize,
 			Clutter.TileRadius,
 			RandomSeed,
-			Clutter?.GetHashCode() ?? 0
+			Clutter?.GetHashCode() ?? 0,
+			OnlyOn
 		);
 	}
 }

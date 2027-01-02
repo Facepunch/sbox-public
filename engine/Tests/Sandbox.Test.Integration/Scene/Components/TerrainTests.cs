@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using Editor.TerrainEditor;
 using Sandbox.Resources;
 
 namespace SceneTests.Components;
@@ -38,12 +41,11 @@ public class TerrainComponentTest
 		var loaded = new TerrainStorage();
 		loaded.LoadFromJson( source.Serialize().ToJsonString() );
 
-		Assert.AreNotEqual( Guid.Empty, loaded.MapsContentId );
+		Assert.AreEqual( Guid.Empty, loaded.MapsContentId );
 		Assert.IsTrue( loaded.PostLoadInternal() );
 		Assert.AreEqual( 32 * 32, loaded.HeightMap.Length );
 		Assert.AreEqual( 32 * 32, loaded.ControlMap.Length );
 		Assert.AreEqual( (ushort)0, loaded.HeightMap[0] );
-		Assert.AreEqual( Guid.Empty, loaded.MapsContentId );
 	}
 
 	/// <summary>
@@ -72,23 +74,34 @@ public class TerrainComponentTest
 			Assert.AreEqual( (ushort)0, loaded.HeightMap[0] );
 			loaded.TerrainHeight++;
 
-			// The sidecar was restored, but the editor hasn't reloaded it yet.
+			// It's the same ground each time
+			Assert.IsTrue( loaded.PostReloadInternal() );
+			var missing = loaded.MapsRevision;
+			Assert.IsTrue( loaded.PostReloadInternal() );
+			Assert.AreEqual( missing, loaded.MapsRevision );
+
+			// The data was restored, but the editor hasn't reloaded it yet.
 			File.WriteAllBytes( path + "_d", source.BinaryData );
 			Assert.IsFalse( loaded.SaveToDisk( path, loaded.Serialize().ToJsonString() ) );
 			Assert.AreEqual( Guid.Empty, loaded.MapsContentId );
 			Assert.AreEqual( json, File.ReadAllText( path ) );
 			CollectionAssert.AreEqual( source.BinaryData, File.ReadAllBytes( path + "_d" ) );
 
+			// What's been made from the flat ground isn't used for this
+			var revision = loaded.MapsRevision;
 			Assert.IsTrue( loaded.TryLoadFromData( compiled ) );
 			Assert.IsTrue( loaded.PostReloadInternal() );
 			Assert.AreEqual( (ushort)123, loaded.HeightMap[0] );
+			Assert.AreNotEqual( revision, loaded.MapsRevision );
 			Assert.IsFalse( loaded.TryLoadFromData( compiled ) );
 			Assert.IsTrue( loaded.SaveToDisk( path, loaded.Serialize().ToJsonString() ) );
+			CollectionAssert.AreEqual( new[] { $"{SourceData.FolderOf( path )}/x0_y0.bin" }, SourceData.Files( path ).ToArray() );
 		}
 		finally
 		{
 			File.Delete( path );
 			File.Delete( path + "_d" );
+			SourceData.Delete( path );
 		}
 	}
 
@@ -330,6 +343,803 @@ public class TerrainComponentTest
 		Assert.AreEqual( untouchedJson, json, "Untouched settings serialize the same" );
 	}
 
+	// A terrain read back from what it was saved as, with its maps still stored
+	static TerrainStorage Reload( TerrainStorage storage, bool forFile = true )
+	{
+		var json = (forFile ? storage.SerializeForFile() : storage.Serialize()).ToJsonString();
+		var loaded = new TerrainStorage { BinaryData = storage.BinaryData };
+		loaded.LoadFromJson( json );
+		return loaded;
+	}
+
+	static string[] Names( TerrainStorage storage ) => [.. storage.Materials.Select( x => Path.GetFileNameWithoutExtension( x.ResourcePath ) )];
+	static string[] Ids( TerrainStorage storage ) => [.. storage.SerializeForFile()["Maps"].AsObject().Select( x => $"{x.Key} {x.Value["$blob"]}" )];
+
+	// Materials called a, b, c and d, for as long as a test takes
+	sealed class NamedMaterials : IDisposable
+	{
+		readonly TerrainMaterial[] _all = [.. "abcd".Select( x => Make( $"merged/{x}.tmat" ) )];
+
+		static TerrainMaterial Make( string path )
+		{
+			var material = new TerrainMaterial();
+			material.RegisterWeakResourceId( path );
+			return material;
+		}
+
+		public TerrainMaterial this[char name] => _all[name - 'a'];
+
+		public void Dispose()
+		{
+			foreach ( var material in _all ) material.DestroyInternal();
+		}
+
+		// Two regions of a, each with a texel of b that c covers some of
+		public TerrainStorage Painted()
+		{
+			var storage = new TerrainStorage();
+			storage.AddRegion( new( 1, 0 ) );
+			storage.Materials.AddRange( _all[..3] );
+			storage.Write( new RectInt( 9, 9, 1, 1 ), [new CompactTerrainMaterial( 1, 2, 100 ).Packed] );
+			storage.Write( new RectInt( TerrainRegion.Size + 9, 9, 1, 1 ), [new CompactTerrainMaterial( 1, 2, 100, true ).Packed] );
+			storage.MapsChanged();
+			return Reload( storage );
+		}
+	}
+
+	/// <summary>
+	/// Two people can change the same terrain in source control, one its materials and the other its paint. Files have materials by their place in
+	/// the list, so what each region was painted with is stored too, and the paint has the same ones after they're merged.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "abc", "bc 100" )]
+	[DataRow( "abcd", "bc 100" )] // one added after them
+	[DataRow( "cab", "bc 100" )] // in another order
+	[DataRow( "dabc", "bc 100" )] // one added before them
+	[DataRow( "bc", "bc 100" )] // one removed that isn't used here
+	[DataRow( "ac", "cc 0" )] // one removed that is
+	[DataRow( "ab", "bb 0" )] // the one on top removed
+	[DataRow( "a", "aa 0" )] // both removed
+	[DataRow( "adc", "dc 100" )] // one replaced
+	[DataRow( "abbc", "bc 100" )] // one there twice
+	public void MergedPaintKeepsItsMaterials( string list, string expected )
+	{
+		using var materials = new NamedMaterials();
+		var painted = materials.Painted();
+		var ids = Ids( painted );
+		var json = painted.SerializeForFile();
+		json["Materials"] = new JsonArray( [.. list.Select( x => (JsonNode)$"merged/{x}.tmat" )] );
+
+		TerrainStorage Load()
+		{
+			var loaded = new TerrainStorage { BinaryData = painted.BinaryData };
+			loaded.LoadFromJson( json.ToJsonString() );
+			return loaded;
+		}
+
+		var embedded = new TerrainStorage();
+		using ( BlobDataSerializer.LoadFromMemory( painted.BinaryData ) )
+			embedded.DeserializeEmbedded( json.DeepClone().AsObject() );
+
+		foreach ( var storage in new[] { Load(), embedded, Reload( Load() ), Reload( Load(), forFile: false ), Reload( Reload( Load() ) ) } )
+		{
+			var names = Names( storage );
+			Assert.AreEqual( list, string.Concat( names ) );
+			foreach ( var (x, isHole) in new[] { (9, false), (TerrainRegion.Size + 9, true) } )
+			{
+				var texel = storage.ControlAt( x, 9 );
+				Assert.AreEqual( expected, $"{names[texel.BaseTextureId]}{names[texel.OverlayTextureId]} {texel.BlendFactor}" );
+				Assert.AreEqual( isHole, texel.IsHole );
+			}
+
+			Assert.AreEqual( list.Contains( 'a' ) ? "a" : "b", names[storage.ControlAt( 10, 9 ).BaseTextureId] );
+		}
+
+		// If it's had to change, it's stored again and what's been baked from it isn't used
+		var merged = Load();
+		bool same = list is "abc" or "abcd" or "adc";
+		Assert.AreEqual( same, merged.MapsContentId != Guid.Empty );
+		Assert.AreEqual( same && list != "adc" ? 2 : 0, ids.Intersect( Ids( merged ) ).Count() );
+	}
+
+	/// <summary>
+	/// Texels can only have the first 32 materials. A merge can make a list that's longer than either was, and then paint of any past those is kept
+	/// until there's room for it.
+	/// </summary>
+	[TestMethod]
+	public void PaintIsKeptWhenAMergeHasTooManyMaterials()
+	{
+		using var materials = new NamedMaterials();
+		var painted = materials.Painted();
+		painted.Write( new RectInt( TerrainRegion.Size + 9, 9, 1, 1 ), [0u] );
+		painted.MapsChanged();
+		var ids = Ids( painted );
+		var json = painted.SerializeForFile();
+
+		TerrainStorage Load( TerrainStorage from, int others )
+		{
+			json["Materials"] = new JsonArray( [.. Enumerable.Range( 0, others ).Select( x => (JsonNode)$"merged/other{x}.tmat" ), "merged/a.tmat", "merged/b.tmat", "merged/c.tmat"] );
+			var loaded = new TerrainStorage { BinaryData = from.BinaryData };
+			loaded.LoadFromJson( json.ToJsonString() );
+			return loaded;
+		}
+
+		var loaded = Load( painted, 29 );
+		Assert.IsTrue( TerrainMaps.IsComplete( loaded ) );
+		Assert.AreEqual( new CompactTerrainMaterial( 30, 31, 100 ).Packed, loaded.ControlAt( 9, 9 ).Packed );
+
+		// Now there's no room for c, which only one of the regions has
+		loaded = Load( painted, 30 );
+		Assert.IsFalse( TerrainMaps.IsComplete( loaded ) );
+		Assert.AreEqual( Guid.Empty, loaded.MapsContentId );
+		Assert.AreEqual( 30, loaded.ControlAt( TerrainRegion.Size + 9, 9 ).BaseTextureId );
+		CollectionAssert.AreEqual( new[] { ids[0] }, ids.Intersect( Ids( loaded ) ).ToArray() );
+
+		// Nor for any of them. They're the same data wherever it's saved, and there again once there's room
+		loaded = Load( painted, 32 );
+		CollectionAssert.AreEqual( ids, Ids( loaded ) );
+		Assert.IsTrue( TerrainMaps.CanSave( loaded ) );
+		loaded.SerializeForFile();
+		loaded = Load( loaded, 4 );
+		Assert.IsTrue( TerrainMaps.IsComplete( loaded ) );
+		Assert.AreEqual( new CompactTerrainMaterial( 5, 6, 100 ).Packed, loaded.ControlAt( 9, 9 ).Packed );
+	}
+
+	/// <summary>A terrain with too many materials can have some removed and be saved, which is how its paint comes back.</summary>
+	[TestMethod]
+	public void RemovingMaterialsBringsPaintBack()
+	{
+		using var materials = new NamedMaterials();
+		var painted = materials.Painted();
+		var json = painted.SerializeForFile();
+		json["Materials"] = new JsonArray( [.. Enumerable.Range( 0, 32 ).Select( x => (JsonNode)$"merged/other{x}.tmat" ), "merged/a.tmat", "merged/b.tmat", "merged/c.tmat"] );
+
+		var folder = Directory.CreateTempSubdirectory( "terrain" ).FullName;
+		try
+		{
+			var path = Path.Combine( folder, "test.terrain" );
+			SourceData.Write( path, json.ToJsonString(), painted.BinaryData );
+			TerrainStorage Open()
+			{
+				var text = File.ReadAllText( path );
+				var opened = new TerrainStorage { BinaryData = SourceData.Read( path, text ) };
+				opened.LoadFromJson( text );
+				return opened;
+			}
+
+			// Saving it changes none of its data
+			var storage = Open();
+			Assert.IsFalse( TerrainMaps.IsComplete( storage ) );
+			var files = SourceData.Files( path ).ToDictionary( x => x, File.ReadAllBytes );
+			Assert.AreEqual( 2, files.Count );
+			Assert.IsTrue( storage.SaveToDisk( path, storage.SerializeForFile().ToJsonString() ) );
+			CollectionAssert.AreEqual( files.Keys, SourceData.Files( path ).ToArray() );
+			foreach ( var (file, data) in files ) CollectionAssert.AreEqual( data, File.ReadAllBytes( file ) );
+
+			storage = Open();
+			for ( int i = 0; i < 30; i++ )
+			{
+				TerrainMaps.Set( storage, control: TerrainMaps.RemapMaterials( TerrainMaps.Control( storage ), TerrainMaps.IndicesWithout( storage.Materials.Count, 0 ) ) );
+				storage.Materials.RemoveAt( 0 );
+			}
+
+			Assert.IsTrue( storage.SaveToDisk( path, storage.SerializeForFile().ToJsonString() ) );
+			storage = Open();
+			Assert.IsTrue( TerrainMaps.IsComplete( storage ) );
+			Assert.AreEqual( 5, storage.Materials.Count );
+			Assert.AreEqual( new CompactTerrainMaterial( 3, 4, 100 ).Packed, storage.ControlAt( 9, 9 ).Packed );
+			Assert.AreEqual( new CompactTerrainMaterial( 3, 4, 100, true ).Packed, storage.ControlAt( TerrainRegion.Size + 9, 9 ).Packed );
+			Assert.AreEqual( 2, storage.ControlAt( 10, 9 ).BaseTextureId );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>Moving materials that a region doesn't show doesn't store it again, so it doesn't clash with paint from someone else.</summary>
+	[TestMethod]
+	public void MovingUnusedMaterialsLeavesPaintAlone()
+	{
+		using var materials = new NamedMaterials();
+		var storage = materials.Painted();
+		storage.Write( new RectInt( TerrainRegion.Size + 9, 9, 1, 1 ), [0u] );
+		storage.MapsChanged();
+		var ids = Ids( storage );
+
+		TerrainMaps.Set( storage, control: TerrainMaps.RemapMaterials( TerrainMaps.Control( storage ), [0, 2, 1] ) );
+		(storage.Materials[1], storage.Materials[2]) = (storage.Materials[2], storage.Materials[1]);
+		CollectionAssert.AreEqual( new[] { ids[1] }, ids.Intersect( Ids( storage ) ).ToArray() );
+
+		var loaded = Reload( storage );
+		Assert.AreEqual( new CompactTerrainMaterial( 2, 1, 100 ).Packed, loaded.ControlAt( 9, 9 ).Packed );
+		CollectionAssert.AreEqual( Ids( storage ), Ids( loaded ) );
+		Assert.AreEqual( storage.MapsContentId, loaded.MapsContentId );
+
+		// It can have what's been moved painted on it after
+		loaded.Write( new RectInt( TerrainRegion.Size + 9, 9, 1, 1 ), [2u] );
+		loaded.MapsChanged();
+		Assert.AreEqual( "b", Names( Reload( loaded ) )[Reload( loaded ).ControlAt( TerrainRegion.Size + 9, 9 ).BaseTextureId] );
+	}
+
+	/// <summary>
+	/// While a terrain's open, its paint is of what's at each place in the list, whatever changes that. Saving stores what those are now, and what
+	/// hasn't changed isn't stored again.
+	/// </summary>
+	[TestMethod]
+	public void PaintIsStoredWithWhatItsMaterialsAreNow()
+	{
+		using var materials = new NamedMaterials();
+		var storage = materials.Painted();
+		var ids = Ids( storage );
+		CollectionAssert.AreEqual( ids, Ids( storage ) );
+		CollectionAssert.AreEqual( ids, Ids( Reload( storage, forFile: false ) ), "a copy has the same data" );
+
+		// One that can't be found doesn't matter
+		storage.Materials[1] = null;
+		CollectionAssert.AreEqual( ids, Ids( storage ) );
+
+		// Nor does one that's been replaced, to whoever joins a game. It's saved, so it can still be found when someone else moves it
+		storage.Materials[1] = materials['d'];
+		var copy = Reload( storage, forFile: false );
+		Assert.AreEqual( new CompactTerrainMaterial( 1, 2, 100 ).Packed, copy.ControlAt( 9, 9 ).Packed );
+		CollectionAssert.AreEqual( storage.Serialize()["Maps"].AsObject().Select( x => $"{x.Key} {x.Value["$blob"]}" ).ToArray(), ids );
+		Assert.AreEqual( 0, ids.Intersect( Ids( storage ) ).Count() );
+		var merged = storage.SerializeForFile();
+		merged["Materials"] = new JsonArray( "merged/c.tmat", "merged/a.tmat", "merged/d.tmat" );
+		copy = new TerrainStorage { BinaryData = storage.BinaryData };
+		copy.LoadFromJson( merged.ToJsonString() );
+		Assert.AreEqual( new CompactTerrainMaterial( 2, 0, 100 ).Packed, copy.ControlAt( 9, 9 ).Packed );
+		storage.Materials[1] = materials['b'];
+		CollectionAssert.AreEqual( ids, Ids( storage ) );
+
+		// Another after them doesn't matter
+		storage.Materials.Add( materials['d'] );
+		CollectionAssert.AreEqual( ids, Ids( storage ) );
+
+		// Painting one region only stores that
+		var before = new TerrainSnapshot( storage );
+		storage.Write( new RectInt( 20, 20, 1, 1 ), [new CompactTerrainMaterial( 3 ).Packed] );
+		storage.MapsChanged();
+		var after = new TerrainSnapshot( storage );
+		var painted = Ids( storage );
+		CollectionAssert.AreEqual( new[] { ids[1] }, ids.Intersect( painted ).ToArray() );
+		Assert.AreEqual( 3, Reload( storage ).ControlAt( 20, 20 ).BaseTextureId );
+
+		// It's the same ground now that it's stored, to undo and to look at
+		var stored = new TerrainSnapshot( storage );
+		Assert.IsTrue( after.IsSame( stored ) );
+		Assert.AreEqual( 0, stored.Changed( after ).Value.Width );
+		Assert.IsTrue( before.Restore( storage, after ) );
+		Assert.AreEqual( 0u, storage.ControlAt( 20, 20 ).Packed );
+		CollectionAssert.AreEqual( ids, Ids( storage ) );
+		Assert.IsTrue( after.Restore( storage, before ) );
+		CollectionAssert.AreEqual( painted, Ids( storage ) );
+
+		// A script can change the list without the paint. It looks different then, and goes on looking that way
+		int revision = storage.MapsRevision;
+		(storage.Materials[1], storage.Materials[2]) = (storage.Materials[2], storage.Materials[1]);
+		Assert.AreEqual( 0, painted.Intersect( Ids( storage ) ).Count() );
+		Assert.AreEqual( revision, storage.MapsRevision, "saving isn't a change" );
+		var loaded = Reload( storage );
+		Assert.AreEqual( new CompactTerrainMaterial( 1, 2, 100 ).Packed, loaded.ControlAt( 9, 9 ).Packed );
+		Assert.AreEqual( "acbd", string.Concat( Names( loaded ) ) );
+
+		// Nor does emptying it change the paint
+		storage.Materials.Clear();
+		loaded = Reload( storage );
+		Assert.AreEqual( new CompactTerrainMaterial( 1, 2, 100 ).Packed, loaded.ControlAt( 9, 9 ).Packed );
+		Assert.AreEqual( 0, loaded.Materials.Count );
+	}
+
+	/// <summary>A material that's been moved to another file is the same one. A copy of it can have its id, but isn't.</summary>
+	[TestMethod]
+	public void MaterialsAreFoundByPathAndId()
+	{
+		static TerrainMaterialNames Named( params (string Path, int Id)[] names ) => TerrainMaterialNames.Of( new JsonArray( [.. names.Select( x =>
+			x.Id == 0 ? (JsonNode)x.Path : new JsonObject { ["Id"] = new Guid( x.Id, 0, 0, new byte[8] ), ["Path"] = x.Path } )] ) );
+
+		static string Places( int[] indices ) => string.Join( ' ', indices ?? [] );
+
+		var painted = Named( ("a.tmat", 1), ("b.tmat", 2), ("c.tmat", 0) );
+		Assert.IsNull( painted.IndicesIn( painted ) );
+		Assert.IsNull( painted.IndicesIn( TerrainMaterialNames.Read( painted.ToBytes() ) ) );
+		Assert.IsNull( painted.IndicesIn( Named( ("moved/a.tmat", 1), ("B.tmat_c", 0), ("c.tmat", 3), ("d.tmat", 4) ) ) );
+		Assert.AreEqual( "0 1 -1", Places( painted.IndicesIn( Named( ("a.tmat", 1), ("b.tmat", 2) ) ) ) );
+		Assert.AreEqual( "2 1 0", Places( painted.IndicesIn( Named( ("c.tmat", 0), ("b.tmat", 0), ("moved/a.tmat", 1) ) ) ) );
+		Assert.AreEqual( "1 2 3", Places( painted.IndicesIn( Named( ("copy.tmat", 1), ("a.tmat", 1), ("b.tmat", 2), ("c.tmat", 0) ) ) ) );
+		Assert.IsNull( TerrainMaterialNames.Of( new JsonArray() ) );
+
+		// Something else can have the path of one that's been moved, and a copy isn't the one that it's of once that's gone
+		var copied = Named( ("a.tmat", 1), ("b.tmat", 2), ("copy.tmat", 2) );
+		Assert.IsNull( copied.IndicesIn( Named( ("a.tmat", 1), ("moved/b.tmat", 2), ("copy.tmat", 2), ("b.tmat", 4) ) ) );
+		Assert.AreEqual( "0 3 2", Places( copied.IndicesIn( Named( ("a.tmat", 1), ("b.tmat", 4), ("copy.tmat", 2), ("moved/b.tmat", 2) ) ) ) );
+		Assert.AreEqual( "0 -1 1", Places( copied.IndicesIn( Named( ("a.tmat", 1), ("copy.tmat", 2) ) ) ) );
+		Assert.AreEqual( "2 1 0", Places( copied.IndicesIn( Named( ("copy.tmat", 2), ("b.tmat", 2), ("a.tmat", 1) ) ) ) );
+
+		// Old lists only have paths, which something else can have now
+		Assert.AreEqual( "1", Places( Named( ("a.tmat", 1) ).IndicesIn( Named( ("a.tmat", 0), ("moved/a.tmat", 1) ) ) ) );
+
+		// One that's been replaced is next to what it was next to, unless that's one of the others
+		var four = Named( ("a.tmat", 1), ("b.tmat", 2), ("c.tmat", 3), ("d.tmat", 4) );
+		Assert.AreEqual( "0 -1 1 2", Places( four.IndicesIn( Named( ("a.tmat", 1), ("c.tmat", 3), ("new.tmat", 5) ) ) ) );
+		Assert.AreEqual( "1 2 3 0", Places( four.IndicesIn( Named( ("d.tmat", 4), ("new.tmat", 5), ("b.tmat", 2), ("c.tmat", 3) ) ) ) );
+		Assert.AreEqual( "0 -1 1 2", Places( four.IndicesIn( Named( ("a.tmat", 1), ("c.tmat", 3), ("d.tmat", 4), ("new.tmat", 5) ) ) ) );
+
+		// Several can have been, whichever of them some ground shows. They only share one if there are fewer new ones
+		var five = Named( ("a.tmat", 1), ("b.tmat", 2), ("c.tmat", 3), ("d.tmat", 4), ("e.tmat", 5) );
+		Assert.AreEqual( "0 1 3 4 2", Places( five.IndicesIn( Named( ("a.tmat", 1), ("x.tmat", 6), ("e.tmat", 5), ("y.tmat", 7), ("d.tmat", 4) ) ) ) );
+		Assert.AreEqual( "0 1 4 3 2", Places( five.IndicesIn( Named( ("a.tmat", 1), ("x.tmat", 6), ("e.tmat", 5), ("d.tmat", 4), ("y.tmat", 7) ) ) ) );
+		Assert.AreEqual( "0 1 1 3 2", Places( five.IndicesIn( Named( ("a.tmat", 1), ("x.tmat", 6), ("e.tmat", 5), ("d.tmat", 4) ) ) ) );
+		var six = Named( ("a.tmat", 1), ("b.tmat", 2), ("c.tmat", 3), ("d.tmat", 4), ("e.tmat", 5), ("f.tmat", 6) );
+		foreach ( var its in new[] { six, six.UsedBy( [2u] ), six.UsedBy( [3u] ), six.UsedBy( [2u, 3u] ) } )
+		{
+			Assert.AreEqual( "0 2 3 4 5 1", Places( its.IndicesIn( Named( ("a.tmat", 1), ("f.tmat", 6), ("b.tmat", 2), ("y.tmat", 7), ("z.tmat", 8), ("e.tmat", 5) ) ) ) );
+			Assert.AreEqual( "0 1 2 2 3 4", Places( its.IndicesIn( Named( ("a.tmat", 1), ("b.tmat", 2), ("y.tmat", 7), ("e.tmat", 5), ("f.tmat", 6) ) ) ?? [0, 1, 2, 2, 3, 4] ) );
+			Assert.AreEqual( "5 4 2 3 1 0", Places( its.IndicesIn( Named( ("f.tmat", 6), ("e.tmat", 5), ("y.tmat", 7), ("z.tmat", 8), ("b.tmat", 2), ("a.tmat", 1) ) ) ?? [5, 4, 2, 3, 1, 0] ) );
+			Assert.AreEqual( "1 2 3 4 5 0", Places( its.IndicesIn( Named( ("f.tmat", 6), ("x.tmat", 7), ("b.tmat", 2), ("c.tmat", 3), ("d.tmat", 4), ("e.tmat", 5) ) ) ) );
+		}
+
+		// Ground is stored again with the names it needs to be found by, and only then
+		Assert.IsTrue( four.AreNamedAsIn( Named( ("a.tmat", 1), ("moved/b.tmat", 2), ("", 0) ) ) );
+		Assert.IsFalse( four.AreNamedAsIn( Named( ("a.tmat", 1), ("moved/b.tmat", 2), ("copy.tmat", 2) ) ) );
+		Assert.IsFalse( four.AreNamedAsIn( Named( ("a.tmat", 1), ("new.tmat", 5) ) ) );
+		Assert.IsFalse( four.AreNamedAsIn( Named( ("a.tmat", 5) ) ) );
+		Assert.IsFalse( four.AreNamedAsIn( Named( ("a.tmat", 1), ("b.tmat", 2), ("c.tmat", 3), ("d.tmat", 4), ("new.tmat", 5) ) ) );
+		Assert.IsTrue( four.UsedBy( [0u] ).AreNamedAsIn( Named( ("a.tmat", 1), ("new.tmat", 5) ) ) );
+
+		// Where the ones that nothing shows are doesn't matter
+		var used = copied.UsedBy( [new CompactTerrainMaterial( 0, 1, 1 ).Packed, new CompactTerrainMaterial( 0, 2 ).Packed] );
+		Assert.IsNull( used.IndicesIn( Named( ("a.tmat", 1), ("b.tmat", 2) ) ) );
+		Assert.IsNull( TerrainMaterialNames.Read( used.ToBytes() ).IndicesIn( Named( ("a.tmat", 1), ("b.tmat", 2) ) ) );
+		Assert.AreEqual( "1 0 -1", Places( used.IndicesIn( Named( ("b.tmat", 2), ("a.tmat", 1) ) ) ) );
+		Assert.IsNull( TerrainMaterialNames.Of( (JsonNode)null ) );
+
+		// Files have them like this, so it can't change
+		CollectionAssert.AreEqual( new byte[] { 5, 0, 0, 0, 2, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, (byte)'a', (byte)'.', (byte)'t', (byte)'m', (byte)'a', (byte)'t',
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Named( ("a.tmat", 7), ("", 0) ).UsedBy( [new CompactTerrainMaterial( 0, 2, 1 ).Packed] ).ToBytes() );
+
+		// Whatever else is in a list, it's a material that can't be named
+		var odd = TerrainMaterialNames.Of( JsonNode.Parse( """[5, null, { "Id": 5, "Path": [] }, "c.tmat", { "$compiler": "embed" }]""" ) );
+		Assert.AreEqual( "0 1 3", Places( painted.IndicesIn( odd ) ) );
+		var unknown = TerrainMaterialNames.Of( JsonNode.Parse( "[null, null, null]" ) );
+		Assert.IsNull( painted.IndicesIn( unknown ) );
+		Assert.IsNull( unknown.IndicesIn( painted ) );
+	}
+
+	/// <summary>
+	/// However a list has been changed, paint of two materials isn't made the same while something new isn't used for either, as nothing can tell it
+	/// apart again. Those that are still there are found, and nothing else is taken for one.
+	/// </summary>
+	[TestMethod]
+	public void ReplacedMaterialsStayApart()
+	{
+		static TerrainMaterialNames Named( IEnumerable<int> ids ) => TerrainMaterialNames.Of( new JsonArray( [.. ids.Select( x => (JsonNode)new JsonObject { ["Id"] = new Guid( x, 0, 0, new byte[8] ), ["Path"] = $"{x}.tmat" } )] ) );
+
+		static IEnumerable<int[]> Orders( int[] from, int length ) => length == 0 ? [[]] : from.SelectMany( x => Orders( [.. from.Where( y => y != x )], length - 1 ).Select( y => (int[])[x, .. y] ) );
+
+		int[] had = [1, 2, 3, 4, 5];
+		var names = Named( had );
+		var part = names.UsedBy( [2u, 3u] );
+		foreach ( var has in Enumerable.Range( 2, 4 ).SelectMany( x => Orders( [1, 2, 3, 4, 5, 6, 7, 8], x ) ) )
+		{
+			var list = Named( has );
+			var places = names.IndicesIn( list ) ?? [.. had.Select( x => x - 1 )];
+			var which = $"{string.Join( ' ', has )}: {string.Join( ' ', places )}";
+			if ( part.IndicesIn( list ) is { } same ) CollectionAssert.AreEqual( places, same, which );
+			for ( int i = 0; i < had.Length; i++ )
+			{
+				int place = Array.IndexOf( has, had[i] );
+				Assert.IsTrue( place >= 0 ? places[i] == place : places[i] < 0 || has[places[i]] > 5, which );
+			}
+
+			var replaced = places.Where( x => x >= 0 ).ToArray();
+			bool isAllUsed = has.Index().All( x => x.Item <= 5 || replaced.Contains( x.Index ) );
+			Assert.IsTrue( isAllUsed || replaced.Distinct().Count() == replaced.Length, which );
+		}
+	}
+
+	/// <summary>
+	/// A scene has the size its terrain had when it was saved. Another can have changed a terrain that's in a file of its own since then, so opening
+	/// one doesn't change that back. Undoing a change to it does.
+	/// </summary>
+	[TestMethod]
+	public void OpeningASceneKeepsTheSizeOfATerrainFile()
+	{
+		var storage = CreateSmallStorage();
+		storage.RegisterWeakResourceId( "merged/shared.terrain" );
+		try
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+			var go = scene.CreateObject();
+			var terrain = go.Components.Create<Terrain>( false );
+			terrain.Storage = storage;
+			var (saved, before) = (go.Serialize(), terrain.Serialize().AsObject());
+
+			terrain.TerrainSize = 9000;
+			terrain.TerrainHeight = 2000;
+			go.DestroyImmediate();
+
+			var other = scene.CreateObject();
+			other.Deserialize( saved );
+			var opened = other.Components.Get<Terrain>( true );
+			Assert.AreSame( storage, opened.Storage );
+			Assert.AreEqual( (9000.0f, 2000.0f), (storage.TerrainSize, storage.TerrainHeight) );
+			Assert.AreEqual( (9000.0f, 2000.0f), (opened.TerrainSize, opened.TerrainHeight) );
+
+			opened.DeserializeImmediately( before );
+			Assert.AreEqual( (6400.0f, 1000.0f), (storage.TerrainSize, storage.TerrainHeight) );
+		}
+		finally
+		{
+			storage.DestroyInternal();
+		}
+	}
+
+	/// <summary>
+	/// A terrain from before maps were in regions has them whole. Copies of it stay as they are, and saving it puts them in regions.
+	/// Collision baked from the old ones is still good, as they're the same maps, until they change.
+	/// </summary>
+	[TestMethod]
+	public void SavingAnOlderTerrainPutsItsMapsInRegions()
+	{
+		const int resolution = 300;
+		var heights = Enumerable.Range( 0, resolution * resolution ).Select( i => (ushort)(i * 31) ).ToArray();
+		var controls = Enumerable.Range( 0, resolution * resolution ).Select( i => (uint)(i * 977) ).ToArray();
+
+		static string Deflate<T>( T[] data ) where T : unmanaged
+		{
+			using var output = new MemoryStream();
+			using ( var deflate = new DeflateStream( output, CompressionMode.Compress ) )
+				deflate.Write( MemoryMarshal.AsBytes( data.AsSpan() ) );
+			return Convert.ToBase64String( output.ToArray() );
+		}
+
+		var source = new TerrainStorage();
+		source.LoadFromJson( new System.Text.Json.Nodes.JsonObject
+		{
+			["__version"] = 2,
+			["Maps"] = new System.Text.Json.Nodes.JsonObject { ["heightmap"] = Deflate( heights ), ["splatmap"] = Deflate( controls ) },
+			["Resolution"] = resolution,
+		}.ToJsonString() );
+
+		var old = Reload( source, forFile: false );
+		Assert.IsNull( old.Tiles );
+		Assert.IsNull( Reload( old, forFile: false ).Tiles, "a copy has the maps as they were" );
+		Assert.AreEqual( source.MapsContentId, old.MapsContentId );
+
+		var baked = old.MapsContentId;
+		int revision = old.MapsRevision;
+		var saved = Reload( old );
+		Assert.IsNotNull( saved.Tiles );
+		Assert.AreNotEqual( baked, saved.MapsContentId );
+		Assert.AreEqual( saved.MapsContentId, old.MapsContentId );
+		Assert.AreEqual( revision, old.MapsRevision, "saving isn't a change" );
+		foreach ( var storage in new[] { old, saved, Reload( saved ) } )
+		{
+			Assert.IsTrue( storage.IsMapsId( baked ) );
+			Assert.IsTrue( storage.IsMapsId( saved.MapsContentId ) );
+			Assert.IsFalse( storage.IsMapsId( Guid.Empty ) );
+		}
+
+		CollectionAssert.AreEqual( heights, saved.HeightMap );
+		CollectionAssert.AreEqual( controls, saved.ControlMap );
+		Assert.IsNull( saved.Tiles, "the whole maps are in memory from now on, and may be edited" );
+
+		saved.HeightMap[7]++;
+		saved.MapsChanged();
+		Assert.IsFalse( saved.IsMapsId( baked ) );
+		var edited = Reload( saved );
+		Assert.IsFalse( edited.IsMapsId( baked ) );
+		Assert.AreEqual( (ushort)(heights[7] + 1), edited.HeightMap[7] );
+	}
+
+	/// <summary>
+	/// A save changes a terrain's source and its maps or neither: the source names its maps by an id, which only what was saved with it has.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void FailedSaveLeavesTheLastOne( bool mapsLocked )
+	{
+		if ( !OperatingSystem.IsWindows() ) Assert.Inconclusive( "Open files can be replaced" );
+
+		var folder = Directory.CreateTempSubdirectory( "terrain" ).FullName;
+		try
+		{
+			var path = Path.Combine( folder, "test.terrain" );
+			var storage = CreateSmallStorage();
+			storage.HeightMap[0] = 123;
+			Assert.IsTrue( storage.SaveToDisk( path, storage.SerializeForFile().ToJsonString() ) );
+			var json = File.ReadAllText( path );
+			var data = SourceData.Files( path ).Single();
+			var maps = File.ReadAllBytes( data );
+
+			storage.HeightMap[0] = 456;
+			var changed = storage.SerializeForFile().ToJsonString();
+			Assert.AreNotEqual( json, changed );
+			using ( new FileStream( mapsLocked ? data : path, FileMode.Open, FileAccess.Read, FileShare.Read ) )
+				Assert.ThrowsException<IOException>( () => storage.SaveToDisk( path, changed ) );
+
+			Assert.AreEqual( json, File.ReadAllText( path ) );
+			CollectionAssert.AreEqual( maps, File.ReadAllBytes( data ) );
+			Assert.AreEqual( 2, Directory.GetFiles( folder, "*", SearchOption.AllDirectories ).Length );
+
+			// The editor tries again
+			Assert.IsTrue( storage.SaveToDisk( path, changed ) );
+			Assert.AreEqual( 2, Directory.GetFiles( folder, "*", SearchOption.AllDirectories ).Length );
+			var loaded = new TerrainStorage { BinaryData = File.ReadAllBytes( data ) };
+			loaded.LoadFromJson( File.ReadAllText( path ) );
+			Assert.AreEqual( (ushort)456, loaded.HeightMap[0] );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
+	/// Playing a scene with unsaved changes takes an older terrain's maps as they're stored. Putting them in regions is for saving, and would
+	/// unpack the editor's.
+	/// </summary>
+	[TestMethod]
+	public void PlayingLeavesOlderMapsAsTheyAre()
+	{
+		static string Deflate<T>( T[] data ) where T : unmanaged
+		{
+			using var output = new MemoryStream();
+			using ( var deflate = new DeflateStream( output, CompressionMode.Compress ) )
+				deflate.Write( MemoryMarshal.AsBytes( data.AsSpan() ) );
+			return Convert.ToBase64String( output.ToArray() );
+		}
+
+		var storage = new TerrainStorage();
+		storage.LoadFromJson( new System.Text.Json.Nodes.JsonObject
+		{
+			["__version"] = 2,
+			["Maps"] = new System.Text.Json.Nodes.JsonObject { ["heightmap"] = Deflate( new ushort[64 * 64] ), ["splatmap"] = Deflate( new uint[64 * 64] ) },
+			["Resolution"] = 64,
+		}.ToJsonString() );
+		storage.EmbeddedResource = new Sandbox.Resources.EmbeddedResource { ResourceCompiler = "embed" };
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			scene.CreateObject().Components.Create<Terrain>( false ).Storage = storage;
+
+			static TerrainStorage Load( SceneFile file )
+			{
+				using var blobs = BlobDataSerializer.LoadFromMemory( file.BinaryData );
+				var loaded = new GameObject();
+				loaded.Deserialize( file.GameObjects.Single() );
+				var made = loaded.Components.Get<Terrain>( true ).Storage;
+				loaded.DestroyImmediate();
+				return made;
+			}
+
+			var played = Load( scene.CreateSceneFile( forPlay: true ) );
+			Assert.IsNull( played.Tiles );
+			Assert.AreEqual( 64 * 64, played.HeightMap.Length );
+
+			Assert.IsNotNull( Load( scene.CreateSceneFile() ).Tiles );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>A terrain whose file changes on disk is drawn and collided with as it is now.</summary>
+	[TestMethod]
+	public void ReloadedMapsReachTheTerrain()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var storage = CreateSmallStorage();
+			var other = CreateSmallStorage();
+			Array.Fill( other.HeightMap, ushort.MaxValue );
+
+			var terrain = scene.CreateObject().Components.Create<Terrain>();
+			terrain.Storage = storage;
+			SceneTraceResult Drop() => scene.Trace.Ray( new Vector3( 3000, 3000, 2000 ), new Vector3( 3000, 3000, -100 ) ).Run();
+			Assert.AreEqual( 0, Drop().HitPosition.z, 1f );
+
+			storage.BinaryData = null;
+			var json = other.SerializeForFile().ToJsonString();
+			storage.BinaryData = other.BinaryData;
+			storage.LoadFromJson( json );
+			Assert.IsTrue( storage.PostReloadInternal() );
+			scene.GameTick();
+			Assert.AreEqual( 1000, Drop().HitPosition.z, 1f );
+
+			// The same maps again, as after a save, leave it alone
+			var shape = terrain.Shapes.Single();
+			storage.BinaryData = other.BinaryData;
+			storage.LoadFromJson( json );
+			Assert.IsTrue( storage.PostReloadInternal() );
+			Assert.AreSame( shape, terrain.Shapes.Single() );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// Rays on the edges between stored tiles, and a rounding error to either side, hit the ground. The whole map's cells have such edges
+	/// too, and a few rays slip between those, so it's a slope they're checked against.
+	/// </summary>
+	[TestMethod]
+	public void RaysBetweenStoredTilesHit()
+	{
+		const int resolution = 2048;
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var whole = new TerrainStorage();
+		whole.SetResolution( resolution );
+		whole.TerrainHeight = 6553.5f;
+		for ( int i = 0; i < whole.HeightMap.Length; i++ ) whole.HeightMap[i] = (ushort)(20000 + i % resolution * 7 + i / resolution * 3);
+		var stored = Reload( whole );
+
+		var terrain = scene.CreateObject().Components.Create<Terrain>();
+		terrain.Storage = stored;
+
+		int rays = 0;
+		var missed = new List<string>();
+		foreach ( var spacing in new[] { 0.1f, 0.4f, 1.6f, 2.1f, 4.2f, 39.37f, 40 } )
+		{
+			stored.TerrainSize = resolution * spacing;
+			for ( int tile = 1; tile < resolution / 128; tile++ )
+			{
+				float edge = tile * 128 * spacing;
+				for ( int off = -4; off <= 4; off++ )
+				{
+					float at = edge;
+					for ( int i = 0; i < Math.Abs( off ); i++ ) at = off < 0 ? MathF.BitDecrement( at ) : MathF.BitIncrement( at );
+					float inside = 300.4f * spacing, far = 700.6f * spacing;
+					(Vector3 From, Vector3 To)[] all =
+					[
+						(new( at, inside, 9000 ), new( at, inside, -100 )),
+						(new( inside, at, 9000 ), new( inside, at, -100 )),
+						(new( at, at, 9000 ), new( at, at, -100 )),
+						(new( at, inside, 9000 ), new( at, far, -100 )),
+						(new( far, at, 9000 ), new( inside, at, -100 )),
+						(new( at - inside, at - inside, 6000 ), new( at + inside, at + inside, -1000 )),
+						(new( at + inside, at - inside, 6000 ), new( at - inside, at + inside, -1000 )),
+					];
+
+					foreach ( var (start, end) in all )
+					{
+						var half = new Vector3( 0.5f, 0.5f ) * spacing;
+						var ray = new Ray( start + half, (end - start).Normal );
+						float length = start.Distance( end );
+						bool hit = terrain.RayIntersects( ray, length, out var position );
+						float ground = 2000 + (position.x - half.x) / spacing * 0.7f + (position.y - half.y) / spacing * 0.3f;
+						rays++;
+						if ( !hit || MathF.Abs( position.z - ground ) > 0.1f )
+							missed.Add( $"{spacing} tile {tile} {off}: {start} to {end} {hit} {position}, ground at {ground}" );
+					}
+				}
+			}
+		}
+
+		Assert.IsNotNull( stored.Tiles );
+		Assert.AreEqual( 0, missed.Count, $"of {rays}, {string.Join( "\n", missed.Take( 6 ) )}" );
+		scene.Destroy();
+	}
+
+	/// <summary>
+	/// A game's terrain is collided with, traced against, asked for its materials and drawn without its whole maps ever being in memory,
+	/// and answers as one that has them does.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 512, 1f, false )]
+	[DataRow( 300, 1f, false )]
+	[DataRow( 385, 0.5f, false )] // a tile of one texel
+	[DataRow( 512, 1f, true )]
+	public void StoredMapsAnswerAsWholeOnesDo( int resolution, float scale, bool gaps )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var whole = new TerrainStorage();
+		whole.SetResolution( resolution );
+		whole.TerrainSize = resolution * 40;
+		whole.TerrainHeight = 4000;
+		whole.Materials.Add( new TerrainMaterial() );
+		if ( gaps )
+		{
+			whole.AddRegion( new( -1, 0 ) );
+			whole.AddRegion( new( 1, 1 ) );
+			resolution = whole.Resolution;
+		}
+
+		var random = new Random( 11 );
+		for ( int y = 0; y < resolution; y++ )
+		{
+			for ( int x = 0; x < resolution; x++ )
+			{
+				int i = y * resolution + x;
+				whole.HeightMap[i] = (ushort)(20000 + 15000 * MathF.Sin( x * 0.05f ) * MathF.Cos( y * 0.04f ) + random.Next( 900 ));
+				whole.ControlMap[i] = new CompactTerrainMaterial( (byte)(x / 16 % 4), (byte)(y / 16 % 4), (byte)(x + y), x % 64 < 8 && y % 64 < 12 ).Packed;
+			}
+		}
+
+		var stored = Reload( whole );
+		Terrain Make( TerrainStorage storage )
+		{
+			var go = scene.CreateObject();
+			go.WorldPosition = new Vector3( 500, -300, 100 );
+			go.WorldRotation = Rotation.From( 10, 25, 5 );
+			go.WorldScale = scale;
+			var terrain = go.Components.Create<Terrain>();
+			terrain.Storage = storage;
+			return terrain;
+		}
+
+		Terrain a = Make( whole ), b = Make( stored );
+		float size = whole.TerrainSize;
+		var corner = new Vector3( whole.Origin.x, whole.Origin.y ) * TerrainRegion.Size * 40;
+
+		// From the middle of a region's first texels to the middle of the next's, or of where they'd be
+		bool OnGround( Vector3 local ) => whole.HasRegion( a.RegionAt( a.WorldTransform.PointToWorld( local - new Vector3( 20, 20 ) ) ) );
+		int hits = 0;
+		for ( int i = 0; i < 3000; i++ )
+		{
+			// Down, along, up from below, and past the edges
+			Vector3 Point( float low, float high ) => corner + new Vector3( random.Float( -0.1f, 1.1f ) * size, random.Float( -0.1f, 1.1f ) * size, random.Float( low, high ) );
+			var from = Point( i % 4 == 3 ? -500 : 1000, 4500 );
+			var to = i % 4 == 0 ? from.WithZ( -100 ) : Point( -500, 2500 );
+			if ( i % 50 == 0 ) to = from.WithX( to.x );
+			from = a.WorldTransform.PointToWorld( from );
+			to = a.WorldTransform.PointToWorld( to );
+
+			var ray = new Ray( from, (to - from).Normal );
+			bool hit = a.RayIntersects( ray, from.Distance( to ), out var position, out var normal, out var fraction );
+			Assert.AreEqual( hit, b.RayIntersects( ray, from.Distance( to ), out var storedPosition, out var storedNormal, out var storedFraction ), $"ray {i} {from} {to}" );
+			if ( !hit ) continue;
+
+			hits++;
+			Assert.IsTrue( OnGround( position ), $"ray {i} hit a gap at {position}" );
+			Assert.IsTrue( position.Distance( storedPosition ) < 0.1f, $"ray {i} hit {position} and {storedPosition}" );
+			Assert.AreEqual( fraction, storedFraction, 1e-4f );
+			Assert.IsTrue( normal.Distance( storedNormal ) < 1e-3f );
+
+			var world = a.WorldTransform.PointToWorld( position );
+			Assert.AreEqual( a.GetMaterialAtWorldPosition( world )?.BlendFactor, b.GetMaterialAtWorldPosition( world )?.BlendFactor );
+			Assert.AreEqual( a.CollisionMaterial( position ), b.CollisionMaterial( position ) );
+
+			bool passes = a.TraceHeightField( from, to, out var end, out _, out _ );
+			Assert.AreEqual( passes, b.TraceHeightField( from, to, out var storedEnd, out _, out _ ) );
+			Assert.IsTrue( end.Distance( storedEnd ) < 0.1f );
+		}
+
+		Assert.IsTrue( hits > 500, $"{hits}" );
+
+		// Collision, one at a time
+		b.Enabled = false;
+		var points = Enumerable.Range( 0, 300 ).Select( _ => corner + new Vector3( random.Float( 0.02f, 0.98f ) * size, random.Float( 0.02f, 0.98f ) * size, 0 ) ).ToArray();
+		SceneTraceResult[] Drop() => points.Select( p => scene.Trace.Ray( a.WorldTransform.PointToWorld( p.WithZ( 5000 ) ), a.WorldTransform.PointToWorld( p.WithZ( -100 ) ) ).Run() ).ToArray();
+		var expected = Drop();
+		a.Enabled = false;
+		b.Enabled = true;
+		foreach ( var (one, other) in expected.Zip( Drop() ) )
+		{
+			Assert.AreEqual( one.Hit, other.Hit );
+			if ( one.Hit ) Assert.IsTrue( OnGround( a.WorldTransform.PointToLocal( one.HitPosition ) ) );
+			Assert.IsTrue( one.HitPosition.Distance( other.HitPosition ) < 0.01f );
+		}
+
+		Assert.IsTrue( expected.Any( x => !x.Hit ) && expected.Any( x => x.Hit ), "holes and ground" );
+		scene.GameTick();
+		Assert.IsNotNull( stored.Tiles, "something unpacked the whole maps" );
+
+		scene.Destroy();
+	}
+
 	/// <summary>
 	/// Version 2 terrains stored their maps as base64 deflate data in the json. Upgrading keeps that
 	/// data compressed instead of inflating it on every load; the maps must still read and save exactly.
@@ -402,6 +1212,7 @@ public class TerrainComponentTest
 		Assert.IsTrue( terrain.EnableCollision );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.Off, terrain.RenderType, "Terrain defaults to not casting shadows" );
 		Assert.AreEqual( 1.0f, terrain.LodPixelError );
+		Assert.AreEqual( 16_000_000, terrain.TriangleBudget );
 		Assert.AreEqual( 1, terrain.SubdivisionFactor );
 
 		Assert.AreEqual( 0.0f, terrain.TerrainSize, "Size reads zero with no storage" );
@@ -413,6 +1224,8 @@ public class TerrainComponentTest
 		Assert.AreEqual( 0.25f, terrain.LodPixelError, "LOD pixel error clamps to a minimum of 0.25" );
 		terrain.LodPixelError = 100.0f;
 		Assert.AreEqual( 8.0f, terrain.LodPixelError, "LOD pixel error clamps to a maximum of 8" );
+		terrain.TriangleBudget = 0;
+		Assert.AreEqual( 100_000, terrain.TriangleBudget, "A budget too small to draw anything clamps" );
 
 		terrain.SubdivisionFactor = 0;
 		Assert.AreEqual( 1, terrain.SubdivisionFactor, "Subdivision factor clamps to 1..4" );
@@ -489,6 +1302,7 @@ public class TerrainComponentTest
 		terrain.Storage = CreateSmallStorage();
 		terrain.EnableCollision = false;
 		terrain.LodPixelError = 2.0f;
+		terrain.TriangleBudget = 4_000_000;
 		terrain.SubdivisionFactor = 2;
 		terrain.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
 		terrain.MaterialOverride = mat;
@@ -502,6 +1316,7 @@ public class TerrainComponentTest
 		Assert.IsNull( loaded.Storage, "A pathless programmatic storage serializes as null and does not survive" );
 		Assert.IsFalse( loaded.EnableCollision );
 		Assert.AreEqual( 2.0f, loaded.LodPixelError );
+		Assert.AreEqual( 4_000_000, loaded.TriangleBudget );
 		Assert.AreEqual( 2, loaded.SubdivisionFactor );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.ShadowsOnly, loaded.RenderType );
 		Assert.AreEqual( mat.Name, loaded.MaterialOverride?.Name, "Material override should round trip by path" );
@@ -687,20 +1502,44 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
+	/// The heightfield <see cref="AsksForHeightfield"/> asks for, as it's loaded from a compiled scene.
+	/// </summary>
+	static PhysicsGroupDescription CookHeightfield( PhysicsBody body )
+	{
+		var shape = body.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 );
+		var baked = Sandbox.Resources.VPhysWriter.WriteHeightField( shape._shape );
+		shape.Remove();
+
+		var directory = System.IO.Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", "terrain_tests" );
+		var name = $"{Guid.NewGuid():N}.vphys";
+		System.IO.Directory.CreateDirectory( directory );
+		try
+		{
+			System.IO.File.WriteAllBytes( System.IO.Path.Combine( directory, name + "_c" ), baked );
+			var cooked = PhysicsGroupDescription.Load( $"terrain_tests/{name}" );
+			Assert.IsNotNull( cooked );
+			return cooked;
+		}
+		finally
+		{
+			System.IO.Directory.Delete( directory, true );
+		}
+	}
+
+	/// <summary>
 	/// True if adding a heightfield gets as far as asking Box3D for the shape. A destroyed collider has no
 	/// GameObject to read tags from, so describing the shape throws just before Box3D is asked. A moving
 	/// body that isn't turned away is caught there, rather than by the access violation that follows.
 	/// </summary>
 	static bool AsksForHeightfield( PhysicsBody body, Collider destroyed, PhysicsGroupDescription cooked = null )
 	{
-		var body3d = (PhysicsBody3d)body._body;
-		using var creation = body3d.BeginShapeCreation( destroyed );
+		using var creation = body._body.BeginShapeCreation( destroyed );
 
 		try
 		{
 			var shape = cooked is null
 				? body.AddHeightFieldShape( new ushort[4], null, 2, 2, 1, 1 )
-				: body3d.AddHeightFieldShape( cooked, 2, 1, 1, default );
+				: body._body.AddHeightFieldShape( cooked, 2, 1, 1, default );
 
 			Assert.IsNull( shape );
 			return false;
@@ -726,10 +1565,8 @@ public class TerrainComponentTest
 		destroyed.Destroy();
 		Assert.IsNull( destroyed.GameObject );
 
-		// Holds no heightfield, but every call below stops before the cooked data is read
-		var cooked = PhysicsGroupDescription.Create( $"terrain_tests/{Guid.NewGuid():N}.vphys", [new PhysicsBodyBuilder().AddBox( new Vector3( 8 ) )] );
-
 		var ground = new PhysicsBody( scene.PhysicsWorld ) { BodyType = PhysicsBodyType.Static };
+		var cooked = CookHeightfield( ground );
 		Assert.IsTrue( AsksForHeightfield( ground, destroyed ), "A static body can hold a heightfield" );
 		Assert.IsTrue( AsksForHeightfield( ground, destroyed, cooked ), "A static body can hold a cooked heightfield" );
 
@@ -810,6 +1647,91 @@ public class TerrainComponentTest
 		Assert.AreEqual( 1000.0f, terrain.LocalBounds.Maxs.y, 1.0f, "The rebuilt shape sees the raised heights" );
 		Assert.AreEqual( 1000.0f, terrain.LocalBounds.Mins.y, 1.0f, "A uniformly raised terrain has its floor at full height too" );
 		Assert.AreEqual( 6300.0f, terrain.LocalBounds.Maxs.x, 1.0f );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// Collision edited in place is what's built from the same maps, wherever the edit is, whether they're read from regions or whole. With
+	/// gaps, everything that can be hit is.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false, false )]
+	[DataRow( false, true )]
+	[DataRow( true, false )]
+	[DataRow( true, true )]
+	public void EditedCollisionIsWhatWouldBeBuilt( bool gaps, bool whole )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var storage = new TerrainStorage { TerrainSize = TerrainRegion.Size * 100, TerrainHeight = 5000 };
+		storage.AddRegion( new( 1, 1 ) );
+		if ( !gaps )
+		{
+			storage.AddRegion( new( 1, 0 ) );
+			storage.AddRegion( new( 0, 1 ) );
+		}
+
+		int size = storage.Resolution;
+		var random = new Random( 7 );
+		var heights = new ushort[size * size];
+		for ( int i = 0; i < heights.Length; i++ ) heights[i] = (ushort)(20000 + 6000 * MathF.Sin( i % size * 0.02f ) * MathF.Cos( i / size * 0.03f ) + random.Next( 300 ));
+
+		// In-place edits only ever grow the bounds, so these are as far as they go
+		(heights[0], heights[1]) = (0, ushort.MaxValue);
+		Editor.TerrainEditor.TerrainMaps.Set( storage, heights );
+		if ( whole ) _ = storage.HeightMap;
+
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = storage;
+		terrain.Enabled = true;
+
+		foreach ( var part in new[] { new RectInt( 101, 203, 77, 58 ), new RectInt( 490, 470, 60, 90 ), new RectInt( 500, 20, 12, 40 ), new RectInt( 1000, 990, 24, 34 ), new RectInt( 700, 511, 3, 1 ) } )
+		{
+			var texels = storage.Source.Heights.Read( part );
+			var control = storage.Source.Control.Read( part );
+			for ( int i = 0; i < texels.Length; i++ )
+			{
+				texels[i] = (ushort)(15000 + random.Next( 9000 ));
+				control[i] = new CompactTerrainMaterial( control[i] ) { IsHole = random.Next( 9 ) == 0 }.Packed;
+			}
+
+			if ( storage.Write( part, texels ) is not { } changed )
+			{
+				Assert.IsTrue( gaps );
+				continue;
+			}
+
+			if ( storage.Write( part, control ) is { } painted ) changed.Add( painted );
+			terrain.ApplyStorageChanges( Terrain.SyncFlags.Height | Terrain.SyncFlags.Control, changed );
+			Assert.AreEqual( whole, storage.Tiles is null );
+
+			var shape = terrain.Shapes[0];
+			var (bytes, hits) = (Bytes(), Hits());
+			terrain.EnableCollision = false;
+			terrain.EnableCollision = true;
+			Assert.AreNotSame( shape, terrain.Shapes[0] );
+			CollectionAssert.AreEqual( Hits(), hits, $"{part}" );
+			Assert.IsTrue( hits.Distinct().Count() > 5 );
+
+			// What's under a gap has no effect
+			if ( !gaps ) Assert.IsTrue( Bytes().AsSpan().SequenceEqual( bytes ), $"{part}" );
+
+			byte[] Bytes() => VPhysWriter.WriteHeightField( terrain.Shapes[0]._shape );
+
+			float[] Hits()
+			{
+				var hits = new List<float>();
+				for ( float y = part.Top - 2.75f; y < part.Bottom + 3; y += 1.5f )
+					for ( float x = part.Left - 2.75f; x < part.Right + 3; x += 1.5f )
+						hits.Add( scene.Trace.Ray( new Vector3( x * 100, y * 100, 6000 ), new Vector3( x * 100, y * 100, -100 ) ).Run() is { Hit: true } hit ? hit.HitPosition.z : -1 );
+
+				return hits.ToArray();
+			}
+		}
 
 		go.Destroy();
 		scene.ProcessDeletes();
@@ -913,7 +1835,7 @@ public class TerrainComponentTest
 		terrain.Storage.ControlMap[10 * 64 + 10] = new CompactTerrainMaterial( 0 ) { IsHole = true }.Packed;
 		terrain.ApplyStorageChanges( Terrain.SyncFlags.Control, new RectInt( 10, 10, 1, 1 ) );
 		Assert.AreSame( bounds, terrain._heightBounds, "Painting doesn't change heights" );
-		Assert.AreEqual( 1, terrain._holes.Count );
+		Assert.IsTrue( terrain._holes.Any );
 		Assert.IsTrue( terrain._holes.HasEdge( 0, 0, 0 ) );
 
 		terrain.GameObject.Destroy();
@@ -976,6 +1898,134 @@ public class TerrainComponentTest
 		terrain.ControlChangedOnGpu( b );
 		terrain.SyncGPUTexture();
 		Assert.AreEqual( 0, terrain._unread.Count, "Uploading the CPU's maps overwrites what wasn't read" );
+
+		terrain.GameObject.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// The ground drawn at full detail is the ground collided with: the block mesh's triangles over the texels' heights, as
+	/// the vertex shader places them, meet a cast at every point. Vertices off the collision's lattice, or cells split along
+	/// the other diagonal, leave feet floating over ridges and sunk into dips.
+	/// </summary>
+	[TestMethod]
+	public void DrawnGroundIsTheCollisionGround()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var storage = CreateSmallStorage();
+		var random = new Random( 11 );
+		for ( int i = 0; i < storage.HeightMap.Length; i++ ) storage.HeightMap[i] = (ushort)random.Next( 65536 );
+
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>();
+		terrain.Storage = storage;
+
+		const int cells = 63;
+		var indices = TerrainClipmap.BlockIndices( cells );
+		float scale = storage.TerrainSize / storage.Resolution;
+		Vector3 Vertex( int index )
+		{
+			int x = index % (cells + 1), y = index / (cells + 1);
+			return new Vector3( (x + 0.5f) * scale, (y + 0.5f) * scale, storage.HeightMap[y * storage.Resolution + x] / 65535.0f * storage.TerrainHeight );
+		}
+
+		for ( int i = 0; i < 500; i++ )
+		{
+			int triangle = random.Next( indices.Count / 3 ) * 3;
+			Vector3 a = Vertex( indices[triangle] ), b = Vertex( indices[triangle + 1] ), c = Vertex( indices[triangle + 2] );
+			float u = random.Float( 0.05f, 0.9f ), v = random.Float( 0.05f, 0.95f - u );
+			var drawn = a + (b - a) * u + (c - a) * v;
+
+			Assert.IsTrue( terrain.RayIntersects( new Ray( drawn.WithZ( 5000 ), Vector3.Down ), 10000, out var hit ) );
+			Assert.AreEqual( drawn.z, hit.z, 0.5f, $"at {drawn.x / scale},{drawn.y / scale}" );
+
+			var trace = scene.Trace.Ray( drawn.WithZ( 5000 ), drawn.WithZ( -5000 ) ).Run();
+			Assert.IsTrue( trace.Hit );
+			Assert.AreEqual( drawn.z, trace.HitPosition.z, 0.5f, "the collider agrees with the cast" );
+		}
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// A render mesh trace goes through painted holes to the ground behind, as a physics trace does, and names the material
+	/// it lands on. The far edges of the map have a material too.
+	/// </summary>
+	[TestMethod]
+	public void RenderTracesPassHolesAndKnowTheMaterial()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var storage = CreateSmallStorage();
+		var surface = new Surface();
+		storage.Materials.Add( new TerrainMaterial() );
+		storage.Materials.Add( new TerrainMaterial { Surface = surface } );
+
+		// Two ridges, the first with a hole through its near face, and the second material past x 32
+		for ( int y = 0; y < 64; y++ )
+		{
+			for ( int x = 0; x < 64; x++ )
+			{
+				if ( x is (>= 20 and < 26) or (>= 40 and < 46) ) storage.HeightMap[y * 64 + x] = ushort.MaxValue;
+				storage.ControlMap[y * 64 + x] = new CompactTerrainMaterial( (byte)(x >= 32 ? 1 : 0) ) { IsHole = x is >= 18 and < 21 && y is >= 30 and < 34 }.Packed;
+			}
+		}
+
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>();
+		terrain.Storage = storage;
+
+		// What a render mesh trace calls, which only the editor can make, against the physics trace
+		(Vector3 Position, float Fraction) Trace( float y )
+		{
+			var start = new Vector3( 1000, y, 500 );
+			var end = new Vector3( 6000, y, 500 );
+			Assert.IsTrue( terrain.TraceHeightField( start, end, out var position, out _, out var fraction ) );
+
+			var physics = scene.Trace.Ray( start, end ).Run();
+			Assert.IsTrue( physics.Hit );
+			Assert.AreEqual( physics.HitPosition.x, position.x, 1f );
+			return (position, fraction);
+		}
+
+		var face = Trace( 1000 );
+		Assert.AreEqual( 2000, face.Position.x, 60, "The near face stops it away from the hole" );
+		Assert.AreEqual( terrain.Surface, terrain.SurfaceAt( face.Position ) );
+
+		var through = Trace( 3200 );
+		Assert.AreEqual( 4000, through.Position.x, 60, "Through the hole it reaches the ridge behind" );
+		Assert.AreEqual( surface, terrain.SurfaceAt( through.Position ) );
+		Assert.AreEqual( (through.Position.x - 1000) / 5000, through.Fraction, 0.001f );
+
+		foreach ( var edge in new Vector3[] { new( 6400, 6400, 0 ), new( 6400, 0, 0 ), new( 6400, 3000, 0 ) } )
+			Assert.AreEqual( 1, terrain.GetMaterialAtWorldPosition( edge )?.BaseTextureId );
+		Assert.AreEqual( 0, terrain.GetMaterialAtWorldPosition( new Vector3( 0, 6400, 0 ) )?.BaseTextureId );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// Uploading an edit forgets only the unread strokes inside it, in the map it uploads. Forgetting others would draw them
+	/// coarse while their heights are still unknown.
+	/// </summary>
+	[TestMethod]
+	public void UploadingARegionKeepsStrokesOutsideIt()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var terrain = CreateDrawnTerrain( scene );
+		var inside = new RectInt( 4, 4, 4, 4 );
+		var outside = new RectInt( 30, 30, 8, 8 );
+
+		terrain.HeightsChangedOnGpu( inside );
+		terrain.ControlChangedOnGpu( inside );
+		terrain.HeightsChangedOnGpu( outside );
+		terrain.ApplyStorageChanges( Terrain.SyncFlags.Height, new RectInt( 0, 0, 32, 32 ) );
+
+		CollectionAssert.AreEquivalent( new[] { (inside, Terrain.SyncFlags.Control), (outside, Terrain.SyncFlags.Height) }, terrain._unread );
 
 		terrain.GameObject.Destroy();
 		scene.ProcessDeletes();

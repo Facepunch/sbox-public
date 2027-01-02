@@ -7,7 +7,8 @@ namespace Sandbox;
 public enum TerrainFlags : uint
 {
 	None = 0,
-	NoTile = 1 << 0
+	NoTile = 1 << 0,
+	FarDetail = 1 << 1
 }
 
 /// <summary>
@@ -45,6 +46,12 @@ public class TerrainMaterial : GameResource
 	[Category( "Material" ), Title( "No Tiling" )]
 	public bool NoTiling { get; set; } = false;
 
+	/// <summary>
+	/// Use a bigger tile the further away it is, so it keeps its detail there instead of fading to one color.
+	/// </summary>
+	[Category( "Material" ), Title( "Far Detail" )]
+	public bool FarDetail { get; set; } = false;
+
 	[JsonIgnore, Hide]
 	public TerrainFlags Flags
 	{
@@ -54,6 +61,9 @@ public class TerrainMaterial : GameResource
 
 			if ( NoTiling )
 				flags |= TerrainFlags.NoTile;
+
+			if ( FarDetail )
+				flags |= TerrainFlags.FarDetail;
 
 			return flags;
 		}
@@ -77,6 +87,15 @@ public class TerrainMaterial : GameResource
 	{
 		base.PostReload();
 		LoadGeneratedTextures();
+
+		// They're compiled again under the same names. The renderer's own copy goes first, as a texture shows that when there is one
+		foreach ( var texture in (ReadOnlySpan<Texture>)[BCRTexture, NHOTexture] )
+		{
+			if ( texture?.FilePath() is not { } file ) continue;
+
+			Material.ReloadTextureFile( file );
+			Texture.Hotload( FileSystem.Mounted, file );
+		}
 	}
 
 	protected override Bitmap CreateAssetTypeIcon( int width, int height )

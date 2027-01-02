@@ -1,0 +1,9 @@
+physics_debug_draw Lines OverlayWithDepth	224 -500 -500 -20 500 500 31.08333
+physics_debug_draw_mass Lines OverlayWithoutDepth	24 0 -5.023817 0 105 2.010185 22.08333
+physics_debug_draw_mass text	3 0 0 0 0 0 0
+physics_debug_draw_contacts Lines OverlayWithDepth	10 -9.995237 -10.02382 -0.03706837 17.48512 9.976183 11.96293
+physics_debug_draw_contacts Points OverlayWithoutDepth	5 -9.995237 -10.02382 -0.03706837 10.00476 9.976183 -0.03706837
+physics_debug_draw_contacts text	5 0 0 0 0 0 0
+physics_debug_draw_joints Lines OverlayWithDepth	8 25.00469 -0.02633629 9.869928 41.61224 3.974011 155.8025
+physics_debug_draw_joints text	1 0 0 0 0 0 0
+physics_debug_draw_bounds Lines OverlayWithDepth	96 -501.6 -501.6 -21.6 501.6 501.6 34.66111

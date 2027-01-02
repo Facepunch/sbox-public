@@ -1,0 +1,67 @@
+// Copyright (c) Facepunch. All Rights Reserved.
+
+#ifndef TERRAIN_BRUSH_H
+#define TERRAIN_BRUSH_H
+
+// What the terrain editor's sculpt and paint shaders share (Editor.TerrainEditor.TerrainBrush sets it). One dispatch makes
+// all of a frame's dabs, in order, over the texels around them. Positions are in the maps' texels, whose centres are at .5
+
+struct TerrainDab
+{
+    float2 Center;
+    float Rotation;
+    float Strength;     // Negative takes away what positive adds
+};
+
+StructuredBuffer<TerrainDab> Dabs < Attribute( "Dabs" ); >;
+int DabCount < Attribute( "DabCount" ); >;      // 0 covers the whole region evenly
+float FillStrength < Attribute( "FillStrength" ); >;
+float Diameter < Attribute( "Diameter" ); >;
+
+// The texels this edits. Nothing outside may change: it's what undo puts back
+int RegionX < Attribute( "RegionX" ); >;
+int RegionY < Attribute( "RegionY" ); >;
+int RegionWidth < Attribute( "RegionWidth" ); >;
+int RegionHeight < Attribute( "RegionHeight" ); >;
+
+// The maps' texels a side, and the first texels that the textures have. A big terrain's have only the part around the edit
+int MapSize < Attribute( "MapSize" ); >;
+int2 HeightsFirst < Attribute( "HeightsFirst" ); >;
+int2 ControlFirst < Attribute( "ControlFirst" ); >;
+
+Texture2D<float> Brush < Attribute( "Brush" ); >;
+SamplerState g_sBrush < Filter( BILINEAR ); AddressU( BORDER ); AddressV( BORDER ); >;
+
+bool TerrainBrush_Texel( uint2 thread, out int2 texel )
+{
+    texel = int2( thread ) + int2( RegionX, RegionY );
+    return all( thread < uint2( RegionWidth, RegionHeight ) );
+}
+
+int TerrainBrush_Count()
+{
+    return max( DabCount, 1 );
+}
+
+// How strongly a dab covers a texel, -1 to 1
+float TerrainBrush_Weight( int2 texel, int dab )
+{
+    if ( DabCount == 0 ) return FillStrength;
+
+    float2 offset = ( float2( texel ) + 0.5f - Dabs[dab].Center ) / Diameter;
+    float sinA, cosA;
+    sincos( Dabs[dab].Rotation, sinA, cosA );
+    float2 uv = float2( offset.x * cosA - offset.y * sinA, offset.x * sinA + offset.y * cosA ) + 0.5f;
+    return Brush.SampleLevel( g_sBrush, uv, 0 ) * Dabs[dab].Strength;
+}
+
+// Every dab's cover of a texel together, for edits that read their neighbours and so can't go dab by dab
+float TerrainBrush_TotalWeight( int2 texel )
+{
+    float left = 1.0f;
+    for ( int i = 0; i < TerrainBrush_Count(); i++ )
+        left *= 1.0f - saturate( TerrainBrush_Weight( texel, i ) );
+    return 1.0f - left;
+}
+
+#endif // TERRAIN_BRUSH_H

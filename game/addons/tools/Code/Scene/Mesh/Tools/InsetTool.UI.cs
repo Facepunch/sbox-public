@@ -16,7 +16,7 @@ partial class InsetTool
 
 		private struct InsetProperties
 		{
-			[Title( "Amount" ), Range( -256.0f, 256.0f, true, false ), Step( 2.0f ), WideMode]
+			[Title( "Amount" ), Editor( "mesh.distance" ), Range( -256.0f, 256.0f, true, false ), WideMode]
 			public readonly float Amount { get => InsetAmount; set => InsetAmount = value; }
 
 			[Title( "Steps" ), Range( 0, 32 ), Step( 1 ), WideMode]

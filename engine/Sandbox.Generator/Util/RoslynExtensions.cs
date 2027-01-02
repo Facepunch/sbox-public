@@ -268,7 +268,7 @@ namespace Sandbox.Generator
 					sb.Insert( 0, '.' );
 				}
 
-				sb.Insert( 0, s.OriginalDefinition.ToDisplayString( SymbolDisplayFormat.MinimallyQualifiedFormat ) );
+				sb.Insert( 0, s.MetadataName );
 				s = s.ContainingSymbol;
 			}
 

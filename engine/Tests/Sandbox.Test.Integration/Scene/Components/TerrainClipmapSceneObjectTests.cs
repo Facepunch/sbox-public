@@ -28,11 +28,13 @@ public class TerrainClipmapSceneObjectTests
 			{
 				Lod = new()
 				{
-					Bounds = TerrainHeightBounds.Build( heights, resolution ),
-					Tree = TerrainLodTree.Build( heights, resolution ),
+					Bounds = TerrainHeightBounds.Build( new( heights, resolution ) ),
+					Tree = TerrainLodTree.Build( new( heights, resolution ) ),
 					UnitsPerTexel = 48.828125f,
 					HeightScale = 20000.0f,
 					Camera = camera,
+					HeightMargin = 20.0f,
+					DisplacementDistance = 256 * 48.828125f,
 				},
 			};
 			terrain.Build( 2, 2, null );
@@ -72,6 +74,49 @@ public class TerrainClipmapSceneObjectTests
 			}
 
 			Assert.AreEqual( 7, terrain.CameraSelections, "Each view's nodes are picked once, not again after another view" );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	/// <summary>
+	/// The maps stream for each camera's latest view, including one that doesn't draw every frame. A camera that moves isn't a new
+	/// view each frame, and one that's gone stops counting.
+	/// </summary>
+	[TestMethod]
+	public void EachCameraIsOneViewToStreamFor()
+	{
+		var world = new SceneWorld();
+		try
+		{
+			var lod = new TerrainClipmapSceneObject.LodInputs { Bounds = TerrainHeightBounds.Build( new( new ushort[256 * 256], 256 ) ), UnitsPerTexel = 40, HeightScale = 1000 };
+			var terrain = new TerrainClipmapSceneObject( world );
+			terrain.Build( 1, 0, null );
+
+			Span<int> counts = stackalloc int[2];
+			Span<TerrainTilePool.View> views = stackalloc TerrainTilePool.View[TerrainClipmapSceneObject.MaxViews];
+			void Draw( Vector3 camera, float yaw )
+			{
+				Span<int> counts = stackalloc int[2];
+				terrain.UpdateView( Frustum( camera, Rotation.FromYaw( yaw ) ), camera, counts );
+			}
+
+			for ( int frame = 0; frame < 100; frame++ )
+			{
+				int seen = terrain.NextFrame( views );
+				Assert.AreEqual( frame == 0 ? 0 : frame > 90 ? 1 : 2, seen, $"frame {frame}" );
+				terrain.Lod = lod;
+
+				var walker = new Vector3( frame * 200, 0, 500 );
+				if ( frame > 0 ) Assert.IsTrue( views[0].Camera.x == walker.x - 200 || views[1].Camera.x == walker.x - 200, $"frame {frame} has the last one's view" );
+
+				// The passes of a view, then a mirror that's drawn every third frame until it's gone
+				Draw( walker, frame * 5 );
+				Draw( walker, frame * 5 );
+				if ( frame % 3 == 0 && frame <= 60 ) Draw( new Vector3( 9000, 9000, 500 ), 0 );
+			}
 		}
 		finally
 		{

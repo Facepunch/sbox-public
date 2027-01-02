@@ -11,7 +11,7 @@ public abstract partial class Asset
 	{
 		"",			// .scene
 		"_c",		// .scene_c
-		"_d",		// .scene_d
+		"_d",		// .scene_d, from before resources had a data folder
 		".meta",	// .scene.meta
 	};
 
@@ -112,6 +112,19 @@ public abstract partial class Asset
 	}
 
 	/// <summary>
+	/// This asset ships with a mount, for that mount's own content. It doesn't have to be mounted.
+	/// </summary>
+	public bool IsFromMount => Sandbox.Mounting.Directory.IsMountAsset( AbsolutePath );
+
+	/// <summary>
+	/// This asset is a shader materials can be made with, going by what it declares. Compute shaders, post effects and the
+	/// engine's own passes aren't, nor is a surface marked <c>[Hide]</c>.
+	/// </summary>
+	public bool IsMaterialShader => AssetType == AssetType.Shader
+		&& (HasSourceFile ? GetSourceFile( true ) : GetCompiledFile( true )) is { Length: > 0 } file
+		&& Borealis.Slang.ShaderFormat.IsMaterialShaderFile( file );
+
+	/// <summary>
 	/// This asset is from the cloud, it's in the cloud folder
 	/// </summary>
 	public virtual bool IsCloud => AbsolutePath?.Contains( "/.sbox/cloud/" ) == true;
@@ -151,13 +164,28 @@ public abstract partial class Asset
 			// TODO: Remove this once we have FileSystem.DeferChanges()
 			FileWatch.SuppressWatchers = RealTime.Now + 999;
 
-			// remove all components
-			foreach ( var ext in RelatedFileExts )
+			try
 			{
-				EditorUtility.SendToRecycleBin( AbsolutePath + ext );
-			}
+				// remove all components
+				foreach ( var ext in RelatedFileExts )
+				{
+					EditorUtility.SendToRecycleBin( AbsolutePath + ext );
+				}
 
-			FileWatch.SuppressWatchers = RealTime.Now;
+				// The whole folder, so there's one thing to restore
+				var folder = SourceData.FolderOf( path );
+				if ( AssetType?.IsGameResource == true && Directory.Exists( folder ) )
+				{
+					if ( OperatingSystem.IsWindows() ) EditorUtility.SendToRecycleBin( folder );
+					else Directory.Delete( folder, recursive: true );
+
+					SourceData.RemoveEmptyFolders( path );
+				}
+			}
+			finally
+			{
+				FileWatch.SuppressWatchers = RealTime.Now;
+			}
 		}
 
 		IsDeleted = true;
@@ -569,7 +597,7 @@ public abstract partial class Asset
 
 		RecordOpened();
 
-		var json = obj.Serialize();
+		var json = obj.SerializeForFile();
 		var jsonString = json.ToJsonString( Json.options );
 
 		for ( int retry = 0; retry < 10; retry++ )
@@ -591,6 +619,7 @@ public abstract partial class Asset
 				if ( retry == 9 )
 				{
 					Log.Warning( "Aborting - couldn't write." );
+					obj.BinaryData = null;
 				}
 
 				System.Threading.Thread.Sleep( 200 );

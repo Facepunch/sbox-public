@@ -60,8 +60,12 @@ public partial class RectAssetData
 		}
 	}
 
-	static void ComputeRectangleMatchFactors( int islandX, int islandY, int width, int height, out float scaleFactor, out float aspectFactor )
+	static void ComputeRectangleMatchFactors( int islandX, int islandY, int width, int height, SelectedRect rect, out float scaleFactor, out float aspectFactor )
 	{
+		// Tiling can extend a strip. Shorter faces still compete with fixed rectangles at their original size.
+		if ( rect.TileU ) width = Math.Max( width, islandX );
+		if ( rect.TileV ) height = Math.Max( height, islandY );
+
 		var islandAspectX = MathF.Max( (float)islandX / islandY, 1f );
 		var islandAspectY = MathF.Max( (float)islandY / islandX, 1f );
 
@@ -105,15 +109,16 @@ public partial class RectAssetData
 		{
 			var min = rect.Lower;
 			var max = rect.Upper;
+			var candidate = new SelectedRect( min, max, false, useTiling && rect.Properties?.AllowTiling == true );
 			var dimensions = (max - min) * mappingSize;
 			var width = Snap( dimensions.x );
 			var height = Snap( dimensions.y );
-			ComputeRectangleMatchFactors( islandX, islandY, width, height, out var scale, out var aspect );
+			ComputeRectangleMatchFactors( islandX, islandY, width, height, candidate, out var scale, out var aspect );
 			var rotated = false;
 
 			if ( rect.Properties?.AllowRotation == true )
 			{
-				ComputeRectangleMatchFactors( islandY, islandX, width, height, out var rs, out var ra );
+				ComputeRectangleMatchFactors( islandY, islandX, width, height, candidate, out var rs, out var ra );
 				if ( rs > scale || (rs == scale && ra > aspect) )
 				{
 					rotated = true;
@@ -130,7 +135,7 @@ public partial class RectAssetData
 				possible.Clear();
 			}
 
-			possible.Add( new( min, max, rotated, useTiling && rect.Properties?.AllowTiling == true ) );
+			possible.Add( candidate with { Rotated = rotated } );
 		}
 
 		if ( possible.Count == 0 ) return false;

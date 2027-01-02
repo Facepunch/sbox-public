@@ -318,6 +318,9 @@ internal sealed partial class TextBlock : IDisposable
 	Vector2 GetBlockOrigin( Styles currentStyle, Rect textrect )
 	{
 		var position = GetAlignedRect( currentStyle, textrect ).Floor().Position;
+		// An inline paragraph's fragments and hit tests use the block's own coordinates, alignment included
+		if ( IsInlineParagraph ) return position;
+
 		return position - new Vector2( Block.MeasuredPadding.Left, 0 );
 	}
 
@@ -648,6 +651,24 @@ internal sealed partial class TextBlock : IDisposable
 
 	// Measuring at a trial width can change the paragraph's lines even when its final box stays the same size.
 	internal bool NeedsFinalLayout => needsLayout || Block.LayoutVersion != measuredLayoutVersion;
+
+	/// <summary>
+	/// Distance from the top of a content box to the baseline of the last line drawn in it, or NaN without text.
+	/// </summary>
+	internal float LastBaseline( Styles style, float width, float height )
+	{
+		if ( Block is null || string.IsNullOrEmpty( Text ) ) return float.NaN;
+
+		// The width Relayout will use
+		Block.MaxWidth = WhiteSpace is UI.WhiteSpace.NoWrap or UI.WhiteSpace.Pre ? null : width.CeilToInt() + 1;
+		if ( Block.Lines.Count == 0 ) return float.NaN;
+
+		// Matches the vertical placement in GetAlignedRect
+		var free = height - Block.MeasuredHeight;
+		var top = style?.AlignItems == Align.Center ? free * 0.5f : style?.AlignItems == Align.FlexEnd ? free : 0;
+		var line = Block.Lines[^1];
+		return top + line.YCoord + line.BaseLine;
+	}
 
 	/// <summary>
 	/// Called on layout. We should decide here if we actually need to re-lay the text out

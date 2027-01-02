@@ -554,17 +554,10 @@ public class MaterialPaletteWidget : Widget
 
 			var material = Material;
 			var asset = material != null ? AssetSystem.FindByPath( material.ResourcePath ) : null;
-			var icon = AssetType.Material?.Icon64;
+			if ( tt.IsValid() || asset is null || asset.IsDeleted ) return;
 
-			if ( !this.tt.IsValid() && asset is not null && !asset.IsDeleted )
-			{
-				var tt = new TextureTooltip( this, ScreenRect with { Size = 128 } );
-				icon = asset.GetAssetThumb( true );
-				tt.SetTexture( icon, asset );
-				tt.Show();
-
-				this.tt = tt;
-			}
+			tt = new TextureTooltip( this, _strip, asset );
+			tt.Show();
 		}
 
 		protected override void OnMouseLeave()
@@ -575,61 +568,58 @@ public class MaterialPaletteWidget : Widget
 		}
 	}
 }
+
 file class TextureTooltip : Widget
 {
-	Widget target;
-	int frames;
+	readonly Widget _target;
+	readonly Pixmap _texture;
+	readonly Asset _asset;
+	int _frames;
 
-	Pixmap Texture;
-	Asset _asset;
-	public TextureTooltip( Widget parent, Rect screenRect ) : base( null )
+	public TextureTooltip( Widget target, MaterialPaletteWidget palette, Asset asset ) : base( null )
 	{
 		WindowFlags = WindowFlags.ToolTip | WindowFlags.FramelessWindowHint | WindowFlags.WindowDoesNotAcceptFocus;
 		FocusMode = FocusMode.None;
 		TransparentForMouseEvents = true;
 		ShowWithoutActivating = true;
 		NoSystemBackground = true;
-		Position = Editor.Application.CursorPosition - new Vector2( Size.x + 10, 0 );
-		Size = screenRect.Size;
-		target = parent;
-	}
 
-	public void SetTexture( Pixmap texture, Asset asset )
-	{
-		Texture = texture;
+		_target = target;
 		_asset = asset;
+		_texture = asset.GetAssetThumb( true );
 
-		if ( texture is null )
+		var size = _texture?.Size ?? default;
+		if ( size.x < 128 || size.y < 128 ) size = new Vector2( 128 );
+		FixedSize = size * Math.Min( 1, 512 / Math.Max( size.x, size.y ) );
+
+		// Keep the preview beside the palette so moving between slots never covers the tools.
+		const int gap = 16;
+		var strip = palette.ScreenRect;
+		var screen = palette.ScreenGeometry;
+		var x = strip.Center.x < screen.Center.x ? strip.Right + gap : strip.Left - gap - Width;
+		Position = new Vector2( x, Math.Max( screen.Top, strip.Bottom - Height ) );
+		ConstrainToScreen();
+
+		// A narrow work area or a side taskbar can push the preview back onto the palette.
+		if ( ScreenRect.Overlaps( strip ) )
 		{
-			Size = new Vector2( 128, 128 );
-			return;
+			Position = Position.WithY( strip.Center.y < screen.Center.y ? strip.Bottom + gap : strip.Top - gap - Height );
+			ConstrainToScreen();
 		}
-
-		Size = texture.Size;
-
-		if ( Size.x < 128 || Size.y < 128 )
-		{
-			Size = new Vector2( 128, 128 );
-		}
-
-		if ( Size.x > 512 ) Size *= 512 / Size.x;
-		if ( Size.y > 512 ) Size *= 512 / Size.y;
 	}
 
 	[EditorEvent.Frame]
 	public void FrameUpdate()
 	{
-		this.Place( target, WidgetAnchor.BottomStart with { Offset = 5 } );
-
-		if ( Application.HoveredWidget != target && frames > 2 )
+		if ( Application.HoveredWidget != _target && _frames > 2 )
 			Destroy();
 
-		frames++;
+		_frames++;
 	}
 
 	protected override void OnPaint()
 	{
-		if ( Texture is null ) return;
+		if ( _texture is null ) return;
 
 		Paint.ClearBrush();
 		Paint.ClearPen();
@@ -640,7 +630,7 @@ file class TextureTooltip : Widget
 		var content = ContentRect.Shrink( 16 );
 		content.Top -= 6;
 		content.Bottom -= 6;
-		Paint.Draw( content, Texture );
+		Paint.Draw( content, _texture );
 
 		Paint.SetDefaultFont( 7, 500 );
 		Theme.DrawFilename( LocalRect.Shrink( 4 ), _asset.RelativePath, TextFlag.LeftBottom, Color.White );

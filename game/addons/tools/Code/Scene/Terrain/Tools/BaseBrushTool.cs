@@ -1,52 +1,20 @@
-﻿using Sandbox;
-
 namespace Editor.TerrainEditor;
 
-public struct BrushData
-{
-	public Vector2 UV;
-	public float Strength;
-	public int Size;
-	public float Rotation;
-	public float FlattenHeight;
-	public int SplatChannel;
-	public Vector2 PlaneGradient;
-}
-
 /// <summary>
-/// Our sculpt brush types, passed to the compute shader
-/// </summary>
-public enum SculptMode
-{
-	RaiseLower,
-	Flatten,
-	Smooth,
-	Hole,
-	Noise
-}
-
-/// <summary>
-/// A collection of parameters we'll use for tools
-/// </summary>
-public struct TerrainPaintParameters
-{
-	public Vector3 HitPosition { get; set; }
-	public Vector2 HitUV { get; set; }
-	public float FlattenHeight { get; set; }
-	public Brush Brush { get; set; }
-	public BrushSettings BrushSettings { get; set; }
-}
-
-/// <summary>
-/// Base brush tool, handles common logic we'd reuse across brush modes.
+/// Base brush tool: finds the ground under the cursor, dabs along the stroke, and makes the stroke an undo step.
 /// </summary>
 public abstract class BaseBrushTool : EditorTool
 {
 	protected TerrainEditorTool _parent;
 	protected bool _dragging;
-	protected RectInt _dirtyRegion;
-	protected ushort[] _snapshot;
-	protected GpuBuffer<BrushData> _brushBuffer;
+
+	protected TerrainBrush Brush { get; } = new();
+
+	readonly BrushStroke _stroke = new();
+	readonly List<Vector3> _positions = new();
+	Terrain _stroking;
+	RectInt? _edited;
+	bool _left;
 
 	Vector3 _lastHitWorldPos;
 	Transform _lastHitTx;
@@ -67,7 +35,23 @@ public abstract class BaseBrushTool : EditorTool
 	/// </summary>
 	protected Plane StrokePlane;
 
-	public virtual bool PaintMode { get; set; } = false;
+	/// <summary>The map this tool edits.</summary>
+	protected virtual Terrain.SyncFlags Edits => Mode == SculptMode.Hole ? Terrain.SyncFlags.Control : Terrain.SyncFlags.Height;
+
+	/// <summary>Whether it goes on dabbing for as long as the mouse is down, or dabs once a click.</summary>
+	protected virtual bool Repeats => true;
+
+	/// <summary>The brush settings that do something for this tool, for the sidebar to show.</summary>
+	public virtual bool Uses( string brushSetting ) => true;
+
+	/// <summary>Whether the brush's shape does something for this tool.</summary>
+	public virtual bool UsesShape => true;
+
+	/// <summary>What holding Ctrl does, in a few words.</summary>
+	public virtual string CtrlAction => null;
+
+	/// <summary>Something the tool does to the whole terrain, as a button in the sidebar.</summary>
+	public virtual (string Title, string Description, Action<Terrain> Run)? WholeTerrain => null;
 
 	public BaseBrushTool( TerrainEditorTool terrainEditorTool )
 	{
@@ -77,6 +61,16 @@ public abstract class BaseBrushTool : EditorTool
 	public virtual bool GetHitPosition( Terrain terrain, out Vector3 position )
 	{
 		return terrain.RayIntersects( Gizmo.CurrentRay, Gizmo.RayDepth, out position );
+	}
+
+	/// <summary>
+	/// Where the cursor meets the plane the stroke started on. For tools that would chase the ground they move.
+	/// </summary>
+	protected bool GetPlanePosition( Terrain terrain, out Vector3 position )
+	{
+		var hit = StrokePlane.Trace( Gizmo.CurrentRay, true );
+		position = hit is { } world ? terrain.WorldTransform.PointToLocal( world ) : default;
+		return hit.HasValue;
 	}
 
 	/// <summary>
@@ -92,103 +86,183 @@ public abstract class BaseBrushTool : EditorTool
 	/// </summary>
 	protected virtual void DrawToolPreview( Terrain terrain, Vector3 worldHitPos ) { }
 
+	/// <summary>
+	/// Edit the terrain under these dabs, returning the texels touched.
+	/// </summary>
+	protected virtual RectInt Apply( Terrain terrain, ReadOnlySpan<TerrainDab> dabs ) => Brush.Sculpt( terrain, Mode, dabs );
+
+	/// <summary>How strong each dab is.</summary>
+	protected virtual float DabStrength( Terrain terrain ) => _parent.BrushSettings.Opacity * (AllowBrushInvert && Gizmo.IsCtrlPressed ? -1.0f : 1.0f);
+
 	public override void OnUpdate()
 	{
-		var terrain = GetSelectedComponent<Terrain>() ?? Scene.Get<Terrain>();
+		var terrain = _parent.Terrain;
 
-		if ( !terrain.IsValid() )
+		// Let go, wherever the cursor is
+		if ( _dragging && (terrain != _stroking || !Gizmo.IsLeftMouseDown) ) EndStroke();
+
+		if ( !terrain.IsValid() || terrain.Storage is null || !GetHitPosition( terrain, out var position ) )
 		{
+			_left = true;
 			_parent.ClearBrushPreview();
 			return;
 		}
 
-		if ( !GetHitPosition( terrain, out var hitPosition ) )
-		{
-			_parent.ClearBrushPreview();
-			return;
-		}
+		if ( AdjustBrush( terrain ) ) return;
 
-		var tx = terrain.WorldTransform;
-
-		if ( Application.MouseButtons.HasFlag( MouseButtons.Middle ) )
-		{
-			_cursorLockPosition ??= Application.UnscaledCursorPosition;
-			var d = Application.UnscaledCursorPosition - _cursorLockPosition.Value;
-
-			if ( Gizmo.IsShiftPressed )
-			{
-				_parent.BrushSettings.Size = (int)(_parent.BrushSettings.Size + d.x * 0.25f).Clamp( 8, 2048 );
-				_parent.BrushSettings.Opacity = (_parent.BrushSettings.Opacity - d.y * 0.002f).Clamp( 0f, 1f );
-			}
-			else if ( Gizmo.IsCtrlPressed && !_parent.BrushSettings.RandomRotation )
-			{
-				_parent.BrushSettings.Rotation = (_parent.BrushSettings.Rotation + d.x * 0.5f).NormalizeDegrees();
-			}
-
-			Application.UnscaledCursorPosition = _cursorLockPosition.Value;
-			SceneOverlay.Parent.Cursor = CursorShape.Blank;
-
-			DrawBrushAdjustText();
-			DrawBrushPreviewAt( _lastHitWorldPos, _lastHitTx, terrain );
-			return;
-		}
-		else
-		{
-			if ( _cursorLockPosition.HasValue )
-				SceneOverlay.Parent.Cursor = CursorShape.None;
-			_cursorLockPosition = null;
-		}
-
-		_lastHitWorldPos = tx.PointToWorld( hitPosition );
-		_lastHitTx = tx;
+		_lastHitTx = terrain.WorldTransform;
+		_lastHitWorldPos = _lastHitTx.PointToWorld( position );
 
 		if ( Gizmo.IsLeftMouseDown )
 		{
-			bool shouldSculpt = !_dragging || !Application.CursorDelta.IsNearZeroLength;
-
-			if ( !_dragging )
-			{
-				if ( _parent.BrushSettings.RandomRotation )
-					_parent.BrushSettings.Rotation = Random.Shared.NextSingle() * 360f;
-
-				StrokePlane = CreateStrokePlane( terrain, _lastHitWorldPos );
-
-				_dragging = true;
-
-				var uv = new Vector2( hitPosition.x, hitPosition.y ) / terrain.Storage.TerrainSize;
-				var x = (int)Math.Floor( terrain.Storage.Resolution * uv.x );
-				var y = (int)Math.Floor( terrain.Storage.Resolution * uv.y );
-
-				_dirtyRegion = new( new Vector2Int( x, y ) );
-			}
-
-			if ( shouldSculpt )
-			{
-				TerrainPaintParameters parameters = new()
-				{
-					HitPosition = hitPosition,
-					HitUV = new Vector2( hitPosition.x, hitPosition.y ) / terrain.Storage.TerrainSize,
-					FlattenHeight = hitPosition.z / terrain.Storage.TerrainHeight,
-					Brush = TerrainEditorTool.Brush,
-					BrushSettings = _parent.BrushSettings
-				};
-
-				OnPaint( terrain, parameters );
-			}
-		}
-		else if ( _dragging )
-		{
-			_dragging = false;
-			OnPaintEnded( terrain );
+			if ( _dragging ) StrokeMoved( terrain, position );
+			else if ( Gizmo.WasLeftMousePressed ? TerrainUndo.CanEdit( terrain ) : TerrainMaps.IsComplete( terrain.Storage ) ) BeginStroke( terrain, position );
 		}
 
+		_left = false;
 		DrawBrushPreviewAt( _lastHitWorldPos, _lastHitTx, terrain );
 		DrawToolPreview( terrain, _lastHitWorldPos );
 	}
 
+	public override void OnDisabled()
+	{
+		if ( _dragging ) EndStroke();
+		Brush.Dispose();
+	}
+
+	void BeginStroke( Terrain terrain, Vector3 position )
+	{
+		if ( _parent.BrushSettings.RandomRotation )
+			_parent.BrushSettings.Rotation = MathF.Floor( Random.Shared.NextSingle() * 360f );
+
+		_dragging = true;
+		_stroking = terrain;
+		_edited = null;
+		StrokePlane = CreateStrokePlane( terrain, _lastHitWorldPos );
+		StrokeStarted( terrain, position );
+	}
+
+	void EndStroke()
+	{
+		_dragging = false;
+		if ( _stroking.IsValid() && _stroking.Storage is not null ) StrokeEnded( _stroking );
+		_stroking = null;
+	}
+
+	protected virtual void StrokeStarted( Terrain terrain, Vector3 position )
+	{
+		_positions.Clear();
+		_stroke.Begin( position, _positions );
+		Dab( terrain );
+	}
+
+	protected virtual void StrokeMoved( Terrain terrain, Vector3 position )
+	{
+		if ( !Repeats ) return;
+
+		_positions.Clear();
+		if ( _left )
+		{
+			// Back onto the terrain: not a line across from where it left
+			_stroke.Begin( position, _positions );
+		}
+		else
+		{
+			var texel = terrain.Storage.TerrainSize / terrain.Storage.Resolution;
+			_stroke.Move( position, RealTime.Delta, MathF.Max( _parent.BrushSettings.Size * 0.25f, texel ), _positions );
+		}
+
+		Dab( terrain );
+	}
+
+	protected virtual void StrokeEnded( Terrain terrain )
+	{
+		if ( _edited is { } region ) TerrainUndo.Commit( terrain, UndoTitle, Edits, region );
+		_edited = null;
+	}
+
+	string UndoTitle => $"Terrain {DisplayInfo.For( this ).Name}";
+
+	void Dab( Terrain terrain )
+	{
+		if ( _positions.Count == 0 ) return;
+
+		Span<TerrainDab> dabs = stackalloc TerrainDab[_positions.Count];
+		var strength = DabStrength( terrain );
+		for ( int i = 0; i < dabs.Length; i++ ) dabs[i] = new TerrainDab( _positions[i], _parent.BrushSettings.Rotation, strength );
+
+		PrepareBrush();
+		Edited( Apply( terrain, dabs ) );
+	}
+
+	/// <summary>Give the brush its shape and size, before editing with it.</summary>
+	protected void PrepareBrush()
+	{
+		Brush.Texture = TerrainEditorTool.Brush?.Texture;
+		Brush.Radius = _parent.BrushSettings.Size;
+	}
+
+	/// <summary>Note texels this stroke changed, to undo with it.</summary>
+	protected void Edited( RectInt region )
+	{
+		if ( region.Width <= 0 || region.Height <= 0 ) return;
+
+		if ( _edited is { } edited )
+		{
+			edited.Add( region );
+			region = edited;
+		}
+
+		_edited = region;
+	}
+
+	/// <summary>Edit the whole terrain as one undo step.</summary>
+	protected void EditWhole( Terrain terrain, Func<RectInt> edit )
+	{
+		if ( _dragging ) EndStroke();
+		if ( !TerrainUndo.CanEdit( terrain ) ) return;
+
+		TerrainUndo.Commit( terrain, UndoTitle, Edits, edit() );
+	}
+
+	/// <summary>Dragging with the middle mouse changes the brush: with Shift its size and opacity, with Ctrl its rotation.</summary>
+	bool AdjustBrush( Terrain terrain )
+	{
+		if ( !Application.MouseButtons.HasFlag( MouseButtons.Middle ) )
+		{
+			if ( _cursorLockPosition.HasValue )
+				SceneOverlay.Parent.Cursor = CursorShape.None;
+			_cursorLockPosition = null;
+			return false;
+		}
+
+		_cursorLockPosition ??= Application.UnscaledCursorPosition;
+		var d = Application.UnscaledCursorPosition - _cursorLockPosition.Value;
+		var settings = _parent.BrushSettings;
+
+		if ( Gizmo.IsShiftPressed )
+		{
+			// Big brushes change faster
+			var step = MathF.Max( 0.25f, settings.Size * 0.005f );
+			settings.Size = (int)(settings.Size + d.x * step).Clamp( 8, TerrainEditorTool.MaxBrushSize( terrain ) );
+			settings.Opacity = (settings.Opacity - d.y * 0.002f).Clamp( 0f, 1f );
+		}
+		else if ( Gizmo.IsCtrlPressed && !settings.RandomRotation )
+		{
+			settings.Rotation = (settings.Rotation + d.x * 0.5f).NormalizeDegrees();
+		}
+
+		Application.UnscaledCursorPosition = _cursorLockPosition.Value;
+		SceneOverlay.Parent.Cursor = CursorShape.Blank;
+
+		DrawBrushAdjustText();
+		DrawBrushPreviewAt( _lastHitWorldPos, _lastHitTx, terrain );
+		return true;
+	}
+
 	void DrawBrushPreviewAt( Vector3 worldPos, Transform tx, Terrain terrain = null )
 	{
-		if ( _parent.SimpleBrushMode )
+		if ( _parent.BrushSettings.Outline || !UsesShape )
 			_parent.DrawSimpleBrushPreview( worldPos, tx, terrain );
 		else
 			_parent.DrawBrushPreview( new Transform( worldPos, tx.Rotation ), terrain );
@@ -221,127 +295,5 @@ public abstract class BaseBrushTool : EditorTool
 			textScope.Text = $"Rotation: {_parent.BrushSettings.Rotation:0.#}°";
 			Gizmo.Draw.ScreenText( textScope, _lastHitWorldPos, offset );
 		}
-	}
-
-	protected virtual void OnPaintStart( Terrain terrain )
-	{
-		// Make a snapshot of the Storage so we can reference it OnPaintEnded (Because we still want to live update this for collision)
-		_snapshot = terrain.Storage.HeightMap;
-	}
-
-	protected virtual void OnPaint( Terrain terrain, TerrainPaintParameters paint )
-	{
-		int size = (int)Math.Floor( paint.BrushSettings.Size * 2.0f / terrain.Storage.TerrainSize * terrain.Storage.Resolution );
-		size = Math.Max( size, 1 );
-
-		var opacity = paint.BrushSettings.Opacity * (AllowBrushInvert && Gizmo.IsCtrlPressed ? -1.0f : 1.0f);
-
-		var cs = new ComputeShader( "terrain/cs_terrain_sculpt" );
-
-		cs.Attributes.SetComboEnum( "D_SCULPT_MODE", Mode );
-
-		cs.Attributes.Set( "Heightmap", terrain.HeightMap );
-		cs.Attributes.Set( "ControlMap", terrain.ControlMap );
-
-		// Normalized height change per heightmap texel, so the shader can flatten towards
-		// a tilted stroke plane. Zero when the stroke plane is aligned with the terrain up axis.
-		var strokeNormal = terrain.WorldTransform.NormalToLocal( StrokePlane.Normal );
-		var planeGradient = Vector2.Zero;
-		if ( MathF.Abs( strokeNormal.z ) > 0.001f )
-		{
-			var texelSize = terrain.Storage.TerrainSize / terrain.Storage.Resolution;
-			planeGradient = new Vector2( strokeNormal.x, strokeNormal.y ) / -strokeNormal.z * texelSize / terrain.Storage.TerrainHeight;
-		}
-
-		_brushBuffer ??= new GpuBuffer<BrushData>( 1 );
-		_brushBuffer.SetData( new[] { new BrushData
-		{
-			UV = paint.HitUV,
-			Strength = opacity,
-			Size = size,
-			Rotation = paint.BrushSettings.Rotation.DegreeToRadian(),
-			FlattenHeight = paint.FlattenHeight,
-			PlaneGradient = planeGradient,
-		} } );
-		cs.Attributes.Set( "BrushSettings", _brushBuffer );
-		cs.Attributes.Set( "Brush", paint.Brush.Texture );
-
-		cs.Dispatch( size, size, 1 );
-
-		var x = (int)Math.Floor( terrain.Storage.Resolution * paint.HitUV.x ) - size / 2;
-		var y = (int)Math.Floor( terrain.Storage.Resolution * paint.HitUV.y ) - size / 2;
-
-		// Grow the dirty region (+1 to be conservative of the floor) 
-		_dirtyRegion.Add( new RectInt( x, y, size + 1, size + 1 ) );
-
-		// Changed on the GPU - schedule a normal rebake for live feedback, and draw it in full detail
-		if ( Mode != SculptMode.Hole )
-			terrain.InvalidateHeightMap( new RectInt( x, y, size + 1, size + 1 ) );
-		else
-			terrain.InvalidateControlMap( new RectInt( x, y, size + 1, size + 1 ) );
-	}
-
-	T[] CopyRegion<T>( T[] data, int stride, RectInt rect ) where T : unmanaged
-	{
-		T[] region = new T[rect.Width * rect.Height];
-
-		for ( int y = 0; y < rect.Height; y++ )
-		{
-			for ( int x = 0; x < rect.Width; x++ )
-			{
-				region[x + y * rect.Width] = data[rect.Left + x + (rect.Top + y) * stride];
-			}
-		}
-
-		return region;
-	}
-
-	Action CreateUndoAction<T>( Terrain terrain, T[] dest, T[] region, RectInt dirtyRegion, Terrain.SyncFlags flags ) => () =>
-	{
-		if ( !terrain.IsValid() )
-			return;
-
-		for ( int y = 0; y < dirtyRegion.Height; y++ )
-		{
-			for ( int x = 0; x < dirtyRegion.Width; x++ )
-			{
-				dest[dirtyRegion.Left + x + (dirtyRegion.Top + y) * terrain.Storage.Resolution] = region[x + y * dirtyRegion.Width];
-			}
-		}
-		terrain.ApplyStorageChanges( flags, dirtyRegion );
-	};
-
-	protected virtual void OnPaintEnded( Terrain terrain )
-	{
-		// Clamp our dirty region within the bounds of the terrain
-		_dirtyRegion.Left = Math.Clamp( _dirtyRegion.Left, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Right = Math.Clamp( _dirtyRegion.Right, 0, terrain.Storage.Resolution );
-		_dirtyRegion.Top = Math.Clamp( _dirtyRegion.Top, 0, terrain.Storage.Resolution - 1 );
-		_dirtyRegion.Bottom = Math.Clamp( _dirtyRegion.Bottom, 0, terrain.Storage.Resolution );
-
-		if ( Mode != SculptMode.Hole )
-		{
-			// Copy region before, apply GPU texture back, copy after for redo
-			var regionBefore = CopyRegion( terrain.Storage.HeightMap, terrain.Storage.Resolution, _dirtyRegion );
-			terrain.SyncCPUTexture( Terrain.SyncFlags.Height, _dirtyRegion );
-			var regionAfter = CopyRegion( terrain.Storage.HeightMap, terrain.Storage.Resolution, _dirtyRegion );
-
-			SceneEditorSession.Active.UndoSystem.Insert( $"Terrain {DisplayInfo.For( this ).Name}",
-				CreateUndoAction( terrain, terrain.Storage.HeightMap, regionBefore, _dirtyRegion, Terrain.SyncFlags.Height ),
-				CreateUndoAction( terrain, terrain.Storage.HeightMap, regionAfter, _dirtyRegion, Terrain.SyncFlags.Height ) );
-		}
-		else
-		{
-			// Hole mode: sync control map since holes are stored in the compact material
-			var regionBefore = CopyRegion( terrain.Storage.ControlMap, terrain.Storage.Resolution, _dirtyRegion );
-			terrain.SyncCPUTexture( Terrain.SyncFlags.Control, _dirtyRegion );
-			var regionAfter = CopyRegion( terrain.Storage.ControlMap, terrain.Storage.Resolution, _dirtyRegion );
-
-			SceneEditorSession.Active.UndoSystem.Insert( $"Terrain {DisplayInfo.For( this ).Name}",
-				CreateUndoAction( terrain, terrain.Storage.ControlMap, regionBefore, _dirtyRegion, Terrain.SyncFlags.Control ),
-				CreateUndoAction( terrain, terrain.Storage.ControlMap, regionAfter, _dirtyRegion, Terrain.SyncFlags.Control ) );
-		}
-
-		_snapshot = null;
 	}
 }

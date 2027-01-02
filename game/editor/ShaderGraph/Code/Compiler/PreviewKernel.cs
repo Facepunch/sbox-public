@@ -75,6 +75,8 @@ internal sealed class PreviewKernel
 			Add( "UV3", "float4( i.Varyings.UV3, 0, 0 )", "float4( v.UV3, 0, 0 )" );
 			Add( "VertexColor", "i.Varyings.Color", "v.Color" );
 			Add( "VertexAlpha", "i.Varyings.Color.a", "v.Color.a" );
+			Add( "VertexPaintColor", "i.Varyings.PaintTint", "v.PaintTint" );
+			Add( "VertexPaintBlend", "i.Varyings.PaintBlend", "v.PaintBlend" );
 			Add( "ObjectSpaceNormal", "float4( i.Varyings.ObjectNormal, 0 )", "float4( i.ObjectNormal, 0 )" );
 			Add( "ObjectPosition", "float4( i.Varyings.ObjectPosition, 0 )", "float4( i.ObjectPosition, 0 )" );
 			Add( "ViewDirection", "float4( i.View, 0 )", "float4( normalize( i.Camera - i.Position ), 0 )" );
@@ -94,6 +96,8 @@ internal sealed class PreviewKernel
 		var pixel = post ? "i.Position" : "i.ScreenPosition";
 		var size = post ? "g_vViewportSize" : "i.ViewportSize";
 		var uv = post ? "i.Uv" : "((i.ScreenPosition.xy - i.ViewportOffset) / i.ViewportSize)";
+		functions.AppendLine( SurfaceCompiler.SceneSizeFunction );
+		Add( "SceneSize", SurfaceCompiler.SceneSize( post ), "" );
 		Add( "SceneUV", post ? "float4( i.Uv, 0, 0 )" : "float4( i.ScreenUv, 0, 0 )", "" );
 		var addressed = "float2( addressUV( a.x, uint( b.x ) ), addressUV( a.y, uint( c.x ) ) )";
 		Add( "SceneColor", post ? $"g_tPostSceneColor.Sample( g_sAniso, {addressed} )" :
@@ -304,6 +308,8 @@ internal sealed class PreviewKernel
 			    float4 Color : COLOR0;
 			    float2 UV2 : TEXCOORD1;
 			    float2 UV3 : TEXCOORD2;
+			    float4 PaintBlend : TEXCOORD4;
+			    float4 PaintTint : TEXCOORD5;
 			    float3 ObjectNormal;
 			    float3 ObjectPosition;
 			    float4 ObjectTangent;
@@ -428,12 +434,15 @@ internal sealed class PreviewKernel
 
 		#if PROGRAM == VFX_PROGRAM_VS
 		[shader( "vertex" )]
-		SurfaceVertexOutput MainVs( VS_INPUT i, float4 color : COLOR0, float2 uv2 : TEXCOORD1, float2 uv3 : TEXCOORD2 )
+		SurfaceVertexOutput MainVs( VS_INPUT i, float4 color : COLOR0, float2 uv2 : TEXCOORD1, float2 uv3 : TEXCOORD2,
+		    float4 paintBlend : TEXCOORD4, float4 paintTint : TEXCOORD5 )
 		{
 		    SurfaceVaryings v = {};
 		    v.Color = color;
 		    v.UV2 = uv2;
 		    v.UV3 = uv3;
+		    v.PaintBlend = paintBlend;
+		    v.PaintTint = paintTint.a == 0 ? float4( 1 ) : paintTint;
 		    SurfaceVertexOutput output = SurfaceVertexMain( i, v );
 		    output.MaterialOffset = 0; // Preview values come from the program texture.
 		    return output;

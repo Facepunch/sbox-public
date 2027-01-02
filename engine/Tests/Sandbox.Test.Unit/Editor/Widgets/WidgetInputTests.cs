@@ -100,6 +100,39 @@ public class WidgetInputTests : WidgetTest
 		Assert.AreEqual( frameDelta, Editor.Application.CursorDelta );
 	}
 
+	[TestMethod]
+	public void CursorWrapsAtTheViewportEdges()
+	{
+		var primary = new Rect( 0, 0, 2560, 1440 );
+		var left = new Rect( -3840, -720, 3840, 2160 );
+		ScreenUnits.Override = [new ScreenInfo( primary, primary, 1 ), new ScreenInfo( left, left, 1.25f )];
+
+		static void Check( Rect bounds, Vector2 from, Vector2 to )
+		{
+			Assert.AreEqual<Vector2?>( to, Editor.Application.CursorWrapTarget( from, bounds ) );
+			Assert.IsNull( Editor.Application.CursorWrapTarget( to, bounds ) );
+		}
+
+		var viewport = new Rect( 2, 71, 1963, 1288 ).Shrink( 16 );
+		Check( viewport, new( -1, 500 ), new( 1949, 500 ) );
+		Check( viewport, new( 2100, 500 ), new( 18, 500 ) );
+		Check( viewport, new( 100, 20 ), new( 100, 1343 ) );
+		Check( viewport, new( 100, 1400 ), new( 100, 87 ) );
+		Check( viewport, new( -500, -200 ), new( 1949, 1343 ) );
+
+		// Fractional edges on the scaled display round inward.
+		var scaled = new Rect( 15, 15, 150, 90 ) * 1.25f + new Vector2( -300, -100 );
+		Check( scaled, new( 20, 40 ), new( -281, -81 ) );
+		Check( scaled, new( -290, -90 ), new( -94, 31 ) );
+	}
+
+	[TestMethod]
+	public void CursorIgnoresOffscreenTargetsAndOverlappingMargins()
+	{
+		Assert.IsNull( Editor.Application.CursorWrapTarget( new( 1700, 100 ), new Rect( 1800, 20, 300, 200 ) ) );
+		Assert.IsNull( Editor.Application.CursorWrapTarget( new( 5, 20 ), new Rect( 0, 0, 24, 100 ).Shrink( 16 ) ) );
+	}
+
 	class KeyWidget : Widget
 	{
 		public string Keys = "";

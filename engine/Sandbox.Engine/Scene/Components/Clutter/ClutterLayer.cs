@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Sandbox.Clutter;
 
 class ClutterLayer
@@ -79,6 +81,13 @@ class ClutterLayer
 	// Tiles within _collisionRadius tiles of _collisionCenter have bodies. -1 until the first UpdateCollision, so loading creates none.
 	private Vector2Int _collisionCenter;
 	private long _collisionRadius = -1;
+
+	// Bodies those tiles are still to get, and the tile's list each goes in. A tree can have a hundred shapes, so a whole
+	// tile of them in one frame is a hitch
+	private readonly List<(Vector2Int Tile, List<PhysicsBody> Bodies, Model Model, Transform Transform)> _awaitingBodies = [];
+
+	// Instances this close to the camera don't wait
+	private const float NearCollision = 1024f;
 
 	// Radius used when nothing culls collision: every tile is in range, and +1 for hysteresis can't overflow.
 	private const long UnlimitedCollisionRadius = long.MaxValue - 1;
@@ -230,7 +239,7 @@ class ClutterLayer
 		_renderDirtyTiles.Add( tileCoord );
 
 		if ( _bodiesByTile.TryGetValue( tileCoord, out var bodies ) )
-			TryCreateBody( bodies, instance );
+			AwaitBody( tileCoord, bodies, instance );
 		else if ( InCollisionRange( tileCoord, _collisionRadius ) )
 			ActivateCollision( tileCoord );
 	}
@@ -297,9 +306,17 @@ class ClutterLayer
 
 	/// <summary>
 	/// Keeps collision bodies only for tiles near <paramref name="center"/>, the way rendering culls instances out of view.
-	/// A null center (no camera, e.g. a dedicated server) or a radius of 0 keeps collision on every tile.
+	/// A null center (no camera, e.g. a dedicated server) or a radius of 0 keeps collision on every tile. Bodies away from the
+	/// camera are created over as many frames as they take, until <paramref name="deadline"/> (a <see cref="Stopwatch"/>
+	/// timestamp) in each.
 	/// </summary>
-	public void UpdateCollision( Vector3? center, float radius )
+	public void UpdateCollision( Vector3? center, float radius, long deadline )
+	{
+		UpdateCollisionTiles( center, radius );
+		CreateBodies( center, deadline );
+	}
+
+	private void UpdateCollisionTiles( Vector3? center, float radius )
 	{
 		var cull = center.HasValue && radius > 0f;
 		var centerTile = cull ? WorldToTile( center.Value ) : default;
@@ -329,7 +346,7 @@ class ClutterLayer
 		Math.Abs( (long)tileCoord.y - _collisionCenter.y ) <= tileRadius;
 
 	/// <summary>
-	/// Creates bodies for every instance in a tile and marks it as having collision, even if none of them have physics.
+	/// Marks a tile as having collision, even if none of its instances have physics, and has their bodies created.
 	/// </summary>
 	private void ActivateCollision( Vector2Int tileCoord )
 	{
@@ -340,26 +357,59 @@ class ClutterLayer
 			return;
 
 		foreach ( var instance in instances )
-			TryCreateBody( bodies, instance );
+			AwaitBody( tileCoord, bodies, instance );
+	}
+
+	private void AwaitBody( Vector2Int tileCoord, List<PhysicsBody> bodies, ClutterInstance instance )
+	{
+		if ( instance.Entry is { EnablePhysics: true, Model.Physics.Parts.Count: > 0 } )
+			_awaitingBodies.Add( (tileCoord, bodies, instance.Entry.Model, instance.Transform) );
 	}
 
 	/// <summary>
-	/// Creates a static collision body for an instance (if its model has physics) and adds it to the tile's bodies.
+	/// Creates the bodies that are waiting: all of them near the camera or without one, and the rest until the deadline.
 	/// </summary>
-	private void TryCreateBody( List<PhysicsBody> bodies, ClutterInstance instance )
+	private void CreateBodies( Vector3? center, long deadline )
 	{
-		var model = instance.Entry?.Model;
-		if ( model?.Physics?.Parts.Count is not > 0 )
-			return;
+		int next = 0, waiting = 0;
+		bool late = false;
+		try
+		{
+			while ( next < _awaitingBodies.Count )
+			{
+				var body = _awaitingBodies[next++];
 
-		if ( instance.Entry?.EnablePhysics is false )
-			return;
+				// The tile may have left or been filled again since
+				if ( _bodiesByTile.GetValueOrDefault( body.Tile ) != body.Bodies )
+					continue;
 
+				late = late || Stopwatch.GetTimestamp() >= deadline;
+				if ( late && center is { } camera && body.Transform.Position.DistanceSquared( camera ) > NearCollision * NearCollision )
+				{
+					_awaitingBodies[waiting++] = body;
+					continue;
+				}
+
+				CreateBody( body.Bodies, body.Model, body.Transform );
+			}
+		}
+		finally
+		{
+			// One that threw isn't tried again, and doesn't have those before it made twice
+			_awaitingBodies.RemoveRange( waiting, next - waiting );
+		}
+	}
+
+	/// <summary>
+	/// Creates a static collision body for a model and adds it to the tile's bodies.
+	/// </summary>
+	private void CreateBody( List<PhysicsBody> bodies, Model model, Transform transform )
+	{
 		var scene = ParentObject?.Scene ?? GridSystem?.Scene;
 		if ( scene == null )
 			return;
 
-		var body = ClutterGenerationJob.CreateStaticBodyForVolume( model, instance.Transform, scene );
+		var body = ClutterGenerationJob.CreateStaticBodyForVolume( model, transform, scene );
 		if ( body == null )
 			return;
 
@@ -530,6 +580,8 @@ class ClutterLayer
 		foreach ( var coord in _coordsToRemove )
 			RemoveBodies( coord );
 
+		_awaitingBodies.Clear();
+
 		foreach ( var batch in _batches.Values )
 			batch.Delete();
 
@@ -561,18 +613,17 @@ class ClutterLayer
 		var minTile = WorldToTile( bounds.Mins );
 		var maxTile = WorldToTile( bounds.Maxs );
 
-		for ( int x = minTile.x; x <= maxTile.x; x++ )
-			for ( int y = minTile.y; y <= maxTile.y; y++ )
-			{
-				var coord = new Vector2Int( x, y );
-				if ( Tiles.TryGetValue( coord, out var tile ) )
-				{
-					GridSystem?.RemovePendingTile( tile );
-					tile.Destroy();
-					ClearTileModelInstances( coord );
-					_dirty = true;
-				}
-			}
+		// A terrain's bounds can have a lot more tiles in them than there are round the camera
+		foreach ( var (coord, tile) in Tiles )
+		{
+			if ( coord.x < minTile.x || coord.y < minTile.y || coord.x > maxTile.x || coord.y > maxTile.y )
+				continue;
+
+			GridSystem?.RemovePendingTile( tile );
+			tile.Destroy();
+			ClearTileModelInstances( coord );
+			_dirty = true;
+		}
 	}
 
 	private Vector2Int WorldToTile( Vector3 worldPos ) => new(

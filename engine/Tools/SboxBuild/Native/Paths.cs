@@ -7,8 +7,20 @@ namespace Facepunch.Native;
 /// </summary>
 public static class Paths
 {
-	/// <summary>Absolute path to src/.</summary>
+	/// <summary>
+	/// Absolute path to src/. A public checkout has none until something is generated for the modules in
+	/// <see cref="PublicModules"/>, and then it holds only what was generated.
+	/// </summary>
 	public static string SrcDir { get; set; } = FindSrcDir();
+
+	/// <summary>
+	/// Where the modules whose source is public live, relative to src/. The rest are in src/, which a public
+	/// checkout doesn't have.
+	/// </summary>
+	public const string PublicModules = "../engine/ThirdParty";
+
+	/// <summary>Whether this checkout has only the public modules to build.</summary>
+	public static bool PublicOnly => !Directory.Exists( Path.Combine( SrcDir, "engine2" ) );
 
 	/// <summary>The platform as paths spell it, which is not always what the platform is called.</summary>
 	public static string Platform => NativePlatform.Current.DirectoryName;
@@ -46,19 +58,22 @@ public static class Paths
 	private static Dictionary<string, (string Name, string Dir)> modules;
 
 	/// <summary>
-	/// Module name and directory, from the src/**/&lt;name&gt;.build.cs that declares it. Matched to the
-	/// class name ignoring case and underscores, so filesystem_stdio.build.cs declares FilesystemStdio.
+	/// Module name and directory, from the &lt;name&gt;.build.cs that declares it, in src/ or
+	/// <see cref="PublicModules"/>. Matched to the class name ignoring case and underscores, so
+	/// filesystem_stdio.build.cs declares FilesystemStdio.
 	/// </summary>
 	public static (string Name, string Dir) Locate( string typeName )
 	{
-		modules ??= Directory.EnumerateFiles( SrcDir, "*.build.cs", SearchOption.AllDirectories )
+		modules ??= new[] { SrcDir, Absolute( PublicModules ) }
+			.Where( Directory.Exists )
+			.SelectMany( root => Directory.EnumerateFiles( root, "*.build.cs", SearchOption.AllDirectories ) )
 			.ToDictionary(
 				f => Key( Path.GetFileName( f )[..^".build.cs".Length] ),
 				f => (Path.GetFileName( f )[..^".build.cs".Length].ToLowerInvariant(), ToSrcRelative( Path.GetDirectoryName( f ) )) );
 
 		return modules.TryGetValue( Key( typeName ), out var module )
 			? module
-			: throw new FileNotFoundException( $"No src/**/*.build.cs declares '{typeName}'." );
+			: throw new FileNotFoundException( $"No .build.cs in src/ or engine/ThirdParty/ declares '{typeName}'." );
 	}
 
 	private static string Key( string name ) => name.Replace( "_", "" ).ToLowerInvariant();
@@ -99,6 +114,7 @@ public static class Paths
 			if ( Directory.Exists( Path.Combine( candidate, "engine2" ) ) )
 				return candidate;
 			if ( Directory.Exists( Path.Combine( dir, "engine2" ) ) ) return dir;
+			if ( Directory.Exists( Path.GetFullPath( Path.Combine( candidate, PublicModules ) ) ) ) return candidate;
 			dir = Path.GetDirectoryName( dir );
 		}
 

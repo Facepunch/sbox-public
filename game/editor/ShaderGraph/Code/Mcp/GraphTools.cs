@@ -260,7 +260,7 @@ public static partial class GraphTools
 		var definition = string.IsNullOrWhiteSpace( type ) ? null : NodeCatalog.Find( type );
 		if ( definition?.CanCreate != true )
 			throw new ArgumentException( $"Unknown node type '{type}'." );
-		if ( !definition.Supports( doc.Domain ) ) throw new ArgumentException( definition.DomainError );
+		if ( !definition.CanAddTo( doc ) ) throw new ArgumentException( definition.DomainError );
 		var position = CanvasPosition( x, y );
 		return doc.AddNode( type, group, position );
 	}

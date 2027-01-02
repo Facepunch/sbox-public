@@ -38,6 +38,7 @@ internal class EditorPreferencesWindow : BaseWindow
 		container.AddPage( "General", "tune", new PageGeneral( this ) );
 		container.AddPage( "Notifications", "notifications", new PageNotifications( this ) );
 		container.AddPage( "Scene View", "videocam", new PageSceneView( this ) );
+		container.AddPage( "Hammer", "hardware", new PageHammer( this ) );
 		container.AddPage( "Editor Keybinds", "keyboard", new PageKeybinds( this ) );
 		container.AddPage( "Networking", "wifi", new PageNetworking( this ) );
 		container.AddPage( "AI Agents", "smart_toy", new PageAgents( this ) );

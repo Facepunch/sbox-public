@@ -56,7 +56,7 @@ internal sealed partial class GraphDocument
 
 	internal GraphNode ReplaceNode( GraphNode node, string kind )
 	{
-		if ( !CanReplace( node ) || NodeCatalog.Find( kind ) is not {} type || !type.Supports( Domain ) || !CanReplaceWith( node, type, ConnectedOutputs( node ) ) )
+		if ( !CanReplace( node ) || NodeCatalog.Find( kind ) is not {} type || !type.CanAddTo( this ) || !CanReplaceWith( node, type, ConnectedOutputs( node ) ) )
 			throw new ArgumentException( "Choose a compatible operation that keeps all connected sockets." );
 		var old = Describe( node );
 		var next = AddNode( kind, node.GroupId, node.Position );

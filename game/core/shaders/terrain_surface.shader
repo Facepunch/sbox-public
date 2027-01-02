@@ -15,7 +15,7 @@ public struct TerrainVaryings
 	float3 LocalPosition;
 }
 
-[Features( FeatureSet.None ), ClipDistances( 1 )]
+[Hide, Features( FeatureSet.None ), ClipDistances( 1 )]
 public struct Terrain : ISurface
 {
 	[Attribute( "D_GRID" ), Specialized] int TerrainGrid = 0;
@@ -25,20 +25,18 @@ public struct Terrain : ISurface
 
 	public SurfaceVertex BuildVertex( VertexInput v, VertexStageInput s, out Varyings varyings )
 	{
-		TerrainData terrain = TerrainInfo();
-		Texture2D heightMap = TerrainTexture( terrain.HeightMapTexture );
+		TerrainMaps terrain = TerrainInfo();
+		int2 twelfths = Terrain_MeshletTwelfths( v.PositionAndLod.xy, g_TerrainMeshlets[s.InstanceId] );
+		float3 local = float3( Terrain_TwelfthsToTexel( twelfths ) * terrain.UnitsPerTexel,
+			Terrain_LoadedSurfaceHeight( TerrainTexture( terrain.HeightTexture ), twelfths ) * terrain.HeightScale );
 
-		float lod;
-		float3 local = Terrain_ClipmapMeshlet( v.PositionAndLod.xy, g_TerrainMeshlets[s.InstanceId], heightMap, terrain.UnitsPerTexel, lod );
-		local.z *= terrain.HeightScale;
-
-		if ( TerrainGrid == 0 && TerrainVertexDisplacement && !TerrainShadowPass && terrain.ControlMapTexture != 0 )
-			local += TerrainDisplacement( local, terrain, heightMap );
+		if ( TerrainGrid == 0 && TerrainVertexDisplacement && !TerrainShadowPass && terrain.ControlTexture != 0 )
+			local += TerrainDisplacement( local, terrain );
 
 		// Every pass clips the heightmap edge. The grid variant skips painted holes.
 		float2 uv = TerrainLocalToUv( local.xy );
 		float keep = min( min( uv.x, 1.0 - uv.x ), min( uv.y, 1.0 - uv.y ) );
-		if ( TerrainGrid == 0 && TerrainHasHoles && terrain.ControlMapTexture != 0 && keep >= 0.0 )
+		if ( TerrainGrid == 0 && TerrainHasHoles && terrain.ControlTexture != 0 && keep >= 0.0 )
 		{
 			float4 holeWeights;
 			uint4 holeBits = TerrainGatherControlQuad( uv, holeWeights );
@@ -66,16 +64,17 @@ public struct Terrain : ISurface
 		float2 localDdx = i.VaryingsDdx.LocalPosition.xy;
 		float2 localDdy = i.VaryingsDdy.LocalPosition.xy;
 
+		float2 tiling = local + TerrainInfo().TilingOrigin;
 		TerrainSample p = TerrainSample::Init();
 		if ( TerrainGrid != 0 )
 		{
-			TerrainProcGrid( local, localDdx, localDdy, p.Albedo, p.Roughness );
+			TerrainProcGrid( tiling, localDdx, localDdy, p.Albedo, p.Roughness );
 		}
-		else if ( TerrainInfo().ControlMapTexture != 0 )
+		else if ( TerrainInfo().ControlTexture != 0 )
 		{
 			float4 weights;
 			uint4 bits = TerrainGatherControlQuad( uv, weights );
-			p = TerrainSplatControlQuad( local, localDdx, localDdy, bits, weights );
+			p = TerrainSplatControlQuad( tiling, localDdx, localDdy, bits, weights );
 		}
 
 		float3 tangentU, tangentV;

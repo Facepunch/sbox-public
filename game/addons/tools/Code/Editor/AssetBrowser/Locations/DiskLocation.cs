@@ -127,6 +127,7 @@ public record DiskLocation : LocalAssetBrowser.Location
 
 			if ( name.Equals( "config" ) ) continue;
 			if ( name.Equals( "obj" ) ) continue;
+			if ( IsSourceData( dir ) || HasOnlySourceData( dir ) ) continue;
 
 			// Hide obj/ folder in code directories
 			if ( Type is LocalAssetBrowser.LocationType.Code )
@@ -137,6 +138,21 @@ public record DiskLocation : LocalAssetBrowser.Location
 
 			yield return new DiskLocation( dir );
 		}
+	}
+
+	// The binary data of a resource goes where it goes, and can't be opened by itself
+	static bool IsSourceData( DirectoryInfo dir ) => dir.Name.Equals( "source", StringComparison.OrdinalIgnoreCase ) && dir.Parent is { } parent && IsDataFolder( parent.Name );
+
+	// What's baked for a scene is worth a look, but there isn't always any
+	static bool HasOnlySourceData( DirectoryInfo dir ) => IsDataFolder( dir.Name ) && dir.EnumerateFileSystemInfos().All( x => x is DirectoryInfo inside && IsSourceData( inside ) );
+
+	// hills_terrain_data is hills.terrain's, and hills_my.type_data is hills.my_type's
+	static bool IsDataFolder( string name )
+	{
+		if ( !name.EndsWith( "_data", StringComparison.OrdinalIgnoreCase ) ) return false;
+
+		name = name[..^"_data".Length];
+		return name.LastIndexOf( '_' ) is >= 0 and var i && AssetType.FromExtension( name[(i + 1)..].Replace( '.', '_' ).ToLowerInvariant() ) is { IsGameResource: true };
 	}
 
 	public override IEnumerable<FileInfo> GetFiles()

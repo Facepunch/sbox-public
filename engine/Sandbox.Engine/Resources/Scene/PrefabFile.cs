@@ -37,6 +37,11 @@ public partial class PrefabFile : GameResource
 
 	public override int ResourceVersion => 2;
 
+	// In memory the object has its binary data with it, as it's read at any time, like for a prefab that has this one in it.
+	// The file has it beside it, as a scene's does
+	protected override void OnJsonDeserialize( JsonObject node ) => BlobDataSerializer.MakeInline( node[nameof( RootObject )] );
+	protected override void OnJsonSerialize( JsonObject node ) => BlobDataSerializer.CaptureInline( node[nameof( RootObject )] );
+
 	/// <summary>
 	/// This is used as a reference
 	/// </summary>

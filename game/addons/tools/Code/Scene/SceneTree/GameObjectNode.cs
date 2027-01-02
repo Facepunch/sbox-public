@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using Editor.TerrainEditor;
+using System.Text;
 using static Editor.BaseItemWidget;
 namespace Editor;
 
@@ -865,8 +866,9 @@ partial class GameObjectNode : TreeNode<GameObject>
 			{
 				var createdObjects = new List<GameObject>();
 				var go = new GameObject( true, "Terrain" );
-				go.Components.Create<Terrain>();
+				var terrain = go.Components.Create<Terrain>();
 				PostCreate( go, parent );
+				NewTerrain.Create( terrain );
 				createdObjects.Add( go );
 			}
 		} );
@@ -941,8 +943,9 @@ partial class GameObjectNode : TreeNode<GameObject>
 				foreach ( var parent in parents )
 				{
 					var go = new GameObject( true, "Terrain" );
-					go.Components.Create<Terrain>();
+					var terrain = go.Components.Create<Terrain>();
 					PostCreate( go, parent );
+					NewTerrain.Create( terrain );
 					createdObjects.Add( go );
 				}
 				afterComplete?.Invoke( createdObjects );

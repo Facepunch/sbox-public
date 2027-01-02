@@ -5,7 +5,6 @@ namespace Editor;
 
 /// <summary>
 /// Custom control widget for editing ClutterEntry list in a grid layout.
-/// Similar to TerrainMaterialList.
 /// </summary>
 [CustomEditor( typeof( List<ClutterEntry> ), NamedEditor = "ClutterEntriesGrid" )]
 public class ClutterEntriesGridWidget : ControlWidget

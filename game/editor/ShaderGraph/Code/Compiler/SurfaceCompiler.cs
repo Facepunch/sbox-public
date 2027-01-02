@@ -299,7 +299,7 @@ internal sealed partial class SurfaceCompiler
 			WriteLightingHook( material, MaterialInputs.Light, "float3 Light( SurfaceOutput o, SurfaceInput<Varyings> i, LightSample light )" );
 			WriteLightingHook( material, MaterialInputs.Composite, "float4 Composite( float4 shaded, SurfaceOutput o, SurfaceInput<Varyings> i )" );
 		}
-		if ( Program != null && !Program.Finish( lit ) ) Program = null;
+		if ( Program != null && !Program.Finish( lit, blendMode ) ) Program = null;
 		WriteVertex( material );
 		body.Append( '}' );
 		WriteTextureFields();
@@ -323,6 +323,8 @@ internal sealed partial class SurfaceCompiler
 				header.AppendLine( "[TwoLobeSpecular]" );
 		}
 		if ( usesMeshColor ) header.AppendLine( "[Stream( Stream.Color )]" );
+		if ( usesPaintTint ) header.AppendLine( "[Stream( Stream.VertexPaintTint ), ShaderFlag( \"VertexPaintUIPickColor\" )]" );
+		if ( usesPaintBlend ) header.AppendLine( "[Stream( Stream.VertexPaintBlend ), ShaderFlag( \"VertexPaintUI4Layer\" )]" );
 		if ( ReadsFrameBuffer ) header.AppendLine( "[ShaderFlag( \"bWantsFBCopyTexture\" )]" );
 		if ( usesDerivatives ) header.AppendLine( "[ShaderFlag( \"ScreenDerivatives\" )]" );
 		if ( !preview && settings.Faces == RenderFace.Both ) header.AppendLine( "[TwoSided]" );
@@ -460,13 +462,14 @@ internal sealed partial class SurfaceCompiler
 	private void WriteVertex( GraphNode material )
 	{
 		var displaced = previewSocket == null && HasMaterialWire( material, "PositionOffset" );
-		if ( !displaced && objectSpaceVaryings == null ) return;
+		if ( !displaced && objectSpaceVaryings == null && !usesPaintTint ) return;
 		vertexStage = true;
 		BeginStage();
 		body.AppendLine( "    public void Vertex( inout WorldVertexInput i, inout Varyings varyings )" );
 		body.AppendLine( "    {" );
 		if ( objectSpaceVaryings != null )
 			foreach ( var field in objectSpaceVaryings ) body.AppendLine( $"        varyings.{field} = i.{field};" );
+		if ( usesPaintTint ) body.AppendLine( "        if ( varyings.PaintTint.a == 0 ) varyings.PaintTint = 1;" );
 		if ( displaced )
 		{
 			Program?.BeginVertex();
@@ -506,6 +509,8 @@ internal sealed partial class SurfaceCompiler
 			return InspectTexture( node, kind, TextureArgument( node, previewInput, this ) );
 
 		var definition = node == null ? null : NodeCatalog.Find( node.RequireKind() );
+		if ( definition?.TexturePort( wire.Source.Output ) is { ForwardAs: not null } forwarded )
+			return InspectTexture( node, forwarded.TextureKind, FunctionTexture( node, wire.Source.Output, forwarded.TextureKind, forwarded ) );
 		if ( definition?.TextureOutput( wire.Source.Output ) != null )
 			wire = new Wire( new( node.Id, "Result" ) );
 		PreviewChannel = definition?.PreviewChannel( wire.Source.Output ) ?? 0;

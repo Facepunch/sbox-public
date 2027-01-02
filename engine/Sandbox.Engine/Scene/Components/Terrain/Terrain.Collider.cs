@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+﻿using System.Runtime.InteropServices;
 
 namespace Sandbox;
 
@@ -56,8 +56,7 @@ public partial class Terrain
 		if ( Storage is null )
 			return transform;
 
-		var scale = Storage.TerrainSize / Storage.Resolution;
-		var offset = new Transform( new Vector3( 0.5f, 0.5f ) * scale, Rotation.From( 0, 90, 90 ) );
+		var offset = new Transform( MapOrigin + new Vector3( 0.5f, 0.5f ) * UnitsPerTexel, Rotation.From( 0, 90, 90 ) );
 		return transform.ToWorld( offset );
 	}
 
@@ -71,15 +70,11 @@ public partial class Terrain
 		if ( !EnableCollision )
 			yield break;
 
-		// Read once, so the shape and _shapeResolution agree with the arrays the length checks saw
 		var storage = Storage;
 		if ( storage is null )
 			yield break;
 
 		var resolution = storage.Resolution;
-		var heightMap = storage.HeightMap;
-		var controlMap = storage.ControlMap;
-
 		var sizeScale = storage.TerrainSize / resolution;
 		var heightScale = storage.TerrainHeight / ushort.MaxValue;
 
@@ -87,9 +82,9 @@ public partial class Terrain
 
 		_shapeResolution = resolution;
 		_shapeSource = CollisionSource;
-		if ( Physics is { IsValid: true } baked && targetBody._body is PhysicsBody3d body )
+		if ( Physics is { IsValid: true } baked )
 		{
-			_shape = body.AddHeightFieldShape( baked, resolution, sizeScale, heightScale, _surfaceIndices );
+			_shape = targetBody._body.AddHeightFieldShape( baked, resolution, sizeScale, heightScale, _surfaceIndices );
 			if ( _shape.IsValid() )
 			{
 				yield return _shape;
@@ -97,108 +92,94 @@ public partial class Terrain
 			}
 		}
 
-		// Extract base texture IDs from the compact format
-		var surfaceMap = ArrayPool<byte>.Shared.Rent( controlMap.Length );
-		try
-		{
-			// The pool can return extra capacity; only initialized entries belong to the heightfield.
-			var materials = surfaceMap.AsSpan( 0, controlMap.Length );
-			for ( int i = 0; i < materials.Length; i++ )
-			{
-				var material = new CompactTerrainMaterial( controlMap[i] );
-
-				// If marked as a hole, use 255
-				if ( material.IsHole )
-				{
-					materials[i] = 255;
-				}
-				else
-				{
-					// Use the base texture ID
-					materials[i] = material.BaseTextureId;
-				}
-			}
-
-			_shape = targetBody.AddHeightFieldShape( heightMap, materials, resolution, resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
-		}
-		finally
-		{
-			ArrayPool<byte>.Shared.Return( surfaceMap );
-		}
+		_shape = AddHeightField( targetBody, storage, resolution, sizeScale, heightScale );
 
 		// A body that can't hold a heightfield, such as a parent Rigidbody's, gives no shape
 		if ( _shape.IsValid() )
 			yield return _shape;
 	}
 
-	private unsafe void UpdateColliderHeights( int x, int y, int w, int h )
+	// What the collision has for a texel: its base material, or 255 for a hole
+	private static byte CollisionIndex( uint packed )
 	{
-		if ( !_shape.IsValid() )
-			return;
+		var material = new CompactTerrainMaterial( packed );
+		return material.IsHole ? (byte)255 : material.BaseTextureId;
+	}
 
-		if ( _shape?._shape is not PhysicsShape3d shape3d )
-			return;
+	// The shape copies what it's made from
+	private unsafe PhysicsShape AddHeightField( PhysicsBody body, TerrainStorage storage, int resolution, float sizeScale, float heightScale )
+	{
+		var whole = new RectInt( 0, 0, resolution, resolution );
+		storage.LevelGaps( whole );
+		var maps = storage.Source;
 
-		var storage = Storage;
-		if ( ColliderHeights( storage ) is not { } heightMap )
-			return;
-
-		fixed ( ushort* heights = &heightMap[0] )
+		int count = resolution * resolution;
+		ushort* heights = null;
+		byte* indices = null;
+		try
 		{
-			var sizeScale = storage.TerrainSize / _shapeResolution;
-			var heightScale = storage.TerrainHeight / ushort.MaxValue;
-
-			shape3d.native.UpdateHeightShape( (IntPtr)heights, IntPtr.Zero, x, y, w, h, sizeScale, heightScale );
+			heights = (ushort*)NativeMemory.Alloc( (nuint)count, sizeof( ushort ) );
+			indices = (byte*)NativeMemory.Alloc( (nuint)count );
+			maps.Heights.ReadMap( heights );
+			ReadCollisionIndices( maps.Control, whole, indices );
+			return body.AddHeightFieldShape( new ReadOnlySpan<ushort>( heights, count ), new ReadOnlySpan<byte>( indices, count ), resolution, resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
+		}
+		finally
+		{
+			NativeMemory.Free( heights );
+			NativeMemory.Free( indices );
 		}
 	}
 
-	internal bool CanUpdateCollider() => ColliderHeights( Storage ) is not null;
-
-	// Read once: the native update trusts the checked length, and a swap between reads would break it
-	ushort[] ColliderHeights( TerrainStorage storage )
+	private static unsafe void ReadCollisionIndices( TerrainMap<uint> control, RectInt region, byte* indices )
 	{
-		return storage?.HeightMap is { } heights && storage.Resolution == _shapeResolution && heights.Length >= (long)_shapeResolution * _shapeResolution ? heights : null;
+		// A lambda can't have a pointer
+		nint to = (nint)indices;
+		control.ForEachRow( region, ( first, texels ) =>
+		{
+			for ( int i = 0; i < texels.Length; i++ ) ((byte*)to)[first + i] = CollisionIndex( texels[i] );
+		} );
 	}
 
-	private unsafe void UpdateColliderMaterials( int x, int y, int w, int h )
+	internal bool CanUpdateCollider() => ColliderSource() is not null;
+
+	// The maps, if the shape was made from ones this big
+	private TerrainMapSource ColliderSource() => Storage is { } storage && storage.Resolution == _shapeResolution
+		&& storage.Source is var maps && Complete( maps.Heights ) && Complete( maps.Control ) ? maps : null;
+
+	private static bool Complete<T>( TerrainMap<T> map ) where T : unmanaged => map.Whole is null || map.Whole.Length >= (long)map.Resolution * map.Resolution;
+
+	private unsafe void UpdateCollider( SyncFlags flags, RectInt region )
 	{
-		if ( !_shape.IsValid() )
+		if ( !_shape.IsValid() || region.Width <= 0 || region.Height <= 0 )
 			return;
 
-		if ( _shape?._shape is not PhysicsShape3d shape3d )
+		if ( ColliderSource() is not { } maps )
 			return;
 
-		// Extract base texture IDs from the compact format for the specified region
-		var materials = new byte[w * h];
-
-		for ( int offsetY = 0; offsetY < h; offsetY++ )
+		int count = region.Width * region.Height;
+		ushort* heights = null;
+		byte* indices = null;
+		try
 		{
-			for ( int offsetX = 0; offsetX < w; offsetX++ )
+			if ( flags.HasFlag( SyncFlags.Height ) )
 			{
-				int sourceIndex = (x + offsetX) + (y + offsetY) * Storage.Resolution;
-				int destIndex = offsetX + offsetY * w;
-
-				var material = new CompactTerrainMaterial( Storage.ControlMap[sourceIndex] );
-
-				// If marked as a hole, use 255
-				if ( material.IsHole )
-				{
-					materials[destIndex] = 255;
-				}
-				else
-				{
-					// Use the base texture ID
-					materials[destIndex] = material.BaseTextureId;
-				}
+				heights = (ushort*)NativeMemory.Alloc( (nuint)count, sizeof( ushort ) );
+				maps.Heights.Read( region, heights );
 			}
+
+			if ( flags.HasFlag( SyncFlags.Control ) )
+			{
+				indices = (byte*)NativeMemory.Alloc( (nuint)count );
+				ReadCollisionIndices( maps.Control, region, indices );
+			}
+
+			_shape._shape.UpdateHeightShape( (IntPtr)heights, (IntPtr)indices, region.Left, region.Top, region.Width, region.Height, UnitsPerTexel, Storage.TerrainHeight / ushort.MaxValue );
 		}
-
-		fixed ( byte* pMaterials = materials )
+		finally
 		{
-			var sizeScale = Storage.TerrainSize / Storage.Resolution;
-			var heightScale = Storage.TerrainHeight / ushort.MaxValue;
-
-			shape3d.native.UpdateHeightShape( IntPtr.Zero, (IntPtr)pMaterials, x, y, w, h, sizeScale, heightScale );
+			NativeMemory.Free( heights );
+			NativeMemory.Free( indices );
 		}
 	}
 }

@@ -161,12 +161,11 @@ public partial class Surface : GameResource
 		props.UpdatePhysics( Friction, Elasticity, Density, RollingResistance, BounceThreshold );
 		props.m_AudioSurface = (int)AudioSurface;
 
-		if ( reload )
-		{
-			g_pPhysicsSystem.UpdateSurfaceProperties( props );
-		}
-
+		var previousIndex = Index;
 		RegisterSurface( props.m_nIndex, props.m_nameHash );
+
+		if ( reload )
+			PhysicsWorldInternal.OnSurfaceReloaded( this, previousIndex );
 	}
 
 	static readonly Surface _defaultSurface = new();

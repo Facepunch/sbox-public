@@ -93,7 +93,7 @@ class ClutterGenerationJob
 			}
 
 			var instances = Clutter.Scatterer.HasValue
-				? Clutter.Scatterer.Value.Scatter( Bounds, Clutter, seed, Parent.Scene, sceneBounds )
+				? Clutter.Scatterer.Value.ScatterUnder( Parent, Bounds, Clutter, seed, sceneBounds )
 				: null;
 
 			if ( LocalBounds.HasValue && VolumeTransform.HasValue )

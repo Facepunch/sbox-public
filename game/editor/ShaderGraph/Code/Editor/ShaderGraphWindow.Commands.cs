@@ -859,7 +859,7 @@ public sealed partial class ShaderGraphWindow
 				else EditorCookie.Set( ShortcutKey( slot ), assign.Name );
 			} );
 			option.Shortcut = (slot + 1).ToString();
-			option.Enabled = assign != null || (Current != null && node is { CanCreate: true } && node.Supports( Current.Document.Domain ));
+			option.Enabled = assign != null || (Current != null && node is { CanCreate: true } && node.CanAddTo( Current.Document ));
 		}
 		menu.AddSeparator();
 		menu.AddOption( "Reset Shortcuts", "restart_alt", () =>

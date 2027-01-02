@@ -113,7 +113,11 @@ internal sealed partial class GraphDocument
 	internal bool HasSurfaceSettings => CanCreateMaterial && Domain != NodeDomain.Sky;
 
 	public ShadingModel ShadingModel => Options.Shading ?? ShadingModel.Lit;
-	public BlendMode BlendMode => Options.Blend ?? BlendMode.Opaque;
+
+	// Keep the authored mode so removing the last Scene Color restores it, even after saving.
+	private int sceneColorCount;
+	internal bool RequiresTranslucency => sceneColorCount > 0 && assetDomain == AssetDomain.Surface && !IsSubgraph;
+	public BlendMode BlendMode => RequiresTranslucency ? BlendMode.Translucent : Options.Blend ?? BlendMode.Opaque;
 
 	public RenderFace RenderFace => Options.Faces ?? RenderFace.Dynamic;
 
@@ -125,6 +129,11 @@ internal sealed partial class GraphDocument
 		if ( shading.HasValue && !Enum.IsDefined( shading.Value ) ) throw new ArgumentOutOfRangeException( nameof(shading) );
 		if ( blend.HasValue && !Enum.IsDefined( blend.Value ) ) throw new ArgumentOutOfRangeException( nameof(blend) );
 		if ( faces.HasValue && !Enum.IsDefined( faces.Value ) ) throw new ArgumentOutOfRangeException( nameof(faces) );
+		if ( RequiresTranslucency && blend.HasValue )
+		{
+			if ( blend != BlendMode.Translucent ) throw new ArgumentException( "Scene Color requires a translucent surface." );
+			blend = null;
+		}
 		var nextShading = shading ?? ShadingModel;
 		var nextBlend = blend ?? BlendMode;
 		var enablesLighting = nextShading != ShadingModel.Unlit && nextShading != ShadingModel;

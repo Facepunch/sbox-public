@@ -76,14 +76,47 @@ public static class Application
 			// The cursor can only be put somewhere in a window
 			if ( (WidgetInput.ActiveWindow ?? WidgetInput.Hovered?.GetWindow())?.Host?.Native is not WidgetWindow window ) return;
 
-			var position = value - window.Position;
-			Sdl.WarpMouseInWindow( window.Handle, position.x, position.y );
-
-			// The system moves it when it gets round to it: read back now, the position may still be the old one, and the
-			// next frame's delta would be the move itself, backwards
-			_lastCursorPosition = value;
-			_lastMovePosition = value;
+			WarpCursor( window, value );
 		}
+	}
+
+	static void WarpCursor( WidgetWindow window, Vector2 desktop )
+	{
+		var position = desktop - window.Position;
+		Sdl.WarpMouseInWindow( window.Handle, position.x, position.y );
+
+		// The OS can still report the old position until the warp lands.
+		_lastCursorPosition = _lastMovePosition = desktop;
+	}
+
+	/// <summary>
+	/// Wrap the cursor inside a widget's margin in UI units. Returns true if a move was requested.
+	/// </summary>
+	public static bool WrapCursor( Widget widget, int margin )
+	{
+		if ( widget.GetWindow().Host?.Native is not WidgetWindow window ) return false;
+
+		// Use the window's scale even when the cursor has crossed onto another display.
+		var scale = window.PixelsToWindow( new Vector2( window.Scale ) );
+		var bounds = (widget.LocalRect.Shrink( margin ) + widget.WindowOffset) * scale + window.Position;
+		if ( CursorWrapTarget( UnscaledCursorPosition, bounds ) is not { } target ) return false;
+
+		WarpCursor( window, target );
+		return true;
+	}
+
+	internal static Vector2? CursorWrapTarget( Vector2 position, Rect bounds )
+	{
+		// Round inward so the cursor can't land outside and immediately wrap back.
+		var min = bounds.Ceiling().TopLeft;
+		var max = bounds.Floor().BottomRight;
+		if ( min.x >= max.x || min.y >= max.y ) return null;
+
+		static float Wrap( float value, float min, float max ) => value < min ? max : value > max ? min : value;
+		var target = new Vector2( Wrap( position.x, min.x, max.x ), Wrap( position.y, min.y, max.y ) );
+
+		if ( target == position || !ScreenUnits.ScreenAtDesktop( target ).Desktop.IsInside( target ) ) return null;
+		return target;
 	}
 
 	/// <summary>

@@ -33,6 +33,17 @@ native class CPhysicsData
 
 	CPhysSurfaceProperties GetSurfaceProperties( int index );
 
+	/// The bytes of a baked Box3D height field, null when there isn't one.
+	inline void* GetHeightField()
+	{
+		return self->m_pBackingData ? (void*)self->m_pBackingData->m_heightField.Get() : nullptr;
+	}
+
+	inline int GetHeightFieldSize()
+	{
+		return self->m_pBackingData ? self->m_pBackingData->m_heightField.Length() : 0;
+	}
+
 	inline int GetSurfacePropertiesCount()
 	{
 		return self->m_SurfaceProperties.Count();
@@ -175,6 +186,39 @@ native class RnHull_t
 	AABB_t GetBbox();
 	Vector3 GetVertex( int nVertex );
 
+	// The cooked arrays, for copying into a b3HullData. Null if they don't have an element for each vertex, edge or face.
+	int GetFaceCount();
+
+	[nogc]
+	inline void* GetVertices()
+	{
+		return self->m_Vertices.Base();
+	}
+
+	[nogc]
+	inline void* GetEdgeOrigins()
+	{
+		return self->m_EdgeOrigins.Count() == self->m_Vertices.Count() ? self->m_EdgeOrigins.Base() : nullptr;
+	}
+
+	[nogc]
+	inline void* GetEdges()
+	{
+		return self->m_Edges.Base();
+	}
+
+	[nogc]
+	inline void* GetFaces()
+	{
+		return self->m_Faces.Base();
+	}
+
+	[nogc]
+	inline void* GetPlanes()
+	{
+		return self->m_Planes.Count() == self->m_Faces.Count() ? self->m_Planes.Base() : nullptr;
+	}
+
 	inline void GetEdgeVertex( int edge, out Vector3 a, out Vector3 b )
 	{
 		const RnHalfEdge_t *pEdge = self->GetEdge( edge );
@@ -206,6 +250,36 @@ native class RnMesh_t
 	AABB_t GetBbox();
 
 	int GetMaterialCount();
+
+	// The cooked arrays, for copying into a b3MeshData. Null if they don't have an element for each triangle.
+	inline int GetNodeCount()
+	{
+		return self->m_Nodes.Count();
+	}
+
+	[nogc]
+	inline void* GetNodes()
+	{
+		return self->m_Nodes.Base();
+	}
+
+	[nogc]
+	inline void* GetVertices()
+	{
+		return self->m_Vertices.Base();
+	}
+
+	[nogc]
+	inline void* GetTriangles()
+	{
+		return self->m_Triangles.Base();
+	}
+
+	[nogc]
+	inline void* GetMaterials()
+	{
+		return self->m_Materials.Count() == self->m_Triangles.Count() ? self->m_Materials.Base() : nullptr;
+	}
 
 	/// The surface table index of one triangle, or 0 when every triangle shares a surface.
 	inline int GetTriangleMaterial( int triangle )

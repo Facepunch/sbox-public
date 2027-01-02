@@ -118,6 +118,9 @@ partial class MeshTool
 				EditorCookie.Set( "MeshTool.BackEdgeSelection", v );
 			} );
 
+		menu.AddSeparator();
+		menu.AddOption( "Overlay Appearance...", "palette", () =>
+			Preferences.EditorPreferencesWindow.OpenEditorPreferences().SwitchPage<Preferences.PageHammer>() );
 		menu.OpenAtCursor();
 	}
 

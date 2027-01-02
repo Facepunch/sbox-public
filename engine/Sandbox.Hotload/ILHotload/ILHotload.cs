@@ -430,19 +430,10 @@ public partial class ILHotload : IDisposable
 
 		asmDetours[source] = null;
 
-		//
-		// MonoMod caches assemblies / member infos by name, which breaks what
-		// we're trying to do if you swap different versions of the same assembly more than once.
-		//
-
-		ReplaceMonoModReflectionCache( source.Module.Assembly );
-
-		//
-		// Create a dynamic method to remove it from the new assembly
-		//
-
 		try
 		{
+			ReplaceMonoModReflectionCache( sourceAssembly );
+
 			using var dynamicMethodDef = new DynamicMethodDefinition( source );
 			using var replaceMethodDef = new DynamicMethodDefinition( replace );
 
@@ -474,9 +465,7 @@ public partial class ILHotload : IDisposable
 			//
 			// Trampoline and keep reference to the detour
 			//
-			var detour = DetourFactory.CreateDetour( source, dynamicMethod );
-
-			asmDetours[source] = detour;
+			asmDetours[source] = CreateDetour( source, dynamicMethod );
 		}
 		catch ( NotSupportedException e )
 		{
@@ -493,21 +482,6 @@ public partial class ILHotload : IDisposable
 
 		log.Trace( $"  success" );
 		return true;
-	}
-
-	private static void ReplaceMonoModReflectionCache( Assembly asm )
-	{
-		const BindingFlags bFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-
-		var assemblyCache = (Dictionary<string, WeakReference>)typeof( ReflectionHelper ).GetField( "AssemblyCache", bFlags )!.GetValue( null );
-		var assembliesCache = (Dictionary<string, WeakReference[]>)typeof( ReflectionHelper ).GetField( "AssembliesCache", bFlags )!.GetValue( null );
-		var resolveReflectionCache = (Dictionary<string, WeakReference>)typeof( ReflectionHelper ).GetField( "ResolveReflectionCache", bFlags )!.GetValue( null );
-
-		assemblyCache!.Clear();
-		assembliesCache!.Clear();
-		resolveReflectionCache!.Clear();
-
-		assemblyCache[asm.GetRuntimeHashedFullName()] = new WeakReference( asm );
 	}
 
 	private static MemberInfo ResolveMember( Module module, MemberReference memberRef )

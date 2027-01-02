@@ -37,9 +37,9 @@ internal static class VPhysWriter
 		}
 	}
 
-	internal static byte[] WriteHeightField( PhysicsShape3d shape )
+	internal static byte[] WriteHeightField( PhysicsShapeInternal shape )
 	{
-		var data = MeshGlue.SerializeHeightField( shape );
+		var data = shape.SerializeHeightField();
 		if ( data is not { Length: > 0 } )
 			throw new InvalidOperationException( "Could not serialize terrain collision." );
 

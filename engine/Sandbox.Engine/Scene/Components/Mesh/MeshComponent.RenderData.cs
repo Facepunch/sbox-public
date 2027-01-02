@@ -38,7 +38,10 @@ public sealed partial class MeshComponent
 		Subdivision = 4,
 
 		/// <summary>Draw topology edits without replacing the model or its collision until the tool finishes.</summary>
-		Preview = 8
+		Preview = 8,
+
+		/// <summary>Tint the visible faces of a selected mesh in the editor.</summary>
+		Selection = 16
 	}
 
 	[Hide, JsonIgnore]
@@ -59,6 +62,25 @@ public sealed partial class MeshComponent
 	}
 
 	public event Action EditorRenderDataChanged;
+
+	internal readonly record struct OverlayStyle( Color SelectionFill, Color Edges, Color Vertices,
+		int EdgeWidth, int VertexSize, float HiddenEdgeOpacity, float HiddenVertexOpacity )
+	{
+		internal static readonly OverlayStyle Default = new(
+			Color.Yellow.WithAlpha( 0.3f ), new( 0.3137f, 0.7843f, 1 ), new( 0.3137f, 0.7843f, 1 ),
+			2, 8, 0.2f, 0.4f );
+	}
+
+	internal static OverlayStyle Overlays { get; set; } = OverlayStyle.Default;
+
+	internal void RefreshEditorOverlays()
+	{
+		if ( _editorEdges is null && _editorVertices is null ) return;
+
+		_editorEdges?.MarkDirty();
+		_editorVertices?.MarkDirty();
+		UpdateEditorRenderState();
+	}
 
 	ToolRenderable _editorWireframe;
 	ToolRenderable _editorEdges;
@@ -115,7 +137,7 @@ public sealed partial class MeshComponent
 		}
 
 		_editorWireframe ??= new ToolRenderable( RenderEditorWireframe );
-		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Wireframe ) )
+		if ( (EditorRenderFlags & (MeshRenderFlags.Wireframe | MeshRenderFlags.Selection)) != 0 )
 			_editorEdges ??= new ToolRenderable( RenderEditorEdges );
 		else
 		{
@@ -176,10 +198,17 @@ public sealed partial class MeshComponent
 	{
 		context.Component = this;
 		context.Tag = "editor_overlay";
-		context.Color = new Color( 0.3137f, 0.7843f, 1, 1 );
 		context.IgnoreDepth = false;
+		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Selection ) )
+		{
+			context.Color = Overlays.SelectionFill;
+			_editorMesh.DrawSelection( context );
+		}
+
+		if ( !EditorRenderFlags.HasFlag( MeshRenderFlags.Wireframe ) ) return;
+		context.Color = Overlays.Edges;
 		context.RenderOrder = 1;
-		context.LineThickness = 2;
+		context.LineThickness = Overlays.EdgeWidth;
 		context.DrawIndexedLines( _editorMesh.VertexPositions, CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
 		if ( EditorRenderFlags.HasFlag( MeshRenderFlags.Subdivision ) )
 		{
@@ -187,7 +216,8 @@ public sealed partial class MeshComponent
 			context.Color = context.Color.WithAlpha( 0.55f );
 			_editorMesh.DrawSubdivisionGrid( context );
 		}
-		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.2f );
+		if ( Overlays.HiddenEdgeOpacity <= 0 ) return;
+		context.Color = Overlays.Edges.Darken( 0.3f ).WithAlpha( Overlays.HiddenEdgeOpacity );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 2;
 		context.LineThickness = 1;
@@ -213,13 +243,14 @@ public sealed partial class MeshComponent
 
 		context.Component = this;
 		context.Tag = "editor_overlay";
-		context.Color = new Color( 1, 1, 0.3f, 1 );
+		context.Color = Overlays.Vertices;
 		context.IgnoreDepth = false;
 		context.RenderOrder = 3;
-		context.DrawPoints( positions );
-		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.4f );
+		context.DrawPoints( positions, Overlays.VertexSize );
+		if ( Overlays.HiddenVertexOpacity <= 0 ) return;
+		context.Color = Overlays.Vertices.Darken( 0.3f ).WithAlpha( Overlays.HiddenVertexOpacity );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 4;
-		context.DrawPoints( positions );
+		context.DrawPoints( positions, Overlays.VertexSize );
 	}
 }

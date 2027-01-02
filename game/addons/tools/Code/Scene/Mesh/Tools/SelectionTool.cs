@@ -140,8 +140,22 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 		return default;
 	}
 
+	bool _duplicated;
+	internal bool DuplicateOnDrag { get; private set; }
+
 	public void StartDrag()
 	{
+		if ( !DragStarted )
+			_duplicated = Gizmo.IsShiftPressed;
+		BeginDrag( _duplicated );
+	}
+
+	// Numeric edits adjust the current copy. Repeat makes another copy.
+	internal void StartAdjustment( bool repeat ) => BeginDrag( repeat && _duplicated );
+
+	void BeginDrag( bool duplicate )
+	{
+		DuplicateOnDrag = duplicate;
 		if ( !DragStarted )
 			Pivot.BeginDrag();
 
@@ -311,6 +325,9 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 {
+	[Shortcut( "mesh.lasso-select", "", typeof( SceneViewWidget ) )]
+	void LassoSelect() { }
+
 	[Shortcut( "mesh.project-mesh", "", typeof( SceneViewWidget ) )]
 	void ProjectMesh() => ProjectMeshTool.Open( tool );
 
@@ -401,6 +418,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 	private readonly HashSet<MeshComponent> _overlayComponents = [];
 	private bool _overlaySelectionDirty = true;
 	private SelectionSystem _overlaySelectionSource;
+	private MeshOverlaySettings _overlayStyle;
 	private ToolRenderable _selectedRenderable;
 	private ToolRenderable _hashRenderable;
 	private readonly List<Vector3> _selectedPoints = [];
@@ -461,6 +479,13 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 	protected void UpdateSelectionRenderable( SceneWorld world )
 	{
 		UpdateOverlaySelection();
+		if ( !ReferenceEquals( _overlayStyle, EditorPreferences.MeshOverlays ) )
+		{
+			_overlayStyle = EditorPreferences.MeshOverlays;
+			_selectedRenderable?.MarkDirty();
+			_hashRenderable?.MarkDirty();
+		}
+
 		_selectedRenderable ??= new ToolRenderable( RenderSelection );
 		_selectedRenderable.Update( world );
 	}
@@ -507,13 +532,14 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 	protected virtual void RenderSelection( ToolRenderContext context )
 	{
+		var style = EditorPreferences.MeshOverlays;
 		context.RenderOrder = 10;
-		context.Color = Color.White;
-		context.DrawPoints( CollectionsMarshal.AsSpan( _selectedPoints ) );
-		context.Color = Color.Yellow;
-		context.LineThickness = 4;
+		context.Color = style.SelectedVertices;
+		context.DrawPoints( CollectionsMarshal.AsSpan( _selectedPoints ), style.SelectedVertexSize );
+		context.Color = style.SelectedEdges;
+		context.LineThickness = style.HighlightWidth;
 		context.DrawLines( CollectionsMarshal.AsSpan( _selectedEdges ) );
-		context.LineThickness = 2;
+		context.LineThickness = style.HighlightWidth * 0.5f;
 		context.DrawLines( CollectionsMarshal.AsSpan( _selectedOpenEdges ) );
 	}
 
@@ -522,7 +548,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		_hashPositions.Clear();
 		foreach ( var marks in _selectedHashMarks )
 			marks.AddPositions( context.View, _hashPositions );
-		context.Color = Color.Yellow;
+		context.Color = EditorPreferences.MeshOverlays.SelectedEdges;
 		context.RenderOrder = 10;
 		context.DrawScreenLines( CollectionsMarshal.AsSpan( _hashPositions ) );
 	}
@@ -1635,6 +1661,8 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 	//All the meshtools want the lasso selection mode
 	public override bool HasLassoSelectionMode() => true;
+
+	internal override bool WantsLasso => base.WantsLasso || EditorShortcuts.IsDown( "mesh.lasso-select" );
 
 	public override bool HasBoxSelectionMode() => true;
 

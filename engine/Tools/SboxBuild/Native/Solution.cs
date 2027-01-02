@@ -42,6 +42,7 @@ public static class Solution
 		var content = xml.ToString();
 		if ( File.Exists( file ) && File.ReadAllText( file ) == content ) return;
 
+		Directory.CreateDirectory( Paths.SrcDir );
 		File.WriteAllText( file, content, new UTF8Encoding( false ) );
 	}
 

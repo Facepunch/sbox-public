@@ -94,6 +94,7 @@ and line), `console_command`.
 **`graph`** — use `shadergraph_create` with `domain` set to `Surface`, `Sky` or `PostProcess`.
 Use `shadergraph_inspect` for the current revision. Duplicating a local group links its contents.
 `shadergraph_set_slang` accepts a named function with optional quoted includes above it.
+Return `bool`, `float` through `float4` or `int` through `int3`, or use `void` with named `out` parameters of those types.
 When creating a function or adding an input, choose Float (default, width 1-4), Int (1-3) or Bool (1).
 Declare texture inputs in the editor. `shadergraph_add_function_output` inherits the source type
 when you omit `width` and `kind`. Always omit both for texture sources.

@@ -3542,6 +3542,7 @@ int TextureDimensionsCubeArray(TextureCubeArray tex,int nMipLevel){...}
 #include "sbox/descriptor_sets.slangh"
 #endif
 == sbox/terrain/clipmap.slangh
+#include "sbox/terrain/maps.slangh"
 float2 roundToIncrement(float2 value,float increment){...}
 struct TerrainMeshlet{
   float2 BlockOffset;
@@ -3557,11 +3558,18 @@ float g_flClipMorphEndCells<Attribute("ClipMorphEndCells");
 float2 g_vClipCameraLocal<Attribute("TerrainCameraLocal");
 >;
 float Terrain_SampleHeightLattice(Texture2D tHeightMap,float2 localXY,float latticeStep,float texSizeUnits){...}
+float Terrain_CellHeight(Texture2D tHeightMap,int2 cell,float2 f,int2 last){...}
+float Terrain_SurfaceHeight(Texture2D tHeightMap,int2 twelfths){...}
+float Terrain_LoadedSurfaceHeight(Texture2D tHeight,int2 twelfths){...}
+int Terrain_EdgeSpacing(uint coarser,uint plain,int cell,int neighbourDensity){...}
+int2 Terrain_MeshletTwelfths(float2 blockLocal,TerrainMeshlet meshlet){...}
+float2 Terrain_TwelfthsToTexel(int2 twelfths){...}
 float3 Terrain_ClipmapMeshlet(float2 blockLocal,TerrainMeshlet meshlet,Texture2D tHeightMap,float unitsPerTexel,out float outLod){...}
 == sbox/terrain/common.slangh
 #ifndef TERRAIN_H
 #define TERRAIN_H
 #include "sbox/classes/bindless.slangh"
+#include "sbox/terrain/maps.slangh"
 #include "sbox/terrain/splat_format.slangh"
 #if PROGRAM == VFX_PROGRAM_PS
 #include "sbox/pixel_material.slangh"
@@ -3615,13 +3623,14 @@ Material Terrain_SplatControlQuad(float2 localPos,float2 localDdx,float2 localDd
 float Terrain_HeightBlendWeight(float t,float baseHeight,float overlayHeight,float sharpness){...}
 struct Terrain{
   static int Count(){...}
+  static TerrainMaps Maps(){...}
   static TerrainStruct Get(){...}
   static Texture2D GetHeightMap(){...}
   static Texture2D GetControlMap(){...}
   static Texture2D<uint>GetControlBits(){...}
   static int2 ControlMapSize(){...}
-  static uint LoadControl(float2 uv){...}
   static Texture2D GetNormalMap(){...}
+  static uint LoadControl(float2 uv){...}
   static float3 SampleNormal(float2 uv){...}
   static float3 NormalBasis(float2 uv,out float3 tangentU,out float3 tangentV){...}
   static float3 WorldToLocal(float3 worldPos){...}
@@ -3656,6 +3665,46 @@ void Terrain_ProcGrid(in float2 p,out float3 albedo,out float roughness){...}
 float4 Terrain_Debug(uint nDebugView,uint lodLevel,float2 uv){...}
 float4 Terrain_WireframeColor(uint lodLevel){...}
 #endif
+#endif
+== sbox/terrain/maps.slangh
+#ifndef TERRAIN_MAPS_H
+#define TERRAIN_MAPS_H
+struct TerrainMaps{
+  float4x4 Transform;
+  float4x4 TransformInv;
+  int HeightTexture;
+  int ControlTexture;
+  int NormalTexture;
+  int Sampler;
+  float UnitsPerTexel;
+  float HeightScale;
+  int HeightBlending;
+  float HeightBlendSharpness;
+  int Resolution;
+  int HeightTextureSize;
+  int SurfaceTextureSize;
+  int PagesPerSide;
+  int HeightPages;
+  int SurfacePages;
+  int2 Unused;
+};
+StructuredBuffer<TerrainMaps>g_TerrainMaps<Attribute("TerrainMaps");
+>;
+StructuredBuffer<uint>g_TerrainPages<Attribute("TerrainPages");
+>;
+struct TerrainPage{
+  int Level;
+  int2 Offset;
+  float2 ToTexture(float2 texel){...}
+};
+TerrainPage Terrain_FindPage(int first,int2 texel){...}
+TerrainPage Terrain_HeightPage(int2 texel){...}
+TerrainPage Terrain_SurfacePage(int2 texel){...}
+float2 Terrain_MapTexel(float2 uv){...}
+float2 Terrain_SurfaceUv(float2 uv){...}
+float2 Terrain_HeightUv(float2 uv){...}
+float2 Terrain_ControlCorner(float2 uv,out float4 weights){...}
+int2 Terrain_ControlTexel(float2 uv){...}
 #endif
 == sbox/terrain/splat.slangh
 #ifndef TERRAIN_SPLAT_H

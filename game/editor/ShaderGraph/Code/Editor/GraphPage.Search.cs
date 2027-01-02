@@ -25,7 +25,7 @@ internal sealed partial class GraphPage
 
 	internal void QuickAdd( NodeDefinition type )
 	{
-		if ( view.IsEditing || type is not { CanCreate: true } || !type.Supports( document.Domain ) ) return;
+		if ( view.IsEditing || type is not { CanCreate: true } || !type.CanAddTo( document ) ) return;
 		Run( () => Insert( "Add " + type.DisplayName, () => document.AddNode( type.Name, level, InsertionPoint( true ) ) ) );
 	}
 

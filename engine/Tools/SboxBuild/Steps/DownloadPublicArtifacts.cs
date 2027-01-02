@@ -194,6 +194,7 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		Log.Detail( $"Restoring public artifacts for {platform}." );
 
 		BuildDisplay.Status( "Checking local artifacts" );
+		var changedModules = ChangedModules( manifest.Commit );
 		var checking = Task.Run( () => Parallel.ForEach( manifest.Files, new ParallelOptions { MaxDegreeOfParallelism = 4 }, entry =>
 		{
 			try
@@ -236,6 +237,14 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 				}
 
 				// Changed since this restore wrote it
+				if ( known is not null && changedModules.TryGetValue( artifactPath, out var module ) && IsChanged( destination, known ) )
+				{
+					progress.Messages.Enqueue( (true, $"Kept your build of {artifactPath}, because {module} has changes. Run build-native again if a pull changed it.") );
+					newState[entry.Path] = known;
+					Interlocked.Increment( ref skippedCount );
+					return;
+				}
+
 				if ( known is not null && IsCompiledShader( artifactPath, destination, known ) )
 				{
 					newState[entry.Path] = known;
@@ -661,8 +670,45 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		if ( !artifactPath.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) )
 			return false;
 
+		return IsChanged( destination, known );
+	}
+
+	/// <summary>Whether the file is there, and isn't as a restore left it.</summary>
+	private static bool IsChanged( string destination, ArtifactStateEntry known )
+	{
 		var info = new FileInfo( destination );
 		return info.Exists && (known is null || info.Length != known.Size || info.LastWriteTimeUtc.Ticks != known.ModifiedTicks);
+	}
+
+	/// <summary>
+	/// The native binaries a public checkout can build for itself whose sources differ here from <paramref name="commit"/>,
+	/// which the published ones were built from, each with its source folder. A build of one is the contributor's work, so it
+	/// stays. One with the same sources is worth nothing over the published binary.
+	/// </summary>
+	private static Dictionary<string, string> ChangedModules( string commit )
+	{
+		var changed = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		if ( !Build.IsPublicSourceDistribution() )
+			return changed;
+
+		foreach ( var module in Registry.Load( new Options { Platform = NativePlatform.Current.Name } ).Where( m => m.Public ) )
+		{
+			var platform = NativePlatform.Current;
+			var source = module.Dir["../".Length..];
+			var differs = false;
+
+			// Against the working tree, since the build is of that. New files aren't in a diff until they're added.
+			var compared = Utility.RunProcess( "git", $"diff --name-only --no-ext-diff {commit} -- {source}", onDataReceived: Differs )
+				&& Utility.RunProcess( "git", $"ls-files --others --exclude-standard -- {source}", onDataReceived: Differs );
+
+			// Can't tell: better a binary the contributor has to delete than one they've lost
+			if ( differs || !compared )
+				changed[$"{platform.OutputDir( module )}/{platform.OutputFile( module )}"["../".Length..]] = source;
+
+			void Differs( object _, DataReceivedEventArgs e ) => differs |= !string.IsNullOrWhiteSpace( e.Data );
+		}
+
+		return changed;
 	}
 
 	private static ArtifactStateEntry Snapshot( ArtifactFileInfo entry, string destination )

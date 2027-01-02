@@ -82,4 +82,26 @@ public class NativeReturnTests
 		Assert.AreEqual( "global::Sandbox.InteropData", method.Return.DelegateType( Side.Managed, Dir.Incoming ) );
 		Assert.AreEqual( inputType, method.Parameters[0].ManagedType );
 	}
+
+	/// <summary>
+	/// Every owned output is taken, and so released, even when taking another one throws.
+	/// </summary>
+	[TestMethod]
+	public void EachOwnedOutputIsTakenWhenAnotherFails()
+	{
+		var definition = new Definition();
+		var native = Class.Parse( true, true, "class", "NativeOutputs" );
+		var method = Function.Parse( "void Get( out float[] positions, out uint[] indices );" );
+		native.Functions.Add( method );
+		definition.Classes.Add( native );
+
+		TypeResolver.Resolve( definition );
+
+		var call = "Get();";
+		foreach ( var parameter in method.Parameters )
+			call = parameter.WrapFunctionCall( call, Side.Managed );
+
+		var inner = "global::Sandbox.InteropData _out_positions = default; try { Get(); } finally { positions = _out_positions.TakeArray<float>(); }";
+		Assert.AreEqual( $"global::Sandbox.InteropData _out_indices = default; try {{ {inner} }} finally {{ indices = _out_indices.TakeArray<uint>(); }}", call );
+	}
 }

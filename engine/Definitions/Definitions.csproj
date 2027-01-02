@@ -4,6 +4,7 @@
 		<VersionPrefix>1.0.1</VersionPrefix>
 		<TargetFramework>net11.0</TargetFramework>
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<IsPublishable>false</IsPublishable>
 	</PropertyGroup>
 

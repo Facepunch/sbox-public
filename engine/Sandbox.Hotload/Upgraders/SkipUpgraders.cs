@@ -116,13 +116,9 @@ namespace Sandbox.Upgraders
 			SkipUpgrader = GetUpgrader<SkipUpgrader>();
 		}
 
-		protected override void OnHotloadStart()
-		{
-			SkippedTypeList.Clear();
-		}
-
 		protected override void OnClearCache()
 		{
+			SkippedTypeList.Clear();
 			AllFieldsSkippableCache.Clear();
 		}
 

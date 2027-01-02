@@ -1,0 +1,27 @@
+#ifndef OUTPUT_DITHER_H
+#define OUTPUT_DITHER_H
+
+int OutputDitherFrame < Attribute( "OutputDitherFrame" ); Default( -1 ); >;
+
+float OutputDither( float2 vPositionSs )
+{
+	if ( OutputDitherFrame < 0 ) return 0.0f;
+
+	// Interleaved gradient noise
+	float2 vPixel = floor( vPositionSs ) + 5.588238f * OutputDitherFrame;
+	float flNoise = frac( 52.9829189f * frac( dot( vPixel, float2( 0.06711056f, 0.00583715f ) ) ) );
+
+	// Just under half a step, so black and white don't move
+	return ( flNoise - 0.5f ) * ( 0.99f / 255.0f );
+}
+
+float3 OutputDitherOver( float2 vPositionSs, float4 vColor )
+{
+	// The source is clamped before it blends, so more noise than its colour would brighten what's under it
+	float3 vAmount = vColor.a < 1.0f ? saturate( vColor.rgb * 510.0f ) : 1.0f;
+
+	// Swapped, so it's not the noise the camera under it got
+	return OutputDither( vPositionSs.yx ) * vAmount;
+}
+
+#endif // OUTPUT_DITHER_H

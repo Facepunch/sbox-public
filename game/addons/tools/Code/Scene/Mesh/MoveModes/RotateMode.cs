@@ -28,7 +28,7 @@ public sealed class RotateMode : MoveMode
 		var delta = Rotation.FromAxis( _lastDrag.Axis, value.HasValue ? angle - _lastDrag.Angle : angle );
 		if ( delta == Rotation.Identity ) return;
 
-		tool.StartDrag();
+		tool.StartAdjustment( !value.HasValue );
 		tool.Rotate( _lastOrigin, _lastBasis, delta );
 		_lastDrag.Angle = angle;
 	}

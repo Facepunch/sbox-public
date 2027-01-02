@@ -264,24 +264,24 @@ public partial class SceneViewWidget : Widget
 				}
 			case ViewportLayoutMode.Four:
 				{
-					var verticalA = new LinkableSplitter( Orientation.Vertical, this );
-					verticalA.AddWidget( CreateViewport() );
-					verticalA.AddWidget( CreateViewport() );
-					_splitters.Add( verticalA );
+					var quad = viewportLayout.Add( new Widget( this ) { Layout = Layout.Column() } );
+					var columns = new LinkableSplitter( Orientation.Horizontal, quad );
+					quad.Layout.Add( columns );
 
-					var verticalB = new LinkableSplitter( Orientation.Vertical, this );
-					verticalB.AddWidget( CreateViewport() );
-					verticalB.AddWidget( CreateViewport() );
-					_splitters.Add( verticalB );
+					var left = new LinkableSplitter( Orientation.Vertical, this );
+					left.AddWidget( CreateViewport() );
+					var bottomLeft = CreateViewport();
+					left.AddWidget( bottomLeft );
 
-					var horizontal = new LinkableSplitter( Orientation.Horizontal, this );
-					horizontal.AddWidget( verticalA );
-					horizontal.AddWidget( verticalB );
-					_splitters.Add( horizontal );
-					viewportLayout.Add( horizontal );
+					var right = new LinkableSplitter( Orientation.Vertical, this );
+					right.AddWidget( CreateViewport() );
+					right.AddWidget( CreateViewport() );
 
-					verticalA.LinkWith( verticalB );
-					verticalB.LinkWith( verticalA );
+					columns.AddWidget( left );
+					columns.AddWidget( right );
+					left.LinkWith( right );
+					_splitters.AddRange( [left, right, columns] );
+					_ = new QuadViewHandle( columns, left, right, bottomLeft );
 
 					break;
 				}

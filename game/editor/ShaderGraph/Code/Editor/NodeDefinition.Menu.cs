@@ -93,8 +93,14 @@ internal sealed partial record NodeDefinition
 			var target = document.FindNode( node );
 			if ( document.InputTextureKind( target, socket ) is {} texture )
 			{
-				port = "Texture";
-				return TextureOutput( port ) == texture;
+				foreach ( var output in Outputs )
+				{
+					if ( Name != "Reroute" && TextureOutput( output ) != texture ) continue;
+					port = output;
+					return true;
+				}
+				port = null;
+				return false;
 			}
 			var limit = document.WidthLimit( target, socket );
 			bool vertex = (PixelOnly || PixelOutputs != null) && document.FeedsVertex( node, socket );

@@ -1,0 +1,266 @@
+@import "editor.scss";
+
+// The terrain tool's sidebar, as tall as it needs to be
+.editor-window.terrain-panel
+{
+	flex-direction: column;
+	height: auto;
+	border: 0;
+	padding: 8px;
+	gap: 8px;
+	background-color: $surface;
+
+	> * { flex-shrink: 0; }
+	.hidden { display: none; }
+
+	> .title
+	{
+		align-items: center;
+		gap: 6px;
+		font-weight: 600;
+		> .iconpanel { font-size: 16px; color: $text-muted; }
+	}
+
+	ControlSheet > .body { overflow: visible; flex-grow: 0; flex-shrink: 0; }
+	ControlSheet .controlgroup { padding: 0; }
+	ControlSheetRow > .left { width: 112px; padding: 0; }
+	ControlSheetRow.wide { flex-direction: row; }
+	ControlSheetRow.wide > .left { width: 64px; }
+	ControlSheetRow.wide > .right { flex-basis: 0px; }
+
+	> .whole { justify-content: center; }
+}
+
+.terrain-panel .brushes
+{
+	flex-wrap: wrap;
+	gap: 4px;
+
+	> .brush
+	{
+		width: 28px;
+		height: 28px;
+		padding: 2px;
+		background-color: $control;
+		border: 1px solid $control;
+		cursor: pointer;
+		pointer-events: all;
+
+		&:hover { border-color: $line; }
+		&.selected { border-color: $text; }
+
+		> .shape { width: 100%; height: 100%; background-size: contain; background-position: center; background-repeat: no-repeat; }
+	}
+}
+
+.terrain-panel .buttons
+{
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.material-grid
+{
+	flex-direction: column;
+	gap: 6px;
+
+	> .cells
+	{
+		flex-wrap: wrap;
+		gap: 4px;
+		min-height: 72px;
+		padding: 4px;
+		background-color: $control;
+		border: 1px solid $control;
+		pointer-events: all;
+
+		> .hint { width: 100%; justify-content: center; align-self: center; text-align: center; color: $text-faint; }
+	}
+
+	&.drop-target > .cells { border-color: $text-muted; }
+
+	.cell
+	{
+		position: relative;
+		flex-direction: column;
+		width: 66px;
+		padding: 2px;
+		gap: 2px;
+		border: 1px solid transparent;
+		cursor: pointer;
+		pointer-events: all;
+
+		&:hover { background-color: $raised-hover; }
+		&.selected { border-color: $text; }
+		&.dragging { opacity: 0.4; }
+		&.drop-before { border-left-color: $text; border-left-width: 3px; }
+		&.drop-after { border-right-color: $text; border-right-width: 3px; }
+
+		> .thumb
+		{
+			width: 100%;
+			aspect-ratio: 1;
+			align-items: center;
+			justify-content: center;
+			background-size: cover;
+			background-position: center;
+			background-color: $raised;
+			.missing { font-size: 20px; color: $danger; }
+		}
+
+		> .name { width: 100%; font-size: 10px; color: $text-muted; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		&.selected > .name { color: $text; }
+	}
+}
+
+.terrain-panel .resolution
+{
+	flex-direction: column;
+	gap: 4px;
+	pointer-events: all;
+	> label { color: $text-muted; }
+	> .dropdown { width: 100%; }
+}
+
+.terrain-panel .facts
+{
+	flex-direction: column;
+	gap: 4px;
+
+	> .row { justify-content: space-between; }
+	.name { color: $text-muted; }
+}
+
+.terrain-panel .hints
+{
+	flex-direction: column;
+	gap: 2px;
+	padding-top: 8px;
+	border-top: 1px solid $line;
+	font-size: 11px;
+	color: $text-faint;
+
+	> .row { justify-content: space-between; }
+	.keys { color: $text-muted; }
+}
+
+.terrain-window
+{
+	flex-direction: column;
+
+	> .body
+	{
+		flex: 1;
+		min-height: 0;
+		padding: 12px;
+		gap: 12px;
+		background-color: $surface;
+	}
+
+	.preview
+	{
+		width: 256px;
+		height: 256px;
+		flex-shrink: 0;
+		background-color: $control;
+		background-size: contain;
+		background-position: center;
+		background-repeat: no-repeat;
+	}
+
+	.left { flex-shrink: 0; flex-direction: column; align-items: flex-start; gap: 8px; }
+
+	.side { flex: 1; min-width: 0; flex-direction: column; gap: 8px; }
+
+	.file
+	{
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
+		> .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	}
+
+	.found { flex-shrink: 0; color: $text-muted; white-space: normal; }
+
+	.hidden { display: none; }
+
+	ControlSheet > .body { overflow: visible; }
+	ControlSheet .controlgroup { padding: 0; }
+	ControlSheetRow > .left { width: 116px; padding: 0; }
+	.controlgroup > .header > .lead { width: 104px; }
+	.controlgroup > .header { padding: 0; }
+
+	.images
+	{
+		flex: 1;
+		flex-direction: column;
+		gap: 8px;
+		overflow-y: auto;
+	}
+
+	.image
+	{
+		flex-shrink: 0;
+		gap: 10px;
+
+		> .thumb { width: 72px; height: 72px; flex-shrink: 0; background-color: $control; background-size: contain; }
+		> .detail { flex: 1; min-width: 0; flex-direction: column; gap: 6px; }
+		.problem { color: $danger; }
+	}
+
+	.channels { gap: 8px; }
+
+	.channel
+	{
+		flex: 1;
+		flex-basis: 0;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+		font-size: 11px;
+		color: $text-muted;
+		.dropdown { width: 100%; }
+	}
+
+	.presets
+	{
+		flex-shrink: 0;
+		gap: 2px;
+
+		> .cell
+		{
+			flex: 1;
+			flex-basis: 0;
+			flex-direction: column;
+			padding: 2px;
+			gap: 2px;
+			border: 1px solid transparent;
+			cursor: pointer;
+			pointer-events: all;
+
+			&:hover { background-color: $raised-hover; }
+			&.selected { border-color: $text; }
+
+			> .thumb { width: 100%; aspect-ratio: 1; background-size: cover; background-color: $control; }
+			> .name { font-size: 11px; color: $text-muted; }
+			&.selected > .name { color: $text; }
+		}
+	}
+
+	&.paint > .body { flex-direction: column; }
+
+	// Three to a row, to fit their materials' names
+	&.generate .channels { flex-wrap: wrap; }
+	&.generate .channel { flex-basis: 30%; }
+	.add { align-self: flex-start; flex-shrink: 0; }
+
+	> .footer
+	{
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 12px;
+		border-top: 1px solid $line;
+		> .status { flex: 1; min-width: 0; color: $text-muted; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	}
+}

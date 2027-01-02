@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Sandbox;
 
 namespace SceneTests;
@@ -25,12 +26,7 @@ public class TerrainLodTest
 		return heights;
 	}
 
-	static float Corner( ushort[] heights, int resolution, int x, int y )
-	{
-		int x0 = Math.Clamp( x - 1, 0, resolution - 1 ), x1 = Math.Clamp( x, 0, resolution - 1 );
-		int y0 = Math.Clamp( y - 1, 0, resolution - 1 ), y1 = Math.Clamp( y, 0, resolution - 1 );
-		return (heights[y0 * resolution + x0] + heights[y0 * resolution + x1] + heights[y1 * resolution + x0] + heights[y1 * resolution + x1]) * 0.25f;
-	}
+	static float Height( ushort[] heights, int resolution, int x, int y ) => heights[Math.Min( y, resolution - 1 ) * resolution + Math.Min( x, resolution - 1 )];
 
 	/// <summary>
 	/// A node's error holds every full-detail vertex's distance from the node's own triangles. An error below the truth
@@ -46,7 +42,7 @@ public class TerrainLodTest
 			for ( int i = 0; i < heights.Length; i++ )
 				heights[i] = (ushort)(32000 + (i % resolution % 2 == 0 ? 900 : -900) * (i % resolution));
 
-		var tree = TerrainLodTree.Build( heights, resolution );
+		var tree = TerrainLodTree.Build( new( heights, resolution ) );
 		var tiles = TerrainHeightBounds.TileCounts( resolution );
 
 		for ( int level = 1; level < tiles.Length; level++ )
@@ -62,15 +58,15 @@ public class TerrainLodTest
 					{
 						for ( int x = ox; x <= Math.Min( ox + Cells * step, resolution ); x++ )
 						{
-							// The node's triangle under (x, y): its quad split along the x0y0 - x1y1 diagonal
-							float C( int cx, int cy ) => Corner( heights, resolution, ox + cx * step, oy + cy * step );
+							// The node's triangle under (x, y): its quad split along the x1y0 - x0y1 diagonal
+							float C( int cx, int cy ) => Height( heights, resolution, ox + cx * step, oy + cy * step );
 							int qx = Math.Min( (x - ox) / step, Cells - 1 ), qy = Math.Min( (y - oy) / step, Cells - 1 );
 							float fx = (x - ox - qx * step) / (float)step, fy = (y - oy - qy * step) / (float)step;
-							float surface = fx >= fy
-								? C( qx, qy ) + (C( qx + 1, qy ) - C( qx, qy )) * fx + (C( qx + 1, qy + 1 ) - C( qx + 1, qy )) * fy
-								: C( qx, qy ) + (C( qx, qy + 1 ) - C( qx, qy )) * fy + (C( qx + 1, qy + 1 ) - C( qx, qy + 1 )) * fx;
+							float surface = fx + fy <= 1
+								? C( qx, qy ) + (C( qx + 1, qy ) - C( qx, qy )) * fx + (C( qx, qy + 1 ) - C( qx, qy )) * fy
+								: C( qx + 1, qy + 1 ) + (C( qx, qy + 1 ) - C( qx + 1, qy + 1 )) * (1 - fx) + (C( qx + 1, qy ) - C( qx + 1, qy + 1 )) * (1 - fy);
 
-							worst = MathF.Max( worst, MathF.Abs( Corner( heights, resolution, x, y ) - surface ) );
+							worst = MathF.Max( worst, MathF.Abs( Height( heights, resolution, x, y ) - surface ) );
 						}
 					}
 
@@ -126,8 +122,8 @@ public class TerrainLodTest
 			for ( int i = 0; i < 12; i++ )
 				heights[random.Next( resolution ) * resolution + random.Next( resolution )] = 65535;
 
-		var bounds = TerrainHeightBounds.Build( heights, resolution );
-		var tree = TerrainLodTree.Build( heights, resolution );
+		var bounds = TerrainHeightBounds.Build( new( heights, resolution ) );
+		var tree = TerrainLodTree.Build( new( heights, resolution ) );
 		var tiles = TerrainHeightBounds.TileCounts( resolution );
 		var selection = new TerrainLodSelection();
 		int maxLevel = 0, minLevel = int.MaxValue;
@@ -169,7 +165,7 @@ public class TerrainLodTest
 				Edge( TerrainLodSelection.EdgeMaxX, x1, y0, x1 + 1, y1 );
 				Edge( TerrainLodSelection.EdgeMinY, x0, y0 - 1, x1, y0 );
 				Edge( TerrainLodSelection.EdgeMaxY, x0, y1, x1, y1 + 1 );
-				Assert.AreEqual( (uint)Cells, m.Pad >> 4 );
+				Assert.AreEqual( (uint)Cells, (m.Pad >> 4) & 255 );
 			}
 		}
 
@@ -177,8 +173,162 @@ public class TerrainLodTest
 	}
 
 	/// <summary>
+	/// Both sides of an edge put their vertices in the same places, whichever of them are subdivided. A vertex only one of them
+	/// has is a T-junction, which cracks a pixel at a time, or a gap where displacement moves it.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 1, false )]
+	[DataRow( 2, false )]
+	[DataRow( 3, false )]
+	[DataRow( 4, false )]
+	[DataRow( 4, true )] // a shader that isn't ours: subdivided by level alone
+	public void NeighboursShareTheirEdgeVertices( int density, bool loose )
+	{
+		const int resolution = 1040;
+		var random = new Random( 11 );
+		var heights = Heights( resolution, ripples: 0.002f );
+		for ( int i = 0; i < 20; i++ )
+			heights[random.Next( resolution ) * resolution + random.Next( resolution )] = 65535;
+
+		var bounds = TerrainHeightBounds.Build( new( heights, resolution ) );
+		var tree = TerrainLodTree.Build( new( heights, resolution ) );
+		var selection = new TerrainLodSelection();
+		int subdivided = 0, plainBeside = 0;
+
+		for ( int i = 0; i < 12; i++ )
+		{
+			float R( float min, float max ) => min + random.NextSingle() * (max - min);
+			var view = View( new Vector3( R( 0, 52000 ), R( 0, 52000 ), R( 0, 30000 ) ) ) with
+			{
+				HeightMargin = 20,
+				DisplacementDistance = 1024 * 50,
+				SubdividedLevels = 4,
+				Density = density,
+				LooseBounds = loose,
+				PixelError = R( 1, 6 ),
+				MaxNodes = i % 2 == 0 ? int.MaxValue : 1000,
+			};
+			selection.Select( bounds, tree, view );
+
+			// The vertices each edge has, by the line it's on. Twelfths of a texel, as the shader has them (Terrain_ClipmapMeshlet)
+			var sides = new[] { new Dictionary<(bool Vertical, int Line, int At), int>(), new Dictionary<(bool Vertical, int Line, int At), int>() };
+			var spans = new[] { new List<(bool Vertical, int Line, int From, int To)>(), new List<(bool Vertical, int Line, int From, int To)>() };
+			foreach ( var node in selection.Nodes )
+			{
+				var m = node.Meshlet;
+				int cell = 12 << m.Level, mesh = node.Subdivided ? density : 1;
+				uint coarser = m.Pad & 15, plain = (m.Pad >> TerrainLodSelection.PlainShift) & 15;
+				int neighbourDensity = (int)((m.Pad >> 12) & 15);
+				int x0 = (int)m.BlockOffset.x * cell, y0 = (int)m.BlockOffset.y * cell;
+				subdivided += node.Subdivided ? 1 : 0;
+				plainBeside += plain != 0 && node.Subdivided ? 1 : 0;
+
+				foreach ( var (flag, vertical, far) in new[] { (1u, true, false), (2u, true, true), (4u, false, false), (8u, false, true) } )
+				{
+					int line = (vertical ? x0 : y0) + (far ? Cells * cell : 0), start = vertical ? y0 : x0;
+					int spacing = (coarser & flag) == 0 ? (plain & flag) == 0 ? 1 : cell : (plain & flag) == 0 ? 2 * cell / neighbourDensity : 2 * cell;
+					spans[far ? 1 : 0].Add( (vertical, line, start, start + Cells * cell) );
+					for ( int v = 0; v <= Cells * mesh; v++ )
+						sides[far ? 1 : 0][(vertical, line, (start + v * cell / mesh) / spacing * spacing)] = m.Level;
+				}
+			}
+
+			// Edges with a node on both sides: every vertex of one side is one of the other's
+			for ( int side = 0; side < 2; side++ )
+			{
+				var opposite = spans[1 - side].GroupBy( s => (s.Vertical, s.Line) ).ToDictionary( g => g.Key, g => g.ToArray() );
+				foreach ( var (vertex, level) in sides[side] )
+				{
+					if ( !opposite.TryGetValue( (vertex.Vertical, vertex.Line), out var others ) ) continue;
+					if ( !others.Any( o => vertex.At > o.From && vertex.At < o.To ) ) continue;
+					Assert.IsTrue( sides[1 - side].ContainsKey( vertex ), $"view {i}: a level {level} node's vertex at {vertex} isn't its neighbour's" );
+				}
+			}
+		}
+
+		Assert.AreEqual( density > 1, subdivided > 0 );
+		if ( density > 1 && !loose ) Assert.IsTrue( plainBeside > 0, "Some subdivided nodes are beside plain ones" );
+	}
+
+	/// <summary>
+	/// Subdividing is for displacement: ground that's fine for its error alone doesn't draw sixteen times the triangles, and
+	/// where displacement shows it has the vertices flat ground gets there.
+	/// </summary>
+	[TestMethod]
+	public void OnlyDisplacedGroundIsSubdivided()
+	{
+		const int resolution = 1024;
+		var rough = new ushort[resolution * resolution];
+		var random = new Random( 3 );
+		for ( int i = 0; i < rough.Length; i++ ) rough[i] = (ushort)random.Next( 65536 );
+
+		var bounds = TerrainHeightBounds.Build( new( rough, resolution ) );
+		var tree = TerrainLodTree.Build( new( rough, resolution ) );
+		var selection = new TerrainLodSelection();
+		var view = View( new Vector3( 10000, 10000, 20000 ) ) with { SubdividedLevels = 4, Density = 4 };
+
+		selection.Select( bounds, tree, view );
+		Assert.IsTrue( selection.Nodes.All( n => n.Meshlet.Level == 0 && !n.Subdivided ), "Nothing displaces it" );
+
+		selection.Select( bounds, tree, view with { HeightMargin = 20, DisplacementDistance = 1024 * 50 } );
+		foreach ( var node in selection.Nodes )
+		{
+			float dx = MathF.Max( MathF.Max( node.Mins.x - 10000, 10000 - node.Maxs.x ), 0 );
+			float dy = MathF.Max( MathF.Max( node.Mins.y - 10000, 10000 - node.Maxs.y ), 0 );
+			Assert.AreEqual( MathF.Max( dx, dy ) < TerrainLodSelection.DisplacementTexels * 0.5f * 4 * 50, node.Subdivided, $"{node.Mins}" );
+		}
+
+		selection.Select( bounds, tree, view with { LooseBounds = true } );
+		Assert.IsTrue( selection.Nodes.All( n => n.Subdivided ), "A shader that isn't ours may displace it" );
+
+		// A shadow pass, which doesn't displace, draws the same nodes without
+		selection.Select( bounds, tree, view with { HeightMargin = 20, DisplacementDistance = 1024 * 50 } );
+		TerrainClipmap.Meshlet[] fine = new TerrainClipmap.Meshlet[selection.Nodes.Count], coarse = new TerrainClipmap.Meshlet[selection.Nodes.Count];
+		Assert.AreEqual( (0, selection.Nodes.Count), TerrainLodSelection.Cull( selection.Nodes, default, fine, coarse, plain: true ) );
+		Assert.IsTrue( coarse.All( m => m.Pad >> 12 == 1 ), "Beside plain nodes" );
+	}
+
+	/// <summary>
+	/// A map that needs more nodes than it may have keeps to about that many, leaving out what shows least: ground under the
+	/// camera is still at full detail, and a small step doesn't change much else. One that needs fewer isn't changed.
+	/// </summary>
+	[TestMethod]
+	public void ABudgetLeavesOutWhatShowsLeast()
+	{
+		const int resolution = 2048;
+		var rough = new ushort[resolution * resolution];
+		var random = new Random( 5 );
+		for ( int i = 0; i < rough.Length; i++ ) rough[i] = (ushort)(30000 + random.Next( 3000 ));
+
+		var bounds = TerrainHeightBounds.Build( new( rough, resolution ) );
+		var tree = TerrainLodTree.Build( new( rough, resolution ) );
+		var selection = new TerrainLodSelection();
+		var view = View( new Vector3( 40000, 40000, 10500 ) );
+
+		HashSet<(int, Vector2)> Pick( in TerrainLodSelection.View view )
+		{
+			selection.Select( bounds, tree, view );
+			return selection.Nodes.Select( n => (n.Meshlet.Level, n.Meshlet.BlockOffset) ).ToHashSet();
+		}
+
+		var all = Pick( view );
+		Assert.AreEqual( 128 * 128, all.Count, "All of it shows" );
+		Assert.IsTrue( all.SetEquals( Pick( view with { MaxNodes = 128 * 128 } ) ), "Within budget" );
+
+		const int budget = 4000;
+		var some = Pick( view with { MaxNodes = budget } );
+		Assert.IsTrue( some.Count > budget * 0.95f && some.Count < budget * 1.2f, $"{some.Count} nodes" );
+		Assert.AreEqual( 0, LevelAt( selection, 800, 800 ), "Under the camera" );
+		Assert.IsTrue( LevelAt( selection, 2000, 2000 ) > 1, "Far away" );
+
+		some.ExceptWith( Pick( view with { Camera = view.Camera + new Vector3( 10, 0, 0 ), MaxNodes = budget } ) );
+		Assert.IsTrue( some.Count < 60, $"{some.Count} nodes changed in a small step" );
+	}
+
+	/// <summary>
 	/// A game's own terrain shader, compiled when the terrain was rings of blocks around the camera, still draws: its vertex
-	/// math puts each node's vertices on the node's texels, given the zero centre the terrain sets for it.
+	/// math puts each node's vertices on the node's texels, given the zero centre the terrain sets for it, inside the box
+	/// it's culled by.
 	/// </summary>
 	[TestMethod]
 	public void ShadersCompiledForTheRingsPlaceNodes()
@@ -188,7 +338,7 @@ public class TerrainLodTest
 		var heights = new ushort[resolution * resolution];
 		heights[300 * resolution + 300] = 65535;
 		var selection = new TerrainLodSelection();
-		selection.Select( TerrainHeightBounds.Build( heights, resolution ), TerrainLodTree.Build( heights, resolution ), View( new Vector3( 3000, 9000, 20000 ) ) );
+		selection.Select( TerrainHeightBounds.Build( new( heights, resolution ) ), TerrainLodTree.Build( new( heights, resolution ) ), View( new Vector3( 3000, 9000, 20000 ) ) );
 		Assert.IsTrue( selection.Nodes.Any( n => n.Meshlet.Level > 1 && n.Meshlet.BlockOffset.x > 0 ), "Some nodes away from the corner are coarse" );
 
 		// As Terrain_ClipmapMeshlet was
@@ -205,9 +355,9 @@ public class TerrainLodTest
 			Assert.AreEqual( node.Mins.x, mins.x );
 			Assert.AreEqual( node.Mins.y, mins.y );
 
-			// A node's box stops at the map's edge, which its mesh can hang over
-			Assert.AreEqual( node.Maxs.x, MathF.Min( maxs.x, resolution * unitsPerTexel ) );
-			Assert.AreEqual( node.Maxs.y, MathF.Min( maxs.y, resolution * unitsPerTexel ) );
+			// A node's box takes in vertices on texel centres, half a texel on. It stops at the map's edge, which its mesh can hang over
+			Assert.AreEqual( node.Maxs.x, MathF.Min( maxs.x + unitsPerTexel * 0.5f, resolution * unitsPerTexel ) );
+			Assert.AreEqual( node.Maxs.y, MathF.Min( maxs.y + unitsPerTexel * 0.5f, resolution * unitsPerTexel ) );
 		}
 	}
 
@@ -223,12 +373,12 @@ public class TerrainLodTest
 		Array.Fill( flat, (ushort)20000 );
 		var selection = new TerrainLodSelection();
 
-		var flatBounds = TerrainHeightBounds.Build( flat, resolution );
-		selection.Select( flatBounds, TerrainLodTree.Build( flat, resolution ), View( new Vector3( 12800, 12800, 6200 ) ) );
+		var flatBounds = TerrainHeightBounds.Build( new( flat, resolution ) );
+		selection.Select( flatBounds, TerrainLodTree.Build( new( flat, resolution ) ), View( new Vector3( 12800, 12800, 6200 ) ) );
 		Assert.AreEqual( 1, selection.Nodes.Count, "Flat ground under the camera is one node" );
 
 		var dirty = new RectInt( 100, 100, 20, 20 );
-		selection.Select( flatBounds, TerrainLodTree.Build( flat, resolution ), View( new Vector3( 12800, 12800, 6200 ), dirty ) );
+		selection.Select( flatBounds, TerrainLodTree.Build( new( flat, resolution ) ), View( new Vector3( 12800, 12800, 6200 ), dirty ) );
 		foreach ( var node in selection.Nodes )
 		{
 			var m = node.Meshlet;
@@ -239,7 +389,7 @@ public class TerrainLodTest
 		}
 
 		var cliff = Heights( resolution );
-		selection.Select( TerrainHeightBounds.Build( cliff, resolution ), TerrainLodTree.Build( cliff, resolution ), View( new Vector3( -100000, 12800, 30000 ) ) );
+		selection.Select( TerrainHeightBounds.Build( new( cliff, resolution ) ), TerrainLodTree.Build( new( cliff, resolution ) ), View( new Vector3( -100000, 12800, 30000 ) ) );
 		bool cliffAtFullDetail = false;
 		foreach ( var node in selection.Nodes )
 		{
@@ -271,8 +421,8 @@ public class TerrainLodTest
 	public void HolesInFlatGroundAreDrawnFinely()
 	{
 		const int resolution = 512;
-		var bounds = TerrainHeightBounds.Build( new ushort[resolution * resolution], resolution );
-		var tree = TerrainLodTree.Build( new ushort[resolution * resolution], resolution );
+		var bounds = TerrainHeightBounds.Build( new( new ushort[resolution * resolution], resolution ) );
+		var tree = TerrainLodTree.Build( new( new ushort[resolution * resolution], resolution ) );
 		var control = new uint[resolution * resolution];
 		var hole = new CompactTerrainMaterial( 0 ) { IsHole = true }.Packed;
 		var selection = new TerrainLodSelection();
@@ -286,12 +436,12 @@ public class TerrainLodTest
 		}
 
 		var region = new RectInt( 261, 263, 8, 8 );
-		var none = TerrainHoles.Build( control, resolution, null, default );
-		Assert.AreEqual( 0, none.Count );
+		var none = TerrainHoles.Build( new( control, resolution ) );
+		Assert.IsFalse( none.Any );
 		Fill( region, hole );
-		var holes = TerrainHoles.Build( control, resolution, none, region );
-		Assert.AreEqual( 64, holes.Count );
-		Assert.AreEqual( 0, none.Count, "The one before, which a frame may be drawing with, is left alone" );
+		var holes = TerrainHoles.Build( new( control, resolution ), none, region );
+		Assert.IsTrue( holes.Any );
+		Assert.IsFalse( none.Any, "The one before, which a frame may be drawing with, is left alone" );
 
 		selection.Select( bounds, tree, above, holes );
 		Assert.AreEqual( 0, LevelAt( selection, 264, 266 ) );
@@ -301,14 +451,14 @@ public class TerrainLodTest
 		Assert.AreEqual( 1, selection.Nodes.Count, "Too far to see" );
 
 		Fill( region, 0 );
-		holes = TerrainHoles.Build( control, resolution, holes, region );
+		holes = TerrainHoles.Build( new( control, resolution ), holes, region );
 		selection.Select( bounds, tree, above, holes );
 		Assert.AreEqual( 1, selection.Nodes.Count, "Filled in again" );
 
 		var all = new RectInt( 0, 0, resolution, resolution );
 		Fill( all, hole );
-		selection.Select( bounds, tree, above, TerrainHoles.Build( control, resolution, holes, all ) );
-		Assert.AreEqual( 1, selection.Nodes.Count, "Nothing but hole" );
+		selection.Select( bounds, tree, above, TerrainHoles.Build( new( control, resolution ), holes, all ) );
+		Assert.AreEqual( 0, selection.Nodes.Count, "Nothing but hole" );
 	}
 
 	/// <summary>
@@ -320,8 +470,8 @@ public class TerrainLodTest
 	{
 		const int resolution = 512;
 		var flat = new ushort[resolution * resolution];
-		var bounds = TerrainHeightBounds.Build( flat, resolution );
-		var tree = TerrainLodTree.Build( flat, resolution );
+		var bounds = TerrainHeightBounds.Build( new( flat, resolution ) );
+		var tree = TerrainLodTree.Build( new( flat, resolution ) );
 		var selection = new TerrainLodSelection();
 
 		var map = View( new Vector3( 4000, 4000, 50000 ) ) with { HeightMargin = 40, DisplacementDistance = 3000, ProjectionScale = 0.1f, Orthographic = true };
@@ -334,7 +484,7 @@ public class TerrainLodTest
 		int Count( float scale )
 		{
 			var view = View( new Vector3( 12800, 12800, 50000 ) ) with { Scale = new Vector3( scale ), ProjectionScale = 0.002f, Orthographic = true };
-			selection.Select( TerrainHeightBounds.Build( hills, resolution ), TerrainLodTree.Build( hills, resolution ), view );
+			selection.Select( TerrainHeightBounds.Build( new( hills, resolution ) ), TerrainLodTree.Build( new( hills, resolution ) ), view );
 			return selection.Nodes.Count;
 		}
 
@@ -352,7 +502,7 @@ public class TerrainLodTest
 		var flat = new ushort[resolution * resolution];
 		var selection = new TerrainLodSelection();
 		var camera = new Vector3( 51200, 51200, 100 );
-		selection.Select( TerrainHeightBounds.Build( flat, resolution ), TerrainLodTree.Build( flat, resolution ),
+		selection.Select( TerrainHeightBounds.Build( new( flat, resolution ) ), TerrainLodTree.Build( new( flat, resolution ) ),
 			View( camera ) with { HeightMargin = 1000, DisplacementDistance = 1024 * 50 } );
 
 		foreach ( var x in new[] { 1024, 1100 } )
@@ -378,8 +528,8 @@ public class TerrainLodTest
 		const int resolution = 512;
 		var heights = Heights( resolution, ripples: 0 );
 		for ( int y = 0; y < resolution; y++ ) Array.Fill( heights, (ushort)9000, y * resolution, 128 );
-		var bounds = TerrainHeightBounds.Build( heights, resolution );
-		var tree = TerrainLodTree.Build( heights, resolution );
+		var bounds = TerrainHeightBounds.Build( new( heights, resolution ) );
+		var tree = TerrainLodTree.Build( new( heights, resolution ) );
 		var view = View( new Vector3( 12800, 12800, 40000 ) );
 		TerrainLodSelection known = new(), stale = new();
 
@@ -442,8 +592,8 @@ public class TerrainLodTest
 	{
 		const int resolution = 512;
 		var heights = Heights( resolution );
-		var bounds = TerrainHeightBounds.Build( heights, resolution );
-		var tree = TerrainLodTree.Build( heights, resolution );
+		var bounds = TerrainHeightBounds.Build( new( heights, resolution ) );
+		var tree = TerrainLodTree.Build( new( heights, resolution ) );
 		var selection = new TerrainLodSelection();
 
 		int Count( float z )

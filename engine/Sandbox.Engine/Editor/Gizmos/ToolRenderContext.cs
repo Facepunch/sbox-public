@@ -74,6 +74,12 @@ public sealed class ToolRenderContext
 			Draw( positions, indices, Primitive.Lines, LineThickness, LineMaterial );
 	}
 
+	internal void DrawIndexedTriangles( ReadOnlySpan<Vector3> positions, ReadOnlySpan<int> indices, Material material )
+	{
+		if ( !indices.IsEmpty )
+			Draw( positions, indices, Primitive.Triangles, 1, material );
+	}
+
 	/// <summary>Draw depth-tested triangles over the finished scene.</summary>
 	public void DrawTriangles( ReadOnlySpan<Vector3> positions, Material material )
 	{

@@ -1,6 +1,6 @@
 // cs_terrain_splat: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
-// HEADER: Description = "A";
+// HEADER: Description = "Paint terrain materials";
 
 #include "sbox/pass.slangh"
 
@@ -9,57 +9,47 @@ Mode( Default );
 #include "sbox/system.slangh" // Keep first in COMMON.
 
 #include "sbox/view.slangh"
-    
+
 #include "sbox/terrain/splat_format.slangh"
+#include "sbox/terrain/brush.slangh"
 
 	RWTexture2D<uint> ControlMap < Attribute( "ControlMap" ); >;
-	
-    struct BrushData
-    {
-        float2 UV;
-        float Strength;
-        int Size;
-        float Rotation;
-        float FlattenHeight;
-        int SplatChannel;
-        float2 PlaneGradient;
-    };
-    StructuredBuffer<BrushData> BrushSettings < Attribute( "BrushSettings" ); >;
+	RWTexture2D<float> Heightmap < Attribute( "Heightmap" ); >;
 
-	Texture2D<float> Brush < Attribute( "Brush" ); >;
+	int PaintMaterial < Attribute( "PaintMaterial" ); >;
 
-    SamplerState g_sBilinearBorder < Filter( BILINEAR ); AddressU( BORDER ); AddressV( BORDER ); >;
+	// Only paint ground of these slopes (degrees) and heights (0 to 1). z is how far each side fades
+	float3 PaintSlopes < Attribute( "PaintSlopes" ); >;
+	float3 PaintHeights < Attribute( "PaintHeights" ); >;
+	float SlopeScale < Attribute( "SlopeScale" ); >;	// Full height over a texel's width
 
-    float2 RotateBrushUV( float2 uv )
-    {
-        float2 centered = uv - 0.5;
-        float sinA, cosA;
-        sincos( BrushSettings[0].Rotation, sinA, cosA );
-        return float2( centered.x * cosA - centered.y * sinA,
-                       centered.x * sinA + centered.y * cosA ) + 0.5;
-    }
-
-	[numthreads( 16, 16, 1 )]
-	[shader( "compute" )] void MainCs( uint nGroupIndex : SV_GroupIndex, uint3 vThreadId : SV_DispatchThreadID )
+	// 1 inside a range, fading to 0 outside it
+	float Within( float value, float3 range )
 	{
-		float w, h;
-		ControlMap.GetDimensions( w, h );
+		float fade = max( range.z, 1e-5f );
+		return saturate( ( value - range.x ) / fade + 1.0f ) * saturate( ( range.y - value ) / fade + 1.0f );
+	}
 
-		int2 texelCenter = int2( float2( w, h ) * BrushSettings[0].UV );
-		int2 texelOffset = int2( vThreadId.xy ) - int( BrushSettings[0].Size / 2 );
+	float Height( int x, int y )
+	{
+		return Heightmap.Load( int2( x, y ) - HeightsFirst ).x;
+	}
 
-		int2 texel = texelCenter + texelOffset;
-		if ( texel.x < 0 || texel.y < 0 || texel.x >= w || texel.y >= h ) return;
+	float GroundWeight( int2 texel )
+	{
+		int2 low = max( texel - 1, int2( 0, 0 ) ), high = min( texel + 1, int2( MapSize, MapSize ) - 1 );
+		float2 rise = float2( Height( high.x, texel.y ) - Height( low.x, texel.y ), Height( texel.x, high.y ) - Height( texel.x, low.y ) )
+			/ float2( max( high - low, int2( 1, 1 ) ) );
 
-		float2 brushUV = RotateBrushUV( float2( vThreadId.xy ) / BrushSettings[0].Size );
-		float brushValue = Brush.SampleLevel( g_sBilinearBorder, brushUV, 0 ) * BrushSettings[0].Strength;
+		return Within( degrees( atan( length( rise ) * SlopeScale ) ), PaintSlopes ) * Within( Height( texel.x, texel.y ), PaintHeights );
+	}
+
+	void Paint( inout CompactTerrainMaterial material, float brushValue )
+	{
 		float brushAmount = saturate( abs( brushValue ) );
-
 		if ( brushAmount < 0.001 ) return;
 
-		CompactTerrainMaterial material = CompactTerrainMaterial::Decode( ControlMap.Load( texel ) );
-
-		uint paintMaterialId = (uint)BrushSettings[0].SplatChannel;
+		uint paintMaterialId = (uint)PaintMaterial;
 		float baseWeight = 1.0 - material.GetNormalizedBlend();
 		float overlayWeight = material.GetNormalizedBlend();
 		float targetWeight = brushValue > 0.0 ? 1.0 : 0.0;
@@ -79,13 +69,13 @@ Mode( Default );
 			if ( baseWeight <= overlayWeight )
 			{
 				material.BaseTextureId = paintMaterialId;
-				baseWeight = lerp( 0.0, 1.0, brushAmount );
+				baseWeight = brushAmount;
 				overlayWeight = 1.0 - baseWeight;
 			}
 			else
 			{
 				material.OverlayTextureId = paintMaterialId;
-				overlayWeight = lerp( 0.0, 1.0, brushAmount );
+				overlayWeight = brushAmount;
 				baseWeight = 1.0 - overlayWeight;
 			}
 		}
@@ -99,14 +89,22 @@ Mode( Default );
 			uint oldBaseTextureId = material.BaseTextureId;
 			material.BaseTextureId = material.OverlayTextureId;
 			material.OverlayTextureId = oldBaseTextureId;
-
-			float oldBaseWeight = baseWeight;
-			baseWeight = overlayWeight;
-			overlayWeight = oldBaseWeight;
+			overlayWeight = baseWeight;
 		}
 
 		material.BlendFactor = uint( saturate( overlayWeight ) * 255.0 + 0.5 );
+	}
 
-		ControlMap[texel] = material.Encode();
+	[numthreads( 16, 16, 1 )]
+	[shader( "compute" )] void MainCs( uint3 vThreadId : SV_DispatchThreadID )
+	{
+		int2 texel;
+		if ( !TerrainBrush_Texel( vThreadId.xy, texel ) ) return;
+
+		CompactTerrainMaterial material = CompactTerrainMaterial::Decode( ControlMap.Load( texel - ControlFirst ) );
+		float ground = GroundWeight( texel );
+		for ( int i = 0; i < TerrainBrush_Count(); i++ )
+			Paint( material, TerrainBrush_Weight( texel, i ) * ground );
+
+		ControlMap[texel - ControlFirst] = material.Encode();
     }
-

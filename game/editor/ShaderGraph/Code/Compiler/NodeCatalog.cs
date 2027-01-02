@@ -120,6 +120,8 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	public int? PreviewChannel( string output )
 	{
 		if ( ComponentSource == null && ComponentInput == null ) return null;
+		// A forwarded resource need not match this node's numeric result.
+		if ( TexturePort( output ) != null ) return null;
 		if ( TextureOutput( output ) != null ) return 0;
 		var index = Array.IndexOf( Outputs, output );
 		if ( index < 0 ) return null;
@@ -154,9 +156,14 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 		if ( port == "Texture" && (ReferenceKind ?? Name) is "TextureSampler" or "TextureCube" or "Texture3D" or "Texture2DArray" )
 			return ReferenceKind ?? Name;
 
+		return TexturePort( port )?.TextureKind;
+	}
+
+	internal ShaderInput TexturePort( string port )
+	{
 		if ( TextureOutputs != null )
 			foreach ( var output in TextureOutputs )
-				if ( output.Name == port ) return output.TextureKind;
+				if ( (output.ForwardAs ?? output.Name) == port ) return output;
 		return null;
 	}
 
@@ -193,6 +200,7 @@ internal sealed partial record NodeDefinition( string Name, string[] Inputs, str
 	}
 	public NodeDomain Domain { get; init; }
 	public bool Supports( NodeDomain domain ) => Domain == NodeDomain.Any || (Domain & domain) != 0;
+	internal bool CanAddTo( GraphDocument document ) => Supports( document.Domain ) || (Name == "SceneColor" && document.HasSurfaceSettings);
 	public string DomainError => Domain switch
 	{
 		NodeDomain.Surface | NodeDomain.Sky when Name == "CustomSlang" => "Post-process shaders cannot use #include. Put the calculation in the function body.",
@@ -286,10 +294,14 @@ internal static class NodeCatalog
 		SurfaceCompiler.TransformNormalNode,
 		SurfaceCompiler.TransformDirectionNode,
 		SurfaceCompiler.FresnelNode,
-		new( "SceneColor", ["Coords"], Result, (c, n, _) => c.SceneColor( n ), InputWidth: 2, ResultWidth: 3, Category: "Input" )
+		new( "SceneColor", TextureInputs, ["Result", "Width", "Height", "TexelWidth", "TexelHeight"],
+			(c, n, output) => c.SceneColor( n, output ), InputWidth: 2, OutputWidths: [3, 1, 1, 1, 1], Category: "Input" )
 		{
 			Domain = NodeDomain.SceneColor, PixelOnly = true, ReadsSceneColor = true, Choices = SurfaceCompiler.SceneAddressModes,
-			Description = "Sample the scene behind a translucent surface or the input to a post-process effect.",
+			ReturnKinds = [NumberKind.Float, NumberKind.Int, NumberKind.Int, NumberKind.Float, NumberKind.Float],
+			Reads = output => output == "Result" ? new( TextureInputs ) : default,
+			PortLabels = new() { [("TexelWidth", true)] = "Texel Width", [("TexelHeight", true)] = "Texel Height" },
+			Description = "Read the scene color and texture dimensions. Adding this node makes a surface translucent.",
 			InputDescriptions = new() { ["Coords"] = "Screen UVs from 0 to 1. Leave empty to sample the current pixel." }
 		},
 		TileAndOffset.Definition,
@@ -301,7 +313,8 @@ internal static class NodeCatalog
 		new( "WorldNormal", [], Result, (_, _, _) => new( "i.Normal", 3 ), ResultWidth: 3, Category: "Input" )
 		{ Domain = NodeDomain.Surface, Description = "Read the surface normal in world space. Use it to mask surfaces by slope." },
 		new( "VertexColor", [], ["RGB", "Alpha"], (c, _, output) => c.MeshColor( output ), OutputWidths: [3, 1], Category: "Input" )
-		{ Domain = NodeDomain.Surface, Description = "Read the mesh's painted vertex colors and alpha, interpolated across each triangle." },
+		{ Domain = NodeDomain.Surface, Description = "Read the vertex colors and alpha imported with a model, interpolated across each triangle." },
+		SurfaceCompiler.VertexPaintNode,
 		new( "Tint", [], ["RGBA"], (_, _, _) => new( "i.VertexTint", 4 ), ResultWidth: 4, Category: "Input" )
 		{ Domain = NodeDomain.Surface, PixelOnly = true, Description = "Read the model tint, including alpha. Multiply it into the surface color to apply the tint." },
 		new( "WorldTangent", [], ["U", "V"], (_, _, axis) => new( axis == "U" ? "i.TangentU" : "i.TangentV", 3 ), ResultWidth: 3, Category: "Input" )
@@ -328,6 +341,7 @@ internal static class NodeCatalog
 		TextureLayout( cube: true ),
 		.. SurfaceCompiler.TextureOperations( "TextureSampler", "Texture", "Texture2D" ),
 		.. SurfaceCompiler.TextureOperations( "TextureCube", "Texture Cube", "Texture Cube" ),
+		.. SurfaceCompiler.TextureOperations( "Texture3D", "Volume Texture", "Volume Texture" ),
 		.. SurfaceCompiler.TextureOperations( "Texture2DArray", "Texture Array", "Texture Array" ),
 		new( "Texture3D", TextureInputs, ["Result", "R", "G", "B", "A", "Texture"], (c, n, _) => c.SampleVolume( n ),
 			InputWidth: 3, OutputWidths: [4, 1, 1, 1, 1, 0], Category: "Texture", Title: "Volume Texture", Aliases: ["Texture3D", "UVW"] )
@@ -418,7 +432,7 @@ internal static class NodeCatalog
 	internal static string ImageKind( string kind ) => kind switch
 	{
 		"TextureCube" or "TextureCubeReference" => "TextureCube",
-		"Texture3D" or "Texture3DReference" => "Texture3D",
+		"Texture3D" or "Texture3DReference" or "Texture3DLOD" => "Texture3D",
 		"Texture2DArray" or "Texture2DArrayReference" => "Texture2DArray",
 		_ => "TextureSampler"
 	};
@@ -509,5 +523,5 @@ internal static class NodeCatalog
 	internal static Lazy<PreviewKernel> Preview( bool post ) => post ? catalog.Value.PostPreview : catalog.Value.SurfacePreview;
 	public static IEnumerable<NodeDefinition> Creatable => catalog.Value.Creatable;
 	public static IEnumerable<NodeDefinition> ForGraph( GraphDocument document ) =>
-		Creatable.Where( n => n.Supports( document.Domain ) );
+		Creatable.Where( n => n.CanAddTo( document ) );
 }

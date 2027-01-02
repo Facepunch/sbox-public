@@ -576,7 +576,7 @@ public class SliderControl : BaseControl
 	{
 		var value = text.ToFloat( Value );
 		if ( Property is not null && Step > 0f )
-			value = value.Clamp( Min, Max ).SnapToGrid( Step );
+			value = NumberEntry.SnapToStep( value.Clamp( Min, Max ), Step );
 
 		SetFromInput( value );
 	}
@@ -588,7 +588,7 @@ public class SliderControl : BaseControl
 	{
 		var normalized = MathX.LerpInverse( pos.x, TrackPanel.Box.Left, TrackPanel.Box.Right, true );
 		var scaled = MathX.LerpTo( Min, Max, normalized, true );
-		return Step > 0 ? scaled.SnapToGrid( Step ) : scaled;
+		return NumberEntry.SnapToStep( scaled, Step );
 	}
 
 	/// <summary>
@@ -660,7 +660,7 @@ public class SliderControl : BaseControl
 		if ( UISystem.Input.RightMouseDown ) step *= 0.1f;
 
 		_scrubValue = (_scrubValue + moved * step).Clamp( Min, Max );
-		SetFromInput( Step > 0 ? _scrubValue.SnapToGrid( Step ) : _scrubValue );
+		SetFromInput( NumberEntry.SnapToStep( _scrubValue, Step ) );
 	}
 
 	protected override void OnMiddleClick( MousePanelEvent e )

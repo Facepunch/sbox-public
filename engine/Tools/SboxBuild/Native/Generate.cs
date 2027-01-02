@@ -22,7 +22,7 @@ public static class Generate
 		var modules = Registry.Load( options );
 		if ( modules.Count == 0 )
 		{
-			Log.Error( "No native modules found. Expected src/**/*.build.cs files compiled into SboxBuild." );
+			Log.Error( "No native modules found. Expected *.build.cs files from src/ or engine/ThirdParty/ compiled into SboxBuild." );
 			return false;
 		}
 

@@ -66,7 +66,7 @@ sealed class TerrainTraceSystem : GameObjectSystem<TerrainTraceSystem>, GameObje
 			Direction = (request.EndPos - request.StartPos).Normal,
 			GameObject = terrain.GameObject,
 			Component = terrain,
-			Surface = terrain.Surface,
+			Surface = terrain.SurfaceAt( terrain.WorldTransform.PointToLocal( position ) ),
 		};
 
 		return true;

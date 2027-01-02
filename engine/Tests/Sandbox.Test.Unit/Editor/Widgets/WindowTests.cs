@@ -35,6 +35,11 @@ public class WindowTests : WidgetTest
 	/// </summary>
 	Window Create( Widget parent = null ) => Window( new Window( parent ) { StatusBar = null, Size = new Vector2( 600, 400 ), Position = new Vector2( 100, 100 ), StartCentered = false } );
 
+	/// <summary>
+	/// How much of a window with no menu its title bar takes. On Linux the window manager's is the only one.
+	/// </summary>
+	static int TitleHeight => OperatingSystem.IsLinux() ? 0 : TitleBar.BarHeight;
+
 	static void Show( Widget window )
 	{
 		window.Show();
@@ -49,18 +54,19 @@ public class WindowTests : WidgetTest
 		window.Canvas = canvas;
 		Show( window );
 
-		Assert.AreEqual( new LayoutRect( 0, 0, 600, TitleBar.BarHeight ), window.MenuWidget.Geometry );
-		Assert.AreEqual( new LayoutRect( 0, TitleBar.BarHeight, 600, 400 - TitleBar.BarHeight ), canvas.Geometry );
+		Assert.AreEqual( TitleHeight == 0, window.MenuWidget.Hidden );
+		if ( TitleHeight > 0 ) Assert.AreEqual( new LayoutRect( 0, 0, 600, TitleHeight ), window.MenuWidget.Geometry );
+		Assert.AreEqual( new LayoutRect( 0, TitleHeight, 600, 400 - TitleHeight ), canvas.Geometry );
 
 		window.Size = new Vector2( 800, 500 );
 		PostedEvents.Flush();
-		Assert.AreEqual( new Vector2( 800, 500 - TitleBar.BarHeight ), canvas.Size );
+		Assert.AreEqual( new Vector2( 800, 500 - TitleHeight ), canvas.Size );
 
 		// The one it replaces goes
 		window.Canvas = new TestWidget();
 		PostedEvents.Flush();
 		Assert.IsFalse( canvas.IsValid );
-		Assert.AreEqual( new Vector2( 800, 500 - TitleBar.BarHeight ), window.Canvas.Size );
+		Assert.AreEqual( new Vector2( 800, 500 - TitleHeight ), window.Canvas.Size );
 
 		window.Clear();
 		Assert.IsNull( window.Canvas );
@@ -284,7 +290,7 @@ public class WindowTests : WidgetTest
 		dialog.Show();
 		PostedEvents.Flush();
 		Assert.IsTrue( window.Visible && dialog.Visible );
-		Assert.AreEqual( new Vector2( 500, 500 - TitleBar.BarHeight ), dialog.Size );
+		Assert.AreEqual( new Vector2( 500, 500 - TitleHeight ), dialog.Size );
 
 		dialog.Close();
 		PostedEvents.Flush();

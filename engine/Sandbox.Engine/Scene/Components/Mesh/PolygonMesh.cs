@@ -3038,6 +3038,10 @@ public sealed partial class PolygonMesh : IJsonConvert
 	}
 
 	public bool BevelVertices( IReadOnlyList<VertexHandle> vertices, float distance, out List<VertexHandle> newVertices )
+		=> BevelVertices( vertices, distance, 1, 0, out newVertices );
+
+	/// <summary>Bevel vertices, optionally rounding two-edge corners along their face.</summary>
+	public bool BevelVertices( IReadOnlyList<VertexHandle> vertices, float distance, int segments, float shape, out List<VertexHandle> newVertices )
 	{
 		using var edit = BeginSubdivisionEdit();
 		var numVertices = vertices.Count;
@@ -3047,9 +3051,12 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 		for ( var i = 0; i < numVertices; ++i )
 		{
-			if ( BevelVertex( vertices[i], true, distance, out var newVerticesForVertex, out _ ) )
+			var corner = GetVertexPosition( vertices[i] );
+			if ( BevelVertex( vertices[i], true, distance, out var cuts, out _ ) )
 			{
-				newVertices.AddRange( newVerticesForVertex );
+				newVertices.AddRange( cuts );
+				if ( cuts.Length == 2 && segments > 1 )
+					RoundCorner( cuts[0], cuts[1], corner, segments, shape.Clamp( 0, 1 ), newVertices );
 			}
 			else
 			{
@@ -3067,6 +3074,27 @@ public sealed partial class PolygonMesh : IJsonConvert
 		IsDirty = true;
 
 		return success;
+	}
+
+	void RoundCorner( VertexHandle start, VertexHandle end, Vector3 corner, int segments, float shape, List<VertexHandle> created )
+	{
+		var a = GetVertexPosition( start );
+		var b = GetVertexPosition( end );
+		// A rational quadratic through the tangent points is circular at full shape.
+		var weight = MathF.Sqrt( MathF.Max( 0, (1 - Vector3.Dot( (a - corner).Normal, (b - corner).Normal )) * 0.5f ) );
+		for ( int i = 1; i < segments; i++ )
+		{
+			if ( !AddVertexToEdge( start, end, 1f / (segments - i + 1), out var point ) )
+				break;
+
+			var t = (float)i / segments;
+			var s = 1 - t;
+			var w = 2 * s * t * weight;
+			var arc = (a * (s * s) + corner * w + b * (t * t)) / (s * s + w + t * t);
+			SetVertexPosition( point, a.LerpTo( b, t ).LerpTo( arc, shape ) );
+			created.Add( point );
+			start = point;
+		}
 	}
 
 	private bool ExtrudeVertex( VertexHandle hVertex, float normalOffset, float baseWidth )
@@ -6585,6 +6613,13 @@ public sealed partial class PolygonMesh : IJsonConvert
 	{
 		return 0.5f * MathF.Abs( -b.x * a.y + c.x * a.y + a.x * b.y - c.x * b.y - a.x * c.y + b.x * c.y );
 	}
+
+	internal void DrawSelection( ToolRenderContext context )
+	{
+		context.DrawIndexedTriangles( CollectionsMarshal.AsSpan( _meshVertices ), CollectionsMarshal.AsSpan( _meshIndices ), SelectionMaterial );
+	}
+
+	static Material SelectionMaterial => field ??= Material.Load( "materials/tools/selection_overlay.vmat" );
 
 	/// <summary>Append the face's triangulated positions to an existing world-space triangle list.</summary>
 	public void AppendFaceVertices( FaceHandle face, Transform transform, List<Vector3> positions )

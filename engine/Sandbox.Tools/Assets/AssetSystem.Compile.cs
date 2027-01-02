@@ -247,12 +247,12 @@ public static partial class AssetSystem
 
 		context.Data.WriteUtf8( jsonString );
 
-		// Write binary blob data to BLOB block if companion file exists, and compile again once one does
-		var blobPath = context.AbsolutePath + "_d";
-		context.AddCompileReference( blobPath, optional: true );
-		if ( System.IO.File.Exists( blobPath ) )
+		// Write binary blob data to BLOB block if companion files exist, and compile again once they do
+		foreach ( var file in SourceData.ExpectedFiles( context.AbsolutePath, jsonString ).Union( SourceData.Files( context.AbsolutePath ) ) )
+			context.AddCompileReference( file, optional: true );
+
+		if ( SourceData.Read( context.AbsolutePath, jsonString ) is { } blobData )
 		{
-			var blobData = System.IO.File.ReadAllBytes( blobPath );
 			unsafe
 			{
 				fixed ( byte* ptr = blobData )

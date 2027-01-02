@@ -18,7 +18,7 @@ public partial class Terrain
 			_storage = value;
 			_storage?.MaterialSettings?.OnChanged += OnTerrainChanged;
 
-			Create();
+			Create( rebuildCollider: true );
 		}
 	}
 
@@ -87,43 +87,41 @@ public partial class Terrain
 		_attributes = null;
 	}
 
+	// A scene has the size its terrain had when it was saved. One in a file of its own has its size there too, and that can have changed since
+	// with another scene. What a host sends is as it is now
+	bool SizeIsOld => Storage.EmbeddedResource is null && !string.IsNullOrEmpty( Storage.ResourcePath ) && GameObject is { IsDeserializing: true } && !Networking.IsClient;
+
 	/// <summary>
-	/// Uniform world size of the width and length of the terrain.
+	/// Uniform world size of the width and length of the terrain, from its first region to its last.
 	/// </summary>
-	[Property, Group( "Size" )]
+	[Property, Hide]
 	public float TerrainSize
 	{
 		get => Storage is null ? 0.0f : Storage.TerrainSize;
 		set
 		{
-			if ( Storage is null )
+			if ( Storage is null || SizeIsOld )
 				return;
 
 			Storage.TerrainSize = value;
-
-			// Update the collider and the terrain rendering buffer
-			Rebuild();
-			UpdateTerrainBuffer();
+			SizeChanged();
 		}
 	}
 
 	/// <summary>
 	/// World size of the maximum height of the terrain.
 	/// </summary>
-	[Property, Group( "Size" )]
+	[Property, Hide]
 	public float TerrainHeight
 	{
 		get => Storage is null ? 0.0f : Storage.TerrainHeight;
 		set
 		{
-			if ( Storage is null )
+			if ( Storage is null || SizeIsOld )
 				return;
 
 			Storage.TerrainHeight = value;
-
-			// Update the collider and the terrain rendering buffer
-			Rebuild();
-			UpdateTerrainBuffer();
+			SizeChanged();
 		}
 	}
 
@@ -163,18 +161,32 @@ public partial class Terrain
 	/// 1 looks the same as full detail. 2-4 draws fewer vertices, with small pops as you move. Below 1 adds detail you
 	/// will rarely see. Flat ground stays coarse and cliffs keep their detail at any distance.
 	/// </summary>
-	[Property, Category( "LOD" ), Range( 0.25f, 8.0f ), Title( "LOD Pixel Error" ), DefaultValue( 1.0f )]
+	[Property, Advanced, Category( "LOD" ), Range( 0.25f, 8.0f ), Title( "LOD Pixel Error" ), DefaultValue( 1.0f )]
 	public float LodPixelError
 	{
 		get => _lodPixelErrorProperty;
 		set => _lodPixelErrorProperty = value.Clamp( 0.25f, 8.0f );
 	}
 
+	private int _triangleBudgetProperty = 16_000_000;
+
 	/// <summary>
-	/// How many times to subdivide each block mesh (1 = one vertex per heightmap texel). Higher adds displacement
-	/// detail at the cost of more vertices.
+	/// Roughly how many triangles the terrain may have around a camera, of which it usually sees a quarter. A big rough map
+	/// can need more for <see cref="LodPixelError"/>: the detail that shows least is left out then. The default is never too
+	/// few for a 2048 map. Those <see cref="SubdivisionFactor"/> adds near the camera don't count.
 	/// </summary>
-	[Property, Category( "LOD" ), Range( 1, 4 ), Title( "Subdivision Factor" )]
+	[Property, Advanced, Category( "LOD" ), Title( "Triangle Budget" ), DefaultValue( 16_000_000 )]
+	public int TriangleBudget
+	{
+		get => _triangleBudgetProperty;
+		set => _triangleBudgetProperty = value.Clamp( 100_000, 1_000_000_000 );
+	}
+
+	/// <summary>
+	/// How many times to subdivide the mesh where displacement shows (1 = one vertex per heightmap texel). Higher adds
+	/// displacement detail around the camera at the cost of more vertices.
+	/// </summary>
+	[Property, Advanced, Category( "LOD" ), Range( 1, 4 ), Title( "Subdivision Factor" )]
 	public int SubdivisionFactor
 	{
 		get => _subdivisionFactorProperty;
@@ -182,7 +194,7 @@ public partial class Terrain
 	}
 
 	/// <summary>
-	/// How many of the finest LOD levels get the subdivided mesh when SubdivisionFactor > 1.
+	/// How many of the finest LOD levels can get the subdivided mesh when SubdivisionFactor > 1.
 	/// </summary>
 	internal const int SubdivisionLodCount = 4;
 

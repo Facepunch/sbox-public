@@ -108,7 +108,9 @@ Use `shadergraph_render` for an image response or `shadergraph_bake` for a new f
 
 The Preview toolbar shows the active output. Select a node and open the output menu to inspect a socket, including a disconnected output. Hover a socket to trace its wires and see the source type in the status bar. Constants also show the value of the selected channel. Double-click an output or a connected input to preview the source directly. Choose **Graph output** to return to the final result.
 
-Drag a wire into empty space to search for a compatible node. The picker checks the inputs that feed **Append Vector**, even through math nodes and reroutes. If only one channel fits, choosing a Float 3 connects X. Use **Split Vector** to choose a different channel.
+Drag a wire into empty space to search for a compatible node. From a texture input, choose **Reroute** to lay out the wire before connecting a source. The reroute accepts only the texture type required by that input. Connect the texture before adding a **Function Output** from the reroute or extracting a selection that turns the wire into a function input or output.
+
+The picker checks the inputs that feed **Append Vector**, even through math nodes and reroutes. If only one channel fits, choosing a Float 3 connects X. Use **Split Vector** to choose a different channel.
 
 Once a vector or texture preview is ready, switching between its channels updates the view without compiling another shader. This also works on Split Vector and through reroutes.
 
@@ -222,7 +224,7 @@ Use Graph output in the Preview dock to see these branches. You can use **Light 
 
 **Custom Slang** accepts one function in Properties or via `shadergraph_set_slang`. Click outside the field to apply the signature. Disconnect a wired socket before removing it.
 
-Return `float` through `float4` or `int` through `int3` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
+Return `bool`, `float` through `float4` or `int` through `int3` for a single **Result** socket. For multiple outputs, declare a `void` function with named `out` parameters of those types. Assign each output on every path. The graph calls the function once even when several outputs are connected.
 
 ```hlsl
 void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask )
@@ -233,7 +235,7 @@ void Bands( float2 UV, float Scale, bool Flip, out float3 Color, out float Mask 
 }
 ```
 
-Inputs accept the same numeric types plus `bool`, `Texture2D`, `TextureCube`, `Texture3D` and `Texture2DArray`. An unwired `float2 UV` uses mesh UVs. A zero mask means false. Connect a matching **Texture** output to pass the resource directly.
+Inputs accept the same types plus `Texture2D`, `TextureCube`, `Texture3D` and `Texture2DArray`. An unwired `float2 UV` uses mesh UVs. A zero mask means false. Connect a matching **Texture** output to pass the resource directly.
 
 Custom Slang reads the source texture in previews. Material image processors run when the texture is built. For a matching preview of an inverted sample, set **Processor** to **None** and use `1.0 - sampleColor` in the function, or pass the texture node's sampled **Result** into a `float4` input.
 
@@ -241,8 +243,8 @@ Custom Slang reads the source texture in previews. Material image processors run
 
 Connect the **Texture** output of a sampler or a Blackboard reference to a matching node to reuse its image.
 
-- **Texture LOD**, **Texture Cube LOD** and **Texture Array LOD** sample a specific **Mip Level**. Zero is full resolution. Each node has its own coordinates and sampler settings. You can use these nodes in Position Offset.
-- **Texture2D Size**, **Texture Cube Size** and **Texture Array Size** return the selected mip's dimensions in pixels, the size of one texel in UV units and the total number of levels. The array version also returns **Elements**. For a one-pixel horizontal offset, add **Texel Width** to U.
+- **Texture LOD**, **Texture Cube LOD**, **Volume Texture LOD** and **Texture Array LOD** sample a specific **Mip Level**. Zero is full resolution. Unconnected mip levels range from 0 to 11 for volumes and 0 to 15 for other textures. Each node has its own coordinates and sampler settings. You can use these nodes in Position Offset.
+- **Texture2D Size**, **Texture Cube Size**, **Volume Texture Size** and **Texture Array Size** return the selected mip's dimensions in pixels, the size of one texel in UV units and the total number of levels. The array version also returns **Elements**. **Depth** on a volume counts slices at the chosen mip. For a one-pixel horizontal offset, add **Texel Width** to U.
 
 Both operations use whole mip levels. A wired fraction rounds down and levels outside the available chain clamp to the closest level.
 
@@ -276,6 +278,8 @@ Use `shadergraph_repair_material_settings` to remove malformed settings while ke
 
 ## Screen coordinates and scene depth
 
+**Scene Color** reads the scene behind a surface or the input to a post-process effect. **Width** and **Height** give the dimensions of the viewport or post-process input in texels. **Texel Width** and **Texel Height** give the UV offset for one pixel along each axis of **Coords**. A surface uses translucent blending while it contains a Scene Color node. Remove the last one to restore its previous blend mode.
+
 **Screen Coordinate** starts in **UV** mode with the top left at (0, 0) and the bottom right at (1, 1). Choose **Center** for a gradient from -1 to 1 across each axis, **Tiled** for repeating squares that keep their shape as the view resizes, or **Pixel** for render target coordinates. **Screen Position** also provides a projective **Raw** output. Divide its XY by its own W to recover viewport UVs.
 
 Leave **Pixel Position** on **Depth** empty to sample the current pixel. To sample elsewhere, connect **Screen Position** XY or **Screen Coordinate** in **Pixel** mode and add an offset in pixels. **Raw** reads the depth buffer directly. **Eye** gives distance along the camera's forward axis in world units, matching **Linear Depth**. **Linear 0-1** divides that distance by the far plane distance and clamps it to the range 0 to 1.
@@ -298,7 +302,7 @@ Use `shadergraph_set_material_group` with a graph path, edit revision and node I
 
 Use `shadergraph_set_parameter_control` with `Auto`, `Slider` or `Color`. A slider accepts `minimum` and `maximum`. Set `axis` to `X`, `Y`, `Z` or `W` to edit one component. Omit it to apply the supplied limits to all components. The same fields work on creation and updates in `shadergraph_build_nodes`. Read `constant.ranges` through `shadergraph_inspect_node` for the limits of each axis. Uniform sliders also report `constant.minimum` and `constant.maximum`.
 
-Use `shadergraph_set_parameter_step` with the graph path, edit revision, node ID and step. Zero restores the default increment. Drag increments and per-component limits apply in Shader Graph. The generated material exposes color pickers and ranges shared by all components.
+Use `shadergraph_set_parameter_step` with the graph path, edit revision, node ID and step. Zero restores the default increment. Exposed Float through Float4 parameters carry their step into the Material Editor. The generated material also exposes color pickers and ranges shared by all components.
 
 To add a comment through MCP, add a `CommentNode` and pass its ID to `shadergraph_set_comment`. Supply any combination of `title`, `description`, `color` and `shrink`. Set `size` only when Shrink is off. You can pass `shrink: false` in the same call. Each dimension can range from 64 to 10,000 canvas units. Omitted fields keep their current values.
 
@@ -344,6 +348,15 @@ Use `ShaderFunction` for a typed expression or a longer Slang body. Its argument
 public static ShaderFunction MixColor() => new( 3,
 	[ShaderInput.Rgb( "A" ), ShaderInput.Rgb( "B", "1" ), new( "Factor", 1, "0.5" )],
 	"return lerp( A, B, saturate( Factor ) );" ) { Channels = "RGB" };
+```
+
+Use `ShaderInput.Texture` to require a `Texture2D`, `TextureCube`, `Texture3D` or `Texture2DArray` resource. The optional `output` name adds a socket that forwards that same resource. For example, this node returns the aspect ratio as **Result** and passes the original image through **Texture**. Using only **Texture** skips the aspect ratio calculation.
+
+```csharp
+[ShaderNode, Category( "Texture" )]
+public static ShaderFunction ImageAspect() => new( 1,
+	[ShaderInput.Texture( "Image", ShaderTextureType.Texture2D, output: "Texture" )],
+	"uint w, h; Image.GetDimensions( w, h ); return float( w ) / h;" );
 ```
 
 Use `ShaderInput.Uv()` for a coordinate input that defaults to the primary UVs. Use `ShaderInput.Description` to explain an input's units or expected range. Outputs use the node summary by default. For a node with several outputs, use `OutputDescriptions = new() { ["X"] = "Radius from the center.", ["Y"] = "Angle in turns." }` to describe each one. The canvas, group pins and MCP share these descriptions. See **Polar Coordinates** in [PatternNodes.cs](Code/Nodes/PatternNodes.cs).
