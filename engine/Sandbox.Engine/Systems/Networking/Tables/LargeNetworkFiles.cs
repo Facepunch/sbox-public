@@ -334,7 +334,9 @@ internal partial class LargeNetworkFiles
 			}
 
 			if ( plan.Pending.Count == 0 ) break;
-			await DownloadBatch( plan.Pending.Values, owner );
+
+			// A copy: the host can send new code meanwhile, and hotloading it rebuilds the dictionaries we hold
+			await DownloadBatch( plan.Pending.Values.ToArray(), owner );
 			plan.Pending.Clear();
 		}
 

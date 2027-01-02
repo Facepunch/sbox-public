@@ -7,6 +7,7 @@ using Sandbox.UI;
 using Sandbox.Utility;
 using Sandbox.VR;
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace Sandbox;
@@ -85,7 +86,19 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		PackageLoader.HotloadWatch( Game.GameAssembly ); // Sandbox.Game is per instance
 		PackageLoader.OnAfterHotload = OnAfterHotload;
 
+		Project.OnCompiled = OnProjectsCompiled;
+
 		ConVarSystem.AddAssembly( Game.GameAssembly, "game" );
+	}
+
+	/// <summary>
+	/// Hotload a dedicated server's local project while its game runs. The loader ignores a DLL that turns up then, since it
+	/// can't tell who wrote it. These come straight from our own compiler. The editor queues its own.
+	/// </summary>
+	internal static void OnProjectsCompiled( IReadOnlyList<CompilerOutput> outputs )
+	{
+		if ( Application.IsDedicatedServer && Game.InGame )
+			PackageLoader?.QueueCompiledAssemblies( outputs );
 	}
 
 	public async Task Initialize()
