@@ -14,6 +14,17 @@ internal sealed class LipSyncContext
 	/// </summary>
 	static readonly ConcurrentQueue<uint> _destructionQueue = new();
 
+	/// <summary>
+	/// Released contexts reset for the next (<see cref="MaxSpares"/> at most): making one takes 7-8 ms on the main thread (the
+	/// enhanced provider's model), and a game that lip syncs every chat message read aloud makes one for each.
+	/// </summary>
+	static readonly ConcurrentQueue<uint> _spares = new();
+
+	const int MaxSpares = 8;
+
+	/// <summary>Released contexts waiting to be used again. For tests.</summary>
+	internal static int SpareCount => _spares.Count;
+
 	readonly uint _handle;
 
 	// Volatile so the mix thread stops using it without a lock
@@ -32,17 +43,21 @@ internal sealed class LipSyncContext
 
 	public LipSyncContext()
 	{
-		OVRLipSyncGlobal.ovrLipSync_CreateContextEx(
-			out _handle,
-			OVRLipSync.ContextProvider.Enhanced_with_Laughter,
-			VoiceManager.SampleRate,
-			true );
+		if ( !_spares.TryDequeue( out _handle ) )
+		{
+			OVRLipSyncGlobal.ovrLipSync_CreateContextEx(
+				out _handle,
+				OVRLipSync.ContextProvider.Enhanced_with_Laughter,
+				VoiceManager.SampleRate,
+				true );
+		}
 
 		VisemesReadOnly = Array.AsReadOnly( Visemes );
 	}
 
 	/// <summary>
-	/// Stop analysing and destroy it at the start of the next mix. Anything still holding it reads the last weights.
+	/// Stop analysing and, at the start of the next mix, reset it for the next context or destroy it. Anything still holding
+	/// it reads the last weights.
 	/// </summary>
 	public void Release()
 	{
@@ -58,7 +73,12 @@ internal sealed class LipSyncContext
 	internal static void DrainDestructionQueue()
 	{
 		while ( _destructionQueue.TryDequeue( out var handle ) )
-			OVRLipSyncGlobal.ovrLipSync_DestroyContext( handle );
+		{
+			if ( _spares.Count < MaxSpares && OVRLipSyncGlobal.ovrLipSync_ResetContext( handle ) == OVRLipSync.Result.Success )
+				_spares.Enqueue( handle );
+			else
+				OVRLipSyncGlobal.ovrLipSync_DestroyContext( handle );
+		}
 	}
 
 	/// <summary>
