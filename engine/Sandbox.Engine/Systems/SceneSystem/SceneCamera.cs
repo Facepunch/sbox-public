@@ -277,12 +277,17 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering
 	/// </summary>
 	public FogSetup? Fog { get; set; }
 
+	internal bool DisableFog { get; set; }
+
 	/// <summary>
 	/// Choose this view's fog without changing the camera or world. Explicit capture settings
 	/// take precedence, including legacy gradient overrides authored before camera-local fog.
 	/// </summary>
 	internal FogSetup? ResolveFog( in ViewSetup setup )
 	{
+		if ( DisableFog )
+			return setup.Fog ?? new FogSetup { Enabled = false };
+
 		if ( !CanInheritFog( setup ) )
 			return setup.Fog;
 
@@ -292,7 +297,7 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering
 	internal FogSetup? ResolveFogForSkybox( in ViewSetup setup ) => ResolveFogForSkybox( setup, World?.GetRenderingSkybox() );
 
 	internal FogSetup? ResolveFogForSkybox( in ViewSetup setup, SceneSkybox3D skybox )
-		=> CanInheritFog( setup ) ? skybox?.ResolveFog( this ) ?? Fog : setup.Fog;
+		=> !DisableFog && CanInheritFog( setup ) ? skybox?.ResolveFog( this ) ?? Fog : ResolveFog( setup );
 
 	// ViewSetup.EnablePostprocessing controls fullscreen effects only. The camera's switch
 	// disables inherited camera fog, and explicit legacy captures keep their own fog settings.
