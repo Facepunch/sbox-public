@@ -81,14 +81,14 @@ public partial class Texture
 	/// <summary>The average linear color recorded at compile time, if available.</summary>
 	public Color? AverageColor => FileDescription?.AverageColor;
 
-	/// <summary>The compiled file a loaded texture came from: its path, else the resource name it was loaded by.</summary>
+	/// <summary>The compiled file a loaded texture came from: its path, else the resource name it was loaded by. A mount's has none.</summary>
 	internal string FilePath()
 	{
 		var path = ResourcePath;
 		if ( string.IsNullOrEmpty( path ) || !path.EndsWith( ".vtex", StringComparison.OrdinalIgnoreCase ) )
 			path = SourceName;
 
-		if ( string.IsNullOrEmpty( path ) ) return null;
+		if ( string.IsNullOrEmpty( path ) || path.StartsWith( "mount://", StringComparison.OrdinalIgnoreCase ) ) return null;
 		if ( path.EndsWith( ".vtex_c", StringComparison.OrdinalIgnoreCase ) ) path = path[..^2];
 		return path.EndsWith( ".vtex", StringComparison.OrdinalIgnoreCase ) ? path : null;
 	}

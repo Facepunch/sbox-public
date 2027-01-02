@@ -287,4 +287,44 @@ public class MountedGameResourceTest
 		Assert.IsNull( await ResourceLibrary.LoadAsync<Surface>( Path ) );
 		Assert.IsInstanceOfType<TestGameCustomResource>( ResourceLibrary.Get<GameResource>( Path ) );
 	}
+
+	/// <summary>Saving a reference to a mounted texture saves its mount path, and loads it again from there.</summary>
+	[TestMethod]
+	public void MountedTexturesSaveTheirMountPath()
+	{
+		const string path = "mount://testgame/gfx/sprites/mario.png.vtex";
+		var texture = Texture.Load( path );
+		Assert.IsNull( texture.FilePath(), "there's no compiled file to look for" );
+
+		var json = Json.Serialize( new Sprite.Frame { Texture = texture } );
+		StringAssert.Contains( json, path );
+		texture.Dispose();
+
+		var frame = Json.Deserialize<Sprite.Frame>( json );
+		Assert.AreEqual( path, frame.Texture?.ResourcePath );
+		Assert.AreSame( Texture.Load( path ), frame.Texture );
+	}
+
+	/// <summary>A texture several entries return is one texture with the first path, and a built-in one is never renamed.</summary>
+	[TestMethod]
+	public void SharedMountedTexturesKeepOneIdentity()
+	{
+		using var shared = Texture.Create( 1, 1 ).Finish();
+		var context = new Sandbox.Mounting.MountContext( Sandbox.Mounting.Directory.Get( "testgame" ) );
+		context.Add( Sandbox.Mounting.ResourceType.Texture, "one", new TextureLoader( shared ) );
+		context.Add( Sandbox.Mounting.ResourceType.Texture, "two", new TextureLoader( shared ) );
+		context.Add( Sandbox.Mounting.ResourceType.Texture, "missing", new TextureLoader( Texture.Black ) );
+
+		Assert.AreSame( shared, Texture.Load( "mount://testgame/one.vtex" ) );
+		Assert.AreSame( shared, Texture.Load( "mount://testgame/two.vtex" ) );
+		Assert.AreEqual( "mount://testgame/one.vtex", shared.ResourcePath );
+
+		Assert.AreSame( Texture.Black, Texture.Load( "mount://testgame/missing.vtex" ) );
+		Assert.IsTrue( string.IsNullOrEmpty( Texture.Black.ResourcePath ) );
+	}
+
+	sealed class TextureLoader( Texture texture ) : Sandbox.Mounting.ResourceLoader
+	{
+		protected override object Load() => texture;
+	}
 }

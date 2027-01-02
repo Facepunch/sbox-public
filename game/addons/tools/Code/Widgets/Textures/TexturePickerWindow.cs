@@ -142,9 +142,7 @@ internal sealed class TexturePickerWindow : Panel
 		if ( string.IsNullOrEmpty( start ) && property.TryGetAttribute<AssetHintAttribute>( out var hint ) )
 			start = hint.Pattern;
 
-		var folder = Path.GetDirectoryName( start )?.Replace( '\\', '/' );
-		if ( !string.IsNullOrEmpty( folder ) && FileSystem.Content.DirectoryExists( folder ) )
-			diskFolder = folder;
+		diskFolder = Path.GetDirectoryName( start )?.Replace( '\\', '/' );
 
 		SelectSource( initial );
 		openingRevision = revision;

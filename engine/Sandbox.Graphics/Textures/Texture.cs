@@ -373,6 +373,17 @@ public partial class Texture : Resource, IDisposable
 		Destroy();
 	}
 
+	/// <summary>
+	/// Give an unnamed texture its mount path, so scenes can save it. Shared built-in ones a loader falls back to stay unnamed.
+	/// </summary>
+	internal override void OnMounted( string path )
+	{
+		if ( !MadeAtRunTime || !string.IsNullOrEmpty( ResourcePath ) ) return;
+		if ( this == Invalid || this == White || this == Black || this == Transparent ) return;
+
+		SetResourceIdentity( path );
+	}
+
 	internal void TryReload( BaseFileSystem filesystem, string filename )
 	{
 		//
