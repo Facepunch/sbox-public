@@ -49,6 +49,46 @@ public class PublishSourceFileTests
 		}
 	}
 
+	/// <summary>A scene published on its own takes its project's scripts with it. Other assets don't.</summary>
+	[TestMethod]
+	[DataRow( "test.scene", true )]
+	[DataRow( "test.vmat", false )]
+	public void ScenesShipTheirProjectsScripts( string name, bool withScripts )
+	{
+		var directory = Directory.CreateTempSubdirectory();
+		var projects = new[] { "mine", "other" }.Select( x => new Project( directory.CreateSubdirectory( x ) ) { Config = new Sandbox.DataModel.ProjectConfig { Type = "game" } } ).ToArray();
+		var previous = Project.Current;
+		try
+		{
+			Project.Current = projects[1];
+			foreach ( var project in projects )
+			{
+				var scripts = Directory.CreateDirectory( Path.Combine( project.GetRootPath(), "Assets", "scripts" ) ).FullName;
+				File.WriteAllText( Path.Combine( scripts, $"{Path.GetFileName( project.GetRootPath() )}.csx" ), "Log.Info( 1 );" );
+				File.WriteAllText( Path.Combine( scripts, "code.cs" ), "class Code;" );
+				Project.All.Add( project );
+			}
+
+			var manifest = new ProjectPublisher.PackageManifest();
+			var asset = new PublishAsset( projects[0].GetAssetsPath(), name, name + "_c" );
+			Sandbox.Tasks.AsyncPump.RunSynchronously( () => manifest.BuildFrom( asset ) );
+
+			CollectionAssert.AreEqual( Array.Empty<string>(), manifest.Errors.ToArray() );
+			string[] expected = withScripts ? [name + "_c", "scripts/mine.csx"] : [name + "_c"];
+			CollectionAssert.AreEquivalent( expected, manifest.Assets.Select( x => x.Name ).ToArray() );
+		}
+		finally
+		{
+			Project.Current = previous;
+			foreach ( var project in projects )
+			{
+				Project.All.Remove( project );
+				project.Dispose();
+			}
+			directory.Delete( recursive: true );
+		}
+	}
+
 	[TestMethod]
 	public async Task SourceImageAliasesHaveTheSameNonzeroPublishEstimate()
 	{

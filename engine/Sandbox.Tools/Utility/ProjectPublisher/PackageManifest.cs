@@ -224,10 +224,17 @@ public partial class ProjectPublisher
 
 			await CollectAssets( assetList, cancel );
 
-			progress = null;
-
 			if ( Assets.Count == 0 )
+			{
 				Errors.Add( "No files found" );
+			}
+			else if ( singleAsset.AssetType.FileExtension == "scene" && EditorUtility.FindProjectByDirectory( singleAsset.AbsolutePath ) is { } project )
+			{
+				// Nothing records which scripts a scene needs, so its project's all go with it
+				await IncludeFiles( project.GetAssetsPath(), "*.csx", cancel );
+			}
+
+			progress = null;
 		}
 
 		public string ToJson() => JsonSerializer.Serialize( this, new JsonSerializerOptions( JsonSerializerOptions.Default ) { WriteIndented = true } );
