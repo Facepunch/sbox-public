@@ -14,6 +14,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 {
 	readonly List<Vector2> _hoverHashPositions = [];
 	MeshEdgeHashMarks _hoverHashMarks;
+	Color _hoverHashColor;
 	SceneWorld _hoverHashWorld;
 	ToolRenderable _hoverHashRenderable;
 
@@ -343,9 +344,10 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 			return;
 		}
 
-		if ( _hoverHashMarks != marks )
+		if ( _hoverHashMarks != marks || _hoverHashColor != EditorPreferences.MeshOverlays.EdgeHover )
 		{
 			_hoverHashMarks = marks;
+			_hoverHashColor = EditorPreferences.MeshOverlays.EdgeHover;
 			_hoverHashRenderable?.MarkDirty();
 		}
 		if ( marks != default )
@@ -357,7 +359,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 	{
 		_hoverHashPositions.Clear();
 		_hoverHashMarks.AddPositions( context.View, _hoverHashPositions );
-		context.Color = Color.Green;
+		context.Color = _hoverHashColor;
 		context.RenderOrder = 20;
 		context.DrawScreenLines( CollectionsMarshal.AsSpan( _hoverHashPositions ) );
 	}
@@ -371,8 +373,9 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 				using ( Gizmo.Scope( "Edge Hover" ) )
 				{
 					Gizmo.Draw.IgnoreDepth = true;
-					Gizmo.Draw.Color = Color.Green;
-					Gizmo.Draw.LineThickness = edge.IsOpen ? 2 : 4;
+					var style = EditorPreferences.MeshOverlays;
+					Gizmo.Draw.Color = style.EdgeHover;
+					Gizmo.Draw.LineThickness = edge.IsOpen ? style.HighlightWidth * 0.5f : style.HighlightWidth;
 
 					var line = edge.Line;
 					Gizmo.Draw.Line( line );

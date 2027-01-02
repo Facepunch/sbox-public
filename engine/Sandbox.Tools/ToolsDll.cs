@@ -76,6 +76,7 @@ internal class ToolsDll : IToolsDll
 		Sandbox.Generator.Processor.DefaultPackageAssetResolver = ResolvePackageAsset;
 
 		EditorCookie = new CookieContainer( "tools" );
+		EditorPreferences.LoadMeshOverlays();
 
 		// make sure mixer is initialized at least once
 		Mixer.ResetToDefault();

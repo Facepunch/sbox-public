@@ -1,9 +1,48 @@
 ﻿using System;
+using Editor.MeshEditor;
 
 namespace Editor;
 
 public static class EditorPreferences
 {
+	/// <summary>
+	/// Hammer's colours and sizes, cached for viewport drawing.
+	/// Treat the returned settings as read-only. Assign a new instance to save changes and refresh overlays.
+	/// </summary>
+	public static MeshOverlaySettings MeshOverlays
+	{
+		get => _meshOverlays;
+		set
+		{
+			_meshOverlays = value;
+			EditorCookie.Set( "Hammer.Overlays", value );
+			ApplyMeshOverlays( value );
+		}
+	}
+
+	static MeshOverlaySettings _meshOverlays = new();
+
+	internal static void LoadMeshOverlays()
+	{
+		_meshOverlays = EditorCookie.Get<MeshOverlaySettings>( "Hammer.Overlays", null ) ?? new();
+		ApplyMeshOverlays( _meshOverlays );
+	}
+
+	static void ApplyMeshOverlays( MeshOverlaySettings style )
+	{
+		var overlay = new MeshComponent.OverlayStyle( style.SelectionFill, style.Edges, style.Vertices,
+			style.EdgeWidth, style.VertexSize, style.HiddenEdgeOpacity, style.HiddenVertexOpacity );
+		if ( MeshComponent.Overlays == overlay ) return;
+
+		MeshComponent.Overlays = overlay;
+		foreach ( var session in SceneEditorSession.All )
+		{
+			if ( !session.Scene.IsValid() ) continue;
+			foreach ( var mesh in session.Scene.GetAllComponents<MeshComponent>() )
+				mesh.RefreshEditorOverlays();
+		}
+	}
+
 	public static bool NotificationPopups
 	{
 		get => EditorCookie.Get<bool>( "NotificationPopups", true );

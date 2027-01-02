@@ -418,6 +418,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 	private readonly HashSet<MeshComponent> _overlayComponents = [];
 	private bool _overlaySelectionDirty = true;
 	private SelectionSystem _overlaySelectionSource;
+	private MeshOverlaySettings _overlayStyle;
 	private ToolRenderable _selectedRenderable;
 	private ToolRenderable _hashRenderable;
 	private readonly List<Vector3> _selectedPoints = [];
@@ -478,6 +479,13 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 	protected void UpdateSelectionRenderable( SceneWorld world )
 	{
 		UpdateOverlaySelection();
+		if ( !ReferenceEquals( _overlayStyle, EditorPreferences.MeshOverlays ) )
+		{
+			_overlayStyle = EditorPreferences.MeshOverlays;
+			_selectedRenderable?.MarkDirty();
+			_hashRenderable?.MarkDirty();
+		}
+
 		_selectedRenderable ??= new ToolRenderable( RenderSelection );
 		_selectedRenderable.Update( world );
 	}
@@ -524,12 +532,14 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 
 	protected virtual void RenderSelection( ToolRenderContext context )
 	{
+		var style = EditorPreferences.MeshOverlays;
 		context.RenderOrder = 10;
-		context.Color = Color.Yellow;
-		context.DrawPoints( CollectionsMarshal.AsSpan( _selectedPoints ), 12 );
-		context.LineThickness = 4;
+		context.Color = style.SelectedVertices;
+		context.DrawPoints( CollectionsMarshal.AsSpan( _selectedPoints ), style.SelectedVertexSize );
+		context.Color = style.SelectedEdges;
+		context.LineThickness = style.HighlightWidth;
 		context.DrawLines( CollectionsMarshal.AsSpan( _selectedEdges ) );
-		context.LineThickness = 2;
+		context.LineThickness = style.HighlightWidth * 0.5f;
 		context.DrawLines( CollectionsMarshal.AsSpan( _selectedOpenEdges ) );
 	}
 
@@ -538,7 +548,7 @@ public abstract partial class SelectionTool<T>( MeshTool tool ) : SelectionTool(
 		_hashPositions.Clear();
 		foreach ( var marks in _selectedHashMarks )
 			marks.AddPositions( context.View, _hashPositions );
-		context.Color = Color.Yellow;
+		context.Color = EditorPreferences.MeshOverlays.SelectedEdges;
 		context.RenderOrder = 10;
 		context.DrawScreenLines( CollectionsMarshal.AsSpan( _hashPositions ) );
 	}

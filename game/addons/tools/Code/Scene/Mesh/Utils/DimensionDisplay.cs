@@ -16,10 +16,10 @@ public static class DimensionDisplay
 
 		Gizmo.Draw.IgnoreDepth = true;
 		Gizmo.Draw.LineThickness = 2;
-		Gizmo.Draw.Color = Gizmo.Colors.Active;
+		Gizmo.Draw.Color = EditorPreferences.MeshOverlays.Bounds;
 		Gizmo.Draw.Line( line );
 
-		DrawDimensionLabel( line.Center, $"{length:0.##}", Gizmo.Colors.Active, textSize );
+		DrawDimensionLabel( line.Center, $"{length:0.##}", EditorPreferences.MeshOverlays.Bounds, textSize );
 	}
 
 	/// <summary>
@@ -32,7 +32,7 @@ public static class DimensionDisplay
 
 		Gizmo.Draw.IgnoreDepth = true;
 		Gizmo.Draw.LineThickness = 1;
-		Gizmo.Draw.Color = Gizmo.Colors.Active.WithAlpha( 0.5f );
+		Gizmo.Draw.Color = EditorPreferences.MeshOverlays.Bounds.WithAlpha( 0.5f );
 		Gizmo.Draw.LineBBox( box );
 
 		Gizmo.Draw.LineThickness = 2;
@@ -53,8 +53,8 @@ public static class DimensionDisplay
 			var lineEnd = new Vector3( box.Maxs.x, yPos, zPos );
 			var midPoint = new Vector3( box.Center.x, yPos, zPos );
 
-			DrawDimensionLabel( midPoint, $"W:{box.Size.x:0.##}", Gizmo.Colors.Forward, textSize );
-			Gizmo.Draw.Color = Gizmo.Colors.Forward;
+			DrawDimensionLabel( midPoint, $"W:{box.Size.x:0.##}", EditorPreferences.MeshOverlays.Width, textSize );
+			Gizmo.Draw.Color = EditorPreferences.MeshOverlays.Width;
 			Gizmo.Draw.Line( lineStart, lineEnd );
 		}
 
@@ -70,8 +70,8 @@ public static class DimensionDisplay
 			var lineEnd = new Vector3( xPos, box.Maxs.y, zPos );
 			var midPoint = new Vector3( xPos, box.Center.y, zPos );
 
-			DrawDimensionLabel( midPoint, $"L:{box.Size.y:0.##}", Gizmo.Colors.Left, textSize );
-			Gizmo.Draw.Color = Gizmo.Colors.Left;
+			DrawDimensionLabel( midPoint, $"L:{box.Size.y:0.##}", EditorPreferences.MeshOverlays.Length, textSize );
+			Gizmo.Draw.Color = EditorPreferences.MeshOverlays.Length;
 			Gizmo.Draw.Line( lineStart, lineEnd );
 		}
 
@@ -87,8 +87,8 @@ public static class DimensionDisplay
 			var lineEnd = new Vector3( xPos, yPos, box.Maxs.z );
 			var midPoint = new Vector3( xPos, yPos, box.Center.z );
 
-			DrawDimensionLabel( midPoint, $"H:{box.Size.z:0.##}", Gizmo.Colors.Up, textSize );
-			Gizmo.Draw.Color = Gizmo.Colors.Up;
+			DrawDimensionLabel( midPoint, $"H:{box.Size.z:0.##}", EditorPreferences.MeshOverlays.Height, textSize );
+			Gizmo.Draw.Color = EditorPreferences.MeshOverlays.Height;
 			Gizmo.Draw.Line( lineStart, lineEnd );
 		}
 	}

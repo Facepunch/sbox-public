@@ -109,8 +109,8 @@ public sealed partial class VertexTool( MeshTool tool ) : SelectionTool<MeshVert
 				using ( Gizmo.Scope( "Vertex Hover" ) )
 				{
 					Gizmo.Draw.IgnoreDepth = true;
-					Gizmo.Draw.Color = Color.White;
-					Gizmo.Draw.Sprite( vertex.PositionLocal, 8, null, false );
+					Gizmo.Draw.Color = EditorPreferences.MeshOverlays.VertexHover;
+					Gizmo.Draw.Sprite( vertex.PositionLocal, EditorPreferences.MeshOverlays.VertexSize, null, false );
 				}
 			}
 		}
