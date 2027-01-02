@@ -126,6 +126,9 @@ internal struct PipelineRecord
 	/// <summary>Shared pipeline library parts, or null for a whole pipeline.</summary>
 	public LinkedParts Parts;
 
+	public string ManifestLine;
+	public int RecordedGame;
+
 	/// <summary>Its optimised link has replaced the fast one.</summary>
 	public bool Optimised;
 
@@ -1274,11 +1277,11 @@ public sealed unsafe partial class Device
 		}
 
 		CountPipeline( started );
-		if ( line is not null ) partManifest?.Use( line, ShaderHash( info.Shader ) );
+		partManifest?.Use( line );
 		SetName( VkObjectType.Pipeline, pipeline, info.Name );
 		if ( shaderStatistics ) KeepStatistics( pipeline, info.Name );
 
-		var (index, generation) = Pipelines.Add( new PipelineRecord { Pipeline = pipeline, Layout = layout, BindPoint = Bindings.Vk.BindPointCompute, Name = info.Name } );
+		var (index, generation) = Pipelines.Add( new PipelineRecord { Pipeline = pipeline, Layout = layout, BindPoint = Bindings.Vk.BindPointCompute, ManifestLine = line, Name = info.Name } );
 		return new PipelineHandle( index, generation );
 	}
 

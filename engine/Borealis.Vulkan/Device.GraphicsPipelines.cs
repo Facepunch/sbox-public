@@ -54,6 +54,7 @@ internal sealed class PipelinePart( PartKey key, uint kind, UInt128 shader, UInt
 
 	/// <summary>Kept in the part manifest this run (<see cref="PipelinePartManifest"/>).</summary>
 	public bool Recorded;
+	public string ManifestLine;
 
 	/// <summary>Made from a guess (<see cref="Device.QueuePipelineParts"/>, speculative), and whether a pipeline has linked it since.</summary>
 	public bool Guessed, GuessUsed;
@@ -507,7 +508,7 @@ public sealed unsafe partial class Device
 				}
 			}
 
-			if ( record ) Record( kind, info, shader, recordMultisampling );
+			if ( record ) Record( part, kind, info, shader, recordMultisampling );
 			if ( guessUsed )
 			{
 				Interlocked.Increment( ref guessesUsed );
@@ -587,7 +588,7 @@ public sealed unsafe partial class Device
 		}
 	}
 
-	void Record( PipelineParts kind, in GraphicsPipelineInfo info, UInt128 shader, bool fragmentMultisampling )
+	void Record( PipelinePart part, PipelineParts kind, in GraphicsPipelineInfo info, UInt128 shader, bool fragmentMultisampling )
 	{
 		// A mesh pipeline's pre-rasterisation part needs its task and mesh modules both: the manifest replays parts of one
 		if ( kind == PipelineParts.PreRasterization && info.MeshShader.IsValid ) return;
@@ -603,7 +604,8 @@ public sealed unsafe partial class Device
 			return;
 		}
 
-		if ( PipelinePartManifest.Write( kind, info, shader, sets, fragmentMultisampling ) is { } line ) partManifest.Use( line, shader );
+		part.ManifestLine = PipelinePartManifest.Write( kind, info, shader, sets, fragmentMultisampling );
+		partManifest.Use( part.ManifestLine );
 	}
 
 	PartKey VertexInputKey( in GraphicsPipelineInfo info )

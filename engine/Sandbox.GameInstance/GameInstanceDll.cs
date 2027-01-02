@@ -710,7 +710,6 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		try
 		{
 			PreJitEngine();
-			Graphics.WarmGameShaders();
 			await DoLoadGamePackageAsync( ident, flags, solo, token );
 			token.ThrowIfCancellationRequested();
 
@@ -782,6 +781,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		// session we're on is the one we're joining, so that stays.
 		Api.Activity.LoadStage( "teardown" );
 		LeaveGame( disconnect: !flags.Contains( GameLoadingFlags.Remote ) );
+		Graphics.WarmGameShaders( ident );
 
 		if ( !Application.IsDedicatedServer && !Application.IsStandalone )
 		{

@@ -236,11 +236,17 @@ public static partial class Graphics
 	internal static bool DeferGameShaders => !Application.IsEditor && !Application.IsStandalone && !Application.IsUnitTest && !Application.IsBenchmark;
 	static bool gameShadersPending;
 
-	internal static void WarmGameShaders()
+	internal static void WarmGameShaders( string ident )
 	{
-		if ( !gameShadersPending || _borealisVulkan is null ) return;
+		if ( !DeferGameShaders || _borealisVulkan is null ) return;
+
+		if ( Package.TryParseIdentParts( ident, out var parts ) ) ident = Package.FormatIdent( parts.org, parts.package );
+		var game = $"{ident.ToLowerInvariant().FastHash():x8}";
+		_borealisVulkan.Device.PrewarmRecordedShaders( game );
+		_borealisVulkan.Services.Surfaces.PrewarmGame( game );
+
+		if ( !gameShadersPending ) return;
 		gameShadersPending = false;
-		_borealisVulkan.Device.PrewarmRecordedShaders();
 		_borealisVulkan.Services.Surfaces.Warm();
 	}
 

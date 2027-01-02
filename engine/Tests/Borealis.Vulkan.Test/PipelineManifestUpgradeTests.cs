@@ -54,7 +54,7 @@ public class PipelineManifestUpgradeTests
 			Assert.IsNull( manifest.Take( 1 ) );
 
 			var line = PipelinePartManifest.WriteCompute( new ComputePipelineInfo { Entry = "MainCs" }, 2, [] );
-			manifest.Use( line, 2 );
+			manifest.Use( line );
 			Assert.IsTrue( manifest.Save() );
 			var next = new PipelinePartManifest( file );
 			Assert.AreEqual( 1, next.Loaded );

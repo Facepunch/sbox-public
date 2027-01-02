@@ -1373,6 +1373,7 @@ public sealed unsafe class CommandList
 		}
 		else
 		{
+			if ( record.RecordedGame != device.RecordingGame ) device.RecordUse( ref record );
 			if ( record.BindPoint == Bindings.Vk.BindPointGraphics ) skippingDraws = false;
 			if ( boundPipelines[record.BindPoint] != vkPipeline )
 			{

@@ -41,11 +41,12 @@ internal sealed class PipelinePartManifest
 	readonly object gate = new();
 	readonly int run;
 
+	public volatile string Game;
+
 	// Each line (without its run) and the run that last used it; lines read back not yet made, by shader hash
 	readonly Dictionary<string, int> lines = new( StringComparer.Ordinal );
-	readonly Dictionary<UInt128, List<Entry>> byShader = new();
-	readonly List<Entry> unshaded = new();
-	readonly HashSet<UInt128> earlierShaders = new();
+	readonly Dictionary<(string Game, UInt128 Shader), List<Entry>> byShader = new();
+	readonly HashSet<(string Game, UInt128 Shader)> earlierShaders = new();
 	bool dirty;
 
 	// Lines in the order this run first linked their parts
@@ -73,7 +74,8 @@ internal sealed class PipelinePartManifest
 				var tab = text.IndexOf( '\t' );
 				if ( tab <= 0 || !int.TryParse( text.AsSpan( 0, tab ), NumberStyles.None, CultureInfo.InvariantCulture, out var used ) || used > last ) continue;
 				var line = text[(tab + 1)..];
-				if ( run - used > MaxAge || lines.Count >= MaxEntries || lines.ContainsKey( line ) || Describe( line, lines.Count ) is not { } entry )
+				var (game, part) = Split( line );
+				if ( run - used > MaxAge || lines.Count >= MaxEntries || lines.ContainsKey( line ) || Describe( part, lines.Count ) is not { } entry )
 				{
 					// Unread or stale: written back without it
 					dirty = true;
@@ -81,14 +83,10 @@ internal sealed class PipelinePartManifest
 				}
 
 				lines[line] = used;
-				if ( entry.Shader == 0 ) unshaded.Add( entry );
-				else
-				{
-					if ( !byShader.TryGetValue( entry.Shader, out var list ) ) byShader[entry.Shader] = list = new();
-					list.Add( entry );
-					earlierShaders.Add( entry.Shader );
-				}
-
+				var key = (game, entry.Shader);
+				if ( !byShader.TryGetValue( key, out var list ) ) byShader[key] = list = new();
+				list.Add( entry );
+				earlierShaders.Add( key );
 				Loaded++;
 			}
 		}
@@ -98,31 +96,22 @@ internal sealed class PipelinePartManifest
 			Problem = $"unreadable ({e.GetType().Name})";
 			lines.Clear();
 			byShader.Clear();
-			unshaded.Clear();
 			earlierShaders.Clear();
 			Loaded = 0;
 			run = 1;
 		}
 	}
 
-	/// <summary>The lines for parts made without a shader (vertex input, output), once.</summary>
-	public List<Entry> TakeUnshaded()
-	{
-		lock ( gate )
-		{
-			var taken = new List<Entry>( unshaded );
-			unshaded.Clear();
-			Queued += taken.Count;
-			return taken;
-		}
-	}
+	static (string Game, string Part) Split( string line ) => line.IndexOf( '\t' ) is > 1 and var tab ? (line[..tab], line[(tab + 1)..]) : (null, line);
+
+	string ForGame( string line ) => Game is { } game ? $"{game}\t{line}" : line;
 
 	/// <summary>The lines for parts made from a shader with this SPIR-V hash, once a run.</summary>
 	public List<Entry> Take( UInt128 shader )
 	{
 		lock ( gate )
 		{
-			if ( !byShader.Remove( shader, out var taken ) ) return null;
+			if ( !byShader.Remove( (Game, shader), out var taken ) ) return null;
 			Queued += taken.Count;
 			return taken;
 		}
@@ -131,7 +120,7 @@ internal sealed class PipelinePartManifest
 	/// <summary>The shaders whose parts are still to be made, in the order of their first-needed part.</summary>
 	public List<UInt128> ShadersByRank()
 	{
-		lock ( gate ) return [.. byShader.OrderBy( s => s.Value.Min( e => e.Rank ) ).Select( s => s.Key )];
+		lock ( gate ) return [.. byShader.Where( s => s.Key.Game == Game && s.Key.Shader != 0 ).OrderBy( s => s.Value.Min( e => e.Rank ) ).Select( s => s.Key.Shader )];
 	}
 
 	/// <summary>Every shader a kept line names, for pruning their SPIR-V.</summary>
@@ -142,7 +131,7 @@ internal sealed class PipelinePartManifest
 		var shaders = new HashSet<UInt128>();
 		foreach ( var line in kept )
 		{
-			if ( Describe( line, 0 ) is { } entry && entry.Shader != 0 ) shaders.Add( entry.Shader );
+			if ( Describe( Split( line ).Part, 0 ) is { } entry && entry.Shader != 0 ) shaders.Add( entry.Shader );
 		}
 
 		return shaders;
@@ -151,12 +140,14 @@ internal sealed class PipelinePartManifest
 	/// <summary>Whether an earlier run recorded parts made from a shader with this SPIR-V hash.</summary>
 	public bool Has( UInt128 shader )
 	{
-		lock ( gate ) return earlierShaders.Contains( shader );
+		lock ( gate ) return earlierShaders.Contains( (Game, shader) );
 	}
 
 	/// <summary>A pipeline linked a part described by <paramref name="line"/> (<see cref="Describe"/>'s form): kept for the next run.</summary>
-	public void Use( string line, UInt128 shader )
+	public void Use( string line )
 	{
+		if ( line is null ) return;
+		line = ForGame( line );
 		lock ( gate )
 		{
 			var known = lines.TryGetValue( line, out var used );
@@ -172,6 +163,7 @@ internal sealed class PipelinePartManifest
 	/// <summary>Forget a line: its part failed to make.</summary>
 	public void Drop( string line )
 	{
+		line = ForGame( line );
 		lock ( gate )
 		{
 			if ( !lines.Remove( line ) ) return;
