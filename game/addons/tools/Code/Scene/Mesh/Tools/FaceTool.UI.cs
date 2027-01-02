@@ -12,7 +12,7 @@ partial class FaceTool
 	/// Faces reference vertices by index to preserve shared vertices between connected faces.
 	/// </summary>
 	private record struct ClipboardFaceData( int[] VertexIndices, string Material, Vector4 AxisU, Vector4 AxisV, Vector2 Scale );
-	private record struct ClipboardMeshData( Vector3[] Vertices, ClipboardFaceData[] Faces, Guid Source );
+	private record struct ClipboardMeshData( Vector3[] Vertices, ClipboardFaceData[] Faces, Guid Source, Transform? SourceTransform, Rotation? WorkPlaneRotation );
 
 	public override Widget CreateToolSidebar()
 	{
@@ -463,7 +463,9 @@ partial class FaceTool
 				}
 			}
 
-			var meshData = new ClipboardMeshData( vertexList.ToArray(), faceDataList.ToArray(), _components[0].Id );
+			var source = _components[0];
+			var meshData = new ClipboardMeshData( vertexList.ToArray(), faceDataList.ToArray(), source.Id,
+				source.WorldTransform, WorkPlane.Current.Rotation );
 
 			var json = new JsonObject
 			{
@@ -563,9 +565,6 @@ partial class FaceTool
 			if ( meshData.Faces is not { Length: > 0 } || meshData.Vertices is not { Length: > 0 } )
 				return;
 
-			if ( _components.Count == 0 )
-				return;
-
 			var dialog = new ScenePasteSpecialDialog( options =>
 			{
 				ExecuteFacePasteSpecial( meshData, options );
@@ -577,10 +576,10 @@ partial class FaceTool
 		{
 			var localCenter = meshData.Vertices.Aggregate( Vector3.Zero, ( sum, v ) => sum + v ) / meshData.Vertices.Length;
 
-			var sourceTransform = _components.First().GameObject.WorldTransform;
-			var worldCenter = sourceTransform.PointToWorld( localCenter );
-
 			var session = SceneEditorSession.Active;
+			var source = meshData.SourceTransform ?? session.Scene.Directory.FindComponentByGuid( meshData.Source )?.WorldTransform
+				?? _components.FirstOrDefault()?.WorldTransform ?? Transform.Zero;
+			var original = source.WithPosition( source.PointToWorld( localCenter ) );
 			using var scene = session.Scene.Push();
 
 			using ( session.UndoScope( $"Paste Special Faces ({options.Copies} copies)" ).WithGameObjectCreations().Push() )
@@ -590,29 +589,12 @@ partial class FaceTool
 				var allPasted = new List<GameObject>();
 				var meshesToAssign = new List<(MeshComponent comp, PolygonMesh mesh)>();
 
-				for ( int i = 0; i < options.Copies; i++ )
+				foreach ( var placement in options.Placements( original, meshData.WorkPlaneRotation ?? Rotation.Identity, session.WorkPlane ) )
 				{
 					var go = session.Scene.CreateObject();
 					go.Name = "Pasted Mesh";
 					go.IsStatic = true;
-
-					if ( options.RelativeToLast && allPasted.Count > 0 )
-					{
-						var prev = allPasted[^1];
-						var localOffset = prev.WorldRotation * options.Offset;
-						go.WorldPosition = prev.WorldPosition + localOffset;
-						go.WorldRotation = prev.WorldRotation * options.Rotation.ToRotation();
-					}
-					else if ( !options.CenterOriginal )
-					{
-						go.WorldPosition = options.Offset * (i + 1);
-						go.WorldRotation = (options.Rotation * (i + 1)).ToRotation();
-					}
-					else
-					{
-						go.WorldPosition = worldCenter + options.Offset * i;
-						go.WorldRotation = sourceTransform.Rotation * (options.Rotation * i).ToRotation();
-					}
+					go.WorldTransform = placement;
 
 					go.MakeNameUnique();
 					allPasted.Add( go );
@@ -795,29 +777,8 @@ partial class FaceTool
 		[Shortcut( "mesh.thicken-faces", "G", typeof( SceneViewWidget ) )]
 		private void ThickenFaces()
 		{
-			using var scope = SceneEditorSession.Scope();
-
-			using ( SceneEditorSession.Active.UndoScope( "Thicken Faces" )
-				.WithComponentChanges( _components )
-				.Push() )
-			{
-				var selection = SceneEditorSession.Active.Selection;
-				selection.Clear();
-
-				var amount = EditorScene.GizmoSettings.GridSpacing;
-
-				foreach ( var group in _faceGroups )
-				{
-					var mesh = group.Key.Mesh;
-					mesh.ThickenFaces( [.. group.Select( x => x.Handle )], amount, out var newFaces );
-					mesh.ComputeFaceTextureCoordinatesFromParameters();
-
-					foreach ( var hFace in newFaces )
-					{
-						selection.Add( new MeshFace( group.Key, hFace ) );
-					}
-				}
-			}
+			if ( _faceGroups.Count > 0 )
+				ThickenTool.Open( _meshTool, _faceGroups );
 		}
 
 		[Shortcut( "mesh.quad-slice", "CTRL+D", typeof( SceneViewWidget ) )]

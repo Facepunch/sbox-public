@@ -1,16 +1,25 @@
 using System;
-using System.Text.Json.Nodes;
 
 namespace Editor;
 
 public sealed class ScenePasteSpecialDialog : Dialog
 {
+	public enum WorkPlaneAlignment
+	{
+		[Title( "Ignore workplanes, preserve alignment" )] Ignore,
+		[Title( "Rotate from world to current workplane" )] World,
+		[Title( "Rotate from clipboard to current workplane" )] Clipboard
+	}
+
 	public class PasteSpecialOptions
 	{
 		[Property, Title( "Number of Copies" ), Range( 1, 1000, slider: false ), Step( 1 )]
 		public int Copies { get; set; } = 1;
 
-		[Property, Title( "Start at Center of Original" )]
+		[Property, EnumDropdown, Title( "Workplane Alignment" ), Description( "Rotate the selection from world axes or the copied workplane to the current workplane." )]
+		public WorkPlaneAlignment Alignment { get; set; }
+
+		[Property, Title( "Start at Center of Original" ), Description( "Turn off to start at the workplane origin plus the first offset." )]
 		public bool CenterOriginal { get; set; } = true;
 
 		[Property, Title( "Group Copies" )]
@@ -24,6 +33,34 @@ public sealed class ScenePasteSpecialDialog : Dialog
 
 		[Property, Title( "Rotation (Accumulative)" )]
 		public Angles Rotation { get; set; }
+
+		/// <summary>Each aligned copy moves as a unit, including its offsets and any relative rotations.</summary>
+		public IEnumerable<Transform> Placements( Transform original, Rotation clipboard, Transform workPlane, Vector3? selectionCenter = null )
+		{
+			var aligned = Alignment != WorkPlaneAlignment.Ignore;
+			var destination = aligned ? workPlane : Transform.Zero;
+			var pivot = original.WithScale( 1 );
+			if ( aligned )
+			{
+				var source = Alignment == WorkPlaneAlignment.Clipboard ? clipboard : global::Rotation.Identity;
+				pivot = new Transform( selectionCenter ?? original.Position, source );
+			}
+
+			var local = aligned ? pivot.ToLocal( original ) : Transform.Zero.WithScale( original.Scale );
+			var origin = CenterOriginal ? pivot.Position : destination.Position;
+			var basis = !aligned && CenterOriginal ? original.Rotation : destination.Rotation;
+			var previous = Transform.Zero;
+
+			for ( int i = 0; i < Copies; i++ )
+			{
+				var step = CenterOriginal ? i : i + 1;
+				previous = RelativeToLast && i > 0
+					? previous.ToWorld( new Transform( Offset, Rotation.ToRotation() ) )
+					: new Transform( origin + destination.Rotation * (Offset * step), basis * (Rotation * step).ToRotation() );
+
+				yield return previous.ToWorld( local );
+			}
+		}
 	}
 
 	readonly PasteSpecialOptions _options = new();
@@ -36,7 +73,7 @@ public sealed class ScenePasteSpecialDialog : Dialog
 		Window.SetModal( true, true );
 		Window.SetWindowIcon( "content_paste_go" );
 		Window.Title = "Paste Special";
-		Window.FixedSize = new Vector2( 420, 330 );
+		Window.FixedSize = new Vector2( 480, 330 );
 
 		Layout = Layout.Column();
 		Layout.Margin = 16;
@@ -45,6 +82,7 @@ public sealed class ScenePasteSpecialDialog : Dialog
 		var so = _options.GetSerialized();
 
 		AddPropertyRow( so, nameof( PasteSpecialOptions.Copies ) );
+		AddPropertyRow( so, nameof( PasteSpecialOptions.Alignment ) );
 		AddPropertyRow( so, nameof( PasteSpecialOptions.CenterOriginal ) );
 		AddPropertyRow( so, nameof( PasteSpecialOptions.GroupCopies ) );
 		AddPropertyRow( so, nameof( PasteSpecialOptions.RelativeToLast ) );
@@ -97,24 +135,6 @@ public sealed class ScenePasteSpecialDialog : Dialog
 		}
 	}
 
-	/// <summary>
-	/// Calculate world position and rotation for copy at the given index.
-	/// </summary>
-	static (Vector3 Position, Rotation Rotation) GetCopyTransform( int index, Vector3 basePosition, Rotation baseRotation, GameObject previous, PasteSpecialOptions options )
-	{
-		if ( options.RelativeToLast && previous is not null )
-		{
-			var localOffset = previous.WorldRotation * options.Offset;
-			return (previous.WorldPosition + localOffset, previous.WorldRotation * options.Rotation.ToRotation());
-		}
-
-		if ( !options.CenterOriginal )
-		{
-			return (options.Offset * (index + 1), (options.Rotation * (index + 1)).ToRotation());
-		}
-
-		return (basePosition + options.Offset * index, baseRotation * (options.Rotation * index).ToRotation());
-	}
 
 	/// <summary>
 	/// Apply grouping and selection to pasted objects.
@@ -151,7 +171,7 @@ public sealed class ScenePasteSpecialDialog : Dialog
 		try
 		{
 			var session = SceneEditorSession.Active;
-			var (serializedObjects, instances) = SceneInstanceClipboard.Read( session.Scene, text );
+			var (serializedObjects, instances) = SceneInstanceClipboard.Read( session.Scene, text, out var clipboard );
 
 			if ( !serializedObjects.Any() )
 				return;
@@ -164,16 +184,15 @@ public sealed class ScenePasteSpecialDialog : Dialog
 
 				var allPasted = new List<GameObject>();
 
-				for ( int i = 0; i < options.Copies; i++ )
+				var originals = serializedObjects.Select( x => SceneInstanceClipboard.CopiedTransform( x ) ?? Transform.Zero ).ToArray();
+				var center = originals.Aggregate( Vector3.Zero, ( sum, t ) => sum + t.Position ) / originals.Length;
+
+				for ( int i = 0; i < serializedObjects.Length; i++ )
 				{
-					foreach ( var jso in serializedObjects )
+					foreach ( var placement in options.Placements( originals[i], clipboard, session.WorkPlane, center ) )
 					{
-						var go = SceneInstanceClipboard.Paste( session.Scene, jso, instances );
-
-						var (pos, rot) = GetCopyTransform( i, go.WorldPosition, go.WorldRotation, allPasted.LastOrDefault(), options );
-						go.WorldPosition = pos;
-						go.WorldRotation = rot;
-
+						var go = SceneInstanceClipboard.Paste( session.Scene, serializedObjects[i], instances );
+						go.WorldTransform = placement;
 						go.MakeNameUnique();
 						allPasted.Add( go );
 					}

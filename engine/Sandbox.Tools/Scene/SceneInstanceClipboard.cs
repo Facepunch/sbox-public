@@ -7,17 +7,19 @@ namespace Editor;
 /// <summary>Carries scene-local links with copied objects without exposing them as assets.</summary>
 internal static class SceneInstanceClipboard
 {
-	/// <summary>Preserves the usual clipboard format when no instance links are needed.</summary>
+	/// <summary>Preserves the usual clipboard format when no extra context is needed.</summary>
 	internal static string Write( Scene scene, IEnumerable<GameObject> selection, IEnumerable<JsonObject> objects )
 	{
 		var roots = selection.SelectMany( x => x.GetAllObjects( false ) ).Select( x => x.Id );
 		var state = scene.ExportInstanceState( roots );
-		if ( state.Instances.IsEmpty )
+		var plane = SceneEditorSession.Resolve( scene )?.WorkPlane.Rotation ?? Rotation.Identity;
+		if ( state.Instances.IsEmpty && plane == Rotation.Identity )
 			return Json.Serialize( objects );
 
 		return new JsonObject
 		{
 			["Scene"] = JsonValue.Create( scene.Id ),
+			["WorkPlaneRotation"] = Json.ToNode( plane ),
 			["GameObjects"] = new JsonArray( objects.Select( x => (JsonNode)x ).ToArray() ),
 			["Instances"] = Json.ToNode( state )
 		}.ToJsonString();
@@ -25,11 +27,18 @@ internal static class SceneInstanceClipboard
 
 	/// <summary>Reads ordinary objects or an instance-aware scene clipboard package.</summary>
 	internal static (JsonObject[] Objects, SceneInstanceState Instances) Read( Scene scene, string text )
+		=> Read( scene, text, out _ );
+
+	internal static (JsonObject[] Objects, SceneInstanceState Instances) Read( Scene scene, string text, out Rotation workPlane )
 	{
+		workPlane = Rotation.Identity;
 		var node = JsonNode.Parse( text );
 		var objects = ReadObjects( node );
 		if ( node is not JsonObject package )
 			return (objects, SceneInstanceState.Empty);
+
+		if ( package["WorkPlaneRotation"] is { } rotation )
+			workPlane = Json.FromNode<Rotation>( rotation );
 
 		var state = Json.FromNode<SceneInstanceState>( package["Instances"] );
 		if ( package["Scene"]?.GetValue<Guid>() != scene.Id )
@@ -76,7 +85,7 @@ internal static class SceneInstanceClipboard
 	/// Copy writes the world transform onto the object. A prefab instance is rebuilt from its patch
 	/// on load, which would drop that, so it is applied as an override instead.
 	/// </summary>
-	private static Transform? CopiedTransform( JsonObject json )
+	internal static Transform? CopiedTransform( JsonObject json )
 	{
 		if ( json["Position"] is not { } position )
 			return null;

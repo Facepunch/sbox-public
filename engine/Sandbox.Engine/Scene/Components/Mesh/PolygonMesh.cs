@@ -907,69 +907,56 @@ public sealed partial class PolygonMesh : IJsonConvert
 		IsDirty = true;
 	}
 
-	void OffsetFacesAlongNormal( List<FaceHandle> faces, float flOffset )
+	/// <summary>Cache the original geometry so successive edits never offset an already moved face.</summary>
+	internal sealed class FaceOffset
 	{
-		var faceCount = faces.Count;
+		readonly PolygonMesh _mesh;
+		readonly Transform _frame;
+		readonly VertexHandle[] _vertices;
+		readonly Vector3[] _origins;
+		readonly Vector3[] _positions;
+		readonly List<(int Index, Plane Plane)> _corners;
 
-		Topology.FindVerticesConnectedToFaces( faces, faceCount, out var connectedVertices );
-
-		var vertexToIndex = new Dictionary<VertexHandle, int>( connectedVertices.Length );
-		for ( var i = 0; i < connectedVertices.Length; i++ )
-			vertexToIndex[connectedVertices[i]] = i;
-
-		var facePlanes = new Plane[faceCount];
-		for ( var i = 0; i < faceCount; ++i )
+		internal FaceOffset( PolygonMesh mesh, List<FaceHandle> faces, Transform frame )
 		{
-			GetFacePlane( faces[i], Transform.Zero, out var plane );
-			plane.Distance += flOffset;
-			facePlanes[i] = plane;
-		}
+			_mesh = mesh;
+			_frame = frame;
+			mesh.Topology.FindVerticesConnectedToFaces( faces, faces.Count, out _vertices );
+			_origins = new Vector3[_vertices.Length];
+			_positions = new Vector3[_vertices.Length];
 
-		var offsetPositions = new Vector3[connectedVertices.Length];
-		for ( var i = 0; i < connectedVertices.Length; i++ )
-			offsetPositions[i] = GetVertexPosition( connectedVertices[i] );
-
-		for ( var i = 0; i < faceCount; ++i )
-		{
-			var hFace = faces[i];
-			var hStart = GetFirstVertexInFace( hFace );
-			var hCurrent = hStart;
-
-			do
+			var indices = new Dictionary<VertexHandle, int>( _vertices.Length );
+			for ( int i = 0; i < _vertices.Length; i++ )
 			{
-				var hVertex = GetVertexConnectedToFaceVertex( hCurrent );
-				offsetPositions[vertexToIndex[hVertex]] += facePlanes[i].Normal * flOffset;
-				hCurrent = GetNextVertexInFace( hCurrent );
+				indices[_vertices[i]] = i;
+				_origins[i] = frame.PointToWorld( mesh.GetVertexPosition( _vertices[i] ) );
 			}
-			while ( hCurrent != hStart );
-		}
 
-		for ( var i = 0; i < faceCount; ++i )
-		{
-			var hFace = faces[i];
-			var hStart = GetFirstVertexInFace( hFace );
-			var hCurrent = hStart;
-
-			do
+			_corners = new( faces.Count * 4 );
+			foreach ( var face in faces )
 			{
-				var hVertex = GetVertexConnectedToFaceVertex( hCurrent );
-				var index = vertexToIndex[hVertex];
-				var original = GetVertexPosition( hVertex );
-				var offset = offsetPositions[index];
-				var intersection = facePlanes[i].IntersectLine( original, offset );
-				if ( intersection.HasValue )
-				{
-					offsetPositions[index] = intersection.Value;
-				}
-
-				hCurrent = GetNextVertexInFace( hCurrent );
+				mesh.GetFacePlane( face, frame, out var plane );
+				foreach ( var vertex in mesh.GetFaceVertices( face ) )
+					_corners.Add( (indices[vertex], plane) );
 			}
-			while ( hCurrent != hStart );
 		}
 
-		for ( int i = 0; i < connectedVertices.Length; ++i )
+		internal void Apply( float distance )
 		{
-			SetVertexPosition( connectedVertices[i], offsetPositions[i] );
+			_origins.CopyTo( _positions, 0 );
+			foreach ( var (index, plane) in _corners )
+				_positions[index] += plane.Normal * distance;
+
+			// A warped face's vertices can lie off its fitted plane. Intersect at the actual distance.
+			foreach ( var (index, plane) in _corners )
+			{
+				var offset = plane;
+				offset.Distance += distance;
+				_positions[index] = offset.IntersectLine( _origins[index], _positions[index] ) ?? _positions[index];
+			}
+
+			for ( int i = 0; i < _vertices.Length; i++ )
+				_mesh.SetVertexPosition( _vertices[i], _frame.PointToLocal( _positions[i] ) );
 		}
 	}
 
@@ -6865,84 +6852,53 @@ public sealed partial class PolygonMesh : IJsonConvert
 
 	public bool ThickenFaces( IReadOnlyList<FaceHandle> faces, float amount, out List<FaceHandle> outFaces )
 	{
-		var any = false;
-		outFaces = [];
+		if ( !BuildShell( faces, out outFaces, out var back, out var added ) ) return false;
 
-		FindFaceIslands( faces, out var faceIslands );
+		new FaceOffset( this, back, Transform.Zero ).Apply( amount );
 
-		var numIslands = faceIslands.Count;
-		for ( int islandIndex = 0; islandIndex < numIslands; ++islandIndex )
+		foreach ( var face in added )
+			TextureAlignToGrid( Transform, face );
+
+		return true;
+	}
+
+	/// <summary>Join an inverted copy to each open island. The two caps start coincident.</summary>
+	internal bool BuildShell( IReadOnlyList<FaceHandle> faces, out List<FaceHandle> front, out List<FaceHandle> back, out List<FaceHandle> added )
+	{
+		front = [];
+		back = [];
+		added = [];
+		FindFaceIslands( faces, out var islands );
+
+		foreach ( var island in islands )
 		{
-			var faceIsland = faceIslands[islandIndex];
+			FindBoundaryEdgesConnectedToFaces( island, out var boundary );
+			if ( boundary.Count == 0 || !boundary.All( IsEdgeOpen ) ) continue;
 
-			FindBoundaryEdgesConnectedToFaces( faceIsland, out var boundaryEdges );
+			var shell = new PolygonMesh();
+			shell.MergeMesh( this, Transform.Zero, out _, out _, out var copy );
+			var selected = island.Select( f => copy[f] ).ToHashSet();
+			shell.RemoveFaces( shell.FaceHandles.Where( f => !selected.Contains( f ) ).ToArray() );
+			shell.FlipAllFaces();
+			shell.BevelFaces( [.. selected], out var cap, out _, out var connectingEdges, true );
 
-			var numEdges = boundaryEdges.Count;
-			var allEdgesOpen = numEdges > 0;
-			for ( int iEdge = 0; iEdge < numEdges; ++iEdge )
+			MergeMesh( shell, Transform.Zero, out _, out var edges, out var merged );
+			foreach ( var edge in connectingEdges )
 			{
-				if ( IsEdgeOpen( boundaryEdges[iEdge] ) == false )
-				{
-					allEdgesOpen = false;
-					break;
-				}
+				if ( edges.TryGetValue( edge, out var seam ) )
+					boundary.Add( seam );
 			}
 
-			if ( allEdgesOpen == false )
-				continue;
-
-			var newMesh = new PolygonMesh();
-			newMesh.MergeMesh( this, Transform.Zero, out _, out _, out var newFaces );
-			var facesToExtrude = new List<FaceHandle>();
-			var facesToRemove = new List<FaceHandle>();
-
-			foreach ( var face in faceIsland )
-			{
-				facesToExtrude.Add( newFaces[face] );
-			}
-
-			foreach ( var face in newMesh.FaceHandles )
-			{
-				if ( facesToExtrude.Contains( face ) ) continue;
-				facesToRemove.Add( face );
-			}
-
-			newMesh.RemoveFaces( facesToRemove );
-			newMesh.FlipAllFaces();
-			newMesh.BevelFaces( [.. facesToExtrude], out var extrudedFaces, out _, out var connectingEdges, true );
-			newMesh.OffsetFacesAlongNormal( extrudedFaces, amount );
-
-			foreach ( var face in newMesh.FaceHandles )
-			{
-				newMesh.TextureAlignToGrid( Transform, face );
-			}
-
-			MergeMesh( newMesh, Transform.Zero, out _, out var newEdges, out newFaces );
-
-			var allEdges = new List<HalfEdgeHandle>();
-			foreach ( var e in connectingEdges )
-			{
-				if ( newEdges.TryGetValue( e, out var v ) )
-					allEdges.Add( v );
-			}
-
-			foreach ( var e in boundaryEdges )
-			{
-				allEdges.Add( e );
-			}
-
-			FindVerticesConnectedToEdges( allEdges, out var vertices );
+			FindVerticesConnectedToEdges( boundary, out var vertices );
 			MergeVerticesWithinDistance( vertices, 0.000001f, false, true, out _ );
 
-			foreach ( var f in faceIsland )
-			{
-				outFaces.Add( f );
-			}
-
-			any = true;
+			front.AddRange( island );
+			foreach ( var face in cap )
+				back.Add( merged[face] );
+			added.AddRange( merged.Values );
 		}
 
-		return any;
+		return front.Count > 0;
 	}
 
 	public void FindFaceIslands( IReadOnlyList<FaceHandle> faces, out List<List<FaceHandle>> outFaces )
