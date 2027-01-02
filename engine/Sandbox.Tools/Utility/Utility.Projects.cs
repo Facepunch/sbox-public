@@ -70,6 +70,24 @@ public static partial class EditorUtility
 		}
 
 		/// <summary>
+		/// Ensures the project's editor compiler is created if an Editor directory now exists,
+		/// regenerating the solution and compiling when newly initialized.
+		/// </summary>
+		public static async Task EnsureEditorCompiler( Project project )
+		{
+			if ( project is null || project.IsTransient ) return;
+
+			var hadCompiler = project.EditorCompiler is not null;
+			project.RefreshEditorCompiler();
+			if ( !hadCompiler && project.EditorCompiler is not null )
+			{
+				await Project.GenerateSolution();
+				await WaitForCompiles();
+				EditorEvent.Run( "localaddons.changed" );
+			}
+		}
+
+		/// <summary>
 		/// Regenerates the project's solution
 		/// </summary>
 		public static async Task GenerateSolution()

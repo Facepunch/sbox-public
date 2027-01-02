@@ -7,10 +7,15 @@ using System.Threading;
 namespace Editor;
 
 /// <summary>
-/// Collects the authoring files rooted at a single project Assets subfolder.
+/// Collects the authoring files rooted at a single project Assets or Editor subfolder.
 /// </summary>
 public sealed class AssetPackContent
 {
+	/// <summary>
+	/// Whether this pack targets project Assets or Editor files.
+	/// </summary>
+	public AssetPackKind Kind { get; }
+
 	/// <summary>
 	/// The content shown in Files and staged for Steam.
 	/// </summary>
@@ -32,9 +37,10 @@ public sealed class AssetPackContent
 	/// </summary>
 	public IReadOnlyCollection<MissingInput> MissingInputs => missing;
 
-	AssetPackContent( string assets )
+	AssetPackContent( string rootDirectory, AssetPackKind kind )
 	{
-		Content = new() { SourceRoot = assets };
+		Kind = kind;
+		Content = new() { SourceRoot = rootDirectory };
 	}
 
 	internal static bool IsLocalPath( string root, string path )
@@ -57,10 +63,10 @@ public sealed class AssetPackContent
 	/// <summary>
 	/// Whether this directory can be published from the current project's asset browser.
 	/// </summary>
-	public static bool CanPublish( string assets, string folder )
+	public static bool CanPublish( string rootDirectory, string folder, AssetPackKind kind = AssetPackKind.AssetPack )
 	{
-		return !string.IsNullOrEmpty( assets ) && Directory.Exists( folder ) && IsLocalPath( assets, folder )
-			&& !Path.GetRelativePath( assets, folder ).Replace( '\\', '/' ).Split( '/' ).Any( IgnoreDirectory );
+		return !string.IsNullOrEmpty( rootDirectory ) && Directory.Exists( folder ) && IsLocalPath( rootDirectory, folder )
+			&& !Path.GetRelativePath( rootDirectory, folder ).Replace( '\\', '/' ).Split( '/' ).Any( name => IgnoreDirectory( name, kind ) );
 	}
 
 	static readonly HashSet<string> IgnoredDirectories = new( StringComparer.OrdinalIgnoreCase )
@@ -68,7 +74,15 @@ public sealed class AssetPackContent
 		".git", ".sbox", ".source2", ".mayaSwatches", "_toolsettings", "__pycache__"
 	};
 
-	static bool IgnoreDirectory( string name ) => IgnoredDirectories.Contains( name ) || name.EndsWith( "_bakeresourcecache", StringComparison.OrdinalIgnoreCase );
+	static readonly HashSet<string> IgnoredEditorDirectories = new( StringComparer.OrdinalIgnoreCase )
+	{
+		"obj", "bin"
+	};
+
+	static bool IgnoreDirectory( string name, AssetPackKind kind )
+		=> IgnoredDirectories.Contains( name )
+		|| name.EndsWith( "_bakeresourcecache", StringComparison.OrdinalIgnoreCase )
+		|| (kind == AssetPackKind.EditorPack && IgnoredEditorDirectories.Contains( name ));
 
 	static bool IgnoreFile( string name )
 	{
@@ -83,13 +97,14 @@ public sealed class AssetPackContent
 	/// <summary>
 	/// Reads the directory and asset registry without compiling assets or contacting Steam.
 	/// </summary>
-	public static async Task<AssetPackContent> PrepareAsync( string assets, string folder, CancellationToken cancel = default )
+	public static async Task<AssetPackContent> PrepareAsync( string rootDirectory, string folder, CancellationToken cancel = default, AssetPackKind kind = AssetPackKind.AssetPack )
 	{
-		if ( !CanPublish( assets, folder ) )
-			throw new IOException( "Select a project folder beneath Assets." );
+		var rootFolder = kind.RootFolder();
+		if ( !CanPublish( rootDirectory, folder, kind ) )
+			throw new IOException( $"Select a project folder beneath {rootFolder}." );
 
-		var pack = new AssetPackContent( assets );
-		var root = Path.GetRelativePath( assets, folder ).Replace( '\\', '/' );
+		var pack = new AssetPackContent( rootDirectory, kind );
+		var root = Path.GetRelativePath( rootDirectory, folder ).Replace( '\\', '/' );
 		var directories = new Stack<string>();
 		directories.Push( folder );
 		var reviewed = new HashSet<Asset>();
@@ -110,13 +125,13 @@ public sealed class AssetPackContent
 				if ( entry.Attributes.HasFlag( FileAttributes.ReparsePoint ) ) continue;
 				if ( entry is DirectoryInfo )
 				{
-					if ( !IgnoreDirectory( entry.Name ) ) directories.Push( entry.FullName );
+					if ( !IgnoreDirectory( entry.Name, kind ) ) directories.Push( entry.FullName );
 					continue;
 				}
 
 				if ( IgnoreFile( entry.Name ) ) continue;
 				var path = entry.FullName;
-				var name = "Assets/" + Path.GetRelativePath( assets, path ).Replace( '\\', '/' );
+				var name = $"{rootFolder}/" + Path.GetRelativePath( rootDirectory, path ).Replace( '\\', '/' );
 				var folderInfo = entry.Name.Equals( ".folderinfo", StringComparison.OrdinalIgnoreCase );
 				if ( folderInfo || entry.Extension.Equals( ".meta", StringComparison.OrdinalIgnoreCase ) )
 				{
@@ -124,21 +139,25 @@ public sealed class AssetPackContent
 					continue;
 				}
 
-				var compiled = entry.Extension.Length > 2 && entry.Extension.EndsWith( "_c", StringComparison.OrdinalIgnoreCase );
-				var asset = AssetSystem.FindByPath( path );
-				if ( compiled && asset is null )
-					asset = AssetSystem.FindByPath( Path.GetRelativePath( assets, path[..^2] ) );
-
-				if ( asset is not null && reviewed.Add( asset ) )
-					pack.ReviewInputs( asset, assets, folder, name, localInputs );
-
-				if ( compiled )
+				var compiled = false;
+				if ( kind == AssetPackKind.AssetPack )
 				{
-					var source = FindSource( path, asset );
-					if ( source is not null )
+					compiled = entry.Extension.Length > 2 && entry.Extension.EndsWith( "_c", StringComparison.OrdinalIgnoreCase );
+					var asset = AssetSystem.FindByPath( path );
+					if ( compiled && asset is null )
+						asset = AssetSystem.FindByPath( Path.GetRelativePath( rootDirectory, path[..^2] ) );
+
+					if ( asset is not null && reviewed.Add( asset ) )
+						pack.ReviewInputs( asset, rootDirectory, folder, name, localInputs );
+
+					if ( compiled )
 					{
-						if ( !IsLocalPath( folder, source ) ) pack.missing.Add( new( name, source ) );
-						continue;
+						var source = FindSource( path, asset );
+						if ( source is not null )
+						{
+							if ( !IsLocalPath( folder, source ) ) pack.missing.Add( new( name, source ) );
+							continue;
+						}
 					}
 				}
 
@@ -149,7 +168,7 @@ public sealed class AssetPackContent
 		// A deleted source can leave its GUID sidecar behind. Match against the files that actually ship,
 		// including compiled-only imports whose on-disk source and compiled extensions differ.
 		var shipped = pack.Content.Files.Select( x => x.Name ).ToHashSet( StringComparer.OrdinalIgnoreCase );
-		var compiledExtensions = GetCompiledExtensions();
+		var compiledExtensions = kind == AssetPackKind.AssetPack ? GetCompiledExtensions() : Enumerable.Empty<(string Source, string Compiled)>().ToLookup( x => x.Source, x => x.Compiled );
 
 		// Do the small reads and JSON edits in one worker pass. Awaiting each sidecar in the editor
 		// context can make a folder with hundreds of sidecars take hundreds of frames.
@@ -166,7 +185,7 @@ public sealed class AssetPackContent
 			}
 		}, cancel );
 
-		pack.Content.Add( "assetpack.json", null, JsonSerializer.SerializeToUtf8Bytes( new { Version = 1, Root = root } ) );
+		pack.Content.Add( kind.ManifestName(), null, JsonSerializer.SerializeToUtf8Bytes( new { Version = 1, Root = root } ) );
 		return pack;
 	}
 

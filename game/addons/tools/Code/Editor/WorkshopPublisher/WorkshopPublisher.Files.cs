@@ -18,7 +18,7 @@ public sealed partial class WorkshopPublisher
 	{
 		if ( folder is not null )
 		{
-			pack ??= await AssetPackContent.PrepareAsync( project.GetAssetsPath(), folder, cancel );
+			pack ??= await AssetPackContent.PrepareAsync( PackRootPath, folder, cancel, packKind );
 			return;
 		}
 
@@ -209,7 +209,7 @@ public sealed partial class WorkshopPublisher
 			rows.Add( new( first[offset..end], depth, children.Sum( x => x.Size ) )
 			{
 				Children = children,
-				Expanded = depth == 0 && group.Key == "Assets"
+				Expanded = depth == 0 && group.Key is "Assets" or "Editor"
 			} );
 		}
 
@@ -228,8 +228,8 @@ public sealed partial class WorkshopPublisher
 				var path = input.Key;
 				if ( Path.IsPathFullyQualified( path ) )
 				{
-					var relative = Path.GetRelativePath( project.GetAssetsPath(), path ).Replace( '\\', '/' );
-					if ( !Path.IsPathRooted( relative ) && !relative.StartsWith( "../" ) ) path = "Assets/" + relative;
+					var relative = Path.GetRelativePath( PackRootPath, path ).Replace( '\\', '/' );
+					if ( !Path.IsPathRooted( relative ) && !relative.StartsWith( "../" ) ) path = $"{PackRootName}/" + relative;
 				}
 
 				AddBranch( list, path, "link", $"{input.Count():n0}", false, owners =>

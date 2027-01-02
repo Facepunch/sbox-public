@@ -14,7 +14,9 @@ namespace Editor;
 public sealed partial class AssetPackInstaller : Panel
 {
 	readonly PanelWindow window;
-	readonly string assets;
+	readonly Project project;
+	readonly AssetPackKind kind;
+	readonly string targetRoot;
 	readonly Storage.QueryItem item;
 	readonly HashSet<string> selected = new();
 	readonly HashSet<string> replace = new();
@@ -35,25 +37,30 @@ public sealed partial class AssetPackInstaller : Panel
 	bool installed;
 	bool closeRequested;
 
-	internal static void Open( Project project, Storage.QueryItem item )
+	string RootFolder => kind == AssetPackKind.EditorPack ? "Editor" : "Assets";
+	string PackLabel => kind == AssetPackKind.EditorPack ? "editor pack" : "asset pack";
+
+	internal static void Open( Project project, Storage.QueryItem item, AssetPackKind kind = AssetPackKind.AssetPack )
 	{
-		var window = new PanelWindow( "Install Asset Pack", new Vector2( 500, 220 ) )
+		var window = new PanelWindow( kind == AssetPackKind.EditorPack ? "Install Editor Pack" : "Install Asset Pack", new Vector2( 500, 220 ) )
 		{
 			SizeToContents = true,
 			Resizable = false,
 			CanMaximize = false
 		};
-		var installer = new AssetPackInstaller( window, project, item ) { Parent = window.Root };
+		var installer = new AssetPackInstaller( window, project, item, kind ) { Parent = window.Root };
 		window.MoveToCenter();
 		window.Focus();
 		_ = installer.PrepareAsync();
 	}
 
-	AssetPackInstaller( PanelWindow window, Project project, Storage.QueryItem item )
+	AssetPackInstaller( PanelWindow window, Project project, Storage.QueryItem item, AssetPackKind kind )
 	{
 		this.window = window;
+		this.project = project;
+		this.kind = kind;
 		this.item = item;
-		assets = Path.GetFullPath( project.GetAssetsPath() );
+		targetRoot = Path.GetFullPath( kind == AssetPackKind.EditorPack ? project.GetEditorPath() : project.GetAssetsPath() );
 		AddClass( "editor-window asset-workshop installer" );
 		StyleSheet.Load( "/styles/assetworkshop.scss" );
 		var header = Add.Panel( "header" );
@@ -104,15 +111,15 @@ public sealed partial class AssetPackInstaller : Panel
 
 				warning = cache.Error is not null ? $"Steam update failed ({cache.Error}). Installing will use the older cached copy."
 					: Storage.NeedsUpdate( item ) ? "Steam returned an older cached copy. Installing will use that version." : null;
-				ShowProgress( "Reading asset pack…" );
-				pack = await AssetPackInstall.OpenAsync( cache.Folder, assets, token );
-				destination = Path.Combine( assets, pack.Root );
+				ShowProgress( $"Reading {PackLabel}…" );
+				pack = await AssetPackInstall.OpenAsync( cache.Folder, targetRoot, token, kind );
+				destination = Path.Combine( targetRoot, pack.Root );
 				selected.UnionWith( pack.Files.Select( x => x.Owner ) );
 			}
 
 			token.ThrowIfCancellationRequested();
 			if ( RelativeDestination() is null )
-				throw new IOException( "Choose a folder inside this project's Assets directory." );
+				throw new IOException( $"Choose a folder inside this project's {RootFolder} directory." );
 
 			ShowProgress( "Comparing project files…" );
 			destinationReview = await System.Threading.Tasks.Task.Run( () => pack.Review( destination, token ), token );
@@ -215,7 +222,9 @@ public sealed partial class AssetPackInstaller : Panel
 
 			target.AddChild( new PanelButton( "Choose folder…", null, "flatbutton", () => _ = ChooseFolderAsync() ) );
 			if ( review is not null && RelativeDestination() != pack.Root )
-				body.Add.Label( "Relocating this pack may require relinking authored references.", "warning" );
+				body.Add.Label( kind == AssetPackKind.EditorPack
+					? "Relocating this pack may require updating relative paths."
+					: "Relocating this pack may require relinking authored references.", "warning" );
 
 			if ( warning is not null ) body.Add.Label( warning, "warning" );
 		}
@@ -235,12 +244,12 @@ public sealed partial class AssetPackInstaller : Panel
 	{
 		var relative = RelativeDestination();
 		if ( relative is null ) return destination;
-		return relative == "." ? "Assets/" : "Assets/" + relative;
+		return relative == "." ? $"{RootFolder}/" : $"{RootFolder}/" + relative;
 	}
 
 	string RelativeDestination()
 	{
-		var relative = Path.GetRelativePath( assets, destination ).Replace( '\\', '/' );
+		var relative = Path.GetRelativePath( targetRoot, destination ).Replace( '\\', '/' );
 		if ( Path.IsPathRooted( relative ) || relative == ".." || relative.StartsWith( "../", StringComparison.Ordinal ) )
 			return null;
 
@@ -260,13 +269,13 @@ public sealed partial class AssetPackInstaller : Panel
 
 		while ( !string.IsNullOrEmpty( relative ) )
 		{
-			var folder = Path.GetFullPath( relative, assets );
+			var folder = Path.GetFullPath( relative, targetRoot );
 			if ( Directory.Exists( folder ) ) return folder;
 
 			relative = Path.GetDirectoryName( relative );
 		}
 
-		return assets;
+		return Directory.Exists( targetRoot ) ? targetRoot : project.GetRootPath();
 	}
 
 	void SetDestination( string path )
@@ -296,6 +305,18 @@ public sealed partial class AssetPackInstaller : Panel
 		{
 			await System.Threading.Tasks.Task.Run( () => pack.Copy( destination, review, replace, token, ((IProgress<int>)completed).Report ), token );
 			installed = true;
+			if ( kind == AssetPackKind.EditorPack )
+			{
+				try
+				{
+					await EditorUtility.Projects.EnsureEditorCompiler( project );
+				}
+				catch ( Exception e )
+				{
+					Log.Warning( e, "Couldn't initialize editor compiler after installing editor pack" );
+				}
+			}
+
 			AssetBrowser.Get()?.Local.UpdateAssetList();
 		}
 		catch ( OperationCanceledException ) when ( token.IsCancellationRequested ) { }
