@@ -792,7 +792,10 @@ float NormalizeCubeBrightness( uint iCubeID, TextureCube tCube, float3 vNormalCu
 	const float flCeiling = 32.0f;
 	const float2 vCap = float2( ( flCeiling - 1.0f ) / ( 1.0f - flRoughnessBegin ), flCeiling - ( flCeiling - 1.0f ) / ( 1.0f - flRoughnessBegin ) );
 
-	float flMeasured = max( RelativeLuminance( SampleEnvironmentMapLevel( vNormalCubemapLocal, 1.0f, iCubeID, tCube ) ), 0.001 );
+	float3 vMeasuredSample = ( BinnedEnvMapBuffer[iCubeID].Attributes.w & 0x200u ) != 0u
+		? SampleEnvironmentMapLevel( vNormalCubemapLocal, 1.0f, iCubeID, tCube )
+		: SampleEnvMapLevel( vNormalCubemapLocal, 1.0f, tCube ).rgb;
+	float flMeasured = max( RelativeLuminance( vMeasuredSample ), 0.001 );
 
 	float flMax = flIsotropicRoughness * vCap.x + vCap.y;
 	flMax = max( flMax, 1.0f );
@@ -966,7 +969,14 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 		const float2 vSpecLevel = EnvMapSpecularLevel( index, ClusterEnvMapTexture( index ), vReflectionLocal, vCubePos, vLevel, vRoughness );
 
 		// Specular, toward the normal by roughness against specular aliasing
-		float3 vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vSpecLevel.x ) );
+		const float3 vReflectionDirLocal = NormalizeSafe( vReflectionLocal );
+		const float3 vSafeNormalLocal = ( all( isfinite( vNormalLocal ) ) && dot( vNormalLocal, vNormalLocal ) > 1e-12f ) ? vNormalLocal : float3( 0.0f, 0.0f, 1.0f );
+		const float flAntipodal = saturate( ( -dot( vReflectionDirLocal, vSafeNormalLocal ) - 0.9f ) * 10.0f );
+		const float3 vOrthoAxis = abs( vSafeNormalLocal.z ) < 0.9f ? float3( 0.0f, 0.0f, 1.0f ) : float3( 1.0f, 0.0f, 0.0f );
+		const float3 vOrthoLocal = NormalizeSafe( cross( vSafeNormalLocal, vOrthoAxis ) );
+		float3 vWarpLocal = NormalizeSafe( lerp( vReflectionDirLocal, vSafeNormalLocal, vSpecLevel.x ) + vOrthoLocal * ( flAntipodal * 4.0f * vSpecLevel.x * ( 1.0f - vSpecLevel.x ) ) );
+		if ( !all( isfinite( vWarpLocal ) ) || dot( vWarpLocal, vWarpLocal ) <= 1e-12f )
+			vWarpLocal = vSafeNormalLocal;
 		float3 vTexel = SampleEnvironmentMapLevel( vWarpLocal, vSpecLevel.x, index, ClusterEnvMapTexture( index ) );
 
 		if ( S_CLOTH_SHADING != 0 )
@@ -984,20 +994,31 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 		#endif
 		}
 
-	#if ( S_TWO_LOBE_SPECULAR )
-		vWarpLocal = normalize( lerp( vReflectionLocal, vNormalLocal, vSpecLevel.y ) );
-		float3 vGlossy = SampleEnvironmentMapLevel( vWarpLocal, vSpecLevel.y, index, ClusterEnvMapTexture( index ) );
-		vGlossy *= CalcBRDFReflectionFactor( flNDotV, vRoughness.y, f.vSpecularColor );
-		vTexel = lerp( vTexel, vGlossy, f.flTwoLobeSpecularRatio );
-	#endif
-
-		float flNormalization = bNormalizeCubes ? NormalizeCubeBrightness( index, ClusterEnvMapTexture( index ), vNormalLocal, vRoughness.x, flTargetLuminance ) : 1.0f;
+		const float flEffectiveRoughness0 = ( S_CLOTH_SHADING != 0 ) ? flIsotropicRoughness : saturate( vSpecLevel.x * vSpecLevel.x );
+		float flNormalization0 = bNormalizeCubes ? NormalizeCubeBrightness( index, ClusterEnvMapTexture( index ), vNormalLocal, flEffectiveRoughness0, flTargetLuminance ) : 1.0f;
 		if ( vDdgi.a > 0.0f )
 		{
 			float flDdgiLuminance = RelativeLuminance( vDdgi.rgb / vDdgi.a );
-			flNormalization = lerp( flNormalization, NormalizeCubeBrightness( index, ClusterEnvMapTexture( index ), vNormalLocal, vRoughness.x, flDdgiLuminance ), vDdgi.a );
+			flNormalization0 = lerp( flNormalization0, NormalizeCubeBrightness( index, ClusterEnvMapTexture( index ), vNormalLocal, flEffectiveRoughness0, flDdgiLuminance ), vDdgi.a );
 		}
-		vTexel *= flNormalization;
+		vTexel *= flNormalization0;
+
+	#if ( S_TWO_LOBE_SPECULAR )
+		vWarpLocal = NormalizeSafe( lerp( vReflectionDirLocal, vSafeNormalLocal, vSpecLevel.y ) + vOrthoLocal * ( flAntipodal * 4.0f * vSpecLevel.y * ( 1.0f - vSpecLevel.y ) ) );
+		if ( !all( isfinite( vWarpLocal ) ) || dot( vWarpLocal, vWarpLocal ) <= 1e-12f )
+			vWarpLocal = vSafeNormalLocal;
+		float3 vGlossy = SampleEnvironmentMapLevel( vWarpLocal, vSpecLevel.y, index, ClusterEnvMapTexture( index ) );
+		vGlossy *= CalcBRDFReflectionFactor( flNDotV, vRoughness.y, f.vSpecularColor );
+		const float flEffectiveRoughness1 = saturate( vSpecLevel.y * vSpecLevel.y );
+		float flNormalization1 = bNormalizeCubes ? NormalizeCubeBrightness( index, ClusterEnvMapTexture( index ), vNormalLocal, flEffectiveRoughness1, flTargetLuminance ) : 1.0f;
+		if ( vDdgi.a > 0.0f )
+		{
+			float flDdgiLuminance = RelativeLuminance( vDdgi.rgb / vDdgi.a );
+			flNormalization1 = lerp( flNormalization1, NormalizeCubeBrightness( index, ClusterEnvMapTexture( index ), vNormalLocal, flEffectiveRoughness1, flDdgiLuminance ), vDdgi.a );
+		}
+		vGlossy *= flNormalization1;
+		vTexel = lerp( vTexel, vGlossy, f.flTwoLobeSpecularRatio );
+	#endif
 
 		vCubeSpecular = lerp( vCubeSpecular, vTexel, 1.0 - flCovered );
 

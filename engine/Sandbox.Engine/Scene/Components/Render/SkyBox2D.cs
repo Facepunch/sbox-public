@@ -183,6 +183,7 @@ public class SkyBox2D : Component, Component.ExecuteInEditor
 		if ( SkyIndirectLighting )
 		{
 			_envProbe = new SceneCubemap( Scene.SceneWorld, SkyTexture, BBox.FromPositionAndSize( Vector3.Zero, SkyProbeSize ), WorldTransform.WithScale( 1 ), Tint, 0.01f );
+			_envProbe.SkyTintBaked = true;
 			_envProbe.Tags.SetFrom( Tags );
 			_envProbe.Priority = -5;
 		}

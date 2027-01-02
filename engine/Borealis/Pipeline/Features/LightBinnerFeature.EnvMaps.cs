@@ -130,7 +130,7 @@ internal sealed partial class LightBinnerFeature
 			BoxMaxs = new( bounds.Maxs, 0 ),
 			Color = new( tint.r, tint.g, tint.b, envMap.Feathering ),
 			Projection = (uint)envMap.Projection,
-			Flags = envMap.ContactHardening ? (uint)EnvMapFlags.ContactHardening : 0,
+			Flags = (envMap.ContactHardening ? (uint)EnvMapFlags.ContactHardening : 0) | (envMap.SkyTintBaked ? (uint)EnvMapFlags.SkyTintBaked : 0),
 
 			// Offset because it's unsigned, and flipped so higher priority sorts first
 			Priority = PriorityKey( envMap.Priority ),
