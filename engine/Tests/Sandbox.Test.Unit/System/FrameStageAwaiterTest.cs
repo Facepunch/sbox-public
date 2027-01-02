@@ -80,6 +80,86 @@ public class FrameStageAwaiterTest
 		CollectionAssert.AreEqual( new[] { "cancelled", "plain", "uncancellable" }, resumed, "the rest wait for the trigger, and the released one doesn't run twice" );
 	}
 
+	sealed class Source : IFrameStageSource
+	{
+		public bool TriggersFrameStages { get; set; } = true;
+	}
+
+	/// <summary>
+	/// A 3D skybox or scene panel ticks its scene within the game's frame: that isn't the game scene's next frame.
+	/// </summary>
+	[TestMethod]
+	public void WaitsResumeWithTheirOwnSource()
+	{
+		var stage = new SyncContext.FrameStage.FrameStageAwaiter();
+		var game = new Source();
+		var preview = new Source();
+		var resumed = new List<string>();
+
+		void Wait( string name, Source source ) => stage.Await( default, source ).OnCompleted( () => resumed.Add( name ) );
+
+		Wait( "game 1", game );
+		Wait( "preview", preview );
+		Wait( "game 2", game );
+		Wait( "bare", null );
+
+		stage.Trigger( preview );
+		CollectionAssert.AreEqual( new[] { "preview", "bare" }, resumed );
+
+		Wait( "game 3", game );
+		stage.Trigger( game );
+		CollectionAssert.AreEqual( new[] { "preview", "bare", "game 1", "game 2", "game 3" }, resumed );
+
+		stage.Trigger( game );
+		stage.Trigger( preview );
+		Assert.AreEqual( 5, resumed.Count, "a waiter ran twice" );
+	}
+
+	/// <summary>
+	/// Nobody triggers an editor scene's stages, or a destroyed one's, so holding their waits would hang them.
+	/// </summary>
+	[TestMethod]
+	public void WaitsNobodyElseWouldResumeRunOnAnyTrigger()
+	{
+		var stage = new SyncContext.FrameStage.FrameStageAwaiter();
+		var game = new Source();
+		var stopped = new Source();
+		using var cancelled = new System.Threading.CancellationTokenSource();
+		var resumed = new List<string>();
+
+		stage.Await( default, stopped ).OnCompleted( () => resumed.Add( "stopped" ) );
+		stage.Await( cancelled.Token, new Source() ).OnCompleted( () => resumed.Add( "cancelled" ) );
+
+		stage.Trigger( game );
+		Assert.AreEqual( 0, resumed.Count );
+
+		stopped.TriggersFrameStages = false;
+		cancelled.Cancel();
+		stage.Trigger( game );
+		CollectionAssert.AreEqual( new[] { "stopped", "cancelled" }, resumed );
+	}
+
+	/// <summary>
+	/// An editor scene's frames aren't the game's: it resumes its own waits, and not those that would take any trigger.
+	/// </summary>
+	[TestMethod]
+	public void OwnOnlyLeavesWaitsWithoutTheirOwnTrigger()
+	{
+		var stage = new SyncContext.FrameStage.FrameStageAwaiter();
+		var editor = new Source();
+		var resumed = new List<string>();
+
+		stage.Await( default, editor ).OnCompleted( () => resumed.Add( "editor" ) );
+		stage.Await( default, new Source { TriggersFrameStages = false } ).OnCompleted( () => resumed.Add( "stopped" ) );
+		stage.Await( default ).OnCompleted( () => resumed.Add( "bare" ) );
+
+		stage.Trigger( editor, ownOnly: true );
+		CollectionAssert.AreEqual( new[] { "editor" }, resumed );
+
+		stage.Trigger( editor );
+		CollectionAssert.AreEqual( new[] { "editor", "stopped", "bare" }, resumed );
+	}
+
 	[TestMethod]
 	public void AwaitIsCompletedOnceTriggered()
 	{

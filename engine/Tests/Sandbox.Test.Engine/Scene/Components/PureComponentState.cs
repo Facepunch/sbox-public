@@ -419,7 +419,7 @@ public class PureComponentStateTest : SceneTest
 
 		for ( int i = 0; i < 10; i++ ) scene.GameTick();
 
-		Assert.IsFalse( DspVolumeGameSystem.IsActive );
+		Assert.IsFalse( DspVolumeGameSystem.Get( scene ).IsActive );
 	}
 
 	/// <summary>

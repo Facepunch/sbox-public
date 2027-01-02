@@ -138,13 +138,14 @@ public struct TaskSource
 		}
 	}
 
-	internal TaskSource( CancellationToken token )
+	internal TaskSource( CancellationToken token, IFrameStageSource frames = null )
 	{
 		if ( token == default )
 			token = Cancellation;
 
 		_isValid = true;
 		_cancellation = token;
+		_frames = frames;
 	}
 
 	private static string FormatAction( Delegate action )
@@ -166,6 +167,7 @@ public struct TaskSource
 	}
 
 	private readonly CancellationToken _cancellation;
+	private readonly IFrameStageSource _frames;
 	private bool _isValid;
 
 	/// <inheritdoc cref="IValid.IsValid"/>
@@ -590,7 +592,7 @@ public struct TaskSource
 	/// </summary>
 	public async Task Frame()
 	{
-		await SyncContext.FrameStage.Update.Await( _cancellation );
+		await SyncContext.FrameStage.Update.Await( _cancellation, _frames ?? TaskServices.Frames() );
 		CancelIfInvalid();
 	}
 
@@ -599,7 +601,7 @@ public struct TaskSource
 	/// </summary>
 	public async Task FrameEnd()
 	{
-		await SyncContext.FrameStage.PreRender.Await( _cancellation );
+		await SyncContext.FrameStage.PreRender.Await( _cancellation, _frames ?? TaskServices.Frames() );
 		CancelIfInvalid();
 	}
 
@@ -608,7 +610,7 @@ public struct TaskSource
 	/// </summary>
 	public async Task FixedUpdate()
 	{
-		await SyncContext.FrameStage.FixedUpdate.Await( _cancellation );
+		await SyncContext.FrameStage.FixedUpdate.Await( _cancellation, _frames ?? TaskServices.Frames() );
 		CancelIfInvalid();
 	}
 }

@@ -111,10 +111,7 @@ namespace Sandbox.UI
 
 			if ( TickScene )
 			{
-				using ( scene.PushScope() )
-				{
-					scene.GameTick( RealTime.Delta );
-				}
+				scene.NestedTick( RealTime.Delta );
 			}
 
 			// Tick callbacks can delete the panel or replace its scene.

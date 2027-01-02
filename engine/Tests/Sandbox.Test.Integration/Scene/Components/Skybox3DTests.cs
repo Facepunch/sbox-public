@@ -189,6 +189,78 @@ public class Skybox3DTests
 		Assert.IsNull( parent.SceneWorld.GetRenderingSkybox().ResolveFog( camera.SceneCamera ), "Destroyed overrides restore inherited fog" );
 	}
 
+	/// <summary>
+	/// What moves in the skybox moves at the parent's speed, whatever the frame rate.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void TimePassesAsInTheParentScene( bool editor )
+	{
+		var content = ContentScene( LoadSkybox( SaveSource(), editor, false ) );
+		using var scope = parent.Push();
+
+		for ( int i = 1; i <= 10; i++ )
+		{
+			if ( editor ) parent.EditorTick( i * 0.01f, 0.01f );
+			else parent.GameTick( 0.01 );
+		}
+
+		Assert.AreEqual( 0.1, parent.TimeNow, 0.0001 );
+		Assert.AreEqual( 0.1, content.TimeNow, 0.0001 );
+		Assert.AreEqual( 0.01, content.TimeDelta, 0.0001 );
+	}
+
+	/// <summary>
+	/// A parent scene with a time scale of 0 stops what moves in the skybox too.
+	/// </summary>
+	[TestMethod]
+	public void TimeStopsWithTheParentScene()
+	{
+		var content = ContentScene( LoadSkybox( SaveSource(), false, false ) );
+		using var scope = parent.Push();
+
+		parent.GameTick( 0.01 );
+		var stoppedAt = content.TimeNow;
+
+		parent.TimeScale = 0;
+		parent.GameTick( 0.01 );
+
+		Assert.AreEqual( stoppedAt, content.TimeNow );
+		Assert.AreEqual( 0, content.TimeDelta );
+	}
+
+	/// <summary>
+	/// The skybox ticks its scene inside the parent's update. The parent's waits resume once per step of their own, in their own scene.
+	/// </summary>
+	[TestMethod]
+	public void ParentWaitsResumeInTheParentScene()
+	{
+		LoadSkybox( SaveSource(), false, false );
+		using var scope = parent.Push();
+		var waiter = parent.CreateObject();
+		var steps = 0;
+		var resumed = new List<Scene>();
+		parent.AddHook( GameObjectSystem.Stage.StartFixedUpdate, 0, () => steps++, nameof( Skybox3DTests ), nameof( steps ) );
+
+		async System.Threading.Tasks.Task Run()
+		{
+			while ( true )
+			{
+				await waiter.Task.FixedUpdate();
+				resumed.Add( Game.ActiveScene );
+			}
+		}
+
+		var run = Run();
+		for ( int i = 0; i < 10; i++ ) parent.GameTick( 0.05 );
+
+		Assert.IsTrue( steps > 0 );
+		Assert.AreEqual( steps, resumed.Count, "The skybox's fixed updates resumed the parent's waits too" );
+		Assert.IsTrue( resumed.All( x => x == parent ), "Resumed with the skybox's scene active" );
+		Assert.IsFalse( run.IsCompleted );
+	}
+
 	[TestMethod]
 	[DataRow( true, false, false )]
 	[DataRow( true, false, true )]

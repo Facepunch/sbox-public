@@ -32,7 +32,10 @@ sealed class DspVolumeGameSystem : GameObjectSystem<DspVolumeGameSystem>
 	readonly HashSet<Key> _active = [];
 	readonly List<Key> _finished = [];
 
-	internal static bool IsActive { get; private set; }
+	/// <summary>
+	/// A global volume is applying its effect in this scene, in place of the room reverb.
+	/// </summary>
+	internal bool IsActive { get; private set; }
 
 	void Update()
 	{

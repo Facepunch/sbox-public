@@ -65,7 +65,7 @@ partial class SoundSimulationSystem
 
 		_roomWork.Clear();
 
-		if ( !snd_reverb_enable || !snd_simulation_enable || DspVolumeGameSystem.IsActive )
+		if ( !snd_reverb_enable || !snd_simulation_enable || DspVolumeGameSystem.Get( Scene ) is { IsActive: true } )
 		{
 			foreach ( var key in _estimators.Keys ) key.SourceRoom = default;
 			return;
