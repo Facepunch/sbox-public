@@ -2683,6 +2683,15 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		FromMain();
 		try
 		{
+			if ( CompiledShaderFormat.IsSlang( compiled ) )
+			{
+				// Slang modules load by filename. The next lookup will pick up the new
+				// file and replace the old shader's materials at the frame handoff.
+				MakeSlangAvailable( path, compiled );
+				shaderFileWritten( path );
+				return;
+			}
+
 			if ( services.Shaders.Add( path, compiled ) )
 			{
 				// What other paths had stays known, so their own replacements still move their materials
@@ -2691,10 +2700,34 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				services.ReloadMaterialsOfShader( path );
 			}
 		}
-		catch ( Exception e ) when ( e is System.IO.InvalidDataException or System.IO.IOException )
+		catch ( Exception e ) when ( e is System.IO.InvalidDataException or System.IO.IOException or UnauthorizedAccessException )
 		{
 			Log.Warning( $"Borealis.Vulkan: {path} compiled, but doesn't load here: {e.Message}" );
 		}
+	}
+
+	// A shader mounted only through the native filesystem has no path in managed content.
+	// Keep those compiles in a device-local fallback, below real mounts in search order.
+	System.IO.DirectoryInfo compiledSlang;
+
+	void MakeSlangAvailable( string path, byte[] compiled )
+	{
+		var relative = path.Replace( '\\', '/' );
+		if ( !relative.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) relative += "_c";
+		if ( !ContentFiles.IsContainedName( relative ) || !relative.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) )
+			throw new System.IO.InvalidDataException( "Expected a relative shader resource name." );
+
+		var existing = files.Find( relative, out _ );
+		if ( existing is not null && (compiledSlang is null || !existing.StartsWith( compiledSlang.FullName + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal )) )
+			return;
+
+		if ( compiledSlang is null )
+		{
+			compiledSlang = System.IO.Directory.CreateTempSubdirectory( "sbox-slang-" );
+			files.AddFallback( compiledSlang.FullName );
+		}
+
+		OfflineShaders.WriteAtomic( System.IO.Path.Combine( compiledSlang.FullName, relative ), compiled );
 	}
 
 	/// <summary>
@@ -4044,6 +4077,11 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		drawer.Dispose();
 		services.Dispose();
 		if ( ownsDevice ) gpu.Dispose();
+		try { compiledSlang?.Delete( recursive: true ); }
+		catch ( Exception e ) when ( e is System.IO.IOException or UnauthorizedAccessException )
+		{
+			Log.Warning( $"Borealis.Vulkan: couldn't remove temporary shader files: {e.Message}" );
+		}
 	}
 }
 
