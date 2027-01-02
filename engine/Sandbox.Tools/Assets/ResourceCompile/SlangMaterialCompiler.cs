@@ -135,7 +135,11 @@ internal class SlangMaterialCompiler : ResourceCompiler
 			{
 				Context.Fail( $"Couldn't compile {texture.Path} for {shader}" );
 				texturesCompiled = false;
+				continue;
 			}
+
+			// Its image may have changed under the same name, which the material's own reload doesn't read again
+			Material.ReloadTextureFile( texture.Path );
 		}
 
 		if ( !texturesCompiled ) return true;

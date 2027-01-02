@@ -133,6 +133,14 @@ internal static class EditorContentBuild
 
 	static void Published( IReadOnlyList<string> paths )
 	{
+		// A material's generated texture keeps its name when its image changes, and the material then isn't compiled again:
+		// nothing else reloads one that's loaded. Before the resources reload, so they find the new one
+		foreach ( var path in paths )
+		{
+			if ( !path.EndsWith( ".generated.vtex_c", StringComparison.OrdinalIgnoreCase ) || !File.Exists( path ) ) continue;
+			if ( FileSystem.Mounted?.GetRelativePath( path )?.TrimStart( '/', '\\' ) is { Length: > 0 } relative ) Material.ReloadTextureFile( relative[..^2] );
+		}
+
 		publishing = true;
 		try { IAssetSystem.RegisterBuildOutputs( string.Join( "\n", paths ) ); }
 		finally { publishing = false; }
