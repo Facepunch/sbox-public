@@ -23,6 +23,8 @@ static const float2 WaterPixelFade = WATER_PIXEL_FADE;
 [Attribute( "HasPlanarReflection" )] bool HasPlanarReflection = false;
 [Attribute( "ReflectionEnabled" )] bool ReflectionEnabled = true;
 [Attribute( "RefractionTexture" )] Texture2D RefractionTexture;
+// The scene's depth before the water drew: single-sample, viewport-sized, reverse-Z (zero is sky).
+[Attribute( "RefractionDepthTextureWater" )] Texture2D RefractionDepthTexture;
 [Attribute( "RefractionViewport" )] float4 RefractionViewport = float4( 0, 0, 1, 1 );
 [Attribute( "RefractionHasSceneFog" )] bool RefractionHasSceneFog = true;
 [Attribute( "PlanarReflectionTexture" )] Texture2D PlanarReflectionTexture;
@@ -141,6 +143,42 @@ float WaterFresnel( float cosine, bool underwater )
 float3 WaterSurfaceToEye<V>( SurfaceInput<V> i, float3 position )
 {
 	return i.Orthographic ? -normalize( i.CameraDirection ) : normalize( i.Camera - position );
+}
+
+/// The opaque scene the refraction texture holds at a viewport uv: its depth along the view axis and world position.
+/// False on sky, where the depth buffer is empty.
+bool WaterRefractionScene<V, L : ISurfaceLighting>( SurfaceInput<V> i, L lighting, float2 uv, out float viewDepth, out float3 world )
+{
+	viewDepth = 1e30;
+	world = 0;
+	uint width, height;
+	RefractionDepthTexture.GetDimensions( width, height );
+	int2 pixel = clamp( int2( ( RefractionViewport.xy + uv * RefractionViewport.zw ) * float2( width, height ) ), int2( 0, 0 ), int2( width - 1, height - 1 ) );
+	float depth = saturate( ( RefractionDepthTexture.Load( int3( pixel, 0 ) ).r - i.DepthRange.x ) / ( i.DepthRange.y - i.DepthRange.x ) );
+	if ( depth <= 0 ) return false;
+
+	// At the texel centre, so silhouettes don't get a false depth slope
+	float2 texelUv = ( ( float2( pixel ) + 0.5 ) / float2( width, height ) - RefractionViewport.xy ) / RefractionViewport.zw;
+	float4 point = mul( i.ProjectionToView, float4( texelUv.x * 2 - 1, 1 - texelUv.y * 2, depth, 1 ) );
+	if ( point.w <= 0.000001 ) return false;
+
+	float3 viewPoint = point.xyz / point.w;
+	viewDepth = -viewPoint.z;
+	world = i.Camera + lighting.ViewToWorld( viewPoint );
+	return true;
+}
+
+/// The material's through-surface fog at a scene point: the native height gradient measured down from
+/// the mean plane along world Z. A zero range disables it, and sky is the deepest water there is.
+float WaterRefractionFog( bool hit, float3 world, float2 range, float curve )
+{
+	float end = range.y;
+	if ( !( end > 0 ) ) return 0;
+
+	float start = clamp( range.x, 0, end );
+	float depth = hit ? Origin.z - world.z : 1e30;
+	float gradient = end > start ? saturate( ( depth - start ) / ( end - start ) ) : ( depth >= end ? 1 : 0 );
+	return pow( gradient, clamp( curve, 0.1, 4 ) );
 }
 
 /// The planar capture must match the body's water plane.

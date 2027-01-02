@@ -55,6 +55,9 @@ internal enum FrameResources : ushort
 	/// <summary>The main view's sun shadow views' receiver masks (<see cref="ShadowReceiverMaskLayer"/>).</summary>
 	ShadowReceivers = 1 << 13,
 
+	/// <summary>Scene and water depth for Hi-Z, separate from the opaque scene's depth attachment.</summary>
+	WaterDepth = 1 << 14,
+
 	/// <summary>Arbitrary shader, camera-hook or custom-object accesses. Outstanding compute must finish first.</summary>
 	Untracked = 1 << 15,
 }

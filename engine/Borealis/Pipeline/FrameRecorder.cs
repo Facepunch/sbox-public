@@ -343,7 +343,7 @@ internal sealed partial class FrameRecorder : IDisposable
 	/// <summary>
 	/// Short names of <see cref="FrameResources"/>, by bit, for the plan overlay.
 	/// </summary>
-	static readonly string[] ResourceNames = ["chain", "qdepth", "bloom", "", "refract", "depth", "", "ao", "contact", "reflections", "shadows", "culled instances", "ids normals", "", "", "untracked"];
+	static readonly string[] ResourceNames = ["chain", "qdepth", "bloom", "", "refract", "depth", "", "ao", "contact", "reflections", "shadows", "culled instances", "ids normals", "", "water depth", "untracked"];
 
 	/// <summary>
 	/// Snapshot the planned layers, resource dependencies and recording segments for the frame plan overlay.

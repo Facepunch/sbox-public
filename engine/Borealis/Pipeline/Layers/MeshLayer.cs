@@ -4,7 +4,7 @@ namespace Borealis;
 /// Run lists in draw order. Membership, sorting and draw rules are defined in <c>MeshRenderFeature.Lists.cs</c>.
 /// </summary>
 [Flags]
-internal enum MeshRuns : ushort
+internal enum MeshRuns : uint
 {
 	Opaque = 1,
 
@@ -72,6 +72,7 @@ internal enum MeshRuns : ushort
 
 	ToolOverlay = 16384,
 	ToolScreenOverlay = 32768,
+	Water = 65536,
 }
 
 

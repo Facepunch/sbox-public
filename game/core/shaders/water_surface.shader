@@ -32,6 +32,12 @@ public struct Water : ISurface
 
 	[Group( "Refraction" ), Range( 0, 10 )] float RefractionStrength = 1;
 
+	// The fog of the scene seen through the surface, from the mean plane down: it starts at the range's x, is full at its y
+	// and follows the curve. A zero range disables it. WaterBody reads the same keys.
+	[Group( "Through-Surface Fog" )] float3 WaterFogColor = float3( 0.01, 0.171, 0.262 );
+	[Group( "Through-Surface Fog" )] float2 WaterFogDepthRange = float2( 0, 128 );
+	[Group( "Through-Surface Fog" ), Range( 0.1, 4 )] float WaterFogDepthCurve = 0.5;
+
 	// Detail normals are linear tangent-space normals. DetailScale is the largest layer's width in inches.
 	[Group( "Detail" )] Texture2D DetailNormal;
 	[Group( "Detail" ), Range( 1, 4096 )] float DetailScale = 376.988;
@@ -204,15 +210,32 @@ public struct Water : ISurface
 		float reflectedCoverage = reflectance * ( underwater ? saturate( undersideReflection.a ) : 1 );
 		float transmission = HasRefractionTexture ? 1 - saturate( underwater ? UndersideOpacity : Opacity ) : 0;
 		float3 refraction = 0;
+		float fogAmount = 0;
 		if ( HasRefractionTexture )
 		{
+			// Distortion must not pull in something in front of the water: there the undistorted pixel is the scene behind.
 			float2 refractUv = clamp( uv + distortion * RefractionStrength * ( underwater ? 2.0 : 0.25 ), 0.001, 0.999 );
+			float surfaceDepth = dot( position - i.Camera, i.CameraDirection );
+			float sceneDepth;
+			float3 sceneWorld;
+			bool sceneHit = WaterRefractionScene( i, lighting, refractUv, sceneDepth, sceneWorld );
+			if ( sceneHit && sceneDepth < surfaceDepth - ( 1 + 0.005 * surfaceDepth ) )
+			{
+				refractUv = uv;
+				sceneHit = WaterRefractionScene( i, lighting, refractUv, sceneDepth, sceneWorld );
+			}
+
 			refraction = RefractionTexture.SampleLevel( WaterBilinearClamp, RefractionViewport.xy + refractUv * RefractionViewport.zw, 0 ).rgb;
+			if ( !underwater ) fogAmount = WaterRefractionFog( sceneHit, sceneWorld, WaterFogDepthRange, WaterFogDepthCurve );
 		}
 
 		float3 coveredColor = ( underwater ? UndersideColor : SurfaceColor ) * ( 1 - transmission ) * ( 1 - overlay.a ) + overlay.rgb;
 		transmission *= 1 - overlay.a;
+		// The material's fog mixes into the copy, caustics included, and is lit by nothing: only the scene part carries the
+		// copy's own scene fog.
 		float transmittedCoverage = transmission * ( 1 - reflectedCoverage );
+		float3 transmittedFog = WaterFogColor * fogAmount * transmittedCoverage;
+		transmittedCoverage *= 1 - fogAmount;
 		float3 transmitted = refraction * transmittedCoverage;
 
 		SurfaceOutput lit = o;
@@ -260,18 +283,17 @@ public struct Water : ISurface
 
 		// Emissive decals stay visible without scene lights
 		float3 indirectSpecular = reflection * selectedFactor;
-		float3 color = diffuse + directSpecular + indirectSpecular + transmitted + lit.Emission;
+		float3 color = diffuse + directSpecular + indirectSpecular + transmitted + transmittedFog + lit.Emission;
 		if ( !lighting.FogEnabled() ) return float4( color, 1 );
 
 		// Analytic fog is affine (A*C+B). Exclude captured radiance and coverage that already contain fog.
 		float3 reflectedCapture = capturedReflection * selectedFactor;
 		float3 reflectedCoverageColor = captureWeight * selectedFactor;
-		// The capture's oblique far plane clips what lies under the farthest water, so it holds no fog there
-		float captured = saturate( 2 - 4 * distance( i.Camera, position ) / i.FarPlane );
-		float3 remote = transmitted * captured + reflectedCapture;
-		float3 remoteCoverage = transmittedCoverage * captured + reflectedCoverageColor;
-		float3 foggedRemote = ( RefractionHasSceneFog ? transmitted * captured : 0 ) + reflectedCapture;
-		float3 foggedCoverage = ( RefractionHasSceneFog ? transmittedCoverage * captured : 0 ) + reflectedCoverageColor;
+		// The scene copy is the main view's own, so it holds the scene's fog and volumetric fog all the way down
+		float3 remote = transmitted + reflectedCapture;
+		float3 remoteCoverage = transmittedCoverage + reflectedCoverageColor;
+		float3 foggedRemote = ( RefractionHasSceneFog ? transmitted : 0 ) + reflectedCapture;
+		float3 foggedCoverage = ( RefractionHasSceneFog ? transmittedCoverage : 0 ) + reflectedCoverageColor;
 		float3 scatter = lighting.Fog( 0 );
 		float3 fogTransmission = lighting.Fog( 1 ) - scatter;
 		float3 foggedColor = fogTransmission * ( color - foggedRemote ) + scatter * ( 1 - foggedCoverage ) + foggedRemote;

@@ -17,9 +17,8 @@ namespace Sandbox.BorealisLab.Maps;
 /// (<c>maps/name/world.scene</c>) or of a prefab it instances, drawn as the component draws it. Its surface is the
 /// component's clipmap (<c>WaterBody.SelectClipmap</c>, <c>BuildClipmap</c> and <c>BuildUnderside</c>) chosen for the view,
 /// with the material's water shader and the attributes the component sets: the surface frame, waves, the clipmap, the sky
-/// it reflects. Its refraction is a view of the world below the surface (an oblique projection clips and culls what's
-/// above), without the water, through the material's water fog, rendered
-/// before the frame while the water is in view (<c>WaterBody.RefractionCapture</c>). Prefab instance patches,
+/// it reflects. It is a <see cref="LayerMatch.Water"/> object: the pipeline draws it after the opaque scene and binds
+/// its refraction (the scene below, its depth and fog) itself. Prefab instance patches,
 /// caustics, overlays and the underwater effects aren't applied.
 /// </summary>
 internal sealed partial class MapWorld
@@ -113,51 +112,21 @@ internal sealed partial class MapWorld
 		? text.Split( ',' ).Select( x => float.Parse( x, CultureInfo.InvariantCulture ) ).ToArray()
 		: null;
 
-	/// <summary>
-	/// Before each frame: every water body's surface and attributes for the view, then the refraction of each in view.
-	/// </summary>
+	/// <summary>Before each frame: every water body's surface and attributes for the view.</summary>
 	void UpdateWater( RenderView view )
 	{
-		if ( waters.Count == 0 ) return;
-
-		// Which bodies the view sees, from its frustum
-		var probe = waterCullView ??= new RenderView { Name = "Water culling" };
-		probe.Position = view.Position;
-		probe.Rotation = view.Rotation;
-		probe.FieldOfView = view.FieldOfView;
-		probe.ZNear = view.ZNear;
-		probe.ZFar = view.ZFar;
-		probe.Viewport = view.Viewport;
-		probe.Update();
-
 		// The frame's shader time, which the water's clocks run on as the component's run on the game's
 		var now = view.Time ?? GpuContext.RenderTime;
-		foreach ( var water in waters ) water.Update( view.Position, now, probe.Frustum );
-		foreach ( var water in waters )
-		{
-			if ( water.InView ) water.RenderRefraction( view, waterRefractionSystem ??= new RenderSystem(), System );
-		}
+		foreach ( var water in waters ) water.Update( view.Position, now );
 	}
 
-	RenderView waterCullView;
-	RenderSystem waterRefractionSystem;
-
-	void DisposeWater()
-	{
-		foreach ( var water in waters ) water.Free();
-		waterRefractionSystem?.Dispose();
-	}
-
-	/// <summary>One water body: its surface object, its settings from the component and its refraction target.</summary>
+	/// <summary>One water body: its surface object and its settings from the component.</summary>
 	sealed class MapWater
 	{
 		/// <summary><c>WaterBody.WaveRatios</c> and <c>WaveAngles</c>: the four wave bands against the longest.</summary>
 		static readonly float[] WaveRatios = [1f, 0.62f, 0.37f, 0.21f];
 		static readonly float[] WaveAngles = [0f, 31f, -24f, 57f];
 		static readonly StringToken[] WaveNames = [new( "Wave0" ), new( "Wave1" ), new( "Wave2" ), new( "Wave3" )];
-
-		/// <summary><c>WaterBody.SurfaceTag</c>: the refraction view leaves the surface out.</summary>
-		static readonly uint SurfaceTag = new StringToken( WaterBody.SurfaceTag ).Value;
 
 		readonly MapWorld map;
 		readonly BackendMaterial material;
@@ -170,13 +139,9 @@ internal sealed partial class MapWorld
 		readonly Vector4[] bands = new Vector4[4];
 		readonly bool reflectSky;
 		readonly Dictionary<int, (int Levels, RenderMesh Mesh)> meshes = new();
-		readonly float opacity;
-		readonly FogSettings? fog;
 		WaterBody.ClipmapLayout layout;
-		ViewTarget refraction;
 
 		public MeshObject Object { get; }
-		public bool InView { get; private set; }
 
 		public MapWater( MapWorld map, JsonElement component, Transform world )
 		{
@@ -208,8 +173,6 @@ internal sealed partial class MapWorld
 			for ( int i = 0; i < bands.Length; i++ ) bands[i] = WaterWaveMath.BuildBand( waveLength, waveWidth, direction, WaveRatios[i], WaveAngles[i] );
 
 			detailSpeed = Math.Clamp( Value( "DetailSpeed", 0 ), 0, 10 );
-			opacity = Math.Clamp( Value( "Opacity", 0 ), 0, 1 );
-			fog = RefractionFog();
 			reflectSky = (Text( component, "ReflectionEnvironment" ) ?? "Sky") == "Sky";
 
 			// Placed as WaterBody places its surface; the clipmap is chosen for the first view
@@ -217,10 +180,10 @@ internal sealed partial class MapWorld
 			Object = new MeshObject( Mesh( layout ), new Transform( origin, rotation ) )
 			{
 				CastShadows = false,
-				Tags = [SurfaceTag],
+				LayerMatch = LayerMatch.Water,
 				Attributes = map.Backend.CreateParameters(),
 			};
-			Update( origin + rotation.Up * 1024, 0, default );
+			Update( origin + rotation.Up * 1024, 0 );
 		}
 
 		BackendMaterial Load( string path )
@@ -233,31 +196,6 @@ internal sealed partial class MapWorld
 			var file = material.File;
 			if ( file.Floats.TryGetValue( name, out var f ) && float.IsFinite( f ) ) return f;
 			return file.Ints.TryGetValue( name, out var i ) ? i : fallback;
-		}
-
-		Vector4 Vector( string name ) => material.File.Vectors.TryGetValue( name, out var v ) && v.Length >= 4 ? new Vector4( v[0], v[1], v[2], v[3] ) : default;
-
-		/// <summary><c>WaterBody.RefractionFog</c>: the material's through-surface fog, which the refraction view sees.</summary>
-		FogSettings? RefractionFog()
-		{
-			var depth = Vector( "WaterFogDepthRange" );
-			float end = float.IsFinite( depth.y ) ? MathF.Max( depth.y, 0 ) : 0;
-			float start = float.IsFinite( depth.x ) ? Math.Clamp( depth.x, 0, end ) : 0;
-			if ( end <= 0 ) return null;
-
-			var c = Vector( "WaterFogColor" );
-			var color = float.IsFinite( c.x + c.y + c.z ) ? new Color( c.x, c.y, c.z, 1 ) : Color.Black;
-			return new FogSettings
-			{
-				Color = color,
-				DistanceEnabled = false,
-				SunLightingEnabled = false,
-				HeightEnabled = true,
-				BaseHeight = origin.z - end,
-				HeightFalloff = end - start,
-				HeightExponent = Math.Clamp( Value( "WaterFogDepthCurve", 0.5f ), 0.1f, 4 ),
-				HeightColor = color,
-			};
 		}
 
 		/// <summary>
@@ -302,9 +240,9 @@ internal sealed partial class MapWorld
 
 		/// <summary>
 		/// The surface and attributes for a camera at <paramref name="eye"/> at time <paramref name="now"/>
-		/// (<c>WaterBody.UpdateSurface</c>), and whether <paramref name="frustum"/> sees it.
+		/// (<c>WaterBody.UpdateSurface</c>).
 		/// </summary>
-		public void Update( Vector3 eye, float now, in global::Borealis.Culling.ViewFrustum frustum )
+		public void Update( Vector3 eye, float now )
 		{
 			// WaterBody.GetClipmap: the base cell follows the camera's distance to the nearest water
 			var local = ToSurface( eye );
@@ -340,16 +278,6 @@ internal sealed partial class MapWorld
 			a.Set( "ReflectionWaterHalfSize", half );
 			a.Set( "ReflectionWaterInfinite", ocean );
 			a.Set( "WaterOverlayCount", 0 );
-
-			// The view sees the water when its bounds, waves included, are in the frustum
-			var bounds = Object.Mesh.Bounds;
-			var center = origin + rotation * bounds.Center;
-			var extents = (bounds.Size * 0.5f).Abs();
-			var rotated = new Vector3(
-				MathF.Abs( rotation.Forward.x ) * extents.x + MathF.Abs( rotation.Left.x ) * extents.y + MathF.Abs( rotation.Up.x ) * extents.z,
-				MathF.Abs( rotation.Forward.y ) * extents.x + MathF.Abs( rotation.Left.y ) * extents.y + MathF.Abs( rotation.Up.y ) * extents.z,
-				MathF.Abs( rotation.Forward.z ) * extents.x + MathF.Abs( rotation.Left.z ) * extents.y + MathF.Abs( rotation.Up.z ) * extents.z );
-			InView = frustum.Intersects( center, rotated );
 		}
 
 		/// <summary>
@@ -373,71 +301,5 @@ internal sealed partial class MapWorld
 			a.Set( "EnvironmentAxisY", axes.Left );
 			a.Set( "EnvironmentAxisZ", axes.Up );
 		}
-
-		/// <summary>
-		/// <c>WaterBody.RefractionCapture</c>: the world below the surface without the water, from the view's camera, through
-		/// the material's water fog (cleared to its colour), into a full size float target the surface samples. A material
-		/// that covers what's behind it (opacity 1) needs none.
-		/// </summary>
-		public void RenderRefraction( RenderView view, RenderSystem system, RenderSystem main )
-		{
-			var a = Object.Attributes;
-			if ( opacity >= 1 || view.Viewport.Width < 1 || view.Viewport.Height < 1 )
-			{
-				a.Set( "HasRefractionTexture", false );
-				return;
-			}
-
-			var size = new Vector2Int( (int)view.Viewport.Width, (int)view.Viewport.Height );
-			if ( refraction is null || refraction.Size != size )
-			{
-				refraction?.Dispose();
-				refraction = ViewTarget.Create( size, 1, TextureFormat.RGBA16161616F, system.DepthFormat, "Water refraction" );
-			}
-
-			var capture = refractionView ??= new RenderView { Name = "Water refraction", ExcludeTags = [SurfaceTag] };
-			capture.Position = view.Position;
-			capture.Rotation = view.Rotation;
-			capture.FieldOfView = view.FieldOfView;
-			capture.ZNear = view.ZNear;
-			capture.ZFar = view.ZFar;
-			capture.Time = view.Time;
-			capture.ToolsVisMode = view.ToolsVisMode;
-			capture.Viewport = new Rect( 0, 0, size.x, size.y );
-			capture.Fog = fog;
-			capture.ClearColor = fog?.Color ?? view.ClearColor;
-
-			// CommandList.DrawRefraction: an oblique projection whose near plane is the surface (lifted over the waves), so
-			// what's above the water is clipped and culled; a camera at the surface keeps its own projection
-			float rise = waves ? waveHeight : 0;
-			var normal = rotation.Up;
-			var height = Vector3.Dot( view.Position - origin, normal );
-			capture.Projection = null;
-			capture.ClipPlane = null;
-			if ( MathF.Abs( height ) > MathF.Max( 0.5f, rise ) + view.ZNear * 2 )
-			{
-				if ( height < 0 ) normal = -normal;
-				var eye = new Transform( view.Position, view.Rotation );
-				var projection = Matrix.CreateProjection( view.ZNear, view.ZFar, view.FieldOfView, size.x / (float)size.y );
-				var clip = new Plane( origin + normal * (rise + 0.125f), -normal );
-				capture.Projection = Matrix.CreateObliqueProjection( eye, clip, projection );
-				capture.ClipPlane = clip;
-			}
-
-			system.ParallelRecording = main.ParallelRecording;
-			system.DepthPrepass = main.DepthPrepass;
-			system.Render( map.World, capture, refraction, null );
-			map.Backend.MakeReadable( refraction.Resolved );
-
-			a.Set( "RefractionTexture", refraction.Resolved );
-			a.Set( "RefractionViewport", new Vector4( 0, 0, 1, 1 ) );
-			a.Set( "HasRefractionTexture", true );
-			a.Set( "RefractionHasSceneFog", fog is null );
-		}
-
-		RenderView refractionView;
-
-		/// <summary>Free the refraction target.</summary>
-		public void Free() => refraction?.Dispose();
 	}
 }

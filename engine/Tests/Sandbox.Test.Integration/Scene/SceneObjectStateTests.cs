@@ -102,7 +102,11 @@ public class SceneObjectStateTests
 			foreach ( var layer in Enum.GetValues<SceneRenderLayer>() )
 			{
 				so.RenderLayer = layer;
-				NativeGolden.Check( $"state/layer {layer}", NativeGolden.Native( so, "layer", () => so.LayerMatchToken.ToString() ), 0 );
+				// Water is a Borealis layer with no native counterpart.
+				if ( layer == SceneRenderLayer.Water )
+					Assert.AreEqual( Borealis.LayerMatch.Water, SceneObject.LayerMatchFor( so.LayerMatchToken ) );
+				else
+					NativeGolden.Check( $"state/layer {layer}", NativeGolden.Native( so, "layer", () => so.LayerMatchToken.ToString() ), 0 );
 			}
 		}
 		finally

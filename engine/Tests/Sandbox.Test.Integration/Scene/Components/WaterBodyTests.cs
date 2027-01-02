@@ -215,13 +215,11 @@ public class WaterBodyTests
 			Assert.IsTrue( first.x > first.y * 2 && first.x > first.z * 2, $"The red material was not drawn: {first}" );
 			Assert.AreSame( red, Drawn() );
 			Assert.AreEqual( 0, Modulators() );
-			Assert.IsNotNull( water.RefractionFog );
 
 			var second = Render( green );
 			Assert.IsTrue( second.y > second.x * 2 && second.y > second.z * 2, $"The green material was not drawn: {second}" );
 			Assert.AreSame( green, Drawn() );
 			Assert.AreEqual( 1, Modulators() );
-			Assert.IsNull( water.RefractionFog );
 
 			var fallback = Render( Material.Load( "materials/dev/primary_white.vmat" ) );
 			Assert.AreSame( Material.Load( "materials/water/blue.water.vmat" ), Drawn() );

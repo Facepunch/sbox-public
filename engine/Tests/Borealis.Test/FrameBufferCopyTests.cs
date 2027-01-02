@@ -19,6 +19,40 @@ public class FrameBufferCopyTests
 	static RenderMesh Glass( HeadlessMaterial material ) => new( new HeadlessMesh( "glass" ), UnitBox, [[new RenderMesh.Draw( 0, 0, 0, 36, 24, 0, material, Translucent: true )]] );
 
 	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 4 )]
+	public void WaterSharesOneSceneCopyAndWritesOpaqueDepth( int samples )
+	{
+		var world = new RenderWorld();
+		using var material = new HeadlessMaterial( "box", "complex" );
+		RenderMesh Box() => new( new HeadlessMesh( "box" ), UnitBox, [[new RenderMesh.Draw( 0, 0, 0, 36, 24, 0, material )]] );
+		var floor = Box();
+		world.Add( new MeshObject( floor, new Transform( new Vector3( 60, 0, 0 ) ) ) );
+		var first = Box();
+		var second = Box();
+		world.Add( new MeshObject( first, new Transform( new Vector3( 30, 0, 0 ) ) ) { LayerMatch = LayerMatch.Water } );
+		world.Add( new MeshObject( second, new Transform( new Vector3( 40, 0, 0 ) ) ) { LayerMatch = LayerMatch.Water } );
+
+		using var target = ViewTarget.Create( new Vector2Int( 64, 32 ), samples: samples );
+		using var system = new RenderSystem { DepthPrepass = true, ParallelRecording = true };
+		using var frame = Device.Capture();
+		RenderHost.Current.NextFrame();
+		system.Render( world, LookingDownX(), target );
+
+		var copy = frame.Commands.Single( c => c.Op == GpuOp.CopyFrameBuffer );
+		var scene = frame.Commands.Single( c => c.IsDraw && c.Mesh == floor && c.In( "Opaque Forward" ) );
+		Assert.IsTrue( frame.Commands.TakeWhile( c => c != copy ).Contains( scene ) );
+		foreach ( var mesh in new[] { first, second } )
+		{
+			var draws = frame.Commands.Where( c => c.IsDraw && c.Mesh == mesh ).ToArray();
+			Assert.AreEqual( 2, draws.Length );
+			Assert.AreNotSame( scene.Depth, draws[0].Depth, "prepass must not occlude the floor" );
+			Assert.AreSame( scene.Depth, draws[1].Depth );
+			Assert.IsTrue( frame.Commands.SkipWhile( c => c != copy ).Contains( draws[1] ) );
+		}
+	}
+
+	[TestMethod]
 	public void SplitTranslucentLayerCopiesTheFrameOnce()
 	{
 		var world = new RenderWorld();

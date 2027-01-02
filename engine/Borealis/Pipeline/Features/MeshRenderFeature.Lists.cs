@@ -72,6 +72,7 @@ internal sealed partial class MeshRenderFeature
 		new( MeshRuns.Decal, ListSort.NearestFirst, DrawFilter.Opaque ),
 		new( MeshRuns.ToolOverlay, ListSort.RenderOrder, DrawFilter.All ),
 		new( MeshRuns.ToolScreenOverlay, ListSort.RenderOrder, DrawFilter.All ),
+		new( MeshRuns.Water, ListSort.Batched, DrawFilter.Opaque ),
 	];
 
 	/// <summary>
@@ -105,6 +106,7 @@ internal sealed partial class MeshRenderFeature
 		{
 			case LayerMatch.None: break;
 			case LayerMatch.StaticOverlay: return !shadow && obj.GameLayers ? MeshRuns.StaticOverlay : 0;
+			case LayerMatch.Water: return !shadow && obj.GameLayers && obj.DrawsOpaque ? MeshRuns.Water : 0;
 			case LayerMatch.OverlayWithDepth: return shadow ? 0 : MeshRuns.OverlayWithDepth;
 			case LayerMatch.OverlayWithoutDepth: return shadow ? 0 : MeshRuns.OverlayWithoutDepth;
 			case LayerMatch.ToolOverlay: return shadow ? 0 : MeshRuns.ToolOverlay;

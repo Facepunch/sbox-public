@@ -42,7 +42,6 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 	readonly SurfaceAttributes _surfaceAttributes = new();
 	CommandList _captures;
 	EnvironmentBinding? _recordedEnvironment;
-	RefractionCapture _refractionCapture;
 	static readonly List<CameraComponent> _cameras = [];
 
 	/// <summary>
@@ -67,7 +66,6 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		_renderer = _surface.Components.Create<ModelRenderer>();
 		_renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 		_captures = new( "Water captures" );
-		_refractionCapture = new RefractionCapture( _surfaceTag );
 		_surface.Enabled = true;
 		UpdateSurface( ViewingCamera() );
 	}
@@ -207,7 +205,7 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 	}
 
 	/// <summary>
-	/// Update the water's render snapshot. The capture command evaluates it against the view that actually draws the surface.
+	/// Update the water's render snapshot.
 	/// </summary>
 	protected override void OnPreRender()
 	{
@@ -224,13 +222,13 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 			return;
 		}
 
-		_refractionCapture.Update( this );
+		if ( _renderer.SceneObject is { } surface )
+			surface.RenderLayer = Transmits ? SceneRenderLayer.Water : SceneRenderLayer.Default;
 		var environment = CurrentEnvironment();
 		if ( _recordedEnvironment is not { } previous || !environment.Same( previous ) )
 		{
 			_captures.Reset();
 			BindEnvironment( _captures, environment );
-			_captures.AddAction( _refractionCapture.Bind );
 			_recordedEnvironment = environment;
 			CaptureRecords++;
 		}
@@ -270,11 +268,6 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 	}
 
 	/// <summary>
-	/// Clamp direct assignments as well as console input to the supported capture divisors.
-	/// </summary>
-	internal static int CaptureSizeFactor( int downsample ) => Math.Clamp( downsample, 1, 8 );
-
-	/// <summary>
 	/// Release the generated surface and capture commands.
 	/// </summary>
 	protected override void OnDisabled()
@@ -292,7 +285,6 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		Array.Clear( _surfaceMeshes );
 		_captures = null;
 		_recordedEnvironment = null;
-		_refractionCapture = null;
 		_surfaceAttributes.Forget();
 		_reflectionSkies.Clear();
 		DestroyOverlays();

@@ -619,7 +619,6 @@ internal sealed partial class MapWorld : IDisposable
 	{
 		gpu.WaitIdle();
 		Target?.Dispose();
-		DisposeWater();
 		System.Dispose();
 		Backend.Dispose();
 		RenderHost.Current = previousHost;

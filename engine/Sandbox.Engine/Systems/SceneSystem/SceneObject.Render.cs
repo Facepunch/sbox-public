@@ -73,6 +73,8 @@ public partial class SceneObject
 	static readonly uint ToolOverlayMatch = new StringToken( "ToolOverlay" ).Value;
 	static readonly uint ToolScreenOverlayMatch = new StringToken( "ToolScreenOverlay" ).Value;
 
+	static readonly uint WaterMatch = new StringToken( SceneRenderLayerHelper.WaterToken ).Value;
+
 	/// <summary>
 	/// A layer match (<c>CSceneObject::m_nLayerMatchID</c>) as Borealis knows it; its features decide membership.
 	/// </summary>
@@ -84,6 +86,7 @@ public partial class SceneObject
 		if ( match == OverlayWithoutDepthMatch ) return Borealis.LayerMatch.OverlayWithoutDepth;
 		if ( match == ToolOverlayMatch ) return Borealis.LayerMatch.ToolOverlay;
 		if ( match == ToolScreenOverlayMatch ) return Borealis.LayerMatch.ToolScreenOverlay;
+		if ( match == WaterMatch ) return Borealis.LayerMatch.Water;
 		return Borealis.LayerMatch.Unsupported;
 	}
 

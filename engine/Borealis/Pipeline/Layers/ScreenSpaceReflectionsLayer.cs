@@ -4,7 +4,7 @@ namespace Borealis;
 /// Trace reflections after the depth chain, matching native <c>ScreenSpaceReflectionsLayer</c>.
 /// The trace precedes opaque shading, so it samples the previous frame's normals and roughness.
 /// </summary>
-internal sealed class ScreenSpaceReflectionsLayer( OpaqueLayer opaque ) : RenderLayer( "Screen-space reflections" )
+internal sealed class ScreenSpaceReflectionsLayer( OpaqueLayer opaque, WaterLayer water ) : RenderLayer( "Screen-space reflections" )
 {
 	public override bool DrawsIntoFrame( RenderFrame frame ) => false;
 
@@ -57,7 +57,8 @@ internal sealed class ScreenSpaceReflectionsLayer( OpaqueLayer opaque ) : Render
 	}
 
 	// Not for a frame that only draws with the target (RenderSystem.DrawsNormalsTarget): it has no reflections to trace
-	public override bool IsNeeded( RenderFrame frame ) => frame.Normals is not null && frame.Stages?.HasScreenSpaceReflections == true && frame.RunCount( opaque ) > 0;
+	public override bool IsNeeded( RenderFrame frame ) => frame.Normals is not null && frame.Stages?.HasScreenSpaceReflections == true
+		&& (frame.RunCount( opaque ) > 0 || water.IsNeeded( frame ));
 
 	public override FrameResources Reads( RenderFrame frame ) => FrameResources.DepthChain;
 	public override FrameResources Writes => FrameResources.Reflections;
@@ -75,11 +76,11 @@ internal sealed class ScreenSpaceReflectionsLayer( OpaqueLayer opaque ) : Render
 /// Keeps the lit scene after opaque as the next frame's screen-space reflection history
 /// (<see cref="IRenderStages.RenderScreenSpaceReflections"/>), while the frame traces them.
 /// </summary>
-internal sealed class ScreenSpaceReflectionsHistoryLayer( ScreenSpaceReflectionsLayer reflections ) : RenderLayer( "Screen-space reflections history" )
+internal sealed class ScreenSpaceReflectionsHistoryLayer( ScreenSpaceReflectionsLayer reflections, WaterLayer water, bool afterWater ) : RenderLayer( "Screen-space reflections history" )
 {
 	public override bool DrawsIntoFrame( RenderFrame frame ) => false;
 
-	public override bool IsNeeded( RenderFrame frame ) => reflections.IsNeeded( frame );
+	public override bool IsNeeded( RenderFrame frame ) => water.IsNeeded( frame ) == afterWater && reflections.IsNeeded( frame );
 
 	public override void Record( RenderFrame frame, GpuContext rc, ref RenderStats stats )
 	{

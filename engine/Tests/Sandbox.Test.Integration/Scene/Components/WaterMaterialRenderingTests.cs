@@ -11,6 +11,85 @@ namespace SceneTests.Components;
 [TestClass, DoNotParallelize]
 public class WaterMaterialRenderingTests
 {
+	[TestMethod]
+	public void TransmittingWaterReflectsTheBoxWithScreenSpaceReflections()
+	{
+		TestGraphics.Require();
+		const int size = 129;
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var target = Texture.CreateRenderTarget().WithSize( size, size ).WithFormat( ImageFormat.RGBA8888 ).Create( "water mirror" );
+		try
+		{
+			var camera = scene.CreateObject().Components.Create<CameraComponent>();
+			camera.BackgroundColor = Color.Black;
+			camera.ClearFlags = ClearFlags.All;
+			camera.ZNear = 5;
+			camera.ZFar = 4096;
+			camera.FieldOfView = 60;
+			camera.AutoExposure.Enabled = false;
+			camera.WorldPosition = new Vector3( -300, 0, 100 );
+			camera.WorldRotation = Rotation.LookAt( -camera.WorldPosition.Normal, Vector3.Up );
+			scene.CreateObject().Components.Create<AmbientLight>().Color = Color.White;
+
+			var box = scene.CreateObject().Components.Create<ModelRenderer>();
+			box.Model = Model.Load( "models/dev/box.vmdl" );
+			box.MaterialOverride = Material.Load( "materials/dev/noillum_primary_green.vmat" );
+			var bounds = BBox.FromPositionAndSize( new Vector3( 0, 0, 30 ), 60 );
+			box.WorldScale = bounds.Size / box.Model.Bounds.Size;
+			box.WorldPosition = bounds.Center - box.Model.Bounds.Center * box.WorldScale;
+
+			var water = scene.CreateObject().Components.Create<WaterBody>();
+			water.Size = new Vector2( 1024, 1024 );
+			water.Waves = water.Underwater = water.Effects = false;
+			water.SetCaustics( false );
+			water.ClearDetail();
+			water.MaterialCopy().Set( "Opacity", 0.1f );
+			water.MaterialCopy().Set( "WaterFogColor", Color.Black );
+			water.MaterialCopy().Set( "SurfaceColor", Color.Black );
+
+			var off = Render( false );
+			var on = Render( true );
+			var reflected = 0;
+			for ( int i = 0; i < on.Length; i++ )
+				if ( on[i].g > off[i].g + 12 && on[i].g > on[i].r + 12 ) reflected++;
+
+			Assert.IsTrue( reflected > 50, $"SSR must add the green box to the water ({reflected} pixels)" );
+
+			Color32[] Render( bool reflections )
+			{
+				camera.InitializeRendering();
+				camera.SceneCamera.WantsScreenSpaceReflections = reflections;
+				for ( int frame = 0; frame < 6; frame++ )
+				{
+					Application.FrameCount++;
+					EngineGlobal.SourceEnginePanelAppFrame();
+					scene.GameTick( 1.0 / 60 );
+					scene.PreRender();
+					Assert.IsTrue( camera.RenderToTexture( target, new ViewSetup { EnablePostprocessing = false, EnableUI = false, EnableDebugOverlays = false } ) );
+					Graphics.FlushGPU();
+					EngineLoop.DrainFrameEndDisposables();
+					RenderTarget.EndOfFrame();
+					EngineLoop.RunAsyncTasks();
+				}
+
+				var pixels = target.GetPixels();
+				if ( Environment.GetEnvironmentVariable( "SBOX_WATER_CAPTURE" ) is { Length: > 0 } directory )
+				{
+					Directory.CreateDirectory( directory );
+					using var bitmap = new Bitmap( size, size );
+					bitmap.SetPixels( pixels.Select( p => (Color)p ).ToArray() );
+					File.WriteAllBytes( Path.Combine( directory, reflections ? "ssr-on.png" : "ssr-off.png" ), bitmap.ToPng() );
+				}
+				return pixels;
+			}
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>
 	/// Looking through a transparent surface shows depth fog and projected caustics on a submerged floor.
 	/// Doubling intensity doubles the added light in the highlights without producing negative light in troughs.
@@ -21,14 +100,13 @@ public class WaterMaterialRenderingTests
 		if ( !Graphics.IsAvailable )
 			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
-		int previousDownsample = WaterBody.RefractionDownsampleFactor;
+		bool previousRefraction = WaterBody.Refraction;
 		var scene = new Scene();
 		using var scope = scene.Push();
 		using var target = Texture.CreateRenderTarget().WithSize( 256, 256 )
 			.WithFormat( ImageFormat.RGBA16161616F ).Create( "Water fog and caustics" );
 		try
 		{
-			WaterBody.RefractionDownsampleFactor = 1;
 			var camera = scene.CreateObject().Components.Create<CameraComponent>();
 			camera.WorldPosition = Vector3.Up * 256;
 			camera.WorldRotation = Rotation.LookAt( Vector3.Down, Vector3.Forward );
@@ -69,6 +147,11 @@ public class WaterMaterialRenderingTests
 			var doubled = Capture( "caustics-double" );
 			material.SetFeature( "F_CAUSTICS", 0 );
 			var plain = Capture( "plain" );
+			WaterBody.Refraction = false;
+			var opaque = Capture( "plain-opaque" );
+			WaterBody.Refraction = true;
+			Assert.IsTrue( plain.Zip( opaque, ( a, b ) => MathF.Abs( a.r - b.r ) ).Average() > 0.02f,
+				"Turning refraction off still showed the submerged floor through the surface." );
 
 			Assert.IsTrue( plain.Average( p => p.r ) > 0.1f, "The submerged floor was not visible." );
 			Assert.IsTrue( fogged.Average( p => p.r ) < caustics.Average( p => p.r ) * 0.8f,
@@ -106,7 +189,7 @@ public class WaterMaterialRenderingTests
 					EngineLoop.RunAsyncTasks();
 				}
 
-				Assert.AreEqual( name == "plain" ? 0 : 1, scene.GetAll<LightModulator>().Count( x => x.Active ) );
+				Assert.AreEqual( name.StartsWith( "plain" ) ? 0 : 1, scene.GetAll<LightModulator>().Count( x => x.Active ) );
 
 				var pixels = new ushort[256 * 256 * 4];
 				target.GetPixels<ushort>( (0, 0, 256, 256), 0, 0, pixels, ImageFormat.RGBA16161616F );
@@ -131,7 +214,7 @@ public class WaterMaterialRenderingTests
 		}
 		finally
 		{
-			WaterBody.RefractionDownsampleFactor = previousDownsample;
+			WaterBody.Refraction = previousRefraction;
 			scene.Destroy();
 		}
 	}
