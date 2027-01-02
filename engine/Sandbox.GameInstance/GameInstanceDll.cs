@@ -566,6 +566,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			RichPresenceSystem.Tick();
 			Services.Achievements.Tick();
 		}
+		else
+		{
+			// EngineLoop.SimulateUI is skipped on dedicated servers; keep the phrase catalog updated for Language.GetPhrase.
+			Game.Language?.Tick();
+		}
 
 		// Advance per frame scene metrics
 		TickSceneStats( scene );
@@ -576,6 +581,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		// so they're in the same scene scope
 		MainThread.RunQueues();
 		GlobalContext.Current.TickScripting();
+
+		if ( Application.IsDedicatedServer )
+		{
+			Game.ActiveScene?.ProcessDeletes();
+		}
 	}
 
 	private void RunGameFrame( Scene activeScene )

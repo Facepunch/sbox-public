@@ -10,7 +10,7 @@ namespace Sandbox;
 [Icon( "desktop_windows" )]
 [EditorHandle( "materials/gizmo/ui.png" )]
 [Alias( "PanelRoot" )]
-public sealed class ScreenPanel : Component, IRootPanelComponent
+public sealed class ScreenPanel : Component, IRootPanelComponent, Component.DontExecuteOnServer
 {
 	/// <summary>
 	/// When false, cameras skip drawing screen panels (the game HUD), e.g. for screenshots and videos.

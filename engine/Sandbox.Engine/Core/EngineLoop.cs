@@ -319,9 +319,12 @@ internal static class EngineLoop
 
 		// Simulate UI last. This works out all the styles and shit, so we want
 		// that to be reflected right BEFORE the frame is rendered.
-		using ( PerformanceStats.Timings.Ui.Scope() )
+		if ( !Application.IsDedicatedServer )
 		{
-			SimulateUI();
+			using ( PerformanceStats.Timings.Ui.Scope() )
+			{
+				SimulateUI();
+			}
 		}
 
 		// After the game and menu UI so it draws over them. Outside the UI scope so it doesn't count as the game's UI.
@@ -440,8 +443,11 @@ internal static class EngineLoop
 	static readonly ProfileScope CpuGameUi = new( "Engine.SimulateGameUI" );
 	static readonly ProfileScope CpuMenuUi = new( "Engine.SimulateMenuUI" );
 
-	private static void SimulateUI()
+	internal static void SimulateUI()
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		using var cpu = CpuUi.Start();
 		ThreadSafe.AssertIsMainThread();
 		VideoTextureLoader.TickVideoPlayers();
