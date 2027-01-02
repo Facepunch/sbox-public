@@ -51,7 +51,7 @@ public static partial class EditorUtility
 				EditorScene.Play();
 			}
 
-			Networking.CreateLobby( new LobbyConfig() );
+			Networking.CreateLobby( new LobbyConfig { Privacy = HostPrivacy } );
 		}
 
 		/// <summary>

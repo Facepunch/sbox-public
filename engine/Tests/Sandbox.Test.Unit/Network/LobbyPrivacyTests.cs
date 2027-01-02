@@ -44,4 +44,41 @@ public class LobbyPrivacyTests
 		LaunchArguments.Privacy = LobbyPrivacy.Private;
 		Assert.AreEqual( LobbyPrivacy.Private, LaunchArguments.ResolvePrivacy( LobbyPrivacy.FriendsOnly ) );
 	}
+
+	[TestMethod]
+	[DataRow( LobbyPrivacy.Public, LobbyPrivacy.Private )]
+	[DataRow( LobbyPrivacy.FriendsOnly, LobbyPrivacy.Private )]
+	[DataRow( LobbyPrivacy.Public, LobbyPrivacy.FriendsOnly )]
+	[DataRow( LobbyPrivacy.Private, LobbyPrivacy.Public )]
+	public void EditorPrivacyOverridesDifferingRequestedPrivacy( LobbyPrivacy requested, LobbyPrivacy editorPrivacy )
+	{
+		var resolved = Networking.ResolveEditorLobbyPrivacy( requested, editorPrivacy, isEditor: true, out var overridden );
+
+		Assert.AreEqual( editorPrivacy, resolved );
+		Assert.IsTrue( overridden );
+	}
+
+	[TestMethod]
+	[DataRow( LobbyPrivacy.Public )]
+	[DataRow( LobbyPrivacy.FriendsOnly )]
+	[DataRow( LobbyPrivacy.Private )]
+	public void EditorPrivacyDoesNotFlagOverrideWhenMatching( LobbyPrivacy privacy )
+	{
+		var resolved = Networking.ResolveEditorLobbyPrivacy( privacy, privacy, isEditor: true, out var overridden );
+
+		Assert.AreEqual( privacy, resolved );
+		Assert.IsFalse( overridden );
+	}
+
+	[TestMethod]
+	[DataRow( LobbyPrivacy.Public, LobbyPrivacy.Private )]
+	[DataRow( LobbyPrivacy.FriendsOnly, LobbyPrivacy.Private )]
+	[DataRow( LobbyPrivacy.Private, LobbyPrivacy.Public )]
+	public void NonEditorPreservesRequestedPrivacy( LobbyPrivacy requested, LobbyPrivacy editorPrivacy )
+	{
+		var resolved = Networking.ResolveEditorLobbyPrivacy( requested, editorPrivacy, isEditor: false, out var overridden );
+
+		Assert.AreEqual( requested, resolved );
+		Assert.IsFalse( overridden );
+	}
 }
