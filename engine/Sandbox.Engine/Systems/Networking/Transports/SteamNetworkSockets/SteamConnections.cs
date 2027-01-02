@@ -10,13 +10,15 @@ internal static partial class SteamNetwork
 	internal class AuthenticatedConnection : Connection
 	{
 		private uint AuthTicketHandle { get; set; }
+		private byte[] authTicket;
 
 		// Only ever who we dialed. If the server could pick this it could replay our ticket elsewhere.
 		internal virtual ulong AuthTicketTarget => 0;
 
 		internal override bool OnReceiveServerInfo( ref UserInfo userInfo, ServerInfo info )
 		{
-			AuthTicketHandle = Services.Auth.GetAuthTicket( AuthTicketTarget, out var authTicket );
+			if ( AuthTicketHandle == 0 )
+				AuthTicketHandle = Services.Auth.GetAuthTicket( AuthTicketTarget, out authTicket );
 
 			if ( authTicket != null && authTicket.Length != 0 )
 			{
@@ -37,6 +39,7 @@ internal static partial class SteamNetwork
 
 			Services.Auth.CancelAuthTicket( AuthTicketHandle );
 			AuthTicketHandle = default;
+			authTicket = null;
 		}
 	}
 
@@ -109,8 +112,12 @@ internal static partial class SteamNetwork
 			if ( socket.awaitingTicket?.TrySetResult( (response, owner) ) == true ) return;
 
 			// Steam also reports a ticket being revoked after the handshake has succeeded.
-			if ( response != AuthResponse.OK )
-				socket.Close( 0, $"Steam authentication ended: {response}" );
+			if ( response == AuthResponse.OK ) return;
+
+			if ( response == AuthResponse.AuthTicketCanceled )
+				socket.EndReason ??= "they probably quit or crashed, their Steam auth ticket was cancelled";
+
+			socket.Close( 0, $"Steam authentication ended: {response}" );
 		}
 
 		public override bool HasPermission( string permission )
@@ -136,7 +143,8 @@ internal static partial class SteamNetwork
 				return false;
 			}
 
-			if ( !await ValidateTicketAsync( info ) ) return false;
+			var authenticated = IsValid && AuthenticatedSteamId != 0 && AuthenticatedSteamId == info.SteamId && authSessionId == AuthenticatedSteamId;
+			if ( !authenticated && !await ValidateTicketAsync( info ) ) return false;
 
 			// Let's see if we have another connection with this Steam Id. They might have
 			// crashed, so let's kick the old one.
