@@ -11,6 +11,7 @@ public abstract partial class Connection
 	CancellationTokenSource sendCancellation;
 	internal bool HasPendingSends => pendingSends.Count > 0;
 	internal SnapshotBaseline JoinBaseline { get; set; }
+	internal JoinTableIndex JoinFiles { get; set; }
 
 	internal void SendSnapshot<T>( SnapshotCapture capture, Func<SnapshotMsg, T> envelope, NetFlags flags )
 	{

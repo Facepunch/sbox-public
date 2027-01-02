@@ -10,7 +10,7 @@ Sandbox.Network.ServerInfo ServerData:System.Collections.Generic.Dictionary<stri
 Sandbox.Network.SnapshotMsg Time:double SceneData:string BlobData:byte[] BlobSources:System.Collections.Generic.List<string> NetworkObjects:System.Collections.Generic.List<object> GameObjectSystems:System.Collections.Generic.List<Sandbox.Network.SnapshotMsg.GameObjectSystemData>
 Sandbox.Network.SnapshotMsg.GameObjectSystemData SnapshotData:byte[] TableData:byte[] Type:int Id:System.Guid
 Sandbox.Network.Welcome HandshakeId:System.Guid SceneResource:ulong
-Sandbox.UserInfo SteamId:Sandbox.SteamId Name:string ConnectionTime:System.DateTimeOffset UserData:System.Collections.Generic.Dictionary<string,string> EngineVersion:int PartyId:Sandbox.SteamId AuthTicket:byte[] HandshakeId:System.Guid IsVr:bool InventoryBlob:byte[] Password:string ApiVersion:int
+Sandbox.UserInfo SteamId:Sandbox.SteamId Name:string ConnectionTime:System.DateTimeOffset UserData:System.Collections.Generic.Dictionary<string,string> EngineVersion:int PartyId:Sandbox.SteamId AuthTicket:byte[] HandshakeId:System.Guid IsVr:bool InventoryBlob:byte[] Password:string ApiVersion:int TableManifest:byte[]
 rpc:Sandbox.BaseChair.AskToLeave player:Sandbox.PlayerController
 rpc:Sandbox.BaseChair.Eject player:Sandbox.PlayerController
 rpc:Sandbox.BaseChair.EjectTo player:Sandbox.PlayerController exitPoint:Vector3

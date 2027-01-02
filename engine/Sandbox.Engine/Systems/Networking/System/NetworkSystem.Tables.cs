@@ -68,7 +68,16 @@ internal partial class NetworkSystem
 
 		if ( type == InternalMessageType.TableSnapshot )
 		{
-			table.ReadSnapshot( msg.Data );
+			try
+			{
+				table.ReadSnapshot( msg.Data, msg.Source );
+			}
+			catch ( DisconnectException e )
+			{
+				IGameInstanceDll.Current?.Disconnect( e.Message );
+				Networking.Disconnect();
+				return;
+			}
 		}
 
 		if ( type == InternalMessageType.TableUpdated )

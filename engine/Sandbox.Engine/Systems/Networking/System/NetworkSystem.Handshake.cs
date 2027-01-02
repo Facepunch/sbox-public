@@ -21,6 +21,8 @@ internal partial class NetworkSystem
 	// Outstanding requests to the previous host may never get a reply.
 	internal event Action ClientHandshakeEnded;
 
+	internal JoinTableCache JoinCache { get; private set; }
+
 	internal long WorkshopGameVersion { get; private set; }
 
 	// NetSim schedules these reads on the peer's frame queue so worker timing can't change the join frame.
@@ -28,6 +30,8 @@ internal partial class NetworkSystem
 
 	void InstallHandshakeMessages()
 	{
+		ClientHandshakeEnded += () => JoinCache = null;
+
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
 		AddHandler<UserInfo>( On_Handshake_ClientInfo );
 		AddHandler<Welcome>( On_Handshake_Welcome );
@@ -130,6 +134,8 @@ internal partial class NetworkSystem
 			output.Password = password;
 		}
 
+		var cacheTask = JoinTableCache.OpenAsync( source );
+
 		log.Trace( $"Server Id is {source.Id}" );
 		log.Trace( $"Map is {msg.MapName} ({msg.Map})" );
 		log.Trace( $"Server Name is {msg.ServerName}" );
@@ -208,9 +214,15 @@ internal partial class NetworkSystem
 		InstallStringTables();
 		log.Trace( $"Fetching Server Data.." );
 
+		var cache = await cacheTask;
+		if ( !IsLoadingServerInfo() ) return;
+
+		JoinCache = cache;
+
 		source.SendMessage( output with
 		{
-			HandshakeId = msg.HandshakeId
+			HandshakeId = msg.HandshakeId,
+			TableManifest = JoinCache?.Manifest
 		} );
 	}
 
@@ -397,9 +409,18 @@ internal partial class NetworkSystem
 		if ( Game.ActiveScene?.Source is SceneFile scene )
 			output.SceneResource = scene.ResourceIdLong;
 
-		foreach ( var table in tables )
+		source.JoinFiles = JoinTableIndex.From( msg.TableManifest );
+
+		try
 		{
-			table.SendSnapshot( source );
+			foreach ( var table in tables )
+			{
+				table.SendSnapshot( source );
+			}
+		}
+		finally
+		{
+			source.JoinFiles = null;
 		}
 
 		//
@@ -451,6 +472,10 @@ internal partial class NetworkSystem
 			&& local.State == Connection.ChannelState.Welcome;
 
 		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance ) return;
+
+		JoinCache?.Save( tables );
+		JoinCache = null;
+
 		LoadingScreen.Title = "Loading Network Tables";
 		var tablesLoaded = await instance.LoadNetworkTables( this );
 		if ( !IsWaitingForTables() ) return;
