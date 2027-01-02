@@ -49,6 +49,7 @@ partial class ObjectSelection
 					CreateButton( "Merge Meshes", "meshtools/object_selection_buttons/merge_meshes.png", "mesh.merge-meshes", MergeMeshes, _meshes.Length > 1, grid );
 					CreateButton( "Merge Meshes By Edge", "meshtools/object_selection_buttons/merge_meshes_by_edge.png", null, MergeMeshesByEdge, _meshes.Length > 1, grid );
 					CreateButton( "Separate Mesh Components", "meshtools/object_selection_buttons/separate_mesh_components.png", "mesh.separate-components", SeparateComponents, _meshes.Length > 0, grid );
+					CreateButton( "Flip Faces", "meshtools/face_tool/flip_all_faces.png", "mesh.flip-all-mesh-faces", FlipMesh, _meshes.Length > 0, grid );
 
 					grid.AddStretchCell();
 
@@ -59,7 +60,6 @@ partial class ObjectSelection
 					var grid = Layout.Row();
 					grid.Spacing = 4;
 
-					CreateButton( "Flip Faces", "meshtools/face_tool/flip_all_faces.png", "mesh.flip-all-mesh-faces", FlipMesh, _meshes.Length > 0, grid );
 					CreateButton( "Remove Bad Geometry", "meshtools/face_tool/remove_bad_faces.png", "mesh.remove-bad-geometry", RemoveBadGeometry, _meshes.Length > 0, grid );
 					CreateButton( "Bake Scale", "meshtools/object_selection_buttons/bake_scale.png", "mesh.bake-scale", BakeScale, _meshes.Length > 0, grid );
 					CreateButton( "Bake Rotation", "rotate_right", "mesh.bake-rotation", BakeRotation, _meshes.Length > 0, grid );
