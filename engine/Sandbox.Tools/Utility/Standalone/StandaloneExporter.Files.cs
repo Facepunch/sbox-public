@@ -96,9 +96,6 @@ partial class StandaloneExporter
 	private static string[] CoreWhitelist = [
 		"debug/*",
 
-		// Loaded as an image by WaterOverlay
-		"textures/water/splashwake1.png",
-
 		// Interface
 		"fonts/*.ttf",
 		"styles/**/*",

@@ -17,7 +17,7 @@ public sealed class WaterOverlay : Component, Component.ExecuteInEditor
 	/// Colour and coverage alpha. Defaults to the existing standalone foam wake.
 	/// </summary>
 	[Property]
-	public Texture Texture { get; set; } = Sandbox.Texture.Load( "textures/water/splashwake1.png" );
+	public Texture Texture { get; set; } = Sandbox.Texture.Load( "textures/water/splashwake1.vtex" );
 
 	/// <summary>
 	/// Footprint along the object's projected X and Y axes, in inches, multiplied by its XY scale.
