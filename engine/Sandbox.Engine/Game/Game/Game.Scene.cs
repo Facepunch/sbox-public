@@ -258,6 +258,8 @@ public static partial class Game
 		ActiveScene?.Destroy();
 		ActiveScene = null;
 
+		Platform.Chat.Reset();
+
 		IsClosing = false;
 	}
 }

@@ -229,6 +229,11 @@ internal partial class GlobalContext : Sandbox.UI.IUIContext
 	public LanguageContainer Language { get; set; }
 
 	/// <summary>
+	/// Runtime override for <see cref="Platform.Chat.ShowUI"/>, scoped to this game session.
+	/// </summary>
+	internal bool? ChatShowUIOverride { get; set; }
+
+	/// <summary>
 	/// Per-context lookup of loaded surfaces by physics index and name hash.
 	/// Kept here so Menu and Game contexts each maintain their own set, preventing
 	/// game-session teardown from clearing surfaces owned by the persistent menu context.
@@ -293,6 +298,7 @@ internal partial class GlobalContext : Sandbox.UI.IUIContext
 		ResourceSystem = new ResourceSystem();
 
 		ClearSurfaces();
+		ChatShowUIOverride = null;
 	}
 
 	/// <summary>
@@ -317,6 +323,7 @@ internal partial class GlobalContext : Sandbox.UI.IUIContext
 		ResourceSystem = null;
 
 		ClearSurfaces();
+		ChatShowUIOverride = null;
 
 		EventSystem?.Dispose();
 		EventSystem = null;
