@@ -3242,4 +3242,88 @@ public class ContentBuilderTests
 		Assert.IsTrue( report.Success, report.Log.ToString() );
 		Assert.IsTrue( File.Exists( record + ".invalid" ) );
 	}
+
+	[TestMethod]
+	public void FutureDatedInputsDoNotCauseInfiniteRecompile()
+	{
+		using var fx = new Fixture();
+		fx.Write( "p.png", "pixels" );
+		fx.Write( "shader.txt", "one" );
+		fx.Write( "a.vtex", "input p.png" );
+		fx.Write( "b.vmat", "covers shader.txt reads" );
+
+		var future = DateTime.UtcNow.AddHours( 3 );
+		foreach ( var rel in new[] { "p.png", "shader.txt", "a.vtex", "b.vmat" } )
+			File.SetLastWriteTimeUtc( Path.Combine( fx.Root, rel ), future );
+
+		var first = fx.Build();
+		Assert.IsTrue( first.Success, first.Log.ToString() );
+		AssertJobs( first, "a.vtex", "b.vmat" );
+
+		foreach ( var rec in Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" ) )
+		{
+			using var doc = JsonDocument.Parse( File.ReadAllText( rec ) );
+			Assert.IsFalse( doc.RootElement.GetProperty( "ChangedWhileCompiling" ).GetBoolean(), rec );
+		}
+
+		// Second build must be a complete no-op even though every input's mtime is still in the future.
+		AssertJobs( fx.Build() );
+
+		// A later edit to a future-dated input still triggers exactly one rebuild and then settles.
+		fx.Write( "p.png", "updated pixels" );
+		File.SetLastWriteTimeUtc( Path.Combine( fx.Root, "p.png" ), DateTime.UtcNow.AddHours( 4 ) );
+		AssertJobs( fx.Build(), "a.vtex" );
+		AssertJobs( fx.Build() );
+	}
+
+	[TestMethod]
+	public void MidCompileInputModificationsStillTriggerRecompile()
+	{
+		using var fx = new Fixture();
+		fx.Write( "normal.vtex", "red" );
+		fx.Write( "future_same_stamp.vtex", "red" );
+		fx.Write( "future_new_stamp.vtex", "red" );
+
+		var future = DateTime.UtcNow.AddHours( 3 );
+		var sameStampPath = Path.Combine( fx.Root, "future_same_stamp.vtex" );
+		var newStampPath = Path.Combine( fx.Root, "future_new_stamp.vtex" );
+		File.SetLastWriteTimeUtc( sameStampPath, future );
+		File.SetLastWriteTimeUtc( newStampPath, future );
+
+		fx.Compiler.During = job =>
+		{
+			var name = Path.GetFileName( job.Source );
+			if ( name == "normal.vtex" )
+			{
+				Thread.Sleep( 20 );
+				File.WriteAllText( job.Source, "blue\n" );
+			}
+			else if ( name == "future_same_stamp.vtex" )
+			{
+				// Same length and identical future timestamp, different bytes: checksum catches the mid-compile edit.
+				File.WriteAllText( job.Source, "blu" + Environment.NewLine );
+				File.SetLastWriteTimeUtc( job.Source, future );
+			}
+			else if ( name == "future_new_stamp.vtex" )
+			{
+				// Modified mid-compile with a shifted future timestamp: launch snapshot catches the change.
+				File.WriteAllText( job.Source, "green\n" );
+				File.SetLastWriteTimeUtc( job.Source, future.AddHours( 1 ) );
+			}
+		};
+
+		var first = fx.Build();
+		Assert.IsTrue( first.Success, first.Log.ToString() );
+		AssertJobs( first, "normal.vtex", "future_same_stamp.vtex", "future_new_stamp.vtex" );
+
+		foreach ( var rec in Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" ) )
+		{
+			using var doc = JsonDocument.Parse( File.ReadAllText( rec ) );
+			Assert.IsTrue( doc.RootElement.GetProperty( "ChangedWhileCompiling" ).GetBoolean(), rec );
+		}
+
+		fx.Compiler.During = null;
+		AssertJobs( fx.Build(), "normal.vtex", "future_same_stamp.vtex", "future_new_stamp.vtex" );
+		AssertJobs( fx.Build() );
+	}
 }
