@@ -51,14 +51,22 @@ public class RangedFloatControlWidget : ControlObjectWidget
 
 		var type = SerializedObject.GetProperty( "Range" ).GetValue<RangedFloat.RangeType>();
 
+		SerializedProperty.TryGetAttribute<StepAttribute>( out var step );
+
 		if ( type == RangedFloat.RangeType.Between )
 		{
-			Inner.Add( ControlWidget.Create( SerializedObject.GetProperty( "RangeValue" ) ) );
+			var range = SerializedObject.GetProperty( "RangeValue" ).GetCustomizable();
+			if ( step is not null ) range.AddAttribute( step );
+
+			Inner.Add( ControlWidget.Create( range ) );
 		}
 
 		if ( type == RangedFloat.RangeType.Fixed )
 		{
-			Inner.Add( ControlWidget.Create( SerializedObject.GetProperty( "FixedValue" ) ) );
+			var control = Inner.Add( ControlWidget.Create( SerializedObject.GetProperty( "FixedValue" ) ) );
+
+			if ( step is not null && control is FloatControlWidget floatControl )
+				floatControl.RangeStep = step.Step;
 		}
 	}
 
