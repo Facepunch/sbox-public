@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Sandbox;
@@ -8,7 +10,14 @@ public static class Launcher
 	public static int Main()
 	{
 		var appSystem = new DedicatedServerAppSystem();
-		appSystem.Run();
+		try
+		{
+			appSystem.Run();
+		}
+		finally
+		{
+			appSystem.DisposeSignalHandler();
+		}
 
 		return 0;
 	}
@@ -20,9 +29,14 @@ public class DedicatedServerAppSystem : AppSystem
 
 	DedicatedServerConsole console;
 	StdinConsole stdinConsole;
+	ShutdownSignalHandler shutdownSignals;
+	int pendingSignal;
 
 	public override void Init()
 	{
+		DisposeSignalHandler();
+		shutdownSignals = new ShutdownSignalHandler( OnShutdownSignal );
+
 		// Redirected input or output (docker/wine/systemd/pipes) can't support the overlay, so read plain
 		// lines from stdin instead. -nooverlay forces that in a terminal too.
 		bool overlay = !Console.IsOutputRedirected && !Console.IsInputRedirected && !Utility.CommandLine.HasSwitch( "-nooverlay" );
@@ -71,6 +85,13 @@ public class DedicatedServerAppSystem : AppSystem
 
 	protected override bool RunFrame()
 	{
+		var signal = Interlocked.Exchange( ref pendingSignal, 0 );
+		if ( signal != 0 )
+		{
+			Log.Info( $"Received {(PosixSignal)signal}, shutting down..." );
+			Application.Exit();
+		}
+
 		console?.Update();
 		stdinConsole?.Update();
 
@@ -79,7 +100,29 @@ public class DedicatedServerAppSystem : AppSystem
 
 	public override void Shutdown()
 	{
+		// Restore default OS signal handling once shutdown begins so a subsequent signal
+		// can terminate immediately if teardown wedges.
+		DisposeSignalHandler();
+
+		var signal = Interlocked.Exchange( ref pendingSignal, 0 );
+		if ( signal != 0 )
+		{
+			Log.Info( $"Received {(PosixSignal)signal}, shutting down..." );
+		}
+
 		base.Shutdown();
+	}
+
+	internal void DisposeSignalHandler()
+	{
+		var handler = Interlocked.Exchange( ref shutdownSignals, null );
+		handler?.Dispose();
+	}
+
+	void OnShutdownSignal( PosixSignal signal )
+	{
+		Interlocked.Exchange( ref pendingSignal, (int)signal );
+		Application.Exit();
 	}
 
 	void PrintHelp()
