@@ -1403,6 +1403,7 @@ internal sealed partial class BackendContext : GpuContext
 		for ( int i = 0; i < stage.MaterialConstants.Length; i++ )
 		{
 			var variable = stage.MaterialConstants[i].Variable;
+			if ( variable.Source == VariableSource.Attribute && ShadowHint( variable.Attribute ) && stage.GpuDriven ) continue;
 			var value = variable.Source switch
 			{
 				VariableSource.Material or VariableSource.MaterialAndExpression => material.Value( variable.Name ),

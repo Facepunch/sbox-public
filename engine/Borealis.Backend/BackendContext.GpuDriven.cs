@@ -219,6 +219,13 @@ internal sealed partial class BackendContext
 			kept.Batches = new();
 			return kept;
 		}
+
+		public GpuDrivenBucket WithVariant( ShaderVariant variant )
+		{
+			var copy = (GpuDrivenBucket)MemberwiseClone();
+			copy.Variant = variant;
+			return copy;
+		}
 	}
 
 	/// <summary>The current call's buckets: the context's own, or a plan's and then its own while it draws from one.</summary>
@@ -256,23 +263,24 @@ internal sealed partial class BackendContext
 
 		var prefix = cull is { Plan: not null } resident && UsesPlans ? Math.Clamp( resident.PlanBatches, 0, batches.Length ) : 0;
 		GpuDrivenPlan plan = null;
+		List<GpuDrivenBucket> buckets = null;
 		if ( prefix > 0 )
 		{
-			using ( Zones.GpuDrivenPlanFind.Start() ) plan = CurrentPlan( shaderMode, batches[..prefix], cull.Value );
+			using ( Zones.GpuDrivenPlanFind.Start() ) plan = CurrentPlan( shaderMode, batches[..prefix], cull.Value, out buckets );
 		}
 
 		if ( plan is not null )
 		{
 			// Culled already, by the setup's resident cull
 			bool residentDrawn;
-			using ( Zones.GpuDrivenResidentDraw.Start() ) residentDrawn = DrawResidentCulled( shaderMode, batches, args, transforms, depthBias, slopeScaledDepthBias, drawn, cull.Value, plan, prefix );
+			using ( Zones.GpuDrivenResidentDraw.Start() ) residentDrawn = DrawResidentCulled( shaderMode, batches, args, transforms, depthBias, slopeScaledDepthBias, drawn, cull.Value, plan, prefix, buckets );
 			if ( residentDrawn )
 			{
 				System.Threading.Interlocked.Increment( ref device.GpuDrivenPlanHits );
 				return;
 			}
 
-			if ( DrawBucketed( shaderMode, batches, args, transforms, depthBias, slopeScaledDepthBias, drawn, cull, plan, prefix ) )
+			if ( DrawBucketed( shaderMode, batches, args, transforms, depthBias, slopeScaledDepthBias, drawn, cull, plan, prefix, buckets ) )
 			{
 				System.Threading.Interlocked.Increment( ref device.GpuDrivenPlanHits );
 				return;
@@ -310,7 +318,7 @@ internal sealed partial class BackendContext
 	/// Keep resident-prefix buckets separate so a later call can reuse their plan and bucket only its remaining
 	/// batches.
 	/// </summary>
-	bool DrawBucketed( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, ReadOnlySpan<GpuBuffer.IndirectDrawIndexedArguments> args, TransformBuffer transforms, int depthBias, float slopeScaledDepthBias, Span<bool> drawn, in GpuDrivenCull? cull, GpuDrivenPlan plan, int prefix )
+	bool DrawBucketed( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, ReadOnlySpan<GpuBuffer.IndirectDrawIndexedArguments> args, TransformBuffer transforms, int depthBias, float slopeScaledDepthBias, Span<bool> drawn, in GpuDrivenCull? cull, GpuDrivenPlan plan, int prefix, List<GpuDrivenBucket> planBuckets = null )
 	{
 		using var zone = Zones.GpuDrivenBucketed.Start();
 		var start = device.TimeDraws ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -336,10 +344,10 @@ internal sealed partial class BackendContext
 		if ( plan is not null )
 		{
 			combinedBuckets.Clear();
-			combinedBuckets.AddRange( plan.Buckets );
+			combinedBuckets.AddRange( planBuckets );
 			combinedBuckets.AddRange( ownBuckets );
 			gpuDrivenBuckets = combinedBuckets;
-			gpuDrivenBucketCount = openBucket = prefixBuckets = plan.Buckets.Count;
+			gpuDrivenBucketCount = openBucket = prefixBuckets = planBuckets.Count;
 			totalCommands = totalIssued = plan.Commands;
 			totalFragments = plan.Fragments;
 			plan.Drawn.AsSpan().CopyTo( drawn );
@@ -2160,8 +2168,9 @@ internal sealed partial class BackendContext
 		=> compact && MeshTasksFor( cull, ids ) && visibility is not null && (!visibility.PrepassCompacted.IsValid || visibility.MeshletKept);
 
 	/// <summary>Reuse the resident prefix plan only while its records and draw state match.</summary>
-	GpuDrivenPlan CurrentPlan( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> prefix, in GpuDrivenCull cull )
+	GpuDrivenPlan CurrentPlan( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> prefix, in GpuDrivenCull cull, out List<GpuDrivenBucket> buckets )
 	{
+		buckets = null;
 		var r = recording;
 		var color = r.Color is null ? Format.Unknown : FormatOfTarget( r.Color, r.Srgb );
 		var depth = r.Depth is null ? Format.Unknown : BackendDevice.FormatOf( r.Depth );
@@ -2176,7 +2185,7 @@ internal sealed partial class BackendContext
 		var plans = device.PlansFor( cull.Plan );
 		var plan = plans.Find( key, cull.PlanVersion, prefix.Length, device.GpuDrivenTables );
 		if ( plan is null ) return null;
-		if ( PlanCurrent( plan, shaderMode ) ) return plan;
+		if ( PlanCurrent( plan, shaderMode, out buckets ) ) return plan;
 
 		plans.Drop( key );
 		return null;
@@ -2186,8 +2195,9 @@ internal sealed partial class BackendContext
 	/// Recheck material versions and bucket state before reusing a plan. After a full match, the pass-input fingerprint
 	/// can validate the bucket checks.
 	/// </summary>
-	bool PlanCurrent( GpuDrivenPlan plan, StringToken shaderMode )
+	bool PlanCurrent( GpuDrivenPlan plan, StringToken shaderMode, out List<GpuDrivenBucket> buckets )
 	{
+		buckets = plan.Buckets;
 		var tables = device.GpuDrivenTables;
 		if ( tables.AnyRings )
 		{
@@ -2234,8 +2244,9 @@ internal sealed partial class BackendContext
 		var cache = device.MaterialCache;
 
 		var reads = System.Threading.Volatile.Read( ref plan.Reads );
-		if ( reads is not null && PlanReadsCurrent( reads ) )
+		if ( reads is not null && MatchingBuckets( reads ) is { } matched )
 		{
+			buckets = matched;
 			// Left as a full check leaves them
 			if ( plan.Checks.Length > 0 ) NextPassState( cache );
 			SetObjectAttributes( null );
@@ -2268,10 +2279,17 @@ internal sealed partial class BackendContext
 
 			var mode = CachedModeName( material.Shader, shaderMode );
 			var now = mode is null ? null : KeyedVariant( material, mode, gpuDriven: true, out _ );
-			if ( !SameDrawing( now, variant ) )
+			if ( !ReferenceEquals( now, variant ) )
 			{
-				current = false;
-				break;
+				if ( !SameDrawing( now, variant, allowSpecialization: true ) )
+				{
+					current = false;
+					break;
+				}
+
+				// Other views can record this plan concurrently. Only the pipeline choice is pass-specific.
+				if ( ReferenceEquals( buckets, plan.Buckets ) ) buckets = new( plan.Buckets );
+				buckets[b] = bucket.WithVariant( now );
 			}
 
 			if ( !ReferenceEquals( attributes, bucket.Attributes ) )
@@ -2290,19 +2308,19 @@ internal sealed partial class BackendContext
 
 		// What it read is kept from the second check on: a plan that doesn't pass its first isn't worked out for it
 		if ( reads is null ) System.Threading.Interlocked.CompareExchange( ref plan.Reads, MakePlanReads( plan ), null );
-		else reads.Keep( planReadValues.AsSpan( 0, reads.ValueCount ) );
+		else reads.Keep( planReadValues.AsSpan( 0, reads.ValueCount ), buckets );
 
 		return true;
 	}
 
-	// The values PlanReadsCurrent read for the plan PlanCurrent checks, which a check that passes in full keeps
+	// A full check that passes keeps the sampled inputs with the buckets it selected.
 	long[] planReadValues = [];
 
 	/// <summary>
 	/// Match pass inputs against the first saved fingerprint or the latest alternate, then check the surface programs.
 	/// Keep the sampled inputs in <see cref="planReadValues"/>.
 	/// </summary>
-	bool PlanReadsCurrent( GpuDrivenPlanReads reads )
+	List<GpuDrivenBucket> MatchingBuckets( GpuDrivenPlanReads reads )
 	{
 		var (combos, integers, hashed) = (reads.Combos, reads.Integers, reads.Hashed);
 		var count = reads.ValueCount;
@@ -2316,15 +2334,16 @@ internal sealed partial class BackendContext
 		for ( int i = 0; i < integers.Length; i++ ) values[at++] = Read( Integer( attributes.Get( integers[i] ) ) );
 		for ( int i = 0; i < hashed.Length; i++ ) values[at++] = (uint)(attributes.Get( hashed[i] )?.GetHashCode() ?? 0);
 
-		if ( !reads.Matches( values.AsSpan( 0, at ) ) ) return false;
+		var buckets = reads.Match( values.AsSpan( 0, at ) );
+		if ( buckets is null ) return null;
 
 		// Where SurfaceShaders.For answers with the material's program without looking further
 		foreach ( var (surface, program) in reads.Surfaces )
 		{
-			if ( program is not { Stale: false } || !ReferenceEquals( surface.Program, program ) || !ReferenceEquals( program.Device, device ) ) return false;
+			if ( program is not { Stale: false } || !ReferenceEquals( surface.Program, program ) || !ReferenceEquals( program.Device, device ) ) return null;
 		}
 
-		return true;
+		return buckets;
 
 		static long Read( int? value ) => value is int set ? 1L << 32 | (uint)set : 0;
 	}
@@ -3307,17 +3326,25 @@ internal sealed partial class BackendContext
 	static long AttributesKey( ShaderParameters attributes ) => attributes switch { null => 0L, BackendParameters parameters => parameters.LightingFreeKey, _ => (uint)RuntimeHelpers.GetHashCode( attributes ) | 1L << 62 };
 
 	/// <summary>Variants can share a bucket only when the pipeline, bound sets and material record layouts agree.</summary>
-	static bool SameDrawing( ShaderVariant a, ShaderVariant b )
+	static bool SameDrawing( ShaderVariant a, ShaderVariant b, bool allowSpecialization = false )
 	{
 		if ( ReferenceEquals( a, b ) ) return true;
 		if ( a is null || b is null || !ReferenceEquals( a.Shader, b.Shader ) || !ReferenceEquals( a.Mode, b.Mode ) ) return false;
-		if ( !SameStage( a.Vertex, b.Vertex ) || !SameStage( a.Pixel, b.Pixel ) ) return false;
-		return SameState( a.State, b.State ) && System.Linq.Enumerable.SequenceEqual( a.Resources, b.Resources );
+		if ( !SameStage( a.Vertex, b.Vertex, allowSpecialization ) || !SameStage( a.Pixel, b.Pixel, allowSpecialization ) ) return false;
+		return SameState( a.State, b.State ) && a.ResourceSpan.SequenceEqual( b.ResourceSpan );
 	}
 
-	static bool SameStage( ShaderStage a, ShaderStage b ) => a is null || b is null
-		? a is null && b is null
-		: ReferenceEquals( a.Dynamic, b.Dynamic ) && MemoryExtensions.SequenceEqual<SpecializationConstant>( a.Constants, b.Constants );
+	static bool SameStage( ShaderStage a, ShaderStage b, bool allowSpecialization )
+	{
+		if ( ReferenceEquals( a, b ) ) return true;
+		if ( a is null || b is null ) return false;
+		if ( ReferenceEquals( a.Dynamic, b.Dynamic ) )
+			return allowSpecialization || MemoryExtensions.SequenceEqual<SpecializationConstant>( a.Constants, b.Constants );
+
+		// Module specializations get distinct DynamicCombo objects but share SPIR-V and material record layouts.
+		return allowSpecialization && a.Module == b.Module && a.GpuDriven == b.GpuDriven && a.MaterialBuffer == b.MaterialBuffer
+			&& ReferenceEquals( a.MaterialConstants, b.MaterialConstants ) && ReferenceEquals( a.RecordTextures, b.RecordTextures );
+	}
 
 	static bool SameState( ShaderPipelineState a, ShaderPipelineState b ) => a.Cull == b.Cull && a.Wireframe == b.Wireframe && a.DepthClip == b.DepthClip
 		&& a.DepthBiasConstant == b.DepthBiasConstant && a.DepthBiasSlope == b.DepthBiasSlope && a.DepthBiasClamp == b.DepthBiasClamp && a.DepthTest == b.DepthTest && a.DepthWrite == b.DepthWrite
@@ -3497,6 +3524,10 @@ internal sealed partial class BackendContext
 		return known;
 	}
 
+	// Precompiled packages also carry these view hints in their material layout. Keep the shared record at zero:
+	// generic pipelines check each light's map, specialized pipelines use the view's specialization constants.
+	static bool ShadowHint( string attribute ) => attribute is "NoClusteredLightShadows" or "NoBakedLightShadows";
+
 	/// <summary>
 	/// Cache the attribute tokens used by this stage's record key. The vertex layout supplies tangent format
 	/// separately.
@@ -3508,7 +3539,7 @@ internal sealed partial class BackendContext
 		for ( int i = 0; i < constants.Length; i++ )
 		{
 			var variable = constants[i].Variable;
-			if ( variable.Source != VariableSource.Attribute || variable.Attribute == "UncompressedTangentFrame" ) continue;
+			if ( variable.Source != VariableSource.Attribute || variable.Attribute == "UncompressedTangentFrame" || ShadowHint( variable.Attribute ) ) continue;
 			(found ??= []).Add( Token( variable.Attribute ) );
 		}
 
