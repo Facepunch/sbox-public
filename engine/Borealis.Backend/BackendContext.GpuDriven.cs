@@ -310,7 +310,7 @@ internal sealed partial class BackendContext
 	/// Keep resident-prefix buckets separate so a later call can reuse their plan and bucket only its remaining
 	/// batches.
 	/// </summary>
-	bool DrawBucketed( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, ReadOnlySpan<GpuBuffer.IndirectDrawIndexedArguments> args, TransformBuffer transforms, int depthBias, float slopeScaledDepthBias, Span<bool> drawn, in GpuDrivenCull? cull, GpuDrivenPlan plan, int prefix )
+	bool DrawBucketed( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, ReadOnlySpan<GpuBuffer.IndirectDrawIndexedArguments> args, TransformBuffer transforms, int depthBias, float slopeScaledDepthBias, Span<bool> drawn, in GpuDrivenCull? cull, GpuDrivenPlan plan, int prefix, bool minimal = false )
 	{
 		using var zone = Zones.GpuDrivenBucketed.Start();
 		var start = device.TimeDraws ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -428,7 +428,7 @@ internal sealed partial class BackendContext
 							var surfaceFragments = FragmentCount( batch );
 							gpuCull &= surfaceFragments > 0 && (batch.Instances || batch.Owner is ResidentMeshes || transforms.InstanceSlot( batch.FirstInstance + surfaceFragments - 1 ) == transforms.InstanceSlot( batch.FirstInstance ) + surfaceFragments - 1);
 							surfaceBucket.Fragments += surfaceFragments;
-							CountMeshletChunks( surfaceBucket, batch, surfaceFragments, surfacePooled.IndexFormat );
+							CountMeshletChunks( surfaceBucket, batch, surfaceFragments, surfacePooled.IndexFormat, cull is { Shadow: true } );
 							totalFragments += surfaceFragments;
 						}
 						else if ( batch.Skinned ) LeftCpuDriven( surface.Name, shaderMode, batch.VertexCache ? "surface, no skinned GPU-driven pass" : "surface, no GPU-driven pass" );
@@ -571,7 +571,7 @@ internal sealed partial class BackendContext
 				var fragmentCount = FragmentCount( batch );
 				gpuCull &= fragmentCount > 0 && (batch.Instances || batch.Owner is ResidentMeshes || transforms.InstanceSlot( batch.FirstInstance + fragmentCount - 1 ) == transforms.InstanceSlot( batch.FirstInstance ) + fragmentCount - 1);
 				bucket.Fragments += fragmentCount;
-				CountMeshletChunks( bucket, batch, fragmentCount, pooled.IndexFormat );
+				CountMeshletChunks( bucket, batch, fragmentCount, pooled.IndexFormat, cull is { Shadow: true } );
 				totalFragments += fragmentCount;
 			}
 
@@ -585,8 +585,27 @@ internal sealed partial class BackendContext
 
 			if ( gpuCull )
 			{
-				var culled = DrawGpuCulled( shaderMode, batches, transforms, cull.Value, totalFragments, color, depth, samples, depthBias, slopeScaledDepthBias, resolver, drawn, plan, prefix, pendingPrefix ? 0 : prefixBuckets );
-				if ( culled && CountsOnDevice( cull.Value ) ) GpuCountedBatches += batches.Length;
+				var culled = DrawGpuCulled( shaderMode, batches, transforms, cull.Value, totalFragments, color, depth, samples, depthBias, slopeScaledDepthBias, resolver, drawn, plan, prefix, pendingPrefix ? 0 : prefixBuckets, minimal );
+				if ( culled is null )
+				{
+					// Only the GPU picks resident mesh LODs. Split before falling back to the CPU, without caching a partial plan.
+					var part = cull.Value with { Plan = null, PlanBatches = 0 };
+					if ( batches.Length == 1 )
+					{
+						if ( !minimal && batches[0].Owner is ResidentMeshes )
+							DrawBucketed( shaderMode, batches, args, transforms, depthBias, slopeScaledDepthBias, drawn, part, null, 0, minimal: true );
+						return true;
+					}
+
+					var mid = batches.Length / 2;
+					var counted = GpuCountedBatches;
+					DrawBucketed( shaderMode, batches[..mid], args, transforms, depthBias, slopeScaledDepthBias, drawn[..mid], part, null, 0 );
+					// The caller can only skip a contiguous prefix of GPU-counted batches.
+					if ( GpuCountedBatches != counted + mid ) part.StatsSlot = 0;
+					DrawBucketed( shaderMode, batches[mid..], args, transforms, depthBias, slopeScaledDepthBias, drawn[mid..], part, null, 0 );
+					return true;
+				}
+				if ( culled.Value && CountsOnDevice( cull.Value ) ) GpuCountedBatches += batches.Length;
 				TimeGpuDriven( start, drawn, totalFragments );
 				return true;
 			}
@@ -746,7 +765,7 @@ internal sealed partial class BackendContext
 		finally
 		{
 			// The context's own buckets again, keeping any made beyond them while a plan's were in the list
-			if ( ReferenceEquals( gpuDrivenBuckets, combinedBuckets ) )
+			if ( plan is not null )
 			{
 				for ( int i = prefixBuckets + ownBuckets.Count; i < combinedBuckets.Count; i++ ) ownBuckets.Add( combinedBuckets[i] );
 				combinedBuckets.Clear();
@@ -855,6 +874,14 @@ internal sealed partial class BackendContext
 	/// <summary>Skip every cull's dispatch, as one is while its pipeline is made (tests).</summary>
 	internal static bool SkipCullsForTests { get; set; }
 
+	/// <summary>
+	/// Split culls at this size. Tests lower the threshold, but a single resident mesh batch still needs its LOD cull.
+	/// </summary>
+	internal static long MaxCullRegionBytes { get; set; } = CullAllocationLimit;
+
+	// Offsets are ints and the allocator rounds chunks up to a power of two.
+	const long CullAllocationLimit = 1L << 30;
+
 	ShaderDrawer cullDrawer;
 	ShaderAttributes cullAttributes;
 	byte[] cullConstants;
@@ -912,9 +939,9 @@ internal sealed partial class BackendContext
 
 	/// <summary>
 	/// Upload the view and one batch record per batch. The cull shader reads cached fragment bounds and emits instance
-	/// records and indirect commands for the pass.
+	/// records and indirect commands for the pass. Returns null if the call needs splitting.
 	/// </summary>
-	bool DrawGpuCulled( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, TransformBuffer transforms, in GpuDrivenCull cull, int totalFragments, Format color, Format depth, int samples, int depthBias, float slopeScaledDepthBias, PassResolver resolver, Span<bool> drawn, GpuDrivenPlan plan, int prefix, int prefixBuckets )
+	bool? DrawGpuCulled( StringToken shaderMode, ReadOnlySpan<GpuDrivenBatch> batches, TransformBuffer transforms, in GpuDrivenCull cull, int totalFragments, Format color, Format depth, int samples, int depthBias, float slopeScaledDepthBias, PassResolver resolver, Span<bool> drawn, GpuDrivenPlan plan, int prefix, int prefixBuckets, bool minimal )
 	{
 		var tables = device.GpuDrivenTables;
 		var cache = device.MaterialCache;
@@ -951,7 +978,9 @@ internal sealed partial class BackendContext
 
 		// The visibility-driven forward pass: the view's ids and lists, compacting only
 		var (compact, shaders, visibility, ids, lists) = CullState( cull );
-		var meshlets = compact && (!ids || prepassCandidate) && MeshletsFor( cull, ids );
+		// Without lists or Hi-Z, even a full 24-bit range of mesh transform slots fits in one region.
+		if ( minimal ) lists = false;
+		var meshlets = !minimal && compact && (!ids || prepassCandidate) && MeshletsFor( cull, ids );
 		var meshTasks = meshlets && MeshTasksNow( cull, compact, ids, visibility );
 		var listing = lists || meshlets;
 
@@ -968,7 +997,7 @@ internal sealed partial class BackendContext
 			}
 		}
 
-		var hiz = !meshTasks && ids && HiZFor( cull, visibility, totalFragments );
+		var hiz = !minimal && !meshTasks && ids && HiZFor( cull, visibility, totalFragments );
 		var hizFirstSlot = hiz ? slotCount : 0;
 		slotCount += hizFirstSlot;
 
@@ -980,20 +1009,28 @@ internal sealed partial class BackendContext
 		var filter = cull.Filter != ResidentFilter.None && !listing;
 		var movedOffset = transformSlotsOffset + ((instanceFragments * 4 + 15) & ~15);
 		var listedOffset = movedOffset + (filter ? (totalFragments * 4 + 15) & ~15 : 0);
-		var instanceOffset = listedOffset + (listing ? ListedArguments.Size + totalFragments * ListedFragment.Size : 0);
-		var fragmentOffset = instanceOffset + slotCount * GpuDrivenTables.InstanceStride;
-		var commandOffset = (fragmentOffset + (ids ? slotCount * 4 : 0) + 15) & ~15;
-		var frameBytes = commandOffset + slotCount * GpuDrivenTables.CommandStride;
+		var instancesAt = listedOffset + (listing ? ListedArguments.Size + (long)totalFragments * ListedFragment.Size : 0);
+		var fragmentsAt = instancesAt + (long)slotCount * GpuDrivenTables.InstanceStride;
+		var commandsAt = (fragmentsAt + (ids ? slotCount * 4L : 0) + 15) & ~15L;
+		var bytes = commandsAt + (long)slotCount * GpuDrivenTables.CommandStride;
 
 		// A prepass culled in two phases: the Hi-Z tail after the rest
-		var hizTail = (frameBytes + 15) & ~15;
-		if ( hiz ) frameBytes = hizTail + HiZTailBytes( runCapacity * MultiDraw.Size, totalFragments );
+		var hizAt = (bytes + 15) & ~15L;
+		if ( hiz ) bytes = hizAt + HiZHeadBytes( runCapacity * MultiDraw.Size ) + (long)totalFragments * HiZCandidate.Size;
+		if ( bytes > (minimal ? CullAllocationLimit : MaxCullRegionBytes) )
+		{
+			Gpu.Breadcrumb( "call's cull region too big, MiB asked:", bytes >> 20 );
+			drawn.Clear();
+			return null;
+		}
+
+		var (instanceOffset, fragmentOffset, commandOffset, hizTail, frameBytes) = ((int)instancesAt, (int)fragmentsAt, (int)commandsAt, (int)hizAt, (int)bytes);
 		var deviceRegion = DeviceCullRegions;
 		if ( !deviceRegion ) System.Threading.Interlocked.Increment( ref device.HostCullRegions );
 		var (frameBuffer, frameSlot, frameOffset) = deviceRegion ? tables.AllocateDeviceCull( frameBytes ) : tables.Allocate( frameBytes );
 		var headBytes = listedOffset + (listing ? ListedArguments.Size : 0);
 		// Keep all CPU inputs before the GPU-written list entries so one copy stages them together.
-		var hizHeadBytes = hiz ? HiZTailBytes( runCapacity * MultiDraw.Size, 0 ) : 0;
+		var hizHeadBytes = hiz ? HiZHeadBytes( runCapacity * MultiDraw.Size ) : 0;
 		var upload = deviceRegion ? r.List.AllocateUpload( headBytes + hizHeadBytes, 16 ) : default;
 		var data = deviceRegion ? upload.Data : Gpu.Map( frameBuffer ).Slice( (int)frameOffset, frameBytes );
 		var firstInstance = (uint)((frameOffset + instanceOffset) / GpuDrivenTables.InstanceStride);
@@ -1108,24 +1145,24 @@ internal sealed partial class BackendContext
 				var runStart = written;
 
 				bucket.Batches.Sort( static ( a, b ) => a.Page != b.Page ? a.Page.CompareTo( b.Page ) : a.Batch.CompareTo( b.Batch ) );
-				var hasAggregate = false;
+				var aggregateFragments = 0;
 				foreach ( var (_, index) in bucket.Batches )
 				{
 					if ( !bucket.Ids ) break;
 					ref readonly var batch = ref batches[index];
-					hasAggregate |= !batch.Instances && batch.Owner is AggregateObject;
+					if ( !batch.Instances && batch.Owner is AggregateObject aggregate ) aggregateFragments += aggregate.Fragments.Length;
 					if ( bucket.IdsShader && bucket.CpuDriven is not null && !ReadsOnlyPositions( bucket.CpuDriven, GeometryOf( batch ).Layout ) )
 						bucket.Ids = bucket.IdsShader = false;
-					if ( hasAggregate && !bucket.IdsShader ) break;
+					if ( aggregateFragments > 0 && !bucket.IdsShader ) break;
 				}
 
-				bucket.PrepassMeshlets = meshlets && bucket.Ids && hasAggregate;
+				bucket.PrepassMeshlets = meshlets && bucket.Ids && aggregateFragments > 0;
 				if ( (bucket.PrepassMeshlets || bucket.ShadowMeshlets) && !compacted.IsValid )
 					(compacted, compacted16) = MeshletCompacted( visibility );
 				var bucketCompact = bucketLists || bucket.PrepassMeshlets || bucket.ShadowMeshlets;
 
 				// Its meshlets culled and drawn by task and mesh shaders: a task group per listed fragment, as many as a task draw takes
-				bucket.MeshTasks = meshTasks && bucket.PrepassMeshlets && bucket.IdsShader && bucket.Fragments <= MaxTaskGroups;
+				bucket.MeshTasks = meshTasks && bucket.PrepassMeshlets && bucket.IdsShader && aggregateFragments <= MaxTaskGroups;
 
 				// What its stages' material records read of the attributes: the same for each of its batches. A depth-only
 				// bucket has a pixel record only when it draws ids with its own pixel shader, which its depth pass strips
@@ -1322,9 +1359,10 @@ internal sealed partial class BackendContext
 				if ( bucketCompact && bucket.MeshTasks )
 				{
 					var taskRun = cullRuns.Count;
-					cullRuns.Add( (b, default, IndexFormat.UInt32, compactWritten, TaskRunCount( bucket.Fragments )) );
+					cullRuns.Add( (b, default, IndexFormat.UInt32, compactWritten, TaskRunCount( aggregateFragments )) );
 					cullRuns.Add( (b, default, IndexFormat.UInt32, 1, TaskTail) );
-					compactWritten += bucket.Fragments;
+					compactWritten += aggregateFragments;
+					System.Diagnostics.Debug.Assert( compactWritten <= slotCount );
 					for ( int i = record - bucket.Batches.Count; i < record; i++ ) cullBatches[i].Moved = (uint)taskRun | TaskRunBit;
 				}
 
@@ -1807,12 +1845,20 @@ internal sealed partial class BackendContext
 	/// </summary>
 	internal static int MeshletChunksOf( uint indexCount ) => (int)Math.Clamp( (Math.Min( indexCount / 3, MeshletChunks * ChunkMeshlets ) + ChunkMeshlets - 1) / ChunkMeshlets, 1u, MeshletChunks );
 
-	/// <summary>Count a batch's fragments' meshlet chunks (<see cref="MeshletChunksOf"/>) into its bucket, by its index size.</summary>
-	void CountMeshletChunks( GpuDrivenBucket bucket, in GpuDrivenBatch batch, int fragments, IndexFormat format )
+	/// <summary>The most indices one of a batch's fragments has.</summary>
+	static uint IndicesOf( in GpuDrivenBatch batch ) => !batch.Instances && batch.Owner is AggregateObject aggregate ? aggregate.MaxIndexCount : (uint)Math.Max( batch.Draw.IndexCount, 0 );
+
+	/// <summary>
+	/// Compacted slots each of a batch's fragments can take when the call culls meshlets: <see cref="MeshletChunksOf"/>. None
+	/// outside a shadow view unless they're an aggregate's, the only ones the culls list there.
+	/// </summary>
+	static int MeshletSlotsOf( in GpuDrivenBatch batch, bool shadow ) => shadow || !batch.Instances && batch.Owner is AggregateObject ? MeshletChunksOf( IndicesOf( batch ) ) : 0;
+
+	/// <summary>Count a batch's fragments' meshlet chunks (<see cref="MeshletSlotsOf"/>) into its bucket, by its index size.</summary>
+	static void CountMeshletChunks( GpuDrivenBucket bucket, in GpuDrivenBatch batch, int fragments, IndexFormat format, bool shadow )
 	{
-		var indexCount = !batch.Instances && batch.Owner is AggregateObject aggregate ? aggregate.MaxIndexCount : (uint)Math.Max( batch.Draw.IndexCount, 0 );
-		bucket.LargestIndices = Math.Max( bucket.LargestIndices, indexCount );
-		var chunks = fragments * MeshletChunksOf( indexCount );
+		bucket.LargestIndices = Math.Max( bucket.LargestIndices, IndicesOf( batch ) );
+		var chunks = fragments * MeshletSlotsOf( batch, shadow );
 		if ( format == IndexFormat.UInt32 ) bucket.MeshletChunks32 += chunks;
 		else bucket.MeshletChunks16 += chunks;
 	}
@@ -2472,7 +2518,7 @@ internal sealed partial class BackendContext
 			Models = keptModels,
 			Geometries = keptGeometries,
 			BatchRecords = records,
-			Groups = key.KeepsOrder ? null : ResidentGroups( batches, records, checks.Length, written, key.Meshlets, compactUsed ),
+			Groups = key.KeepsOrder ? null : ResidentGroups( batches, records, checks.Length, written, key.MeshTasks, cull.Shadow ),
 			Moved = movedWords,
 			MovedAt = movedAt,
 			Runs = CollectionsMarshal.AsSpan( cullRuns )[..runs].ToArray(),
