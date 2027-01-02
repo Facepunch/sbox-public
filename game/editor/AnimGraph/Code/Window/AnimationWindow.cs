@@ -40,6 +40,7 @@ namespace Editor.AnimGraph;
 	ParameterList .slidercontrol > .prefix-chip { display: none; }
 	ParameterList .slidercontrol.property > .entry { width: 44px; }
 	ParameterList .slidercontrol > .entry > numberentry { width: 100%; }
+	ParameterList .tree-row > .rename { max-height: 24px; min-width: 0; margin-right: 8px; }
 	ParameterList .tree-label, MaskWeights .tree-label { text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; }
 	Preview > .model-picker, AnimationPreviewModelPicker { padding: 3px 6px; flex-shrink: 0; }
 	.animation-list-row { gap: 4px; }

@@ -16,6 +16,7 @@ public class ParameterList : Panel
 	private readonly Dictionary<string, IParameter[]> _groups = new( StringComparer.OrdinalIgnoreCase );
 	private bool? _sortAscending;
 	private bool _syncing;
+	private bool _narrow;
 	private int _layout;
 
 	private const string CollapsedGroupsCookie = "animgraph.parameter-groups.collapsed";
@@ -57,21 +58,15 @@ public class ParameterList : Panel
 		{
 			GetChildren = item => item is string group ? _groups.GetValueOrDefault( group ) : null,
 			CanExpand = item => item is string,
-			GetHeight = item => 30 * (item switch
-			{
-				Parameter { Type: AnimParameterType.Target, PreviewTargetMode: AnimTargetPreviewMode.Transform } => 3,
-				Parameter { Type: AnimParameterType.Target, PreviewTargetMode: AnimTargetPreviewMode.Bone } => 2,
-				Parameter { Type: AnimParameterType.Vector } => 2,
-				_ => 1
-			}),
+			GetHeight = item => 30 * ((StackPreview( item ) ? 1 : 0) + PreviewRows( item )),
 			CanRename = item => item is IParameter,
 			CanDrag = item => item is IParameter,
-			OnItemDropped = (source, target) =>
+			OnItemDropped = ( source, target ) =>
 			{
 				if ( source is IParameter parameter && target != null )
 					MoveToGroup( parameter, target is IParameter other ? GroupName( other ) : (string)target );
 			},
-			OnRename = (item, name) => Rename( (IParameter)item, name ),
+			OnRename = ( item, name ) => Rename( (IParameter)item, name ),
 			OnSelect = item =>
 			{
 				if ( !_syncing && item is IParameter parameter ) _window.OnParameterSelected( parameter );
@@ -88,13 +83,37 @@ public class ParameterList : Panel
 		_empty.Style.Margin = 12;
 	}
 
+	public override void OnLayout( ref Rect rect )
+	{
+		base.OnLayout( ref rect );
+
+		// Three fields need about 170px in the preview column.
+		var narrow = rect.Width * ScaleFromScreen < 350;
+		if ( narrow == _narrow ) return;
+
+		_narrow = narrow;
+		_tree.Refresh();
+	}
+
+	private bool StackPreview( object item ) => _narrow && item is Parameter { Type: AnimParameterType.Target or AnimParameterType.Vector };
+
+	private static int PreviewRows( object item ) => item switch
+	{
+		Parameter { Type: AnimParameterType.Target, PreviewTargetMode: AnimTargetPreviewMode.Transform } => 3,
+		Parameter { Type: AnimParameterType.Target, PreviewTargetMode: AnimTargetPreviewMode.Bone } => 2,
+		_ => 1
+	};
+
 	private void BindRow( TreeRow row, object item )
 	{
 		if ( row.UserData is not Panel preview )
 		{
 			preview = row.Content.Add.Panel();
 			preview.Style.FlexDirection = FlexDirection.Column;
+			preview.Style.RowGap = 6;
 			preview.Style.FlexGrow = 1;
+			row.Style.AlignContent = Align.Center;
+			row.Style.RowGap = 6;
 			row.Content.Style.PaddingRight = 8;
 			preview.Style.MinWidth = 0;
 			row.UserData = preview;
@@ -115,7 +134,9 @@ public class ParameterList : Panel
 			row.Icon.Style.FontColor = AnimParameterUI.Color( parameter.Type );
 		}
 
-		row.Content.Style.Width = item is Parameter ? Length.Percent( 52 ) : 0;
+		var stacked = StackPreview( item );
+		row.Style.FlexWrap = stacked ? Wrap.Wrap : Wrap.NoWrap;
+		row.Content.Style.Width = item is Parameter ? Length.Percent( stacked ? 100 : 52 ) : 0;
 		if ( preview.UserData is ValueTuple<object, int> previous && previous == (item, _layout) ) return;
 		preview.UserData = (item, _layout);
 		preview.DeleteChildren( true );
@@ -144,6 +165,7 @@ public class ParameterList : Panel
 			panel.AddChild( control );
 			control.Tooltip = $"{parameter.Name} · {property.DisplayName}";
 			control.Style.MinWidth = 0;
+			control.Style.FlexBasis = Length.Auto;
 		}
 
 		switch ( parameter.Type )
