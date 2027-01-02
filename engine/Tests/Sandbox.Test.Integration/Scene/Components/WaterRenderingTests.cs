@@ -1,6 +1,7 @@
 using NativeEngine;
 using Sandbox.Rendering;
 using System;
+using System.IO;
 
 namespace SceneTests.Components;
 
@@ -344,6 +345,160 @@ public class WaterRenderingTests
 						lit++;
 				}
 				Assert.IsTrue( lit > pixels.Length / 4 / 4, $"Water must cover a good part of the view: {lit} pixels." );
+			}
+		}
+		finally
+		{
+			WaterBody.Detail = previous;
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// Two adjacent water bodies with identical wave settings meet along their shared edge without a gap or height step,
+	/// rendering indistinguishably from a single continuous water body covering the same footprint.
+	/// </summary>
+	[TestMethod, DoNotParallelize]
+	public void AdjacentWaterBodiesMeetSeamlessly()
+	{
+		if ( !Graphics.IsAvailable )
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
+
+		const int width = 256, height = 128;
+		int previous = WaterBody.Detail;
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var target = Texture.CreateRenderTarget().WithSize( width, height )
+			.WithFormat( ImageFormat.RGBA16161616F ).Create( "water-adjacent-seam" );
+		try
+		{
+			WaterBody.Detail = 2;
+			var camera = scene.CreateObject().Components.Create<CameraComponent>();
+			camera.CustomSize = new Vector2( width, height );
+			camera.WorldPosition = new Vector3( 3100, 310, 320 );
+			camera.WorldRotation = Rotation.From( 22, 74, 0 );
+			camera.FieldOfView = 75;
+			camera.ZNear = 1;
+			camera.ZFar = 8000;
+			camera.BackgroundColor = Color.Black;
+			camera.SceneCamera.Attributes.Set( "msaa", 0 );
+			scene.CreateObject().Components.Create<AmbientLight>().Color = Color.White * 0.35f;
+			var sun = scene.CreateObject().Components.Create<DirectionalLight>();
+			sun.WorldRotation = Rotation.From( 45, 30, 0 );
+			sun.LightColor = Color.White * 1.5f;
+
+			WaterBody Make( Vector3 pos, Vector2 size )
+			{
+				var water = scene.CreateObject().Components.Create<WaterBody>();
+				water.WorldPosition = pos;
+				water.Size = size;
+				water.Depth = 230;
+				water.SetCaustics( false );
+				water.Underwater = false;
+				water.Effects = false;
+				water.SetReflectionsEnabled( false );
+				water.DisableRefraction();
+				water.MaterialCopy().Set( "SurfaceColor", new Color( 0.03f, 0.25f, 0.5f ) );
+				water.MaterialCopy().Set( "Opacity", 1f );
+				water.MaterialCopy().Set( "g_fRoughness", 0.15f );
+				water.MaterialCopy().Set( "DetailSpeed", 0f );
+				water.Waves = true;
+				water.WaveHeight = 20;
+				water.WaveLength = 300;
+				water.WaveWidth = 300;
+				water.WaveSteepness = 0.7f;
+				water.WaveSpeed = 0;
+				water.WaveDirection = 35;
+				return water;
+			}
+
+			// Single continuous reference water covering X[2800..4000], Y[200..1000]
+			var single = Make( new Vector3( 3400, 600, 240 ), new Vector2( 1200, 800 ) );
+			RenderFrames( 8 );
+			var expected = ReadPixels();
+			SaveCapture( "seam_reference.png", expected );
+			single.GameObject.Destroy();
+
+			// Two touching water bodies meeting along X=3200 with the exact same total footprint and wave settings
+			var east = Make( new Vector3( 3000, 600, 240 ), new Vector2( 400, 800 ) );
+			var north = Make( new Vector3( 3600, 600, 240 ), new Vector2( 800, 800 ) );
+			RenderFrames( 8 );
+			var tiled = ReadPixels();
+			SaveCapture( "seam_tiled.png", tiled );
+
+			// Every water pixel below the far pool silhouette (lowest trough at Y=1000) in the single-body reference
+			// must also be covered by the tiled pair (no seam gap along X=3200).
+			var far = new Vector3( 3200, 960, 220 );
+			int top = (int)MathF.Ceiling( camera.PointToScreenNormal( far ).y * height ) + 4;
+			Assert.IsTrue( top > 0 && top < height - 32, $"Fixture must see water below row {top}." );
+
+			int gaps = 0;
+			int waterPixels = 0;
+			for ( int y = top; y < height; y++ )
+			{
+				for ( int x = 0; x < width; x++ )
+				{
+					int i = (y * width + x) * 4;
+					float expLuma = MathF.Max( expected[i], MathF.Max( expected[i + 1], expected[i + 2] ) );
+					if ( expLuma > 0.01f )
+					{
+						waterPixels++;
+						float gotLuma = MathF.Max( tiled[i], MathF.Max( tiled[i + 1], tiled[i + 2] ) );
+						if ( !(gotLuma > 0.005f) )
+							gaps++;
+					}
+				}
+			}
+			Assert.IsTrue( waterPixels > width * (height - top) / 2, $"Fixture did not show enough water pixels: {waterPixels}" );
+			Assert.AreEqual( 0, gaps, $"Found {gaps} gap pixels along the seam between adjacent WaterBody volumes." );
+
+			float diff = Difference( expected, tiled );
+			Assert.IsTrue( diff < 0.01f, $"Tiled adjacent water differed visibly from a continuous water body: avg channel diff {diff:F4}." );
+
+			east.GameObject.Destroy();
+			north.GameObject.Destroy();
+
+			void RenderFrames( int count )
+			{
+				for ( int frame = 0; frame < count; frame++ )
+				{
+					EngineGlobal.SourceEnginePanelAppFrame();
+					scene.GameTick( 1.0 / 60 );
+					scene.PreRender();
+					Assert.IsTrue( camera.RenderToTexture( target, new ViewSetup
+					{
+						EnablePostprocessing = false,
+						EnableUI = false,
+						EnableDebugOverlays = false
+					} ) );
+					Graphics.FlushGPU();
+					EngineLoop.DrainFrameEndDisposables();
+					RenderTarget.EndOfFrame();
+					EngineLoop.RunAsyncTasks();
+				}
+			}
+
+			float[] ReadPixels()
+			{
+				var data = new ushort[width * height * 4];
+				target.GetPixels<ushort>( (0, 0, width, height), 0, 0, data, ImageFormat.RGBA16161616F );
+				var result = new float[data.Length];
+				for ( int i = 0; i < result.Length; i++ )
+					result[i] = (float)BitConverter.UInt16BitsToHalf( data[i] );
+				return result;
+			}
+
+			void SaveCapture( string fileName, float[] pixels )
+			{
+				if ( Environment.GetEnvironmentVariable( "SBOX_WATER_CAPTURE" ) is not { Length: > 0 } directory )
+					return;
+				Directory.CreateDirectory( directory );
+				var colors = new Color[width * height];
+				for ( int i = 0; i < colors.Length; i++ )
+					colors[i] = new Color( pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], 1f );
+				using var bitmap = new Bitmap( width, height );
+				bitmap.SetPixels( colors );
+				File.WriteAllBytes( Path.Combine( directory, fileName ), bitmap.ToPng() );
 			}
 		}
 		finally

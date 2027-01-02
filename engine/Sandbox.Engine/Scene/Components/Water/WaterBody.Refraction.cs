@@ -33,6 +33,7 @@ public sealed partial class WaterBody
 		readonly Action render;
 		readonly Vector4[] waves = new Vector4[WaveBands];
 		readonly System.Threading.ThreadLocal<Result> result = new();
+		Vector4 wavePhaseOffsets;
 		Vector3 origin;
 		Rotation rotation;
 		float height, steepness, waveTime;
@@ -41,7 +42,9 @@ public sealed partial class WaterBody
 
 		public RefractionCapture( string surfaceTag )
 		{
-			exclusions = new TagSet( [surfaceTag] );
+			// Exclude every water surface so adjacent bodies never leak un-refracted surface colour into
+			// a neighbour's refraction distortion across shared boundaries.
+			exclusions = new TagSet( [SurfaceTag] );
 			viewHash = HashCode.Combine( surfaceTag, nameof( RefractionCapture ) );
 			render = Render;
 		}
@@ -58,6 +61,7 @@ public sealed partial class WaterBody
 				water.WaveSteepness, water.WaveTime, aboveVisible ? water.RefractionFog : null);
 			water.UpdateWaves();
 			water._waves.AsSpan().CopyTo( waves );
+			wavePhaseOffsets = water._wavePhaseOffsets;
 		}
 
 		void Render()
@@ -66,7 +70,7 @@ public sealed partial class WaterBody
 			if ( !SceneRenderer.Current.TryGetCurrentView( out var view ) || view.Capture || Current( view ) ) return;
 			result.Value = new Result( view, Application.FrameCount, null, default, false );
 			var eye = rotation.Inverse * (view.Transform.Position - origin);
-			bool below = WaterWaveMath.Sample( eye, waves, height, steepness, waveTime, out _ ) > eye.z;
+			bool below = WaterWaveMath.Sample( eye, waves, height, steepness, waveTime, out _, wavePhaseOffsets ) > eye.z;
 			if ( below ? !belowVisible : !aboveVisible ) return;
 
 			FogSetup? fog = below ? default( FogSetup ) : aboveFog;

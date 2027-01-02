@@ -69,8 +69,9 @@ public sealed partial class WaterBody
 	{
 		var half = new Vector2( MathF.Abs( Size.x * WorldScale.x ) * 0.5f, MathF.Abs( Size.y * WorldScale.y ) * 0.5f );
 		var eye = viewer.IsValid() ? ToSurface( viewer.WorldPosition ) : Vector3.Zero;
+		// Chebyshev distance matches the square clipmap rings so touching bodies agree on base cell size at shared edges.
 		float nearest = Ocean ? MathF.Abs( eye.z )
-			: new Vector3( MathF.Max( 0, MathF.Abs( eye.x ) - half.x ), MathF.Max( 0, MathF.Abs( eye.y ) - half.y ), eye.z ).Length;
+			: MathF.Max( MathF.Max( MathF.Max( 0, MathF.Abs( eye.x ) - half.x ), MathF.Max( 0, MathF.Abs( eye.y ) - half.y ) ), MathF.Abs( eye.z ) );
 
 		// Orthographic zoom controls apparent detail; moving that camera backwards does not.
 		if ( viewer.IsValid() && viewer.Orthographic )
@@ -109,7 +110,8 @@ public sealed partial class WaterBody
 		float baseCell = detailCell * MathF.Pow( 2, shift );
 
 		int cells = MinClipmapCells;
-		while ( cells < maxCells && cells * baseCell < size )
+		float spanNeeded = MathF.Max( size, reach * 2 );
+		while ( cells < maxCells && cells * baseCell < spanNeeded )
 			cells *= 2;
 
 		// A level's snapped centre is within one of its cells of the camera, so it reaches Extent - 1 cells.

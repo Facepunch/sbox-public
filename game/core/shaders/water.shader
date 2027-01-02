@@ -56,10 +56,16 @@ float WaterClipmapCell( int level )
 	return ClipmapBaseCell * exp2( level );
 }
 
+float2 WaterClipmapOriginOffset()
+{
+	return float2( dot( Origin, AxisX ), dot( Origin, AxisY ) );
+}
+
 float2 WaterClipmapCenter( float cell, float2 camera )
 {
 	float snap = cell * 2;
-	return round( camera / snap ) * snap;
+	float2 offset = WaterClipmapOriginOffset();
+	return round( (camera + offset) / snap ) * snap - offset;
 }
 
 // Morph across the outer eighth of the level so the transition finishes at the coarser hole. Measure from the
@@ -119,13 +125,8 @@ struct PixelInput
 		float2 center = WaterClipmapCenter( cell, camera );
 		float2 p = center + i.vTexCoord.xy * cell;
 
-		// Merge odd vertices with their even neighbours and match the coarser wave footprint to prevent cracks.
-		float morph = WaterClipmapMorph( p, camera, cell, level );
-		float2 index = round( center / cell ) + i.vTexCoord.xy;
-		p -= (index - 2 * floor( index * 0.5 )) * cell * morph;
-		float footprint = cell * (1 + morph);
-
-		// Collapse excess cells onto the coarser hole boundary or the walls of a finite body.
+		// Collapse excess cells onto the coarser hole boundary or the walls of a finite body first so both
+		// sides of a shared boundary between adjacent bodies evaluate the same morph and wave footprint.
 		float2 lower = -1e30;
 		float2 upper = 1e30;
 		if ( level < ClipmapLevels - 1 )
@@ -144,6 +145,15 @@ struct PixelInput
 
 		// Collapse unused levels and levels outside a finite pool to a point.
 		p = level >= ClipmapLevels || any( lower > upper ) ? clamp( camera, -HalfSize, HalfSize ) : clamp( p, lower, upper );
+
+		// Merge odd vertices with even neighbours and match the coarser wave footprint to prevent cracks.
+		// Keep finite boundary vertices pinned to their wall while morphing identically along the wall.
+		float morph = WaterClipmapMorph( p, camera, cell, level );
+		float2 index = round( (p + WaterClipmapOriginOffset()) / cell );
+		float2 onWall = WaterOcean ? 0 : step( HalfSize, abs( p ) );
+		p -= (1 - onWall) * (index - 2 * floor( index * 0.5 )) * cell * morph;
+		p = clamp( p, lower, upper );
+		float footprint = cell * (1 + morph);
 
 		float3 offset;
 		float2 slope;

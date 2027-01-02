@@ -168,6 +168,7 @@ internal sealed partial class MapWorld
 		readonly float waveHeight, waveLength, waveWidth, waveSteepness, waveSpeed, detailSpeed;
 		readonly double waveTimeOffset, detailTimeOffset;
 		readonly Vector4[] bands = new Vector4[4];
+		readonly Vector4 wavePhaseOffsets;
 		readonly bool reflectSky;
 		readonly Dictionary<int, (int Levels, RenderMesh Mesh)> meshes = new();
 		readonly float opacity;
@@ -205,7 +206,7 @@ internal sealed partial class MapWorld
 			waveSpeed = Math.Clamp( Float( component, "WaveSpeed", 1 ), 0, 4 );
 			waveTimeOffset = Float( component, "WaveTimeOffset", 0 );
 			detailTimeOffset = Float( component, "DetailTimeOffset", 0 );
-			for ( int i = 0; i < bands.Length; i++ ) bands[i] = WaterWaveMath.BuildBand( waveLength, waveWidth, direction, WaveRatios[i], WaveAngles[i] );
+			WaterWaveMath.BuildWorldAlignedBands( origin, rotation, waveLength, waveWidth, direction, WaveRatios, WaveAngles, bands, out wavePhaseOffsets );
 
 			detailSpeed = Math.Clamp( Value( "DetailSpeed", 0 ), 0, 10 );
 			opacity = Math.Clamp( Value( "Opacity", 0 ), 0, 1 );
@@ -309,7 +310,7 @@ internal sealed partial class MapWorld
 			// WaterBody.GetClipmap: the base cell follows the camera's distance to the nearest water
 			var local = ToSurface( eye );
 			float nearest = ocean ? MathF.Abs( local.z )
-				: new Vector3( MathF.Max( 0, MathF.Abs( local.x ) - half.x ), MathF.Max( 0, MathF.Abs( local.y ) - half.y ), local.z ).Length;
+				: MathF.Max( MathF.Max( MathF.Max( 0, MathF.Abs( local.x ) - half.x ), MathF.Max( 0, MathF.Abs( local.y ) - half.y ) ), MathF.Abs( local.z ) );
 			float reach = ocean ? 30000 : MathF.Max( MathF.Abs( local.x ) + half.x, MathF.Abs( local.y ) + half.y );
 			float size = ocean ? float.PositiveInfinity : MathF.Max( half.x, half.y ) * 2;
 			var next = WaterBody.SelectClipmap( WaterBody.DetailLevel, waves, nearest, reach, size, layout );
@@ -332,6 +333,7 @@ internal sealed partial class MapWorld
 			a.Set( "WaveTime", (float)(now * waveSpeed + waveTimeOffset) );
 			a.Set( "WaveHeight", waves ? waveHeight : 0 );
 			a.Set( "WaveSteepness", waveSteepness );
+			a.Set( "WavePhaseOffsets", wavePhaseOffsets );
 			for ( int i = 0; i < bands.Length; i++ ) a.Set( WaveNames[i], bands[i] );
 			a.Set( "AxisX", rotation.Forward );
 			a.Set( "AxisY", rotation.Left );

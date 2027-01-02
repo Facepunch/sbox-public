@@ -7,7 +7,8 @@ public sealed partial class WaterBody
 	static readonly float[] WaveRatios = [1f, 0.62f, 0.37f, 0.21f];
 	static readonly float[] WaveAngles = [0f, 31f, -24f, 57f];
 	readonly Vector4[] _waves = new Vector4[WaveBands];
-	(float Direction, float Length, float Width)? _builtWaveSettings;
+	Vector4 _wavePhaseOffsets;
+	(float Direction, float Length, float Width, Vector3 Origin, Rotation Rotation)? _builtWaveSettings;
 	float _waveSpeed = 1;
 
 	/// <summary>
@@ -93,8 +94,8 @@ public sealed partial class WaterBody
 	} = 0.5f;
 
 	/// <summary>
-	/// Direction of the dominant swell, in degrees from local +X toward +Y.
-	/// Shorter bands spread around this heading.
+	/// Direction of the dominant swell, in world degrees from +X toward +Y on horizontal water.
+	/// Shorter bands spread around this heading so adjacent water bodies stay aligned.
 	/// </summary>
 	[Property, Feature( nameof( Waves ) ), Order( -194 ), Title( "Direction" ), Range( -180, 180 )]
 	public float WaveDirection
@@ -109,20 +110,19 @@ public sealed partial class WaterBody
 	internal bool HasWaves => Waves && WaveHeight > 0;
 
 	/// <summary>
-	/// Rebuild the four shared CPU/GPU bands only when their propagation settings change.
+	/// Rebuild the four shared CPU/GPU bands and world-aligned phase offsets when wave settings or placement change.
 	/// </summary>
 	void UpdateWaves()
 	{
-		var settings = (WaveDirection, WaveLength, WaveWidth);
+		var origin = SurfaceOrigin;
+		var rotation = WorldRotation;
+		var settings = (WaveDirection, WaveLength, WaveWidth, origin, rotation);
 		if ( _builtWaveSettings == settings )
 			return;
 
 		_builtWaveSettings = settings;
-
-		for ( int i = 0; i < WaveBands; i++ )
-		{
-			_waves[i] = WaterWaveMath.BuildBand( WaveLength, WaveWidth, WaveDirection, WaveRatios[i], WaveAngles[i] );
-		}
+		WaterWaveMath.BuildWorldAlignedBands( origin, rotation, WaveLength, WaveWidth, WaveDirection,
+			WaveRatios, WaveAngles, _waves, out _wavePhaseOffsets );
 	}
 
 	/// <summary>
@@ -134,7 +134,7 @@ public sealed partial class WaterBody
 			return 0;
 
 		UpdateWaves();
-		return WaterWaveMath.Sample( point, _waves, WaveHeight, WaveSteepness, WaveTime, out _ );
+		return WaterWaveMath.Sample( point, _waves, WaveHeight, WaveSteepness, WaveTime, out _, _wavePhaseOffsets );
 	}
 
 	/// <summary>
@@ -150,7 +150,7 @@ public sealed partial class WaterBody
 		// Queries can run before OnUpdate, including immediately after editing wave properties.
 		UpdateWaves();
 		float height = WaterWaveMath.Sample( point, _waves, WaveHeight, WaveSteepness,
-			WaveTime, out var gradient );
+			WaveTime, out var gradient, _wavePhaseOffsets );
 
 		normal = (WorldRotation.Up - WorldRotation.Forward * gradient.x - WorldRotation.Left * gradient.y).Normal;
 		return height;
@@ -165,6 +165,7 @@ public sealed partial class WaterBody
 		attributes.Set( "WaveTime", WaveTime );
 		attributes.Set( "WaveHeight", RenderWaves ? WaveHeight : 0 );
 		attributes.Set( "WaveSteepness", WaveSteepness );
+		attributes.Set( "WavePhaseOffsets", _wavePhaseOffsets );
 		for ( int i = 0; i < WaveBands; i++ )
 			attributes.Set( WaveAttributeNames[i], _waves[i] );
 	}
@@ -178,6 +179,7 @@ public sealed partial class WaterBody
 		attributes.Set( "WaveTime", WaveTime );
 		attributes.Set( "WaveHeight", RenderWaves ? WaveHeight : 0 );
 		attributes.Set( "WaveSteepness", WaveSteepness );
+		attributes.Set( "WavePhaseOffsets", _wavePhaseOffsets );
 		for ( int i = 0; i < WaveBands; i++ )
 			attributes.Set( WaveAttributeNames[i], _waves[i] );
 	}

@@ -88,7 +88,7 @@ public sealed partial class WaterBody
 		var worldError = (start.Abs() + end.Abs() + SurfaceOrigin.Abs()) * 0.000001f;
 		var positionError = new Vector3( Vector3.Dot( worldError, WorldRotation.Forward.Abs() ),
 			Vector3.Dot( worldError, WorldRotation.Left.Abs() ), Vector3.Dot( worldError, WorldRotation.Up.Abs() ) );
-		if ( !WaterWaveMath.MayIntersectEnvelope( a, b, first, last, _waves, WaveHeight, WaveSteepness, WaveTime, positionError ) )
+		if ( !WaterWaveMath.MayIntersectEnvelope( a, b, first, last, _waves, WaveHeight, WaveSteepness, WaveTime, positionError, _wavePhaseOffsets ) )
 			return false;
 
 		float slopeBound = _waves[0].z * 0.5f + _waves[1].z * 0.27f + _waves[2].z * 0.15f + _waves[3].z * 0.08f;
