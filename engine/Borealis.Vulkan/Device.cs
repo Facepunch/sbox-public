@@ -345,6 +345,7 @@ public sealed unsafe partial class Device : IDisposable
 			{
 				AsyncCompute = computeFamily,
 				DrawIndirectCount = features.drawIndirectCount,
+				MirrorOnce = features.samplerMirrorClampToEdge,
 				CountedDrawsUnrolled = features.drawIndirectCount && UnrollsCountedDraws( driver.driverID ),
 				TextureCompressionBC = features.bc,
 				MaxAnisotropy = features.anisotropy ? Limits.maxSamplerAnisotropy : 1,
@@ -440,6 +441,7 @@ public sealed unsafe partial class Device : IDisposable
 	internal readonly struct Features
 	{
 		public bool drawIndirectCount { get; init; }
+		public bool samplerMirrorClampToEdge { get; init; }
 		public bool bc { get; init; }
 		public bool anisotropy { get; init; }
 		public bool preciseOcclusion { get; init; }
@@ -746,6 +748,7 @@ public sealed unsafe partial class Device : IDisposable
 
 		ReadOnlySpan<int> v12 =
 		[
+			VkPhysicalDeviceVulkan12Features.SamplerMirrorClampToEdge,
 			VkPhysicalDeviceVulkan12Features.DrawIndirectCount, VkPhysicalDeviceVulkan12Features.ShaderFloat16, VkPhysicalDeviceVulkan12Features.ShaderInt8,
 			VkPhysicalDeviceVulkan12Features.DescriptorIndexing, VkPhysicalDeviceVulkan12Features.ShaderSampledImageArrayNonUniformIndexing,
 			VkPhysicalDeviceVulkan12Features.ShaderStorageBufferArrayNonUniformIndexing, VkPhysicalDeviceVulkan12Features.DescriptorBindingSampledImageUpdateAfterBind,
@@ -771,6 +774,7 @@ public sealed unsafe partial class Device : IDisposable
 		enabled = new Features
 		{
 			drawIndirectCount = e12.values[VkPhysicalDeviceVulkan12Features.DrawIndirectCount] != 0,
+			samplerMirrorClampToEdge = e12.values[VkPhysicalDeviceVulkan12Features.SamplerMirrorClampToEdge] != 0,
 			bc = features.features.values[(int)VkFeature.TextureCompressionBc] != 0,
 			anisotropy = features.features.values[(int)VkFeature.SamplerAnisotropy] != 0,
 			preciseOcclusion = features.features.values[(int)VkFeature.OcclusionQueryPrecise] != 0,

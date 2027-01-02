@@ -314,6 +314,9 @@ public sealed class DeviceCapabilities
 	/// <summary>Whether BC compressed textures can be sampled.</summary>
 	public bool TextureCompressionBC { get; init; }
 
+	/// <summary>Whether samplers have <see cref="AddressMode.MirrorOnce"/>; they use <see cref="AddressMode.Mirror"/> for it otherwise.</summary>
+	public bool MirrorOnce { get; init; }
+
 	/// <summary>The most anisotropy a sampler can use; 1 for none.</summary>
 	public float MaxAnisotropy { get; init; }
 

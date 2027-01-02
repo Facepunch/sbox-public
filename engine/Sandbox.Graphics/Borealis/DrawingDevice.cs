@@ -404,7 +404,7 @@ internal sealed class DrawingDevice : IBufferDevice, IDisposable
 			sampler = Gpu.CreateSampler( info ); samplers.Add( state, sampler ); return Gpu.SamplerIndex( sampler );
 		}
 	}
-	static AddressMode Address( TextureAddressMode mode ) => mode switch { TextureAddressMode.Clamp => AddressMode.Clamp, TextureAddressMode.Border => AddressMode.Border, TextureAddressMode.Mirror or TextureAddressMode.MirrorOnce => AddressMode.Mirror, _ => AddressMode.Wrap };
+	static AddressMode Address( TextureAddressMode mode ) => mode switch { TextureAddressMode.Clamp => AddressMode.Clamp, TextureAddressMode.Border => AddressMode.Border, TextureAddressMode.Mirror => AddressMode.Mirror, TextureAddressMode.MirrorOnce => AddressMode.MirrorOnce, _ => AddressMode.Wrap };
 
 	internal unsafe Color32[] ReadPixels( Texture texture )
 	{

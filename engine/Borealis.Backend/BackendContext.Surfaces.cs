@@ -1026,7 +1026,8 @@ internal sealed partial class BackendContext
 	{
 		"CLAMP" => AddressMode.Clamp,
 		"BORDER" => AddressMode.Border,
-		"MIRROR" or "MIRROR_ONCE" => AddressMode.Mirror,
+		"MIRROR" => AddressMode.Mirror,
+		"MIRROR_ONCE" => AddressMode.MirrorOnce,
 		_ => AddressMode.Wrap,
 	};
 
