@@ -12,6 +12,12 @@ internal static class ProjectConfigEngineExtensions
 
 		compilerSettings.Clean();
 
+		if ( config.IsStandaloneOnly )
+		{
+			compilerSettings.Unsafe = true;
+			compilerSettings.Whitelist = false;
+		}
+
 		return compilerSettings;
 	}
 
