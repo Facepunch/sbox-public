@@ -656,6 +656,34 @@ internal sealed class TransformBuffer : IDisposable
 	public bool TracksSkins { get; set; }
 
 	/// <summary>
+	/// Each object's skinning slots by model mesh, by world index. Kept here rather than on the objects: a child view (water
+	/// refraction) skins an object again while its parent still draws it.
+	/// </summary>
+	(int Generation, int[] Slots)[] skinSlots = [];
+
+	/// <summary>An object's skinning slots to fill in this frame: -1 for a mesh no view has skinned yet.</summary>
+	public int[] SkinSlotsFor( MeshObject obj )
+	{
+		var index = IndexOf( obj );
+		if ( (uint)index >= (uint)skinSlots.Length ) Array.Resize( ref skinSlots, Math.Max( index + 1, skinSlots.Length * 2 ) );
+
+		ref var entry = ref skinSlots[index];
+		if ( entry.Generation == Generation ) return entry.Slots;
+
+		var count = obj.Mesh.ModelMeshCount;
+		entry = (Generation, entry.Slots?.Length == count ? entry.Slots : new int[count]);
+		entry.Slots.AsSpan().Fill( -1 );
+		return entry.Slots;
+	}
+
+	/// <summary>An object's skinning slots this frame, or null when no view skinned it or <see cref="World"/> doesn't hold it.</summary>
+	public int[] SkinSlotsOf( MeshObject obj )
+	{
+		var index = World is null ? obj.Index : obj.IndexIn( World );
+		return (uint)index < (uint)skinSlots.Length && skinSlots[index].Generation == Generation ? skinSlots[index].Slots : null;
+	}
+
+	/// <summary>
 	/// Append base, morph and bone frame entries for <paramref name="owner"/>'s model mesh <paramref name="mesh"/>; return the
 	/// base slot (<c>CAnimatableSceneObjectDesc::AllocateTransforms</c>, <c>SetupBones</c>). Vertex-cache offset is assigned later.
 	/// </summary>

@@ -66,7 +66,7 @@ public class SkinningTests
 		Assert.IsTrue( run.Skinned );
 		Assert.AreEqual( 1, run.Count );
 
-		var slot = obj.SkinSlots[0];
+		var slot = SkinSlot( system, obj );
 		var transforms = system.Transforms;
 
 		// Base: tint, alpha, blend weights, its cache block (taken before its run names it), and the "animation scale" native writes
@@ -139,7 +139,7 @@ public class SkinningTests
 			for ( int i = 0; i < 4; i++ )
 			{
 				var kind = i < 2 ? "rigid" : "skinned";
-				var slot = objects[i].SkinSlots[0];
+				var slot = SkinSlot( system, objects[i] );
 				Assert.IsTrue( morphed.TryGetValue( slot, out var withMorphs ), $"{kind} mesh {i}: skinned" );
 				Assert.AreEqual( i % 2 == 0, withMorphs, $"{kind} mesh {i}: {(i % 2 == 0 ? "with its morphs" : "unmorphed, its morphs unplaced")}" );
 				var morph = system.Transforms[slot + 1];
@@ -190,16 +190,18 @@ public class SkinningTests
 			Assert.IsFalse( blocks.Contains( uint.MaxValue ), "every drawn instance reads a block" );
 			Assert.AreEqual( drawnSlots.Length, blocks.Distinct().Count(), $"of its own object's, none skinned for another (blocks {string.Join( ", ", blocks )})" );
 
-			Assert.AreEqual( 1, objects.Count( x => x.SkinSlots[0] < 0 ), "one object found no room" );
-			CollectionAssert.AreEquivalent( objects.Where( x => x.SkinSlots[0] >= 0 ).Select( x => x.SkinSlots[0] ).ToArray(), drawnSlots, "the other two are drawn" );
+			var slots = objects.Select( x => SkinSlot( system, x ) ).ToArray();
+			Assert.AreEqual( 1, slots.Count( x => x < 0 ), "one object found no room" );
+			CollectionAssert.AreEquivalent( slots.Where( x => x >= 0 ).ToArray(), drawnSlots, "the other two are drawn" );
 
 			// The next frame has room for all
 			device.VertexCacheRoom = -1;
 			RenderHost.Current.NextFrame();
 			system.Render( world, LookingDownX(), target );
 			drawn = DrawnSlots( system, feature );
-			Assert.IsTrue( objects.All( x => x.SkinSlots[0] >= 0 ) );
-			CollectionAssert.AreEquivalent( objects.Select( x => x.SkinSlots[0] ).ToArray(), drawn.Main.Distinct().ToArray() );
+			slots = objects.Select( x => SkinSlot( system, x ) ).ToArray();
+			Assert.IsTrue( slots.All( x => x >= 0 ) );
+			CollectionAssert.AreEquivalent( slots, drawn.Main.Distinct().ToArray() );
 		}
 		finally
 		{
@@ -226,7 +228,7 @@ public class SkinningTests
 		// The sun's cascades see it too
 		CollectAndPrepare( system, world, LookingDownX() );
 
-		var slot = obj.SkinSlots[0];
+		var slot = SkinSlot( system, obj );
 		var shadowRuns = system.ShadowMaps.Passes.ToArray().SelectMany( p => feature.RunsFor( p ).Opaque ).Where( r => r.Skinned ).ToArray();
 		Assert.IsTrue( shadowRuns.Length > 0, "a cascade drew it" );
 		Assert.AreEqual( slot + 4, system.Transforms.Count, "every view shares the one base entry and set of bones" );
@@ -275,7 +277,7 @@ public class SkinningTests
 		obj.SetBones( [new Transform( new Vector3( 20, 1, 0 ) ), new Transform( new Vector3( 20, 0, 3 ), Rotation.From( 0, 90, 0 ) )] );
 		CollectAndPrepare( system, world, LookingDownX() );
 		Assert.IsTrue( feature.RunsFor( system.MainPass ).Opaque.Single().Skinned, "posed: skinned" );
-		Assert.AreEqual( 4u, system.Transforms[obj.SkinSlots[0]].BlendWeightCount );
+		Assert.AreEqual( 4u, system.Transforms[SkinSlot( system, obj )].BlendWeightCount );
 
 		obj.SetBones( [] );
 		CollectAndPrepare( system, world, LookingDownX() );
@@ -307,6 +309,8 @@ public class SkinningTests
 		Assert.IsTrue( run.Skinned );
 		Assert.AreEqual( 2, run.Count );
 		int[] read = [system.Transforms.InstanceSlot( run.FirstInstance ), system.Transforms.InstanceSlot( run.FirstInstance + 1 )];
-		CollectionAssert.AreEquivalent( new[] { a.SkinSlots[0], b.SkinSlots[0] }, read, "each instance reads its own base entry" );
+		CollectionAssert.AreEquivalent( new[] { SkinSlot( system, a ), SkinSlot( system, b ) }, read, "each instance reads its own base entry" );
 	}
+
+	static int SkinSlot( RenderSystem system, MeshObject obj ) => system.Transforms.SkinSlotsOf( obj )[0];
 }
