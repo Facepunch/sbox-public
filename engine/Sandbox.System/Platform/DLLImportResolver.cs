@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -54,6 +55,18 @@ internal static class DLLImportResolver
 
 	// The runtime asks once per imported function, and some libraries import thousands of them.
 	private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IntPtr> handles = new();
+	private static int warnedMissingFontconfig;
+
+	internal static string GetMissingLinuxDependencyHint( string libraryName, Func<string, bool> canLoadLibrary )
+	{
+		if ( libraryName is not ("libSkiaSharp" or "SkiaSharp") )
+			return null;
+
+		if ( canLoadLibrary( "libfontconfig.so.1" ) )
+			return null;
+
+		return "Failed to load libSkiaSharp.so because libfontconfig.so.1 is missing. Install libfontconfig1 (Debian/Ubuntu) or fontconfig (Fedora/Arch).";
+	}
 
 	private static IntPtr ResolveFromNativePath( string libraryName, Assembly assembly, DllImportSearchPath? searchPath )
 	{
@@ -90,6 +103,23 @@ internal static class DLLImportResolver
 		if ( !OperatingSystem.IsWindows() && NativeLibrary.TryLoad( Path.Combine( NativeLibraryPaths.Current, $"lib{nativeName}" ), out handle ) )
 		{
 			return handle;
+		}
+
+		if ( OperatingSystem.IsLinux() && Interlocked.CompareExchange( ref warnedMissingFontconfig, 0, 0 ) == 0 )
+		{
+			var hint = GetMissingLinuxDependencyHint( libraryName, static dep =>
+			{
+				if ( !NativeLibrary.TryLoad( dep, out var depHandle ) )
+					return false;
+
+				NativeLibrary.Free( depHandle );
+				return true;
+			} );
+
+			if ( hint is not null && Interlocked.Exchange( ref warnedMissingFontconfig, 1 ) == 0 )
+			{
+				Log.Error( hint );
+			}
 		}
 
 		return IntPtr.Zero;

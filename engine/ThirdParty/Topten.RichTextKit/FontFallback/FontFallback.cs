@@ -48,6 +48,8 @@ namespace Topten.RichTextKit
 			public SKTypeface Typeface;
 		}
 
+		private static ICharacterMatcher _characterMatcher;
+
 		/// <summary>
 		/// Specifies the instance of the character matcher to be used for font fallback
 		/// </summary>
@@ -55,7 +57,11 @@ namespace Topten.RichTextKit
 		/// This instance is shared by all TextBlock instances and should be thread safe
 		/// if used in a multi-threaded environment.
 		/// </remarks>
-		public static ICharacterMatcher CharacterMatcher = new DefaultCharacterMatcher();
+		public static ICharacterMatcher CharacterMatcher
+		{
+			get => _characterMatcher ??= new DefaultCharacterMatcher();
+			set => _characterMatcher = value;
+		}
 
 		/// <summary>
 		/// Splits a sequence of code points into a series of runs with font fallback applied
