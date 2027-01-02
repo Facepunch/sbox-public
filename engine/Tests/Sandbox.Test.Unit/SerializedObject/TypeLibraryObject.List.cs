@@ -275,6 +275,35 @@ public partial class SerializedObjectTest
 		Assert.AreEqual( RangedFloat.RangeType.Fixed, source[0].Threshold.Range );
 	}
 
+	public struct ArrayEntry
+	{
+		public int[] Values;
+	}
+
+	[TestMethod]
+	public void ListStructArraySavesAndNotifiesOnce()
+	{
+		var source = new List<ArrayEntry> { new() { Values = new[] { 1, 2 } } };
+
+		Assert.IsTrue( typeLibrary.GetSerializedObject( source ).First().TryGetAsObject( out var entry ) );
+		var property = entry.GetProperty( nameof( ArrayEntry.Values ) );
+		Assert.IsTrue( property.TryGetAsObject( out var obj ) );
+		var array = (SerializedCollection)obj;
+		Assert.AreEqual( 2, array.Count() );
+
+		var changes = 0;
+		property.OnChanged += _ => changes++;
+		array.OnEntryAdded = array.OnEntryRemoved = () => property.GetValue<int[]>();
+
+		array.Add( 3 );
+		CollectionAssert.AreEqual( new[] { 1, 2, 3 }, source[0].Values );
+		Assert.AreEqual( 1, changes );
+
+		array.RemoveAt( 0 );
+		CollectionAssert.AreEqual( new[] { 2, 3 }, source[0].Values );
+		Assert.AreEqual( 2, changes );
+	}
+
 	public struct FloatFieldEntry
 	{
 		public float A;
