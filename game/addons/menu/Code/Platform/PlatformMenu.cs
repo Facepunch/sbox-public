@@ -115,6 +115,8 @@ public static class PlatformMenu
 
 	public static string[] AddonTypes => (CurrentId != 0 ? Details?.GetMeta<string[]>( "AddonTypes", null ) : Current?.Info.AddonTypes) ?? [];
 
+	public static string[] CompatibleAddonTargets => (CurrentId != 0 ? Details?.GetMeta<string[]>( "CompatibleAddonTargets", null ) : Current?.Info.CompatibleAddonTargets) ?? [];
+
 	public static bool IsDedicatedServerOnly => string.Equals( LaunchMode, "dedicatedserveronly", StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>

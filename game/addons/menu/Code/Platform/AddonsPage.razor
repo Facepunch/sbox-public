@@ -148,6 +148,7 @@
     string query;
     string typed;
     string loadedFor;
+    string[] compatibleTargets = [];
     string error;
     bool loading;
     RealTimeSince sinceTyped;
@@ -227,13 +228,16 @@
         query = typed;
         activeQuery = new Storage.Query
         {
-            TagsRequired = { "addon", $"target_ident:{loadedFor}" },
+            TagsRequired = { "addon" },
             SearchText = query,
             SubscribedOnly = source == "subscribed",
             InstalledOnly = source == "downloaded",
             FavouritedOnly = source == "favourites",
             Author = source switch { "mine" => Game.SteamId, "author" => author, _ => default }
         };
+        // Subscriptions and downloads are local lists. Keep public Workshop searches scoped to this game.
+        if ( source is not ("subscribed" or "downloaded") || compatibleTargets.Length == 0 )
+            activeQuery.TagsRequired.Add( $"target_ident:{loadedFor}" );
         if ( !string.IsNullOrEmpty( addonType ) ) activeQuery.TagsRequired.Add( addonType );
 
         switch ( source )
@@ -254,25 +258,33 @@
     async Task More()
     {
         var search = activeQuery;
-        if ( loading || search is null || page?.HasMoreResults() == false ) return;
+        if ( loading || search is null ) return;
         loading = true;
         error = null;
 
         try
         {
-            var next = await (page is null ? search.Run() : page.GetNextResults());
-            if ( search != activeQuery || !IsValid ) return;
-            if ( next.Failed )
+            while ( true )
             {
-                error = "Couldn't load addons. Please try again.";
-                return;
+                var next = await (page is null ? search.Run() : page.GetNextResults());
+                if ( search != activeQuery || !IsValid ) return;
+                if ( next.Failed )
+                {
+                    error = "Couldn't load addons. Please try again.";
+                    return;
+                }
+
+                page = next;
+
+                var ids = found.Select( x => x.Id ).ToHashSet();
+                var kept = next.Items.Where( x => ids.Add( x.Id ) && (compatibleTargets.Length == 0 || MenuUtility.IsAddonForGame( x, loadedFor, compatibleTargets )) ).ToList();
+                found.AddRange( kept );
+                EnabledFirst();
+
+                // A page may have items but yield none that pass our filter. Keep fetching while Steam
+                // has more results so valid addons on later pages aren't hidden behind an empty grid.
+                if ( found.Count > 0 || !page.HasMoreResults() ) break;
             }
-
-            page = next;
-
-            var ids = found.Select( x => x.Id ).ToHashSet();
-            found.AddRange( next.Items.Where( x => ids.Add( x.Id ) ) );
-            EnabledFirst();
         }
         catch ( Exception e )
         {
@@ -297,7 +309,7 @@
     {
         if ( source is not ("subscribed" or "downloaded") ) return;
 
-        found = found.OrderByDescending( x => MenuUtility.IsAddonEnabled( loadedFor, x.Id ) ).ToList();
+        found = found.OrderByDescending( x => MenuUtility.IsAddonEnabled( loadedFor, x ) ).ToList();
     }
 
     void AddonEnabled( Storage.QueryItem item )
@@ -390,13 +402,17 @@
     {
         try
         {
-            var result = await new Storage.Query
+            var targets = compatibleTargets;
+            var search = new Storage.Query
             {
                 SubscribedOnly = true,
-                TagsRequired = { "addon", $"target_ident:{game}" }
-            }.RunAll();
+                TagsRequired = { "addon" }
+            };
+            if ( targets.Length == 0 ) search.TagsRequired.Add( $"target_ident:{game}" );
+            var result = await search.RunAll();
 
-            if ( !result.Failed || allowPartial ) return result.Items.ToList();
+            if ( !result.Failed || allowPartial )
+                return result.Items.Where( x => targets.Length == 0 || MenuUtility.IsAddonForGame( x, game, targets ) ).ToList();
         }
         catch ( Exception e )
         {
@@ -432,13 +448,13 @@
         checkingDependents.Remove( item.Id );
 
         bool CanApply() => Current( game ) && Storage.IsSubscribed( item.Id )
-            && (unsubscribe || MenuUtility.IsAddonEnabled( game, item.Id ));
+            && (unsubscribe || MenuUtility.IsAddonEnabled( game, item ));
 
         if ( !CanApply() ) return;
 
         // Search all subscriptions, including addons outside the current tab, search or loaded pages.
         var others = subscribed?.Where( x => x.Id != item.Id && Storage.IsSubscribed( x.Id )
-            && MenuUtility.IsAddonEnabled( game, x.Id ) ).ToList() ?? [];
+            && MenuUtility.IsAddonEnabled( game, x ) ).ToList() ?? [];
 
         // Walk the reverse links once, even when addons share a dependency or form a cycle.
         var requiredBy = others.SelectMany( addon => addon.Children ?? [], (addon, id) => (addon, id) )
@@ -489,7 +505,7 @@
 
     async Task OfferDependencies( string game, List<Storage.QueryItem> roots, List<ulong> restored = null, HashSet<ulong> seen = null )
     {
-        bool Active( ulong id ) => Storage.IsSubscribed( id ) && MenuUtility.IsAddonEnabled( game, id );
+        bool Active( Storage.QueryItem item ) => Storage.IsSubscribed( item.Id ) && MenuUtility.IsAddonEnabled( game, item );
 
         if ( !Current( game ) ) return;
 
@@ -507,18 +523,17 @@
 
             // A shared dependency the user unchecked shouldn't be offered again in the next prompt.
             seen ??= new();
-            IEnumerable<ulong> Required() => roots.Where( x => Active( x.Id ) ).SelectMany( x => x.Children ?? [] );
+            IEnumerable<ulong> Required() => roots.Where( Active ).SelectMany( x => x.Children ?? [] );
             incomplete |= roots.Any( x => x.Children is null );
-            var ids = Required().Where( id => !Active( id ) && seen.Add( id ) ).ToList();
+            var ids = Required().Where( id => seen.Add( id ) ).ToList();
             if ( ids.Count > 0 )
             {
                 var result = await new Storage.Query { FileIds = ids }.Run();
                 if ( !Current( game ) ) return;
                 incomplete |= result.Failed || result.Items.Count < ids.Count;
                 var needed = Required().ToHashSet();
-                choices.AddRange( result.Items.Where( x => needed.Contains( x.Id ) && !Active( x.Id ) && !x.Banned
-                    && x.Tags.Contains( "addon", StringComparer.OrdinalIgnoreCase )
-                    && x.Tags.Contains( $"target_ident:{game}", StringComparer.OrdinalIgnoreCase ) ) );
+                choices.AddRange( result.Items.Where( x => needed.Contains( x.Id ) && !Active( x )
+                    && MenuUtility.IsAddonForGame( x, game, compatibleTargets ) ) );
             }
         }
         catch ( Exception e )
@@ -568,7 +583,7 @@
     {
         if ( await SubscribedAddons( game ) is not { } subscribed ) return;
 
-        var changed = subscribed.Where( x => MenuUtility.IsAddonEnabled( game, x.Id ) != enabled ).ToList();
+        var changed = subscribed.Where( x => MenuUtility.IsAddonEnabled( game, x ) != enabled ).ToList();
         MenuUtility.SetAddonsEnabled( game, changed.Select( x => x.Id ), enabled );
         if ( enabled ) _ = OfferDependencies( game, changed );
         if ( IsValid ) Changed();
@@ -578,7 +593,7 @@
     {
         if ( await SubscribedAddons( game ) is not { } subscribed ) return;
 
-        AddonPresets.Save( game, name, subscribed.Select( x => x.Id ).Where( x => MenuUtility.IsAddonEnabled( game, x ) ) );
+        AddonPresets.Save( game, name, subscribed.Where( x => MenuUtility.IsAddonEnabled( game, x ) ).Select( x => x.Id ) );
         if ( IsValid && loadedFor == game ) ReadPresets();
     }
 
@@ -593,7 +608,7 @@
 
         var wanted = preset.ToHashSet();
         var ids = subscribed.Select( x => x.Id ).ToHashSet();
-        var enabled = subscribed.Where( x => wanted.Contains( x.Id ) && !MenuUtility.IsAddonEnabled( game, x.Id ) ).ToList();
+        var enabled = subscribed.Where( x => wanted.Contains( x.Id ) && !MenuUtility.IsAddonEnabled( game, x ) ).ToList();
         MenuUtility.SetAddonsEnabled( game, ids.Except( wanted ), false );
         MenuUtility.SetAddonsEnabled( game, wanted, true );
         if ( IsValid ) Changed();
@@ -647,6 +662,7 @@
         if ( loadedFor != PlatformMenu.Ident )
         {
             loadedFor = PlatformMenu.Ident;
+            compatibleTargets = PlatformMenu.CompatibleAddonTargets;
             addonType = null;
             if ( source == "author" ) source = "subscribed";
             author = default;

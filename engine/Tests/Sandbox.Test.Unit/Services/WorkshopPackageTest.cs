@@ -221,6 +221,35 @@ public class WorkshopPackageTest
 		Assert.AreEqual( expected, WorkshopAddons.IsAddonForGame( item, "org.game" ) );
 	}
 
+	[TestMethod]
+	[DataRow( "org.game", "org.other", true )]
+	[DataRow( "ORG.BASE#42", "org.base", true )]
+	[DataRow( "org.base", "org.other", false )]
+	[DataRow( "org.base", "*", false )]
+	[DataRow( "org.base", "org.*", false )]
+	[DataRow( "org.*", "org.*", false )]
+	[DataRow( "org.base", null, false )]
+	public void AddonMountRequiresExplicitCompatibleTarget( string parent, string compatible, bool expected )
+	{
+		var metadata = new WorkshopItemMetaData
+		{
+			TypeName = "addon",
+			Meta = System.Text.Json.JsonSerializer.Serialize( new { ParentPackage = parent } )
+		};
+
+		Assert.AreEqual( expected, WorkshopAddons.IsAddonMetadataForGame( metadata, "org.game", [compatible] ) );
+	}
+
+	[TestMethod]
+	public void InheritedAddonCannotClaimTheGamesDefaultWithAnExtraTag()
+	{
+		var metadata = new WorkshopItemMetaData { TypeName = "addon", Meta = "{\"ParentPackage\":\"org.base\"}" };
+		var item = new Storage.QueryItem { Id = 1234, Tags = ["addon", "target_ident:org.base"] };
+		Assert.IsTrue( WorkshopAddons.IsAddonMetadataForGame( metadata, "org.game", ["org.base"], item ) );
+		item.Tags.Add( "target_ident:org.game" );
+		Assert.IsFalse( WorkshopAddons.IsAddonMetadataForGame( metadata, "org.game", ["org.base"], item ) );
+	}
+
 	/// <summary>
 	/// A Workshop mount exposes assets and code archives, but not publisher metadata or executable files.
 	/// </summary>

@@ -371,7 +371,7 @@ public partial class ProjectPublisher
 		["map"] = ["PrimaryAsset", "ParentPackage"],
 		["clothing"] = ["PrimaryAsset"],
 		["addon"] = ["ParentPackage"],
-		["game"] = ["LaunchMode", "MaxPlayers", "MinPlayers", "RecommendedMinPlayers", "RecommendedMaxPlayers", "ControlModes", "UsesStreamerFeatures", "AllowAddons", "ShowAvatar", "AddonTypes", "MapSettings"],
+		["game"] = ["LaunchMode", "MaxPlayers", "MinPlayers", "RecommendedMinPlayers", "RecommendedMaxPlayers", "ControlModes", "UsesStreamerFeatures", "AllowAddons", "ShowAvatar", "AddonTypes", "CompatibleAddonTargets", "MapSettings"],
 	};
 
 	/// <summary>
