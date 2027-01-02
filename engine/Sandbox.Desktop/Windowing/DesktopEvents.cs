@@ -35,9 +35,12 @@ internal static class DesktopEvents
 		_ => ButtonCode.BUTTON_CODE_INVALID
 	};
 
+	// Command is Ctrl on macOS, where it's the key for shortcuts
+	static readonly uint ctrlMask = OperatingSystem.IsMacOS() ? 0x0cc0u : 0x00c0u;
+
 	internal static KeyboardModifiers Modifiers( uint mod ) =>
 		((mod & 0x0003) != 0 ? KeyboardModifiers.Shift : KeyboardModifiers.None) |
-		((mod & 0x00c0) != 0 ? KeyboardModifiers.Ctrl : KeyboardModifiers.None) |
+		((mod & ctrlMask) != 0 ? KeyboardModifiers.Ctrl : KeyboardModifiers.None) |
 		((mod & 0x0300) != 0 ? KeyboardModifiers.Alt : KeyboardModifiers.None);
 
 	internal static Vector2 WheelDelta( Sdl.MouseWheelEvent wheel ) => new Vector2( wheel.X, wheel.Y ) * WheelFlip( wheel );

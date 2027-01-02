@@ -192,7 +192,10 @@ internal sealed class InputContext
 		}
 	}
 
-	internal void IN_MouseWheel( Vector2 value, KeyboardModifiers modifiers )
+	/// <param name="value">The scroll for UI, in the system's direction.</param>
+	/// <param name="gameValue">The scroll for the game, in the direction the wheel turned.</param>
+	/// <param name="modifiers">The modifier keys held.</param>
+	internal void IN_MouseWheel( Vector2 value, Vector2 gameValue, KeyboardModifiers modifiers )
 	{
 		if ( MouseFocusPanel is not null && MouseFocusPanel.WantsPointerEvents )
 		{
@@ -200,7 +203,7 @@ internal sealed class InputContext
 		}
 		else
 		{
-			OnGameMouseWheel?.Invoke( value );
+			OnGameMouseWheel?.Invoke( gameValue );
 		}
 	}
 
