@@ -539,18 +539,17 @@ public partial class SceneViewportWidget : Widget
 			 initialCameraPosition is { } start && start == ContextMenuCameraPosition )
 		{
 			var menu = new ContextMenu( this ) { Searchable = true };
-			bool HasSelection = Session.Selection.OfType<GameObject>().Any();
-			bool CanGroup = Session.Selection.OfType<GameObject>().Any( x => x is not Scene );
+			var objects = Session.Selection.OfType<GameObject>().Where( x => x.IsValid() ).ToArray();
+			bool HasSelection = objects.Length > 0;
+			bool CanGroup = objects.Any( x => x is not Scene );
 			menu.AddOption( "Cut", "content_cut", EditorScene.Cut, "editor.cut" ).Enabled = HasSelection;
 			menu.AddOption( "Copy", "content_copy", EditorScene.Copy, "editor.copy" ).Enabled = HasSelection;
 			menu.AddOption( "Paste", "content_paste", PasteAtCursor, "editor.paste" );
 			menu.AddOption( "Paste Special", "content_paste_go", EditorScene.PasteSpecial, "editor.paste-special" );
 			menu.AddOption( "Create Group", "file_copy", SceneEditorMenus.Group, "editor.group" ).Enabled = CanGroup;
-			if ( Session.Selection.Count == 1 && Session.Selection.FirstOrDefault() is GameObject go )
-				SceneViewWidget.AddPrefabContextOption( menu, go );
 
 			menu.AddOption( "Create Instance", "view_in_ar", SceneEditorMenus.CreateInstance ).Enabled = CanGroup && !Session.IsPrefabSession && !Session.IsPlaying;
-			if ( !Session.IsPrefabSession && !Session.IsPlaying && Session.Selection.OfType<GameObject>().Skip( 1 ).Any() )
+			if ( !Session.IsPrefabSession && !Session.IsPlaying && objects.Length > 1 )
 				menu.AddOption( "Replace Objects With Instances", "view_in_ar", Session.ReplaceObjectsWithInstances )
 					.ToolTip = "Replace the other selected objects with linked copies of the first at their current transforms.";
 			menu.AddSeparator();
@@ -580,6 +579,9 @@ public partial class SceneViewportWidget : Widget
 					EditorScene.Selection.Clear();
 					EditorScene.Selection.Add( go );
 				} );
+
+				if ( HasSelection && !objects.Any( x => x is Scene ) )
+					GameObjectNode.AddPrefabMenuItems( menu, objects[0], objects );
 
 				menu.AddSeparator();
 

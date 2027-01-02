@@ -656,7 +656,14 @@ partial class GameObjectNode : TreeNode<GameObject>
 
 			m.AddSeparator();
 
-			// prefabs
+			AddPrefabMenuItems( m, gameObject, selectedGos, isPrefabRoot );
+		}
+	}
+
+	internal static void AddPrefabMenuItems( Menu m, GameObject gameObject, GameObject[] selectedGos, bool isPrefabRoot = false )
+	{
+		if ( selectedGos.Length > 0 )
+		{
 			if ( selectedGos.All( x => x.IsPrefabInstance ) )
 			{
 				var sources = selectedGos.Select( x => x.PrefabInstanceSource ).Distinct();
@@ -709,7 +716,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 
 				var outermostPrefabName = EditorUtility.Prefabs.GetOuterMostPrefabName( gameObject );
 				var isModified = selectedGos.Any( x => (x.IsPrefabInstanceRoot && EditorUtility.Prefabs.IsInstanceModified( x ))
-													|| (x.IsPrefabInstance && EditorUtility.Prefabs.IsGameObjectInstanceModified( gameObject )) );
+													|| (x.IsPrefabInstance && EditorUtility.Prefabs.IsGameObjectInstanceModified( x )) );
 
 				prefabMenu.AddOption( "Revert Changes", "history", () =>
 				{
@@ -774,7 +781,7 @@ partial class GameObjectNode : TreeNode<GameObject>
 				m.AddOption( "Create New Prefab", "note_add", () => ConvertToPrefab( selectedGos ) );
 			}
 
-			m.AddOption( "Replace with Prefab", "change_circle", SceneEditorMenus.ReplaceWithPrefab ).Enabled = isObjectMenu && !isPrefabRoot;
+			m.AddOption( "Replace with Prefab", "change_circle", SceneEditorMenus.ReplaceWithPrefab ).Enabled = !isPrefabRoot;
 		}
 	}
 

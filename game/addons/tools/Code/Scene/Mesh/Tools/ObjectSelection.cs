@@ -465,8 +465,19 @@ public sealed partial class ObjectSelection( MeshTool tool ) : SelectionTool( to
 
 	public override Vector3 CalculateSelectionOrigin()
 	{
-		var mesh = _objects.FirstOrDefault();
-		return mesh.IsValid() ? mesh.WorldPosition : default;
+		if ( _objects.Length == 0 ) return default;
+		if ( _objects.Length == 1 || !EditorPreferences.CenterHammerGizmos )
+			return _objects[0].IsValid() ? _objects[0].WorldPosition : default;
+
+		var sum = Vector3.Zero;
+		int count = 0;
+		foreach ( var go in _objects )
+		{
+			if ( !go.IsValid() ) continue;
+			sum += go.WorldPosition;
+			count++;
+		}
+		return count == 0 ? default : sum / count;
 	}
 
 	public override BBox CalculateSelectionBounds()

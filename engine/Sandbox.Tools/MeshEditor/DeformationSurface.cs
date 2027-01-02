@@ -121,6 +121,126 @@ public sealed class DeformationSurface
 		return patch.Offsets.Length == 0 && !result.ContainsAnyExcept( Vector3.Zero ) ? default : result;
 	}
 
+	Vector3[] _normals;
+	int[] _vertexIndices;
+	List<(int Sample, int Shared)> _sharedNormals;
+
+	void FindSharedNormals()
+	{
+		_sharedNormals = [];
+		if ( _patches.Count == 0 ) return;
+
+		// Match opposite half-edges, never unrelated surfaces that happen to overlap.
+		var sides = new Dictionary<HalfEdgeHandle, (int Start, int Side, PolygonMesh.SubdivisionGrid Grid)>();
+		foreach ( var patch in _patches )
+		{
+			var grid = _mesh.GridFor( patch.Face, _mesh.GetSubdivisionLevel( patch.Face ) );
+			int steps = 2 * grid.Steps;
+			var corner = patch.Face.Edge;
+			for ( int side = 0; side < grid.Sides; side++ )
+			{
+				int segments = grid.Segments( side );
+				for ( int i = 0; i < segments; i++, corner = corner.NextEdge )
+				{
+					// A partially baked neighbor can add control vertices along this side.
+					if ( steps * i % segments == 0 )
+						_sharedNormals.Add( (patch.Start + grid.Edge( side, steps * i / segments ), _vertexIndices[corner.Vertex.Index]) );
+				}
+
+				if ( segments != 1 || _mesh.GetSubdivisionLevel( corner.OppositeEdge.Face ) == 0 ) continue;
+				if ( !sides.Remove( corner.OppositeEdge, out var other ) )
+				{
+					sides.Add( corner, (patch.Start, side, grid) );
+					continue;
+				}
+
+				// Stitch uses the coarser resolution and the opposite winding across the edge.
+				int across = 2 * other.Grid.Steps;
+				int count = Math.Min( steps, across );
+				for ( int i = 1; i < count; i++ )
+					_sharedNormals.Add( (patch.Start + grid.Edge( side, i * steps / count ),
+						other.Start + other.Grid.Edge( other.Side, across - i * across / count )) );
+			}
+		}
+	}
+
+	// A normal depends on the geometry entering this layer, not the last rendered mesh.
+	// Keep topology and scratch storage across edits, only for stacks that need normals.
+	Vector3[] Normals( Vector3[] positions )
+	{
+		if ( _normals == null )
+		{
+			_normals = new Vector3[positions.Length];
+			_vertexIndices = new int[_mesh.Topology.VertexCount];
+			int index = 0;
+			foreach ( var vertex in _mesh.VertexHandles )
+				_vertexIndices[vertex.Index] = index++;
+			FindSharedNormals();
+		}
+
+		Array.Clear( _normals );
+		foreach ( var face in _mesh.FaceHandles )
+		{
+			var first = face.Edge;
+			var origin = positions[_vertexIndices[first.Vertex.Index]];
+			Vector3 normal = default, previous = default;
+			for ( var edge = first.NextEdge; edge != first; edge = edge.NextEdge )
+			{
+				var delta = positions[_vertexIndices[edge.Vertex.Index]] - origin;
+				normal += previous.Cross( delta );
+				previous = delta;
+			}
+
+			var corner = first;
+			do
+			{
+				_normals[_vertexIndices[corner.Vertex.Index]] += normal;
+				corner = corner.NextEdge;
+			} while ( corner != first );
+		}
+
+		foreach ( var patch in _patches )
+		{
+			var grid = _mesh.GridFor( patch.Face, _mesh.GetSubdivisionLevel( patch.Face ) );
+			var p = positions.AsSpan( patch.Start, patch.Count );
+			var n = _normals.AsSpan( patch.Start, patch.Count );
+			for ( int i = 0; i < grid.QuadCount; i++ )
+			{
+				var (a, b, c, d) = grid.Quad( i );
+				// Compensate for the smaller quad area on the finer side of a seam.
+				var normal = (p[c] - p[a]).Cross( p[d] - p[b] ) * (grid.Steps * grid.Steps);
+				n[a] += normal;
+				n[b] += normal;
+				n[c] += normal;
+				n[d] += normal;
+			}
+		}
+
+		foreach ( var (sample, shared) in _sharedNormals )
+			_normals[shared] += _normals[sample];
+		foreach ( var (sample, shared) in _sharedNormals )
+			_normals[sample] = _normals[shared];
+		return _normals;
+	}
+
+	public bool Apply( MeshDeformer layer, Vector3[] positions, Transform space )
+	{
+		if ( layer is not NoiseDeformer { Direction: NoiseDeformer.Axis.VertexNormals, Disabled: false } noise )
+			return layer.Apply( positions, space );
+
+		var normals = Normals( positions );
+		for ( int i = 0; i < positions.Length; i++ )
+		{
+			var normal = space.Rotation * (normals[i] / space.Scale).Normal;
+			var point = space.PointToWorld( positions[i] );
+			var result = noise.MapNormal( point, normal );
+			if ( point == result ) continue;
+			positions[i] = space.PointToLocal( result );
+			if ( !positions[i].IsFinite ) return false;
+		}
+		return true;
+	}
+
 	public bool Matches( Vector3[] positions )
 	{
 		int index = 0;

@@ -27,17 +27,6 @@ partial class MeshTool
 		var widget = new Widget { Layout = Layout.Column() };
 		widget.Layout.Spacing = 6;
 
-		if ( UsesMoveModes )
-		{
-			var moves = widget.Layout.AddRow();
-			moves.Spacing = 4;
-
-			foreach ( var type in MoveMode.Types )
-				moves.Add( ViewportToolRail.CreateButton( type, MoveModeShortcuts.For( type ), () => MoveMode?.GetType() == type.TargetType, () => SetMoveMode( type ) ) );
-
-			moves.AddStretchCell();
-		}
-
 		var options = widget.Layout.AddRow();
 		options.Spacing = 2;
 
@@ -65,6 +54,17 @@ partial class MeshTool
 			Action = ShowSelectionOptionsMenu
 		} );
 		options.AddStretchCell();
+
+		if ( UsesMoveModes )
+		{
+			var moves = widget.Layout.AddRow();
+			moves.Spacing = 4;
+
+			foreach ( var type in MoveMode.Types )
+				moves.Add( ViewportToolRail.CreateButton( type, MoveModeShortcuts.For( type ), () => MoveMode?.GetType() == type.TargetType, () => SetMoveMode( type ) ) );
+
+			moves.AddStretchCell();
+		}
 
 		return widget;
 	}

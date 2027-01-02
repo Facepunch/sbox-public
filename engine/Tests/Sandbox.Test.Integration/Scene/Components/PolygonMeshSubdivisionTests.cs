@@ -26,6 +26,91 @@ public class PolygonMeshSubdivisionTests
 	}
 
 	[TestMethod]
+	public void NoiseSpaceAndDirection()
+	{
+		var layer = new NoiseDeformer { Pattern = NoisePattern.Sine, Direction = NoiseDeformer.Axis.X, Strength = 32 };
+		var world = new Transform( Vector3.Zero, Rotation.FromYaw( 90 ), new Vector3( 2, 3, 1 ) );
+		var result = new[] { Vector3.Zero };
+		Assert.IsTrue( layer.Prepare().Apply( result, world ) );
+		var offset = layer.Prepare().Map( Vector3.Zero );
+		Assert.IsTrue( offset.x != 0 && offset.y == 0 && offset.z == 0 );
+		Assert.IsTrue( world.PointToWorld( result[0] ).AlmostEqual( offset, 0.001f ) );
+
+		layer.Direction = NoiseDeformer.Axis.XYZ;
+		var xyz = layer.Prepare().Map( Vector3.Zero );
+		Assert.AreEqual( offset.x, xyz.x );
+		Assert.AreNotEqual( xyz.x, xyz.y );
+		Assert.AreNotEqual( xyz.x, xyz.z );
+	}
+
+	[TestMethod]
+	[DataRow( NoisePattern.Fbm )]
+	[DataRow( NoisePattern.Sine )]
+	[DataRow( NoisePattern.Voronoi )]
+	[DataRow( NoisePattern.Clouds )]
+	public void NoiseDeformsAlongTheIncomingSurfaceAndRestoresIt( NoisePattern pattern )
+	{
+		var mesh = new PolygonMesh();
+		var unused = mesh.AddVertex( Vector3.Zero );
+		var face = Quad( mesh );
+		mesh.RemoveVertex( unused, false ); // Saved positions are packed, handles need not be.
+		mesh.SetSubdivisionLevel( face, 2 );
+		var component = new MeshComponent { Mesh = mesh };
+		var surface = new DeformationSurface( component );
+		var layer = new NoiseDeformer { Pattern = pattern, Direction = NoiseDeformer.Axis.VertexNormals, Seed = 12 };
+		var normal = layer.Prepare();
+		var vertical = (layer with { Direction = NoiseDeformer.Axis.Z }).Prepare();
+		var expected = surface.Source.Select( vertical.Map ).ToArray();
+		var result = surface.Source.ToArray();
+		Assert.IsTrue( surface.Apply( normal, result, Transform.Zero ) );
+		Assert.IsTrue( expected.SequenceEqual( result ) );
+		Assert.IsFalse( result.SequenceEqual( surface.Source ) );
+
+		surface.Write( result );
+		component.SetDeformation( [layer], true, surface );
+		var reopened = new DeformationSurface( component );
+		Assert.IsTrue( reopened.Matches( result ) );
+		reopened.Write( reopened.Source );
+		Assert.IsTrue( mesh.GetSubdivisionOffsets( face ).IsEmpty );
+
+		// An earlier layer can rotate the entire surface away from the stored mesh normal.
+		var tilted = surface.Source.Select( p => new Vector3( 0, p.x, p.y ) ).ToArray();
+		var horizontal = (layer with { Direction = NoiseDeformer.Axis.X }).Prepare();
+		expected = tilted.Select( horizontal.Map ).ToArray();
+		Assert.IsTrue( surface.Apply( normal, tilted, Transform.Zero ) );
+		Assert.IsTrue( expected.SequenceEqual( tilted ) );
+	}
+
+	[TestMethod]
+	[DataRow( 2 )]
+	[DataRow( 3 )]
+	public void NoiseSharesNormalsAcrossACrease( int level )
+	{
+		var mesh = new PolygonMesh();
+		var a = Quad( mesh );
+		var b = mesh.AddFace( mesh.VertexHandleFromIndex( 2 ), mesh.VertexHandleFromIndex( 1 ),
+			mesh.AddVertex( new( 64, 0, -64 ) ), mesh.AddVertex( new( 64, 64, -64 ) ) );
+		mesh.SetSubdivisionLevel( a, 2 );
+		mesh.SetSubdivisionLevel( b, level );
+		var surface = new DeformationSurface( new MeshComponent { Mesh = mesh } );
+		var layer = new NoiseDeformer { Pattern = NoisePattern.Sine, Direction = NoiseDeformer.Axis.VertexNormals };
+		var vertical = (layer with { Direction = NoiseDeformer.Axis.Z }).Prepare();
+		var result = surface.Source.ToArray();
+		Assert.IsTrue( surface.Apply( layer.Prepare(), result, Transform.Zero ) );
+
+		// The next layer sees both copies of each edge sample and the control vertices at the ends.
+		for ( int y = 0; y <= 64; y += 16 )
+		{
+			var point = new Vector3( 64, y, 0 );
+			var expected = point + (Vector3.Forward + Vector3.Up).Normal * vertical.Map( point ).z;
+			var indices = Enumerable.Range( 0, result.Length ).Where( i => surface.Source[i] == point ).ToArray();
+			Assert.AreEqual( y is 0 or 64 ? 3 : 2, indices.Length );
+			foreach ( int i in indices )
+				Assert.IsTrue( result[i].AlmostEqual( expected, 0.001f ), $"At {point} expected {expected}, got {result[i]}" );
+		}
+	}
+
+	[TestMethod]
 	[DataRow( 0 )]
 	[DataRow( 4 )]
 	public void LatticeMovesInteriorWithoutBakingAndRestoresSculpt( int sculpt )

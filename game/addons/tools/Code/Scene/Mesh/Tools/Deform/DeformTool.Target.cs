@@ -52,7 +52,7 @@ partial class DeformTool
 			}
 
 			for ( int i = 0; i < Index; i++ )
-				if ( !_prepared[i].Apply( Input, Layers[i].MeshToVolume ) ) return false;
+				if ( !Surface.Apply( _prepared[i], Input, Layers[i].MeshToVolume ) ) return false;
 
 			if ( Component.Deformation is not { } stack ) return true;
 			if ( !Evaluate( _prepared.ElementAtOrDefault( Index ) ) ) return false;
@@ -63,9 +63,9 @@ partial class DeformTool
 		public bool Evaluate( MeshDeformer layer, Transform? space = null )
 		{
 			Input.CopyTo( Result, 0 );
-			if ( layer != null && !layer.Apply( Result, space ?? layer.MeshToVolume ) ) return false;
+			if ( layer != null && !Surface.Apply( layer, Result, space ?? layer.MeshToVolume ) ) return false;
 			for ( int i = Index + 1; i < Layers.Length; i++ )
-				if ( !_prepared[i].Apply( Result, Layers[i].MeshToVolume ) ) return false;
+				if ( !Surface.Apply( _prepared[i], Result, Layers[i].MeshToVolume ) ) return false;
 			return true;
 		}
 

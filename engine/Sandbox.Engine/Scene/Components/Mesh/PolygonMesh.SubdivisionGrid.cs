@@ -95,7 +95,7 @@ partial class PolygonMesh
 			copy.Offsets[i] = transform.Rotation * (transform.Scale * data.Offsets[i]);
 	}
 
-	SubdivisionGrid GridFor( FaceHandle face, int level )
+	internal SubdivisionGrid GridFor( FaceHandle face, int level )
 	{
 		var segments = _detail?.GetValueOrDefault( face.Index )?.Segments;
 		return new( segments?.Length ?? Topology.ComputeNumEdgesInFace( face ), level, segments );

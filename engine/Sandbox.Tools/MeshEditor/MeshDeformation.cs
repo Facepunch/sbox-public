@@ -107,6 +107,7 @@ public sealed class MeshDeformation
 [JsonDerivedType( typeof( BendDeformer ), "bend" )]
 [JsonDerivedType( typeof( LatticeDeformer ), "lattice" )]
 [JsonDerivedType( typeof( PathDeformer ), "path" )]
+[JsonDerivedType( typeof( NoiseDeformer ), "noise" )]
 public abstract record MeshDeformer
 {
 	public static IEnumerable<Type> Types => typeof( MeshDeformer ).GetCustomAttributes<JsonDerivedTypeAttribute>().Select( a => a.DerivedType );

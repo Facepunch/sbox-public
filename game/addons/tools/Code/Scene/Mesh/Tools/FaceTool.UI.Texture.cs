@@ -62,6 +62,8 @@ partial class FaceTool
 			public override void SetValue<T>( T value )
 			{
 				var number = ValueToType<float>( value );
+				if ( !IsMultipleDifferentValues && read( faces[0] )[axis] == number ) return;
+
 				NotePreChange();
 				foreach ( var face in faces )
 				{
@@ -82,17 +84,37 @@ partial class FaceTool
 			{
 				var group = AddGroup( "Texture Selection", collapsible: true );
 
-				void AddAxes( string icon, Func<MeshFace, Vector2> read, Action<MeshFace, Vector2> write )
+				FloatControlWidget Axis( TextureAxis property, string title, Color color )
+				{
+					var control = new FloatControlWidget( property ) { Label = property.Name, HighlightColor = color };
+					IDisposable undo = null;
+					bool editing = false;
+					void Finish()
+					{
+						editing = false;
+						undo?.Dispose();
+						undo = null;
+					}
+
+					property.OnStartEdit += _ => editing = true;
+					property.OnPreChange += _ => undo ??= SceneEditorSession.Active.UndoScope( title ).WithComponentChanges( _components ).Push();
+					property.OnChanged += _ => { if ( !editing ) Finish(); };
+					property.OnFinishEdit += _ => Finish();
+					control.VisibilityChanged += visible => { if ( !visible ) Finish(); };
+					return control;
+				}
+
+				void AddAxes( string title, string icon, Func<MeshFace, Vector2> read, Action<MeshFace, Vector2> write )
 				{
 					var row = group.AddRow();
 					row.Spacing = 4;
-					row.Add( new IconLabel( icon ) );
-					row.Add( new FloatControlWidget( new TextureAxis( _faces, read, write, 0 ) ) { Label = "X", HighlightColor = Theme.Red } );
-					row.Add( new FloatControlWidget( new TextureAxis( _faces, read, write, 1 ) ) { Label = "Y", HighlightColor = Theme.Green } );
+					row.Add( new IconLabel( icon ) { ToolTip = title } );
+					row.Add( Axis( new TextureAxis( _faces, read, write, 0 ), title, Theme.Red ) );
+					row.Add( Axis( new TextureAxis( _faces, read, write, 1 ), title, Theme.Green ) );
 				}
 
-				AddAxes( "swap_horiz", f => f.TextureOffset, ( f, value ) => f.TextureOffset = value );
-				AddAxes( "open_in_full", f => f.TextureScale, ( f, value ) => f.TextureScale = value );
+				AddAxes( "Texture Offset", "swap_horiz", f => f.TextureOffset, ( f, value ) => f.TextureOffset = value );
+				AddAxes( "Texture Scale", "open_in_full", f => f.TextureScale, ( f, value ) => f.TextureScale = value );
 
 				{
 					var row = group.AddRow();

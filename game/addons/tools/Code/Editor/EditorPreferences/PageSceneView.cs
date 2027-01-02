@@ -50,6 +50,7 @@ internal class PageSceneView : Widget
 		gizmoSheet.AddProperty( () => EditorPreferences.GizmoRenderDistance );
 		gizmoSheet.AddProperty( () => EditorPreferences.GizmoDepthTest );
 		gizmoSheet.AddProperty( () => EditorPreferences.WorldSpaceGizmos );
+		gizmoSheet.AddProperty( () => EditorPreferences.CenterHammerGizmos );
 
 		Layout.Add( gizmoSheet );
 		Layout.AddStretchCell();

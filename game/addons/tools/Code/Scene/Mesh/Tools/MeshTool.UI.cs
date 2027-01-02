@@ -53,6 +53,9 @@ partial class MeshTool
 
 file class MeshToolShortcutsWidget( MeshTool tool ) : Widget
 {
+	[Shortcut( "mesh.lasso-select", "", typeof( SceneViewWidget ) )]
+	void LassoSelect() { }
+
 	[Shortcut( "mesh.floating-asset-browser", "Ctrl+Shift+Space", typeof( SceneViewWidget ) )]
 	void ShowAssetBrowser()
 	{

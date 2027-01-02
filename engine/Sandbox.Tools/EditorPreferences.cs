@@ -327,6 +327,14 @@ public static class EditorPreferences
 		set => EditorCookie.Set( "SceneView.PasteAtCursor", value );
 	}
 
+	/// <summary>In Hammer Object Mode, transform multiple objects around their average position unless a custom pivot is set.</summary>
+	[Title( "Center Hammer Gizmos on Selection" )]
+	public static bool CenterHammerGizmos
+	{
+		get => EditorCookie.Get( "SceneView.CenterHammerGizmos", false );
+		set => EditorCookie.Set( "SceneView.CenterHammerGizmos", value );
+	}
+
 	/// <summary>
 	/// When enabled, component gizmo handles are drawn at a fixed world size
 	/// instead of maintaining a constant screen size regardless of distance.

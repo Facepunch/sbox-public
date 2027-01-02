@@ -325,9 +325,6 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 file class SelectionToolShortcutsWidget( SelectionTool tool ) : Widget
 {
-	[Shortcut( "mesh.lasso-select", "", typeof( SceneViewWidget ) )]
-	void LassoSelect() { }
-
 	[Shortcut( "mesh.project-mesh", "", typeof( SceneViewWidget ) )]
 	void ProjectMesh() => ProjectMeshTool.Open( tool );
 

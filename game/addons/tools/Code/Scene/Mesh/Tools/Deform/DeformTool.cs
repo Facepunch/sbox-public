@@ -65,7 +65,7 @@ sealed partial class DeformTool : EditorTool
 		_targets = targets;
 		_editing = index.HasValue;
 		_layer = _editing ? layer with { } : layer;
-		if ( !_editing ) Fit( Direction.Auto );
+		if ( !_editing && layer is not NoiseDeformer ) Fit( Direction.Auto );
 		if ( _layer is PathDeformer ) _points = [1];
 	}
 
@@ -107,6 +107,9 @@ sealed partial class DeformTool : EditorTool
 	// A multi-object edit shares one volume, bound separately into each mesh's local space.
 	Transform SpaceFor( Target target )
 	{
+		if ( _layer is NoiseDeformer noise )
+			return noise.Space == NoiseDeformer.CoordinateSpace.World ? target.Transform : Transform.Zero.WithScale( target.Transform.Scale );
+
 		var first = _targets[0];
 		if ( target == first ) return _layer.MeshToVolume;
 		var space = _layer.MeshToVolume;
@@ -140,7 +143,7 @@ sealed partial class DeformTool : EditorTool
 			return;
 		}
 
-		DrawControls();
+		if ( _layer is not NoiseDeformer ) DrawControls();
 		UpdatePreview();
 	}
 

@@ -56,12 +56,51 @@ partial class DeformTool
 		return true;
 	}
 
+	public override bool HasBoxSelectionMode() => _layer is LatticeDeformer or PathDeformer;
+	public override bool HasLassoSelectionMode() => HasBoxSelectionMode() && !Gizmo.Pressed.Any;
+	internal override bool WantsLasso => base.WantsLasso || EditorShortcuts.IsDown( "mesh.lasso-select" );
+
+	protected override void OnBoxSelect( Frustum frustum, Rect screenRect, bool isFinal )
+	{
+		if ( isFinal ) SelectRegion( screenRect, null );
+	}
+
+	protected override void OnLassoSelect( List<Vector2> lassoPoints, bool isFinal )
+	{
+		if ( isFinal && lassoPoints.Count >= 3 ) SelectRegion( default, lassoPoints );
+	}
+
+	void SelectRegion( Rect rect, List<Vector2> lasso )
+	{
+		var camera = Gizmo.Camera;
+		var add = Gizmo.IsShiftPressed;
+		var remove = Gizmo.IsCtrlPressed;
+		var count = _layer is LatticeDeformer ? Cage.Offsets.Length : Path.Points.Length;
+		HashSet<int> selected = add || remove ? [.. _points] : [];
+		for ( int i = 0; i < count; i++ )
+		{
+			var world = World( Position( i ) );
+			if ( Vector3.Dot( world - camera.Position, camera.Rotation.Forward ) <= 0 ) continue;
+			var point = camera.ToScreen( world );
+			if ( lasso == null ? !rect.IsInside( point ) : !IsPointInLasso( point, lasso ) ) continue;
+
+			if ( remove && (selected.Remove( i ) || !add) ) continue;
+			selected.Add( i );
+		}
+		_points = selected.ToArray();
+	}
+
 	void MovePoint( int index, Vector3 position )
 	{
 		if ( position == Position( index ) ) return;
 		if ( _layer is PathDeformer )
 		{
-			SetPoint( Path.Points[index] with { Position = position } );
+			var before = (_drag?.Layer as PathDeformer)?.Points;
+			var points = before ?? Path.Points;
+			var offset = position - points[index].Position;
+			Path.Points = EditPoints( Path.Points, before );
+			foreach ( var i in _points )
+				Path.Points[i] = points[i] with { Position = points[i].Position + offset };
 			return;
 		}
 
@@ -112,6 +151,7 @@ partial class DeformTool
 
 	void InsertPoint()
 	{
+		if ( _points.Length != 1 ) return;
 		var before = State;
 		var points = Path.Points.ToList();
 		var p = points[Point];
@@ -125,7 +165,7 @@ partial class DeformTool
 		Record( "Insert Path Point", before );
 	}
 
-	bool CanDeletePoint => Path.Points.Length > (Path.Loop ? 3 : 2);
+	bool CanDeletePoint => _points.Length == 1 && Path.Points.Length > (Path.Loop ? 3 : 2);
 
 	void DeletePoint()
 	{
@@ -220,7 +260,7 @@ partial class DeformTool
 			DragHandle( point, point );
 		else if ( lattice && PressedIndex( "Edges", _edges.Count ) is { } edge )
 			DragHandle( _edges[edge].A, _edges[edge].B );
-		else if ( lattice && Gizmo.WasLeftMousePressed && Gizmo.HasMouseFocus && !Gizmo.Pressed.Any &&
+		else if ( Gizmo.WasLeftMousePressed && Gizmo.HasMouseFocus && !Gizmo.Pressed.Any &&
 			!Gizmo.IsShiftPressed && !Gizmo.IsCtrlPressed )
 			_points = [];
 
@@ -253,10 +293,9 @@ partial class DeformTool
 	{
 		if ( Gizmo.WasLeftMousePressed )
 		{
-			var lattice = _layer is LatticeDeformer;
 			// A plain click isolates a selected handle, but dragging it moves the whole selection.
 			_selectOnClick = !Gizmo.IsShiftPressed && !Gizmo.IsCtrlPressed && _points.Length > (a == b ? 1 : 2);
-			if ( !SelectPoints( a, b, lattice && Gizmo.IsShiftPressed, lattice && Gizmo.IsCtrlPressed ) ) return;
+			if ( !SelectPoints( a, b, Gizmo.IsShiftPressed, Gizmo.IsCtrlPressed ) ) return;
 			_dragOrigin = World( Position( a ) );
 		}
 
@@ -299,11 +338,12 @@ partial class DeformTool
 		for ( int i = 0; i < Path.Points.Length; i++ )
 		{
 			using var handle = Gizmo.Scope();
-			if ( i == Point && !_dragOrigin.HasValue ) continue;
+			if ( _points.Length > 0 && i == Point && !_dragOrigin.HasValue ) continue;
 			var p = World( Position( i ) );
 			Gizmo.Hitbox.Sprite( p, 12, false );
-			Gizmo.Draw.Color = Gizmo.IsHovered ? Color.Yellow : Color.White;
-			Gizmo.Draw.Sprite( p, Gizmo.IsHovered ? 12 : 8, null, false );
+			var selected = _points.Contains( i );
+			Gizmo.Draw.Color = Gizmo.IsHovered ? Color.Green : selected ? Color.Yellow : Color.White;
+			Gizmo.Draw.Sprite( p, Gizmo.IsHovered || selected ? 12 : 8, null, false );
 		}
 	}
 

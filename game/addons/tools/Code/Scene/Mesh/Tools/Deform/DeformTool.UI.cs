@@ -51,11 +51,25 @@ partial class DeformTool
 
 	/// <summary>Twist the cross section at this point, in degrees.</summary>
 	[Range( -180, 180 ), Step( 1 )]
-	public float Roll { get => Path.Points[Point].Roll; set => SetPoint( Path.Points[Point] with { Roll = value } ); }
+	public float Roll
+	{
+		get => _points.Length == 1 ? Path.Points[Point].Roll : default;
+		set
+		{
+			if ( _points.Length == 1 ) SetPoint( Path.Points[Point] with { Roll = value } );
+		}
+	}
 
 	/// <summary>Scale the cross section at this point.</summary>
 	[Range( 0.01f, 4, clamped: false ), Step( 0.01f )]
-	public float Width { get => Path.Points[Point].Scale.y; set => SetPoint( Path.Points[Point] with { Scale = new Vector3( Math.Max( 0.01f, value ) ) } ); }
+	public float Width
+	{
+		get => _points.Length == 1 ? Path.Points[Point].Scale.y : default;
+		set
+		{
+			if ( _points.Length == 1 ) SetPoint( Path.Points[Point] with { Scale = new Vector3( Math.Max( 0.01f, value ) ) } );
+		}
+	}
 
 	public override Widget CreateToolSidebar()
 	{
@@ -72,7 +86,7 @@ partial class DeformTool
 
 		var group = sidebar.AddGroup( "Volume" );
 		group.Spacing = 8;
-		if ( !_editing ) Field( nameof( LengthAxis ) );
+		if ( !_editing && _layer is not NoiseDeformer ) Field( nameof( LengthAxis ) );
 		Field( nameof( Enabled ) );
 
 		Section( LayerType.Title );
@@ -85,7 +99,7 @@ partial class DeformTool
 
 		if ( _layer is PathDeformer or LatticeDeformer )
 		{
-			Section( _layer is PathDeformer ? "Selected Point" : "Selection" );
+			Section( "Selection" );
 			Field( nameof( PointPosition ) );
 			if ( _layer is PathDeformer )
 			{
@@ -93,7 +107,8 @@ partial class DeformTool
 				Field( nameof( Width ) );
 				var row = group.AddRow();
 				row.Spacing = 6;
-				row.Add( new Button( "Insert", "add" ) { Clicked = InsertPoint, ToolTip = "Insert after the selected point" } );
+				var insert = row.Add( new Button( "Insert", "add" ) { Clicked = InsertPoint, ToolTip = "Insert after the selected point" } );
+				insert.Bind( "Enabled" ).ReadOnly().From( () => _points.Length == 1, null );
 				var remove = row.Add( new Button( "Delete", "remove" ) { Clicked = DeletePoint, ToolTip = "Keep at least two points, or three for a loop" } );
 				remove.Bind( "Enabled" ).ReadOnly().From( () => CanDeletePoint, null );
 			}
@@ -125,8 +140,14 @@ partial class DeformTool
 			field.Spacing = 4;
 			field.Add( new Label( property.DisplayName ) { ToolTip = property.Description }, 1 );
 			var control = field.Add( ControlWidget.Create( property ) );
-			if ( property.Name == nameof( PointPosition ) && _layer is LatticeDeformer )
+			if ( property.Name == nameof( NoiseDeformer.Octaves ) && _layer is NoiseDeformer noise )
+				control.Bind( "Enabled" ).ReadOnly().From( () => noise.Pattern is NoisePattern.Fbm or NoisePattern.Clouds, null );
+
+			if ( property.Name == nameof( PointPosition ) )
 				control.Bind( "Enabled" ).ReadOnly().From( () => _points.Length > 0, null );
+
+			if ( property.Name is nameof( Roll ) or nameof( Width ) )
+				control.Bind( "Enabled" ).ReadOnly().From( () => _points.Length == 1, null );
 
 			if ( property.Name == nameof( LengthAxis ) && _layer is LatticeDeformer )
 			{
@@ -152,8 +173,7 @@ partial class DeformTool
 			var hint = tool._layer switch
 			{
 				BendDeformer => "Bends follow existing edge loops. Subdivide first for a smoother curve.",
-				LatticeDeformer => "Pick points or edges. Shift adds, Ctrl removes. Drag to move the selection.",
-				PathDeformer => "Select a point and drag the arrows to reshape the mesh.",
+				LatticeDeformer or PathDeformer => "Click, box or lasso points. Shift adds, Ctrl removes. Drag to move the selection.",
 				_ => "Adjust the settings to preview the shape."
 			};
 			var enableStacks = tool._targets.Any( t => t.Component.Deformation?.Enabled == false );
